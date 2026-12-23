@@ -42,7 +42,7 @@ The review ran the test program with attacks of its own, and all of them worked.
 | --- | --- | --- |
 | Late bytes on the old connection, after the upload continued on a new one | A damaged file, reported as fine | One connection at a time, through a locker, and a check of the size |
 | "Keep both" for an upload without any bytes | An empty file in place | The same check of the size, at every finish |
-| Another member prepares the staging folder, or swaps it for a link | They could change an upload before it was finished | `acasa-hostd` creates it, inside a folder of root, and the worker checks it |
+| Another member prepares the staging folder, or swaps it for a link | They could change an upload before it was finished | The worker checks owner, mode and links of both parts of the path. `acasa-hostd` creates and repairs it |
 | The top folder isn't writable for the person, as always on ext4 without subvolumes | Every upload refused | The same |
 | Upload into a subfolder with another group | The file kept the group of the staging folder | Group and rights come from the destination |
 
