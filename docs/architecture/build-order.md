@@ -24,7 +24,7 @@ The steps that lead to the first public release and beyond, and how we know each
 5. **Three clients from one file.** Generate TypeScript, Kotlin and Swift clients from a sample `openapi.json` with optional fields, empty lists, errors and dates, then compile them. `openapi-generator` still calls its OpenAPI 3.1 support beta, so give Kotlin the most attention. If a generator can't handle 3.1, feed it the 3.0 version that Huma can also write. `@hey-api/openapi-ts` does fail on TypeScript 7, so only that tool already has TypeScript 6. The app itself stays on 7. See [held-back.md](../held-back.md).
 6. **Design.** The three clickable screens from [design-system.md](design-system.md), tried on a phone and a laptop by two people who don't run servers.
 
-Also confirm that Claude Code and Antigravity both load the rules and the skills.
+Also confirm that Claude Code, Antigravity and opencode all load the rules and the skills.
 
 **Done when:** each spike has a dated note in `docs/design/`, and the architecture docs it affects are corrected.
 
