@@ -1,0 +1,11 @@
+packages:
+  - client-generator
+
+saveExact: true
+
+# @hey-api/openapi-ts pins versions with known vulnerabilities. Remove each line
+# when it moves on. See docs/held-back.md.
+overrides:
+  cross-spawn@7: 7.1.2
+  js-yaml@4: 4.3.3
+  semver@7: 7.8.6

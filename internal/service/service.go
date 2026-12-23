@@ -1,0 +1,79 @@
+// Package service holds what every long-running program needs: listening on a
+// Unix socket and stopping cleanly.
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+// StopTimeout is how long open requests may take to finish after a stop signal.
+const StopTimeout = 10 * time.Second
+
+// Context ends when systemd or a person asks the program to stop.
+func Context() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+}
+
+// ListenUnix listens on path for the owner and group only. It removes a socket
+// left behind by a crash, but never one that still answers, and never a file
+// that is not a socket.
+func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case info.Mode().Type() != fs.ModeSocket:
+		return nil, fmt.Errorf("%s exists and is not a socket", path)
+	default:
+		var d net.Dialer
+		conn, dialErr := d.DialContext(ctx, "unix", path)
+		if dialErr == nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("another program already listens on %s", path)
+		}
+		if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+			return nil, dialErr
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o660); err != nil { //nolint:gosec // the group is how acasad reaches the socket
+		_ = ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// ServeHTTP serves until ctx ends, then lets open requests finish.
+func ServeHTTP(ctx context.Context, ln net.Listener, h http.Handler) error {
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(ln) }()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StopTimeout)
+	defer cancel()
+	return srv.Shutdown(stopCtx)
+}

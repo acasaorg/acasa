@@ -1,0 +1,12 @@
+# Built files
+/bin/
+/web/dist/*
+!/web/dist/.gitkeep
+node_modules/
+
+# Local development
+/.dev/
+.env
+.env.*
+mise.local.toml
+.claude/settings.local.json

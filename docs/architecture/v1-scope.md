@@ -1,0 +1,86 @@
+# Version 1 scope
+
+Status: Planned · Steps 0 to 5 · Risk: Green · Code: none, this is a decision record
+
+What acasa is for, what the first version contains and what waits. Read it before proposing a feature. The order of work is in [build-order.md](build-order.md). Things that are closed for good are in [non-goals.md](../non-goals.md).
+
+## Rules
+
+acasa is different in four ways. **If a feature supports none of these four, it waits.**
+
+1. **Every app update is tested before users get it**, and rolls back cleanly (code and data together) if it still goes wrong.
+2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale integration in v1 and expanding to NetBird, Pangolin and WireGuard on the same contract.
+3. **It installs on a server you already have**: Debian or Ubuntu, amd64 or arm64, and still boots when Docker or a data disk is down.
+4. **Built for modern operability and extension**: AI-assisted diagnostics (MCP and a troubleshooting skill), clean versioned contracts, and a fast daily companion app.
+
+### Not in v1
+
+- Virtual machines
+- ZFS or mdadm creation
+- Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
+- Arch Linux and CachyOS Server
+- Custom Compose files
+- Importing CasaOS stores
+- Our own relay, for network or push
+- Managing several servers
+- Editing the host's static IP or firewall
+- JavaScript micro-frontend plugins
+- Native mobile admin screens
+- Photos
+- An ISO
+- acasa as a sign-in provider for apps
+- A built-in AI chat
+
+## How it works
+
+The decisions, taken on 23 December 2026:
+
+| Topic | Decision |
+| --- | --- |
+| Licence | Core AGPL-3.0-or-later. Plugin SDK, catalogue and mobile companion apps Apache-2.0 |
+| Storage in v1 | Btrfs-first by design: single disks plus Btrfs pools. Existing mdadm and ZFS are shown read-only. ZFS pool creation is deferred until after 1.0. See [storage.md](storage.md) |
+| Apps | Our own curated, community-tested catalogue only |
+| Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
+| Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
+| Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
+| Remote access | Provider-agnostic contract. Deep Tailscale integration ships in v1, with NetBird, Pangolin and WireGuard added later on the same contract. We run no relay |
+| Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
+| Single sign-on for apps | After the first release. The account model supports it from the first migration |
+| Sign-in by network identity | Yes: "Continue as Maria" for people reaching acasa through a remote access provider |
+| Interface | Home screen with apps and widgets, plus a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
+| AI and operability | MCP server, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
+| Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS (Apache-2.0). Full server administration stays in the mobile-responsive web interface |
+| Push alerts | No relay in v1: email, ntfy and webhook alerts, and an in-app alert inbox. Pushover later, and UnifiedPush with the Android app. A stateless push relay is an option after 1.0, only if iOS push becomes essential |
+| Photos | Immich from the app catalogue. We build no photo server of our own |
+| Future ISO | Read-only Debian image with whole-system rollback |
+| Team | One developer who reviews Go, with AI writing most code |
+
+### Assumptions to correct if wrong
+
+- "Usage statistics" means CPU, memory, disk and network per app and for the server. It does not mean tracking users. acasa sends no telemetry.
+- The interface ships in English and Romanian from the start.
+
+## When it fails
+
+The open risks, and what to do about each:
+
+| Risk | What to do |
+| --- | --- |
+| The name is close to CasaOS, which IceWhale claims as a trademark, in the same product category | Get advice before buying domains or making a logo. Keep the name in `internal/brand` |
+| One person maintains everything | Keep the [build order](build-order.md). Keep to the few planned repositories, and to Debian and Ubuntu. Find catalogue maintainers before adding apps |
+| Community testing needs a community | Until there are testers, the owner is the tester. That limits the number of apps |
+| umbrelOS and ReCasaOS already have more features | Compete on tested updates, built-in remote access, modern operability and running on any server, not on feature count |
+| Always using the latest versions brings new bugs and hijacked packages sooner | Three-day wait before automatic merges, VM tests before every merge, exact pins, no beta versions. Rolling back a dependency is one revert |
+| Storage is tested only in VMs | Buy test hardware before the first public release |
+
+## Why this way
+
+One person maintains acasa, so a small scope that works beats a long list of features. The alternative, matching umbrelOS and ReCasaOS feature by feature, was rejected: they are already ahead there.
+
+## Tests
+
+None. The "done when" line of each step in [build-order.md](build-order.md) says whether the scope was reached.
+
+## Not yet
+
+Everything above. The programs only start, answer a health check and stop.

@@ -1,0 +1,23 @@
+# Held back
+
+Everything acasa uses is on its latest stable version, except what is listed here. An entry says why, what ends it, and when somebody last looked. Look at every entry again within 60 days. A check that enforces this doesn't exist yet.
+
+## Not on the latest version
+
+| What | Reason | Ends when | Last reviewed |
+| --- | --- | --- | --- |
+| `typescript` 6.0.3 in `web/client-generator` (latest is 7.1.2) | `@hey-api/openapi-ts` 0.99.0 crashes on TypeScript 7, although it allows it. Only this tool gets TypeScript 6. The app uses 7 | `@hey-api/openapi-ts` runs on TypeScript 7 | 2026-12-23 |
+| `cross-spawn` 7.1.2 and `js-yaml` 4.3.3, forced in `web/pnpm-workspace.yaml` together with `semver` 7.8.6 | `@hey-api/openapi-ts` 0.99.0 pins older versions with known vulnerabilities. These are the newest fixed ones in the major version that it needs. Only the generator uses them, never the server or the web interface | `@hey-api/openapi-ts` moves to fixed versions. Then remove the overrides | 2026-12-23 |
+
+`compose-go` will need an entry when it is added. It must match the version inside the bundled Compose, so that both read files the same way. Compose 5.8.1 contains 2.17.0, while the latest is 2.18.0. The two always update together.
+
+## No release for a year
+
+A package like this needs a decision: replace it, or record why it is finished and not abandoned.
+
+| What | Last release | Decision | Last reviewed |
+| --- | --- | --- | --- |
+| `babel-plugin-react-compiler` 1.0.0 | October 2025 | Keep. It is React's own stable release. The faster version built into the Vite plugin is still experimental | 2026-12-23 |
+| uPlot 1.6 (not used yet) | March 2025 | Use it through one chart component only. It is very small and fast. Replace it when a maintained library matches its speed and size | 2026-12-23 |
+| xterm.js 6 (not used yet) | December 2025 | Decide when the terminal is built | 2026-12-23 |
+| CodeMirror 6 (not used yet) | June 2025, for the `codemirror` package | Decide when the editor is built | 2026-12-23 |

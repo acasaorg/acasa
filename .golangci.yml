@@ -1,0 +1,63 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - unconvert
+  settings:
+    # The boundaries in AGENTS.md. Add a rule when a package gets a boundary.
+    depguard:
+      rules:
+        huma-at-the-edge:
+          files: ["!**/internal/api/**"]
+          deny:
+            - pkg: github.com/danielgtaylor/huma
+              desc: only internal/api registers routes and API errors
+        docker-only-in-apps:
+          files: ["!**/internal/apps/**"]
+          deny:
+            - pkg: github.com/moby
+              desc: only internal/apps talks to Docker
+            - pkg: github.com/docker
+              desc: only internal/apps talks to Docker
+            - pkg: github.com/compose-spec
+              desc: only internal/apps talks to Docker
+        no-programs-yet:
+          deny:
+            - pkg: os/exec
+              desc: no package may start other programs yet. Allow one by name when it needs to
+        small-updater:
+          files: ["**/cmd/acasa-updater/**"]
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/acasaorg/acasa/internal/brand
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Rename$
+          msg: it replaces an existing file without asking. Use the shared no-replace helper
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
