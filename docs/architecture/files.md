@@ -8,10 +8,11 @@ Browse, upload, stream, search and delete files in the browser or the companion 
 
 - All file access by users goes through `acasa-filed`, which runs as that person's own Linux user. The kernel enforces permissions, and all path handling uses Go's `os.Root`.
 - Trash, thumbnails and downloads must never cross into a folder the user cannot read.
-- **Stage uploads in the same subvolume as the destination.** The same filesystem is not enough: Btrfs refuses to move a file between subvolumes (`EXDEV`). Each subvolume has its own staging and trash folder.
-- **Never overwrite silently.** Go's `os.Rename` replaces an existing file, so move with `renameat2` and `RENAME_NOREPLACE`. If the name is taken, ask: keep both, replace or skip.
+- **Stage uploads in the same subvolume as the destination.** The same filesystem is not enough: Btrfs refuses to move a file between subvolumes (`EXDEV`). Each subvolume has a staging folder **for each person**, such as `.acasa-uploads-1002`. A single one would belong to whoever uploads first, and refuse everybody else.
+- **Never overwrite silently.** Go's `os.Rename` replaces an existing file, and so does `os.Root`. So open both folders through `os.Root`, and move a single name between them with `renameat2` and `RENAME_NOREPLACE`. If the name is taken, ask: keep both, replace or skip.
 - **Flush the file and its folder to disk before reporting success.** tusd's file store does not do this.
-- tusd's file store does not use `os.Root`. Give it only the staging folder and random IDs that we generate.
+- **Use our own store for tusd, not its file store,** which works with plain paths. Ours does everything through `os.Root` and accepts only random IDs that we generated.
+- Check the free space before accepting an upload. Delete the unfinished part when the disk fills up anyway, because it would keep the disk full.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
@@ -20,11 +21,11 @@ The file manager offers browse, search, preview, resumable `tus` uploads, trash 
 
 **The worker.** `acasa-filed` starts on demand and stops after 15 minutes of inactivity. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
 
-**Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. Embedded `tusd` writes chunks to a hidden `.acasa-uploads/` directory in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
+**Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. Embedded `tusd` writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
 
 **Fast reading on phones.** Downloads support HTTP `Range` (`206 Partial Content` through `http.ServeContent`), so jumping around in a video or song is instant.
 
-**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, two at a time, so opening a folder never waits for them. Use the preview stored inside a photo when there is one. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
+**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, two at a time, and a photo above 12 megapixels alone because it needs up to 300 MB of memory, so opening a folder never waits for them. The preview stored inside a photo is shown first. On an iPhone photo it is only 320 by 240, so the real thumbnail replaces it. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
 
 ## When it fails
 
@@ -42,7 +43,7 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- Spike 4: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compares thumbnail speed and memory on 12-megapixel iPhone photos.
+- [Spike 4](../design/2026-12-24-files-and-proof.md) tried all of this with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 - Upload to a name that exists, across subvolumes, and on a full disk. See [testing.md](testing.md).
 
 ## Not yet

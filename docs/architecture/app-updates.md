@@ -21,7 +21,7 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 
 1. **Preflight and pull, with zero downtime.** Check free space and pull all new image digests while the old app keeps running.
 2. **Quiesce.** Run the optional pre-stop hook, then stop the containers cleanly (`SIGTERM`), so databases flush their WAL to disk.
-3. **Immutable rollback point.** Take a read-only Btrfs snapshot (`btrfs subvolume snapshot -r`) or a local restic snapshot, and record it in the journal.
+3. **Immutable rollback point.** Take a read-only Btrfs snapshot (`btrfs subvolume snapshot -r`) or a local restic snapshot, and record it in the journal. With restic, step 1 already made a first copy while the old version was running, so this one only adds what changed.
 4. **Start and verify behind a closed door.** Start the new version while the gateway shows "Updating, back in a moment".
 5. **Open, or roll back.** If the check passes, the gateway lets people in. If not: stop the broken version, rename its data subvolume aside, clone a fresh writable subvolume *from* the untouched read-only snapshot (or restore with restic), start the old digest, and notify the user. Delete the failed copy after 7 days.
 6. **Keep the rollback point for 7 days** for a manual rollback.
@@ -29,7 +29,7 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 | Data disk | Rollback point | Cost |
 | --- | --- | --- |
 | Btrfs | Read-only snapshot of the app's subvolume (`-r`) | Instant |
-| ext4, XFS or other | restic copy of the app's data to a local repository | Slower, and needs free space |
+| ext4, XFS or other | restic copy of the app's data to a local repository, twice: while the app runs, and after it has stopped. Only the second counts | Slower. Needs free space for the copy, and as much again for a rollback |
 
 **Rollout.** Each server decides from a hash of its own random ID whether it belongs to the first 5%, the next 25% or the rest. No tracking is needed. A security fix skips the human tester and the slow rollout.
 
@@ -49,7 +49,7 @@ Stopping the app before the snapshot costs a short interruption. A snapshot of a
 
 ## Tests
 
-- Spike 2: upgrade Immich with real sample photos, break it on purpose and restore, on Btrfs and on ext4. An upload during the check must be refused.
+- [Spike 2](../design/2026-12-24-app-update-and-rollback.md) took Immich from 3.4.3 to 4.0.1, broke it and brought everything back, on Btrfs and on ext4. The old version didn't start on the new version's data, so code and data must go back together.
 - Power cut at every step of an app update. See [testing.md](testing.md).
 - Step 3 is done when a bad version of each app rolls back automatically with zero data lost.
 

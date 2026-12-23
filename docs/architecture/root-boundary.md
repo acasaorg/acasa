@@ -19,6 +19,7 @@ Today the programs only start, answer a health check and stop. `acasa-hostd` lis
 - **The file must stand on its own.** One YAML document only. No variable without a value, no `env_file`, `label_file`, `extends` or `include`, and no configs or secrets that come from elsewhere. Compose runs with an empty environment, `--env-file /dev/null` and an explicit `-f`, in a folder that only root can write.
 - Disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
 - `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/admin-credentials.json` (`0600`).
+- **`acasa-hostd` keeps the plan, and gives out only a random ID and challenge.** The proof names the plan and can't bring another one. A plan gets one attempt, and expires after minutes.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
 
@@ -40,6 +41,7 @@ Today the programs only start, answer a health check and stop. `acasa-hostd` lis
 **Known limits, stated honestly:**
 
 - A passkey signs one specific plan. A password passes through `acasad`, so a fully compromised `acasad` could capture and reuse it. Prefer passkeys wherever HTTPS is available.
+- After five wrong passwords the password is locked for a minute. A compromised `acasad` can cause that again and again. Passkeys and `sudo acasa` keep working.
 - A compromised `acasad` could also show the admin a false description of a plan, so `sudo acasa plan show <id>` prints the real one on the server.
 
 ## Why this way
@@ -48,12 +50,12 @@ The Docker socket is equal to root, so whatever holds it must not face the netwo
 
 Curated-only apps are what make this boundary strong. If custom Compose files are added later, they require the same step-up verification, because a Compose file can take over the host.
 
-Confidence is high. Reconsider it if spike 4 shows unacceptable friction.
+Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a client without root tried 21 ways around it and none worked.
 
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- Spike 4 in [build-order.md](build-order.md) tries to replace the admin credential from `acasad` without proof, and confirms it is refused.
+- The attempts of spike 4 become the first tests of the real step-up verification.
 
 ## Not yet
 

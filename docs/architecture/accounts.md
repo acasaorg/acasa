@@ -41,7 +41,7 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 ## Tests
 
-- Spike 4 tries to replace the admin credential from `acasad` without proof, and confirms it is refused.
+- [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
 - Changes here are red. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
