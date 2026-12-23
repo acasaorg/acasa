@@ -27,7 +27,7 @@ Channels are an internal Go interface. It becomes a public plugin contract after
 
 ## Why this way
 
-A relay would see who gets which alert, and somebody would have to run and pay for it. The cost of not having one is that push on iOS has to wait.
+No reason against a relay was recorded. One would see who gets which alert, and somebody would have to run it. The cost of not having one is that push on iOS has to wait.
 
 ## Tests
 

@@ -12,9 +12,11 @@ Working today: the `Fast`, `Security` and `Docs` checks, race tests, builds for 
 
 | Level | Files | Before merging |
 | --- | --- | --- |
-| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; `.github`; signing | All checks, full VM tests, and an AI review that takes extra care. A second review by another tool is welcome |
-| **Yellow** | API contract, plugin contract, gateway, apps, remote access, new dependencies | All checks and one AI review |
-| **Green** | Web screens, interface texts, docs, tests, patch updates | All checks and one AI review |
+| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; `.github`; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools and actions | All checks, full VM tests, and an AI review that takes extra care. A second review by another tool is welcome |
+| **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | All checks and one AI review |
+| **Green** | Web screens, interface texts, other docs, tests | All checks and one AI review |
+
+Patch updates were green in the first plan. They are yellow now, because a workflow that looks only at file names can't tell a patch update from a new dependency.
 
 **Order of work:** `P0` first, then red pull requests that block others, then by age. An open pull request is finished before a new one starts, with at most three open agent pull requests.
 
@@ -35,7 +37,7 @@ Working today: the `Fast`, `Security` and `Docs` checks, race tests, builds for 
 | `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
 | `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |
 | `Contracts` | When the API or `proto/` changes | Nothing removed or renamed without a new version |
-| `Review` | Every pull request, after `CI` | Sets the size and risk labels, reviews with AI, and merges |
+| `Review` | Every pull request from our own branches, after `CI` | Sets the size and risk labels, reviews with AI, and merges |
 | `CI result` | Every pull request | The only required check. Fails if anything was skipped that should have run |
 
 **Merge queue on `main`:** each change is tested again together with those ahead of it, so `main` always works.

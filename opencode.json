@@ -73,22 +73,42 @@
     },
     {
       "action": "shell",
-      "resource": "btrfs device *",
+      "resource": "btrfs d*",
       "effect": "deny"
     },
     {
       "action": "shell",
-      "resource": "*/btrfs device *",
+      "resource": "*/btrfs d*",
       "effect": "deny"
     },
     {
       "action": "shell",
-      "resource": "btrfs balance *",
+      "resource": "btrfs b*",
       "effect": "deny"
     },
     {
       "action": "shell",
-      "resource": "*/btrfs balance *",
+      "resource": "*/btrfs b*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "btrfs -* d*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*/btrfs -* d*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "btrfs -* b*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*/btrfs -* b*",
       "effect": "deny"
     }
   ]

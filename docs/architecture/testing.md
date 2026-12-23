@@ -37,7 +37,7 @@ The storage scenarios are in [storage.md](storage.md).
 
 ## When it fails
 
-A failing check blocks the merge.
+A failing check will block the merge once the rules on GitHub are active. Until then it only warns, and the AI review doesn't merge.
 
 ## Why this way
 

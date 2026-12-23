@@ -7,7 +7,7 @@ Connects a phone to the server by scanning a QR code, for people who use the com
 ## Rules
 
 - The QR code is short-lived.
-- It carries the fingerprint of the server's own certificate. The app trusts exactly that certificate, and no other one that a server made itself.
+- It carries the fingerprint of the server's own certificate. The app trusts exactly that certificate.
 - Each phone is a named entry in `devices`, and can be revoked on its own, at once.
 
 ## How it works

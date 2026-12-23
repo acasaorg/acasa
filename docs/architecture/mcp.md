@@ -1,6 +1,6 @@
 # MCP server
 
-Status: Planned · Step 5 · Risk: Red · Code: internal/mcp
+Status: Planned · Step 5 · Risk: Yellow · Code: internal/mcp
 
 Lets an AI assistant look at the server and help run it, within limits that the admin sets.
 
@@ -24,7 +24,7 @@ Lets an AI assistant look at the server and help run it, within limits that the 
 
 ## Why this way
 
-Most people who run a home server have no colleague to ask. An assistant that can see the real state gives better answers than one that guesses. A chat built into acasa was put off until after v1, because people already have an assistant.
+Most people who run a home server have no colleague to ask. An assistant that can see the real state gives better answers than one that guesses. A chat built into acasa was put off until after v1. No reason was recorded.
 
 ## Tests
 

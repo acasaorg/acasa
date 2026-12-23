@@ -23,11 +23,11 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 ## When it fails
 
 - **Docker, a disk or the internet is down:** the check says so. The command itself still works.
-- **`acasad` doesn't start:** `acasa doctor` still runs from the command line.
+- **`acasad` doesn't start:** `acasa doctor` should still run from the command line. Confirm this when it is built.
 
 ## Why this way
 
-One set of checks serves the command line, the interface and AI assistants, so all three give the same answer. Editing the network was put off, because a mistake there locks the user out. It needs an automatic way back first.
+One set of checks serves the command line, the interface and AI assistants, so all three give the same answer. Editing the network is not in v1. No reason was recorded, but a mistake there can lock the user out.
 
 ## Tests
 
