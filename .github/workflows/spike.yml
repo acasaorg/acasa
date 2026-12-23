@@ -13,9 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         client: [kotlin, swift]
-        api: [openapi31, open31, open30]
-        exclude:
-          - {client: swift, api: open30}
+        api: [fixed31]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

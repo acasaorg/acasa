@@ -16,7 +16,7 @@ import (
 type Item struct {
 	Name     string    `json:"name"`
 	Size     int64     `json:"size" doc:"Bytes. Can be larger than JavaScript counts exactly"`
-	Kind     string    `json:"kind" enum:"file,folder"`
+	Kind     string    `json:"kind" doc:"file or folder. More may come, treat an unknown one as a file"`
 	Modified time.Time `json:"modified"`
 	Note     *string   `json:"note,omitempty" doc:"Left out when there is none"`
 }
@@ -49,6 +49,9 @@ func main() {
 	mux := http.NewServeMux()
 	config := huma.DefaultConfig("Spike", "v1")
 	config.CreateHooks = nil
+	config.OpenAPIPath = ""
+	huma.DefaultArrayNullable = false
+	config.Formats = map[string]huma.Format{"application/json": wireFormat(), "json": wireFormat()}
 	config.Servers = []*huma.Server{{URL: "http://127.0.0.1:8088"}}
 	api := humago.New(mux, config)
 	when := time.Date(2026, 12, 24, 1, 2, 3, 456000000, time.FixedZone("", 7200))
@@ -87,23 +90,18 @@ func main() {
 	newer := func(kind string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"id":"n","color":"red","tags":[],"items":[{"name":"a","size":1,"kind":%q,"modified":"2026-12-24T01:02:03Z","starred":true}]}`, kind)
+			fmt.Fprintf(w, `{"id":"n","color":"red","tags":[],"items":[{"name":"a","size":1,"kind":%q,"modified":"2026-12-24T01:02:03.000Z","starred":true}]}`, kind)
 		}
 	}
 	mux.HandleFunc("GET /api/v1/folders/newer-field", newer("file"))
 	mux.HandleFunc("GET /api/v1/folders/newer-kind", newer("link"))
 
 	if len(os.Args) > 1 {
-		newer, err := api.OpenAPI().MarshalJSON()
+		doc, err := Description(api.OpenAPI())
 		if err != nil {
 			panic(err)
 		}
-		older, err := api.OpenAPI().Downgrade()
-		if err != nil {
-			panic(err)
-		}
-		_ = os.WriteFile(os.Args[1]+"/openapi31.json", newer, 0o600)
-		_ = os.WriteFile(os.Args[1]+"/openapi30.json", older, 0o600)
+		_ = os.WriteFile(os.Args[1]+"/fixed31.json", doc, 0o600)
 		return
 	}
 	fmt.Println(http.ListenAndServe("127.0.0.1:8088", mux))
