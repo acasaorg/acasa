@@ -4,3 +4,4 @@ run/
 compose
 srv
 out-*/
+__pycache__/

@@ -1,0 +1,17 @@
+services:
+  server:
+    image: ghcr.io/immich-app/immich-server:${VERSION}
+    environment: &db {DB_HOSTNAME: database, DB_USERNAME: postgres, DB_PASSWORD: "${TEST_LOGIN}", DB_DATABASE_NAME: immich, REDIS_HOSTNAME: redis, IMMICH_MACHINE_LEARNING_ENABLED: "false"}
+    volumes: ["/srv/acasa/immich/library:/data"]
+    ports: ["127.0.0.1:2283:2283"]
+    depends_on: [redis, database]
+    restart: always
+  redis:
+    image: docker.io/valkey/valkey:9
+    restart: always
+  database:
+    image: ghcr.io/immich-app/postgres:${POSTGRES}
+    environment: {POSTGRES_PASSWORD: "${TEST_LOGIN}", POSTGRES_USER: postgres, POSTGRES_DB: immich, POSTGRES_INITDB_ARGS: --data-checksums}
+    volumes: ["/srv/acasa/immich/postgres:/var/lib/postgresql/data"]
+    shm_size: 128mb
+    restart: always

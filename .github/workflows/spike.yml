@@ -7,29 +7,40 @@ on:
 permissions: {}
 
 jobs:
-  clients:
-    name: ${{ matrix.client }} from ${{ matrix.api }}
+  update:
+    name: Update and roll back on ${{ matrix.fs }}
     strategy:
       fail-fast: false
       matrix:
-        client: [kotlin, swift]
-        api: [fixed31]
+        fs: [btrfs, ext4]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      API: ${{ matrix.api }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cd five/server && go build -o ../srv . && (../srv >/dev/null 2>&1 &)
-      - if: matrix.client == 'kotlin'
-        run: JAVA_HOME=$JAVA_HOME_21_X64 bash five/kotlin/run.sh "$PWD/five/$API.json"
-      - if: matrix.client == 'swift'
-        working-directory: five/swift
-        run: |
-          cp "../$API.json" Sources/Spike/openapi.json
-          printf 'generate: [types, client]\nnamingStrategy: idiomatic\naccessModifier: internal\n' > Sources/Spike/openapi-generator-config.yaml
-          swift run 2>&1 | tail -60
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y restic btrfs-progs >/dev/null
+          restic version
+          mkdir /tmp/photos && cd /tmp/photos
+          for n in cyclamen_persicum el_torcal_rocks notocactus_minimus orychophragmus_violaceus polemonium_reptans prairie_falcon silver_fir tanners_ridge wood_anemones; do
+            curl -fsSO https://raw.githubusercontent.com/immich-app/test-assets/main/albums/nature/$n.jpg
+          done
+          curl -fsSO https://raw.githubusercontent.com/immich-app/test-assets/main/formats/jpg/8bit-HDR-P3-gainmap.jpg
+          ls -l
+      - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true GOCACHE=/tmp/gocache bash two/run.sh ${{ matrix.fs }}
+
+  files:
+    name: Files as each person's own user
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y btrfs-progs >/dev/null
+      - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true GOCACHE=/tmp/gocache GOPATH=/tmp/go bash four/files.sh
