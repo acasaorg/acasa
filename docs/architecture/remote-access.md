@@ -18,6 +18,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 | Call | What it does |
 | --- | --- |
 | `GetCapabilities` | Declares per-app sharing, HTTPS, private or public reach, the kind of identity, and the settings as a JSON Schema |
+| `SetGatewayToken` | Hands over the secret that proves a request came through this provider. New at every connection, only in memory |
 | `Connect`, `Disconnect` | Sign in and sign out. They return at once |
 | `WatchStatus` | The current state, reachable URLs and what the admin has to do, then every change |
 | `Publish`, `Unpublish` | Expose one app or service, HTTP or TCP, to the private network or to the internet |
@@ -43,9 +44,9 @@ Each shared app runs its own Tailscale node, which costs memory. The household u
 
 | Provider | Planned integration | Notes |
 | --- | --- | --- |
-| **Pangolin** | Newt connector plus the Pangolin API | One resource per app. `Remote-User` identity when signed in to Pangolin. Whether it is permanent must be tested |
+| **Pangolin** | Newt connector plus the Pangolin API | One resource per app. `Remote-User-Id` when signed in to Pangolin. Whether it is permanent must be tested. Only Newt may reach the provider's listener, because these headers can be forged |
 | **NetBird** | `client/embed` library or the NetBird client | Its library knows the device, not the person, and its proxy header `X-NetBird-User` holds an email or a name that can change. So a device is linked by hand |
-| **WireGuard** | Kernel WireGuard, a QR code per device | Requires root and an open router port, tested from outside before enabling. The device key maps to an account |
+| **WireGuard** | Kernel WireGuard, a QR code per device | Requires root, a small proxy on the WireGuard address, and an open router port, tested from outside before enabling. The device key maps to an account |
 
 ## When it fails
 
