@@ -103,3 +103,9 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Testing](architecture/testing.md) | Test levels, and what acasa must survive |
 | [Releases](architecture/releases.md) | Channels, signing keys and trust |
 | [Reused code](architecture/reused-code.md) | What we learn from Silo and ReCasaOS, and under which licence |
+
+## Design notes
+
+| Note | What it decided |
+| --- | --- |
+| [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
