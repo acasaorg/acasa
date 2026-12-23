@@ -7,18 +7,31 @@ on:
 permissions: {}
 
 jobs:
-  compose:
-    name: Compose (${{ matrix.machine }})
+  clients:
+    name: ${{ matrix.client }} from ${{ matrix.api }}
     strategy:
       fail-fast: false
       matrix:
-        machine: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 10
+        client: [kotlin, swift]
+        api: [openapi31, open31, open30]
+        exclude:
+          - {client: swift, api: open30}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      API: ${{ matrix.api }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash one/vm.sh
+      - run: cd five/server && go build -o ../srv . && (../srv >/dev/null 2>&1 &)
+      - if: matrix.client == 'kotlin'
+        run: JAVA_HOME=$JAVA_HOME_21_X64 bash five/kotlin/run.sh "$PWD/five/$API.json"
+      - if: matrix.client == 'swift'
+        working-directory: five/swift
+        run: |
+          cp "../$API.json" Sources/Spike/openapi.json
+          printf 'generate: [types, client]\nnamingStrategy: idiomatic\naccessModifier: internal\n' > Sources/Spike/openapi-generator-config.yaml
+          swift run 2>&1 | tail -60

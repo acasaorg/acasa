@@ -2,3 +2,5 @@ t/
 guard
 run/
 compose
+srv
+out-*/
