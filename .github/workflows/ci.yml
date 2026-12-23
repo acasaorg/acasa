@@ -18,17 +18,17 @@ jobs:
     name: Fast
     permissions:
       contents: read
-    uses: acasaorg/.github/.github/workflows/fast.yml@8f11942346e451ab6a1704559c9a94e0b89fb476 # main
+    uses: acasaorg/.github/.github/workflows/fast.yml@f2ccc29592afbe9262e9e12659181e5ab92150b3 # main
   security:
     name: Security
     permissions:
       contents: read
-    uses: acasaorg/.github/.github/workflows/security.yml@8f11942346e451ab6a1704559c9a94e0b89fb476 # main
+    uses: acasaorg/.github/.github/workflows/security.yml@f2ccc29592afbe9262e9e12659181e5ab92150b3 # main
   docs:
     name: Docs
     permissions:
       contents: read
-    uses: acasaorg/.github/.github/workflows/docs.yml@8f11942346e451ab6a1704559c9a94e0b89fb476 # main
+    uses: acasaorg/.github/.github/workflows/docs.yml@f2ccc29592afbe9262e9e12659181e5ab92150b3 # main
   build:
     name: Race tests and builds
     runs-on: ubuntu-24.04
