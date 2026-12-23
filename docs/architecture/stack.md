@@ -92,7 +92,7 @@ No plan can be 100% right before anything has run. This table says what each cho
 | Moby, `compose-go` and the Compose binary | High | Clean process isolation, low dependency bloat, battle-tested by DDEV and Portainer | A future Compose SDK is much smaller |
 | restic | High | Mature, stable format | Restore tests fail |
 | Remote access contract on systemd (Tailscale first) | Medium | Survives `acasad` restarts, but one provider can't prove a shared contract. Stays alpha until Pangolin works | Spike 3 or the paper mapping shows a bad fit |
-| Kotlin client from OpenAPI 3.1 | Medium | The generator still calls its 3.1 support beta | Spike 5 fails. Then feed it OpenAPI 3.0 |
+| Kotlin client from OpenAPI 3.1 | High | Spike 5 called a sample API with it. The generator still calls its 3.1 support beta | A new version of it fails on our file. Then feed it OpenAPI 3.0 |
 | HEIC and WebP libraries | Medium | The first pair was tested: it builds into a static program and reads real HEIC files. It took about 0.3 seconds for a 1.8-megapixel image, so 12-megapixel photos will be slower. Its successors are not tested | Spike 4 shows libvips is much faster |
 | Btrfs pools | Medium | In every target kernel. Read-only (`-r`) snapshots power instant quiesced rollback | Fault tests lose data |
 
