@@ -22,17 +22,29 @@ systemd started one worker for each person, on their first request. A proxy with
 | A name that exists | Refused with `409`, the old file is untouched, and "keep both" finishes the same upload under another name |
 | 20 uploads to one new name at the same time | Exactly one wins |
 | A shared folder on another subvolume | Staged there and moved. The file belongs to the person and to the family group |
-| Links to `/etc`, to `../../../etc/passwd` and to another person's folder, `../` in names | All refused |
+| Links to `/etc`, to `../../../etc/passwd` and to another person's folder, `../` in the names of uploads | All refused |
 | Another person's private file, or their socket | Refused by the kernel |
 
 **What had to change in the plan:**
 
-- **Each person needs a staging folder of their own,** such as `.acasa-uploads-1002`. With a single `.acasa-uploads/`, the first person to upload to a shared folder owns it, and everybody else is refused.
+- **Each person needs a staging folder of their own.** With a single `.acasa-uploads/`, the first person to upload to a shared folder owns it, and everybody else is refused.
 - **The list of unfinished uploads lives in the person's own folder,** also when the data is staged in a shared one. The worker finds an upload by its ID alone.
 - **Our own store for tusd, about 150 lines.** It does everything through `os.Root`, flushes the file and the folder, and accepts only IDs that we made. tusd's file store works with plain paths and does none of this.
 - **`os.Root` can't move without replacing.** Its `Rename` replaces an existing file. So both folders are opened through `os.Root`, and `renameat2` with `RENAME_NOREPLACE` moves a single name from one to the other.
 - **A full disk stays full.** The upload fails with an error and nothing broken appears in the folder, but the unfinished part keeps its space, 1.3 GB in the test. So the worker checks the free space before it accepts an upload, and deletes the part when the disk fills up anyway.
 - **Losing access takes effect when the worker stops,** not earlier. A running worker kept its old groups and still answered. `acasa-hostd` has to stop it with every change of access.
+
+### What an independent review broke
+
+The review ran the test program with attacks of its own, and all of them worked. The rules in [files.md](../architecture/files.md) now cover them:
+
+| Attack or accident | What happened | Rule |
+| --- | --- | --- |
+| Late bytes on the old connection, after the upload continued on a new one | A damaged file, reported as fine | One connection at a time, through a locker, and a check of the size |
+| "Keep both" for an upload without any bytes | An empty file in place | The same check of the size, at every finish |
+| Another member prepares the staging folder, or swaps it for a link | They could change an upload before it was finished | `acasa-hostd` creates it, inside a folder of root, and the worker checks it |
+| The top folder isn't writable for the person, as always on ext4 without subvolumes | Every upload refused | The same |
+| Upload into a subfolder with another group | The file kept the group of the staging folder | Group and rights come from the destination |
 
 ## Root only with proof
 
@@ -46,7 +58,9 @@ A small root program held the admin's credentials and one app that it may instal
 
 **What makes it hold:** `acasa-hostd` keeps the plan itself and gives out only a random ID and challenge. The proof names the plan and can't carry another one. Every plan gets a single attempt, right or wrong.
 
-**One weakness remains.** After five wrong passwords, the password is locked for a minute. A taken-over `acasad` can cause that again and again, and keep the admin's password from working. Passkeys keep working, and so does `sudo acasa` on the server.
+**One weakness remains.** After five wrong passwords, the password is locked for a minute. A taken-over `acasad` can cause that again and again, and keep the admin's password from working. Passkeys keep working. `sudo acasa` on the server should too, but doesn't exist yet.
+
+**For the real code,** two things that the test program doesn't do: limit the number of open plans and delete expired ones, or a taken-over `acasad` fills the memory. And flush the credentials file. When it is missing or damaged after setup, that is an error, and never means "not set up yet".
 
 ## Thumbnails
 
@@ -61,11 +75,12 @@ A 512-pixel WebP thumbnail, as time and peak memory of a whole program run. Two 
 
 The pictures look the same as those of libvips, side by side. The program stays static, without a C compiler, and is about 5 MB.
 
-**Decision: `gen2brain/h265` and `gen2brain/vpx`.** For HEIC they are as fast as libvips or faster. The preview inside an iPhone photo is only 320 by 240, so it is shown at once in a list, and replaced by the real thumbnail later.
+**Decision: `gen2brain/h265` and `gen2brain/vpx`.** With two processors they are as fast as libvips on HEIC, or faster. With a single one, on amd64, the iPhone photo took 0.72 s instead of 0.63 s. The preview inside an iPhone photo is only 320 by 240, so it is shown at once in a list, and replaced by the real thumbnail later.
 
-**Memory needs a limit.** Two large photos at the same time would take 600 MB. A photo above 12 megapixels is made alone.
+**Memory needs a limit.** Two photos with 24 megapixels at the same time would take almost 600 MB. A photo above 12 megapixels is made alone. Larger ones, such as the 48 megapixels of newer iPhones, were not measured, so there is also an upper limit.
 
 ## Still open
 
+- Everything in the table of the review, with several real users. The files were tested on Btrfs only, not on ext4. The upload was cut between two requests, not in the middle of one.
 - The proof was tested with a simulated passkey device, not with a phone.
 - Videos.

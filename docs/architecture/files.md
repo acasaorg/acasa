@@ -8,7 +8,12 @@ Browse, upload, stream, search and delete files in the browser or the companion 
 
 - All file access by users goes through `acasa-filed`, which runs as that person's own Linux user. The kernel enforces permissions, and all path handling uses Go's `os.Root`.
 - Trash, thumbnails and downloads must never cross into a folder the user cannot read.
-- **Stage uploads in the same subvolume as the destination.** The same filesystem is not enough: Btrfs refuses to move a file between subvolumes (`EXDEV`). Each subvolume has a staging folder **for each person**, such as `.acasa-uploads-1002`. A single one would belong to whoever uploads first, and refuse everybody else.
+- **Stage uploads in the same subvolume as the destination.** The same filesystem is not enough: Btrfs refuses to move a file between subvolumes (`EXDEV`). Each subvolume has a staging folder **for each person**, such as `.acasa-uploads/1002`.
+- **`acasa-hostd` creates the staging folders** when it gives somebody access. The parent folder belongs to root, so no other member of a shared folder can prepare, rename or swap one. Each folder belongs to its person, with mode `0700`. The worker can't create them itself: the top folder often isn't writable for the person, and never is on ext4 without subvolumes.
+- **The worker trusts no staging folder.** It opens it without following links, checks that it is a real folder with the right owner and mode, and keeps that handle for the whole upload.
+- **One connection writes an upload at a time.** When a phone changes network, the old connection can still deliver bytes while the new one continues. A tusd locker ends the old one first.
+- **Nothing is moved into place before its size is right.** Compare the staged size with the announced one at every finish, also for "keep both".
+- **A moved file takes group and rights from its destination,** not from the staging folder. Set both before the move. Otherwise people with access to a subfolder can't read what was uploaded there.
 - **Never overwrite silently.** Go's `os.Rename` replaces an existing file, and so does `os.Root`. So open both folders through `os.Root`, and move a single name between them with `renameat2` and `RENAME_NOREPLACE`. If the name is taken, ask: keep both, replace or skip.
 - **Flush the file and its folder to disk before reporting success.** tusd's file store does not do this.
 - **Use our own store for tusd, not its file store,** which works with plain paths. Ours does everything through `os.Root` and accepts only random IDs that we generated.
@@ -25,7 +30,7 @@ The file manager offers browse, search, preview, resumable `tus` uploads, trash 
 
 **Fast reading on phones.** Downloads support HTTP `Range` (`206 Partial Content` through `http.ServeContent`), so jumping around in a video or song is instant.
 
-**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, two at a time, and a photo above 12 megapixels alone because it needs up to 300 MB of memory, so opening a folder never waits for them. The preview stored inside a photo is shown first. On an iPhone photo it is only 320 by 240, so the real thumbnail replaces it. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
+**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, two at a time, and a photo above 12 megapixels alone, because one with 24 megapixels needed 290 MB of memory. A photo above a fixed number of pixels gets an icon, so opening a folder never waits for them. The preview stored inside a photo is shown first. On an iPhone photo it is only 320 by 240, so the real thumbnail replaces it. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
 
 ## When it fails
 
@@ -43,8 +48,9 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- [Spike 4](../design/2026-12-24-files-and-proof.md) tried all of this with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
+- [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 - Upload to a name that exists, across subvolumes, and on a full disk. See [testing.md](testing.md).
+- Two connections that write one upload at the same time, a finish with bytes missing, a staging folder that was swapped for a link, and a subfolder with another group. All with several real users, on Btrfs and on ext4.
 
 ## Not yet
 

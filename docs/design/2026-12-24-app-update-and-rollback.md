@@ -21,7 +21,7 @@ Immich 3.4.3 with ten real photos and an album, updated to 4.0.1, on throwaway G
 | Going back | 0.03 s | 8.6 s |
 | Extra space for the rollback point | Almost none at first, grows with every change | 1.2 GB. A full copy, as photos and videos don't compress |
 
-Stopping took 2 to 4 seconds, and starting the new version 13 to 22 seconds. Downloading took 40 to 48 seconds, with the old version reachable all the time.
+Stopping took 2 to 4 seconds, and starting the new version 13 to 22 seconds. Downloading took 40 to 48 seconds, and the old version was still reachable afterwards. These are the numbers of two runs, [one with 1 GB more data](https://github.com/acasaorg/acasa/actions/runs/51464029303) and [one without](https://github.com/acasaorg/acasa/actions/runs/51462845868).
 
 - **A rollback of only the code is impossible.** The old version didn't start on the data of the new one. So the data has to go back too.
 - An upload through the gateway during the check got `503`, and the health check could reach the app directly.
