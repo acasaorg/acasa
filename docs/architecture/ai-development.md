@@ -92,5 +92,5 @@ Silo works in the same way: short designs before the code, and lasting decisions
 ## Not yet
 
 - Skills for developing acasa, and `REVIEW.md`.
-- The review on GitHub runs only in `.github` for now. `@claude` and the daily sorting don't exist.
+- The review on GitHub runs in `.github`, and here once its secret is stored. `@claude` and the daily sorting don't exist.
 - The check for a VM and its marker file.
