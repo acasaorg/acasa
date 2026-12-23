@@ -41,7 +41,7 @@ So "what was checked is exactly what runs" would be false. Three ways were compa
 
 **The third way holds in a real container.** With the checked file, a container saw exactly the values that were checked. With the file as `compose-go` writes it, the same container got `B=taken-from-the-environment`.
 
-**Comparing isn't enough, because a file can point outside itself.** An independent review found this, and it was reproduced:
+**Comparing isn't enough, because a file can point outside itself.** An independent review found this. The first and the last row were seen on GitHub's machines, `env_file` and `label_file` in a local test. Configs and secrets were not tested:
 
 | In the file | What happens |
 | --- | --- |
@@ -57,13 +57,14 @@ The last one is in no list of dangerous fields that we had written. A list of wh
 - `acasa-hostd` doubles `$` in values when it writes the resolved file.
 - **It then reads its own file again and compares.** If the meaning differs in any way, nothing runs. That also catches a future change in `compose-go`.
 - **Only fields on a fixed list are accepted.** Everything else is refused, both in the original and in the resolved file. A new field needs a pull request, like any change to the root boundary.
-- **The file must stand on its own.** Refused: a variable without a value, a setting that the app doesn't declare, `env_file`, `label_file`, `extends`, `include`, and configs or secrets.
+- `privileged` and `network_mode` need an exception in the signed `app.yaml`.
+- **The file must stand on its own.** Refused: a second YAML document in the same file, because `compose-go` merges it in, a variable without a value, a setting that the app doesn't declare, `env_file`, `label_file`, `extends`, `include`, and configs or secrets.
 - Compose gets an empty environment, apart from what it needs itself, `--env-file /dev/null` because it reads `.env` by itself, and an explicit `-f`, in a folder that only root can write.
-- The list says which fields may appear. Their values need checks of their own, such as folders outside the app's data.
+- The list says which fields may appear. Their values need checks of their own. The test program accepted `/:/host`, the Docker socket and a volume of another app. An app could also replace one of its own folders with a link to `/etc` after the check.
 
 ## Still open
 
-- Which values are allowed for each field on the list. That belongs to step 3, with the first ten apps.
+- Which values are allowed for each field on the list, and how a mounted folder is held in place against links. That belongs to step 3, before the first app is installed.
 
 ## For the progress display
 
