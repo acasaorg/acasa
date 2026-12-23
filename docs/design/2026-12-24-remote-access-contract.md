@@ -6,7 +6,7 @@ Status: paper part done, trial with Tailscale open · 24 December 2026 · [Spike
 
 acasa wants one contract for every remote access provider. Tailscale is built first, and a contract shaped like Tailscale would be wrong forever. So this note describes how Pangolin, NetBird and WireGuard would fill in every call of the planned contract, before any code.
 
-Read for this: the source of `tsnet` (Tailscale 1.106.7) and of `client/embed` (NetBird 0.85.2), the docs of Pangolin (1.28.3) and NetBird, and Silo's `network_access_provider.v1`. Nothing was run yet.
+Read for this: the source of `tsnet` (Tailscale 1.106.7) and of `client/embed` (NetBird 0.85.2), the docs of Pangolin (1.28.3) and NetBird, the source of Pangolin's proxy plugin Badger, and Silo's `network_access_provider.v1`. Nothing was run yet.
 
 ## What each provider can do
 
@@ -15,11 +15,11 @@ Read for this: the source of `tsnet` (Tailscale 1.106.7) and of `client/embed` (
 | `Connect` | Sign-in link, or an auth key | Address of the Pangolin server, site ID and secret, plus an API key to manage resources. No sign-in link | Setup key or token, and the management address | Nothing to sign in to. Needs a public address and an open UDP port |
 | `Disconnect` | Close the node | Stop Newt | `Stop` | Remove the interface |
 | `Status` | State, names, addresses | Newt's connection, resources from the API | `Status` | Interface, last handshake per device |
-| `Publish` HTTP | One node per app, `ListenTLS` | One resource per app, public or private, through the API | One node per app, or `Expose`, which makes a **public** address on NetBird's proxy | No publishing. A device reaches the server, and the gateway decides about each app |
+| `Publish` HTTP | One node per app, `ListenTLS` | One resource per app, public or private, through the API | One node per app, or `Expose`, which makes a **public** address on NetBird's proxy | No publishing. A device reaches the plugin's proxy on the WireGuard address, and the gateway decides about each app |
 | `Publish` TCP | `Listen` | TCP resource | `ListenTCP`, or `Expose` | Same as HTTP |
 | HTTPS | Certificate from Tailscale, for the node's name | Certificate from Pangolin, on the user's domain | From NetBird's proxy with `Expose`. None for a plain node | None. acasa's own certificate |
-| Who is calling | Address of the caller, then WhoIs | Headers (`Remote-User`, `Remote-Email`), set by Pangolin when the person signed in | Address of the caller, then `IdentityForIP` | Address of the caller, then the key of the device |
-| What identifies the person | A permanent user ID | "Unique username or user ID". The docs don't promise that it never changes | **No user at all.** Only the device's public key and name. NetBird's proxy adds an email or a device name, and says not to treat it as permanent | The device's public key |
+| Who is calling | Address of the caller, then WhoIs | Headers (`Remote-User-Id`, `Remote-User`, `Remote-Email`), set by Pangolin when the person signed in | Address of the caller, then `IdentityForIP` | A small proxy on the WireGuard address, run by the plugin, sees the address of the caller, then the key of the device |
+| What identifies the person | A permanent user ID | `Remote-User-Id`, probably. `Remote-User` is the username. The docs don't promise that the ID never changes | **No user at all.** Only the device's public key and name. NetBird's proxy adds an email or a device name, and says not to treat it as permanent | The device's public key |
 
 ## What doesn't fit the plan
 
@@ -43,9 +43,17 @@ Read for this: the source of `tsnet` (Tailscale 1.106.7) and of `client/embed` (
 
 → The same rule becomes part of the contract. It holds for headers from a proxy *before* the provider. Headers that Pangolin itself sets are the identity.
 
-**6. WireGuard can't share a single app.** A device reaches the whole server address.
+**6. WireGuard can't share a single app.** A device reaches the whole server address. Nothing stands in the path that could add who is calling, so the plugin runs a small proxy on that address.
 
 → A capability says so. The gateway can still limit a device to certain apps, because it knows the device. The interface must not promise more than that.
+
+**7. Headers can be forged from inside.** Badger removes `Remote-*` headers that a visitor sends, but only on its own path. An app container that reaches the provider's local listener could send them itself.
+
+→ Only Newt may reach that listener. The provider has to make sure of it, for example with a network of its own, and doesn't start publishing when it can't.
+
+**8. The provider needs a secret from acasa.** It proves that a request really came through the provider. Silo's plugins fetch theirs from the host at every start.
+
+→ `SetGatewayToken`. `acasad` makes a new token for each provider whenever it starts or reconnects, and both sides keep it only in memory. The provider forwards nothing until it has one.
 
 ## The contract that follows
 
@@ -57,6 +65,9 @@ package remote_access.v1alpha1;
 service RemoteAccessProvider {
   // What this provider can do. Never changes while it runs.
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+
+  // The first call after every new connection from acasad. Replaces the token before it.
+  rpc SetGatewayToken(SetGatewayTokenRequest) returns (SetGatewayTokenResponse);
 
   // Connect returns at once. Progress arrives through WatchStatus.
   rpc Connect(ConnectRequest) returns (ConnectResponse);
@@ -72,7 +83,7 @@ service RemoteAccessProvider {
 }
 
 enum Audience {
-  AUDIENCE_UNSPECIFIED = 0;
+  AUDIENCE_UNSPECIFIED = 0;     // refused
   AUDIENCE_PRIVATE_NETWORK = 1; // only people whom the provider lets in
   AUDIENCE_INTERNET = 2;        // anybody with the address
 }
@@ -84,7 +95,7 @@ enum Protocol {
 }
 
 enum IdentityKind {
-  IDENTITY_KIND_UNSPECIFIED = 0;
+  IDENTITY_KIND_UNSPECIFIED = 0; // counts as none
   IDENTITY_KIND_NONE = 1;      // unknown, or hidden behind a relay
   IDENTITY_KIND_USER = 2;      // subject is a permanent user ID
   IDENTITY_KIND_DEVICE = 3;    // subject is a permanent device ID
@@ -111,8 +122,13 @@ message GetCapabilitiesResponse {
   string settings_schema = 7;          // JSON Schema for the settings form
 }
 
+message SetGatewayTokenRequest {
+  string token = 1;                    // secret. Never logged, never on disk
+}
+message SetGatewayTokenResponse {}
+
 message ConnectRequest {
-  string settings = 1;                 // JSON that fits settings_schema
+  string settings = 1;                 // JSON that fits settings_schema. Holds secrets, never logged
 }
 message ConnectResponse {}
 message DisconnectRequest {}
@@ -168,6 +184,6 @@ Build the Tailscale provider on this contract. It stays `v1alpha1` until Pangoli
 
 ## Still open
 
-- Does Pangolin's `Remote-User` stay the same when a person is renamed? The docs don't say. Until that is tested, it counts as a name only.
+- Does Pangolin's `Remote-User-Id` stay the same when a person is renamed, and is it never given to somebody else? Until that is tested, it counts as a name only. `Remote-User`, the username, always does.
 - Tailscale also has *Services*, which let one node offer several names. They need a tagged node and approval by an admin. If that works for a household, it could replace one node per app and save memory. Try it next to separate nodes.
 - The trial: one app through `tsnet`, isolation, HTTPS, WhoIs, an existing `tailscaled`, and memory for 1, 5 and 10 nodes. It needs a Tailscale account and a test VM.
