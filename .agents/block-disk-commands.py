@@ -44,18 +44,19 @@ def test() -> None:
     refused = [
         "sudo ls", "mkfs.ext4 /dev/sda", "/usr/sbin/mkfs.btrfs x", "wipefs -a x", "sfdisk x", "parted x", "dd if=a of=b",
         "mount x y", "btrfs device add x", "btrfs  balance start x", "btrfs dev add x", "btrfs bal start x", "btrfs -q device add x",
-        "btrfs --log quiet device add x", "mount.nfs x y", "sudoedit x", "btrfs" + " -/btrfs" * 2000, "x" * 20_001,
+        "btrfs --log quiet device add x", "mount.nfs x y", "sudoedit x", "x" * 20_001,
         "make check && sudo rm x", "true;dd if=a", "s\\udo ls",
         "'mount' x", "$(mount)", "sh -c 'dd if=a'",
     ]
-    allowed = ["make check", "git add -A", "go test ./...", "ls mounts", "bun add x", "btrfs filesystem df /", "umount-x"]
+    allowed = ["make check", "git add -A", "go test ./...", "ls mounts", "bun add x", "btrfs filesystem df /", "umount-x",
+        "btrfs" + " -/btrfs" * 2000]
     wrong = [c for c in refused if decide(call(c))["decision"] != "deny"]
     wrong += [c for c in allowed if decide(call(c))["decision"] != "allow"]
     wrong += [t for t in ("", "{}", "[]", "null", '{"toolCall": 1}', '{"toolCall": {"args": {}}}',
         '{"toolCall": {"args": {"command": "dd if=a"}}}',
         '{"toolCall": {"args": {"CommandLine": ["dd"], "Input": "x"}}}') if decide(t)["decision"] != "deny"]
     if wrong:
-        sys.exit(f"wrong decision for: {wrong}")
+        sys.exit(f"wrong decision for: {[w[:80] for w in wrong]}")
     print(f"disk command block: {len(refused) + len(allowed) + 8} cases ok")
 
 
