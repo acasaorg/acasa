@@ -61,7 +61,7 @@ The first plan was that no AI review ever merges, and that a check called `Owner
 
 ## Not yet
 
-- `Web`, `VM`, `Contracts` and the merge queue arrive in step 1. `Review` arrives here once it has proved itself in `.github`.
+- `Web`, `VM`, `Contracts` and the merge queue arrive in step 1. `Review` starts working here when the owner has stored the secret `CLAUDE_CODE_OAUTH_TOKEN`.
 - `Security` doesn't check the licence of new dependencies.
 - `Docs` doesn't check that every feature folder has a doc.
 - While the repositories are private on GitHub's free plan, rulesets and the merge queue are unavailable. A failed check warns but does not block, and Renovate doesn't merge by itself.
