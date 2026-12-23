@@ -1,0 +1,15 @@
+name: demo
+services:
+  web:
+    image: traefik/whoami:v1.11.0
+    command: ["--name", "a$$b", "$${HOME}", "$$$$x"]
+    environment: {A: "costs $$5", B: "$${EVIL:-/etc}", C: null, D: "yes", E: "012", F: "multi\nline"}
+    labels: {"k$$ey": "v"}
+    volumes: ["data:/data", "./x:/x:ro"]
+    tmpfs: [/run]
+    deploy: {resources: {limits: {memory: 256M, cpus: "0.5"}}}
+    extends: {service: base}
+  base:
+    image: busybox:1.38
+    healthcheck: {test: "pg_isready -U $${POSTGRES_USER:-postgres}", interval: 1m30s}
+volumes: {data: {}}
