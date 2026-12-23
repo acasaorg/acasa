@@ -21,15 +21,21 @@ type healthOutput struct {
 	Body Health
 }
 
-// Register adds every API route to mux and returns the description of them.
-func Register(mux *http.ServeMux) *huma.OpenAPI {
+func newAPI(mux *http.ServeMux) huma.API {
+	huma.DefaultArrayNullable = false // wireFormat never writes null for a list
 	config := huma.DefaultConfig(brand.Name+" API", "v1")
 	config.Info.License = &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}
-	config.OpenAPIPath = "/api/openapi"
+	config.OpenAPIPath = ""  // Register serves Description instead
 	config.DocsPath = ""     // the built-in page loads scripts from the internet
 	config.SchemasPath = ""  // openapi.json already holds every schema
 	config.CreateHooks = nil // no "$schema" field in answers
-	a := humago.New(mux, config)
+	config.Formats = map[string]huma.Format{"application/json": wireFormat(), "json": wireFormat()}
+	return humago.New(mux, config)
+}
+
+// Register adds every API route to mux and returns the description of them.
+func Register(mux *http.ServeMux) *huma.OpenAPI {
+	a := newAPI(mux)
 
 	huma.Register(a, huma.Operation{
 		OperationID: "get-health",
@@ -40,5 +46,14 @@ func Register(mux *http.ServeMux) *huma.OpenAPI {
 		return &healthOutput{Body: Health{Status: "ok", Version: brand.Version()}}, nil
 	})
 
+	mux.HandleFunc("GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+		description, err := Description(a.OpenAPI())
+		if err != nil {
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(description)
+	})
 	return a.OpenAPI()
 }
