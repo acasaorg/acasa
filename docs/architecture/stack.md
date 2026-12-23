@@ -31,7 +31,7 @@ This applies to what we build with. On users' servers, OS packages and Docker ar
 | Internal RPC | gRPC and Protobuf, built with buf 1.76 | Used for `acasa-hostd` and remote access plugins |
 | Database | SQLite through `modernc.org/sqlite` 1.64.0 | Pure Go, static builds, cross-compiles to arm64. See [database.md](database.md) |
 | Queries | sqlc 1.32 | SQL in, typed Go out. No ORM |
-| Migrations | goose 3.30 | Forward only |
+| Migrations | Our own, in `internal/database` | Forward only, all in one transaction. See [database.md](database.md) |
 | Apps | Moby client 0.6.4, `compose-go` 2.17.0 and the bundled Compose 5.8.1 binary | Moby for reads, events and logs. `compose-go` validates YAML and policies and writes the resolved file. The Compose binary runs `pull`, `up` and `stop` with `--progress json`. Spike 1 rejected the Compose Go SDK |
 | Live updates | Server-sent events | WebSocket only for the terminal |
 | Certificates | CertMagic 0.25 | The gateway is Go's `ReverseProxy` plus this |
