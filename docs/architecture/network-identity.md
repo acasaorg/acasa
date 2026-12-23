@@ -9,13 +9,14 @@ Status: Planned · Step 5 · Risk: Red · Code: internal/accounts, internal/gate
 - `acasad` strips the secret-token header from every request that doesn't come from a provider.
 - Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity.
 - People are matched by the provider's permanent user ID, never by email address. If a future provider only gives an email, an admin must link that person by hand.
+- A device without a known person, as with NetBird and WireGuard, is linked to a person by an admin, once. A name that can change is only shown, and never signs anybody in.
 - An unknown person is refused, unless the admin turned on automatic accounts.
 - New people are always members, never admins.
 
 ## How it works
 
-1. A remote access provider proxies a request and passes the caller's network address with a secret token.
-2. `acasad` asks the provider plugin (`IdentifyPeer`) who owns that device.
+1. A remote access provider proxies a request and passes an opaque reference to the caller with a secret token.
+2. `acasad` asks the provider plugin (`IdentifyPeer`) who is behind it. The answer says whether that is a permanent user, a device, or only a name.
 3. A known person sees "Continue as Maria".
 
 The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md).
