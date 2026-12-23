@@ -16,8 +16,9 @@ Working today: opening a file safely, updating its tables, and copying it. No pr
 - `acasa.db` uses `synchronous=FULL`, because under WAL `NORMAL` can lose the last saved changes in a power cut, and those may be a password or a job. `metrics.db` uses `NORMAL`.
 - Enable Linux OFD locking (`OFDLocking()`). Without it, any code in the program that opens and closes the file removes SQLite's locks.
 - Only the user `acasa` can read the files.
+- A file that disappeared, for example with its disk, is an error. SQLite would start an empty one.
 - Migrations only go forward. Never change one that has been released.
-- **All pending migrations run in one transaction.** Either all of them succeed, or the file stays as it was.
+- **All pending migrations run in one transaction.** Either all of them succeed, or the file stays as it was. A migration never contains `COMMIT`, `ROLLBACK` or `BEGIN`. acasa refuses to go on after one, but can't undo it. So a test runs every real migration.
 - An older acasa refuses a file that a newer one has changed.
 - Queries are SQL files that sqlc turns into typed Go. There is no ORM.
 - Copy the database only with `VACUUM INTO`, to a new file name. Never copy the raw file under WAL. SQLite doesn't flush such a copy to the disk, so `Copy` in `internal/database` does.

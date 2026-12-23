@@ -15,32 +15,27 @@ var ErrNewer = errors.New("the database belongs to a newer version of acasa")
 
 // migrate runs the migrations that the file doesn't have yet, all in one
 // transaction. PRAGMA user_version counts how many it has.
-func migrate(ctx context.Context, db *sql.DB, migrations fs.FS) (err error) {
+//
+// It uses a connection of its own, so that no setting stays behind.
+func migrate(ctx context.Context, path string, migrations fs.FS) error {
 	files, err := migrationFiles(migrations)
 	if err != nil {
 		return err
 	}
-	conn, err := db.Conn(ctx)
+	db, err := sql.Open("sqlite", dsn(path, "_txlock", "immediate"))
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
+	defer func() { _ = db.Close() }() // the answer is already known
+	db.SetMaxOpenConns(1)
 
 	// SQLite changes most things about a table by building a new one and dropping
 	// the old one. With foreign keys on, the drop would delete the rows that
 	// point to it. The setting can't change inside a transaction.
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return err
 	}
-	if err := migrateInOneStep(ctx, conn, migrations, files); err != nil {
-		return err
-	}
-	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
-	return err
-}
-
-func migrateInOneStep(ctx context.Context, conn *sql.Conn, migrations fs.FS, files []string) error {
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -61,7 +56,7 @@ func migrateInOneStep(ctx context.Context, conn *sql.Conn, migrations fs.FS, fil
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, string(text)); err != nil {
+		if err := runMigration(ctx, tx, string(text)); err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
 	}
@@ -72,6 +67,20 @@ func migrateInOneStep(ctx context.Context, conn *sql.Conn, migrations fs.FS, fil
 		return err
 	}
 	return tx.Commit()
+}
+
+// runMigration notices a migration that ends the transaction itself, because
+// the savepoint is then gone. It can't undo that any more, so the tests run
+// every migration before it is released.
+func runMigration(ctx context.Context, tx *sql.Tx, text string) error {
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT migration"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, text); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "RELEASE migration")
+	return err
 }
 
 func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {

@@ -82,6 +82,19 @@ func TestEveryConnectionHasTheSafeSettings(t *testing.T) {
 			}
 		}
 	}
+	if n := db.write.Stats().MaxOpenConnections; n != 1 {
+		t.Errorf("%d connections may write, want 1", n)
+	}
+	// _dqs: SQLite would read a wrong name in double quotes as a text.
+	var text string
+	if err := db.Read().QueryRowContext(t.Context(), `SELECT "nonsense"`).Scan(&text); err == nil {
+		t.Error("a column that doesn't exist was read as a text")
+	}
+	// _defensive: statements that damage the file are refused.
+	_, _ = db.write.ExecContext(t.Context(), "PRAGMA writable_schema = ON")
+	if err := exec(t.Context(), db, "UPDATE sqlite_schema SET sql = ''"); err == nil {
+		t.Error("a statement could damage the file")
+	}
 	if !sqlite.OFDLockingEnabled() {
 		t.Error("file locks would be lost when anything closes the file")
 	}
@@ -259,5 +272,74 @@ func TestCopy(t *testing.T) {
 	}
 	if _, err := os.Stat(half); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("a failed copy stayed behind")
+	}
+}
+
+func TestAWriteLocksAtItsStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acasa.db")
+	db, other := open(t, path, files(people)), open(t, path, files(people))
+	if _, err := other.write.ExecContext(t.Context(), "PRAGMA busy_timeout = 0"); err != nil {
+		t.Fatal(err)
+	}
+	must(t, db.Write(t.Context(), func(*sql.Tx) error { // has only started
+		if err := other.Write(t.Context(), func(*sql.Tx) error { return nil }); err == nil {
+			t.Error("two writers at the same time")
+		}
+		return nil
+	}))
+}
+
+func TestAMigrationCannotEndTheTransaction(t *testing.T) {
+	for _, text := range []string{"COMMIT;", "COMMIT; BEGIN;", "ROLLBACK; BEGIN;"} {
+		path := filepath.Join(t.TempDir(), "acasa.db")
+		if _, err := Open(t.Context(), path, files(people+text)); err == nil {
+			t.Errorf("%q was accepted", text)
+		}
+	}
+}
+
+func TestAMigrationLeavesNoSettingBehind(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "acasa.db"), files(people+"PRAGMA busy_timeout = 0; PRAGMA ignore_check_constraints = ON;"))
+	for pragma, want := range map[string]int{"busy_timeout": 5000, "ignore_check_constraints": 0} {
+		var got int
+		must(t, db.write.QueryRowContext(t.Context(), "PRAGMA "+pragma).Scan(&got))
+		if got != want {
+			t.Errorf("%s is %d, want %d", pragma, got, want)
+		}
+	}
+}
+
+// With a data disk that is gone, SQLite would create an empty file and copy that.
+func TestALostFileIsNoEmptyDatabase(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acasa.db")
+	db := open(t, path, files(people))
+	must(t, os.Rename(path, filepath.Join(dir, "elsewhere"))) //nolint:forbidigo // the test's own folder
+	if err := db.Copy(t.Context(), filepath.Join(dir, "copy.db")); err == nil {
+		t.Error("copied a file that isn't there")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("an empty database appeared")
+	}
+}
+
+func TestAnOpenFileBecomesPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acasa.db")
+	must(t, open(t, path, files(people)).Close())
+	must(t, os.Chmod(path, 0o644))
+	open(t, path, files(people))
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %o", info.Mode().Perm())
+	}
+}
+
+func TestOnlyAbsolutePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, err := Open(t.Context(), "file:acasa.db", files(people)); err == nil {
+		t.Error("opened a relative path")
+	}
+	db := open(t, filepath.Join(t.TempDir(), "acasa.db"), files(people))
+	if err := db.Copy(t.Context(), "file:copy.db"); err == nil {
+		t.Error("copied to a relative path")
 	}
 }

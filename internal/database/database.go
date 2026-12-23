@@ -32,8 +32,16 @@ func Open(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
 	if _, err := sqlite.OFDLocking(true); err != nil {
 		return nil, fmt.Errorf("switch on file locking: %w", err)
 	}
-	if err := createPrivate(path); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
+	if err := createPrivate(path); err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if err := os.Chmod(path, 0o600); err != nil { // SQLite's other files copy it
+			return nil, err
+		}
+	}
+	if err := migrate(ctx, path, migrations); err != nil {
+		return nil, fmt.Errorf("prepare %s: %w", path, err)
 	}
 
 	write, err := sql.Open("sqlite", dsn(path, "_txlock", "immediate"))
@@ -41,10 +49,6 @@ func Open(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
 		return nil, err
 	}
 	write.SetMaxOpenConns(1)
-	if err := migrate(ctx, write, migrations); err != nil {
-		return nil, errors.Join(fmt.Errorf("prepare %s: %w", path, err), write.Close())
-	}
-
 	read, err := sql.Open("sqlite", dsn(path, "_query_only", "true"))
 	if err != nil {
 		return nil, errors.Join(err, write.Close())
@@ -55,6 +59,7 @@ func Open(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
 
 func dsn(path, key, value string) string {
 	q := url.Values{
+		"mode":          {"rw"}, // never create an empty file in place of a lost one
 		"_busy_timeout": {"5000"},
 		"_defensive":    {"true"},
 		"_dqs":          {"false"},
@@ -117,6 +122,9 @@ func (db *DB) Close() error {
 // createPrivate creates an empty file that only acasa can read. SQLite would
 // let everybody read it. It fails if the file exists.
 func createPrivate(path string) error {
+	if !filepath.IsAbs(path) { // SQLite reads some relative names as addresses
+		return fmt.Errorf("%s is not an absolute path", path)
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // the caller's own path
 	if err != nil {
 		return err
