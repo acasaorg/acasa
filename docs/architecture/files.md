@@ -30,7 +30,7 @@ The file manager offers browse, search, preview, resumable `tus` uploads, trash 
 
 **Fast reading on phones.** Downloads support HTTP `Range` (`206 Partial Content` through `http.ServeContent`), so jumping around in a video or song is instant.
 
-**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, two at a time, and a photo above 12 megapixels alone, because one with 24 megapixels needed 290 MB of memory. A photo above a fixed number of pixels gets an icon, so opening a folder never waits for them. The preview stored inside a photo is shown first. On an iPhone photo it is only 320 by 240, so the real thumbnail replaces it. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
+**Thumbnails.** `acasa-filed` serves cached, on-demand WebP or JPEG thumbnails (`GET /files/thumb`), keyed by path, modification time and size. They are made in the background after upload, so opening a folder never waits for them. Two are made at a time, but a photo above 12 megapixels alone, because one with 24 megapixels needed 290 MB of memory. A photo above a fixed number of pixels gets an icon. The preview stored inside a photo is shown first. On an iPhone photo it is only 320 by 240, so the real thumbnail replaces it. Videos get a thumbnail only when the server has FFmpeg from its OS packages. Otherwise they show an icon. The library choice is in [stack.md](stack.md).
 
 ## When it fails
 
