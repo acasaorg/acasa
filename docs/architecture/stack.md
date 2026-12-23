@@ -32,7 +32,7 @@ This applies to what we build with. On users' servers, OS packages and Docker ar
 | Database | SQLite through `modernc.org/sqlite` 1.64.0 | Pure Go, static builds, cross-compiles to arm64. See [database.md](database.md) |
 | Queries | sqlc 1.32 | SQL in, typed Go out. No ORM |
 | Migrations | goose 3.30 | Forward only |
-| Apps | Moby client 0.6.4, `compose-go` 2.17.0 and the bundled Compose 5.8.1 binary | Moby for reads, events and logs. `compose-go` validates YAML and policies and writes the resolved file. The Compose binary runs `pull`, `up` and `stop` with `--progress json`. Spike 1 evaluates the Compose Go SDK, only as an optional upgrade |
+| Apps | Moby client 0.6.4, `compose-go` 2.17.0 and the bundled Compose 5.8.1 binary | Moby for reads, events and logs. `compose-go` validates YAML and policies and writes the resolved file. The Compose binary runs `pull`, `up` and `stop` with `--progress json`. Spike 1 rejected the Compose Go SDK |
 | Live updates | Server-sent events | WebSocket only for the terminal |
 | Certificates | CertMagic 0.25 | The gateway is Go's `ReverseProxy` plus this |
 | Passkeys | go-webauthn 0.18 | Used for both sign-in and `acasa-hostd` step-up verification |
@@ -89,7 +89,7 @@ No plan can be 100% right before anything has run. This table says what each cho
 | Huma | High | Silo runs a larger API on it. Low lock-in at the HTTP edge | Maintenance stops |
 | Separate root helper (`acasa-hostd`) | High | Follows from the Docker socket being equal to root | Spike 4 shows unacceptable friction |
 | Socket-activated `acasa-filed` and `tusd` | High | Standard Linux privilege model (Cockpit, systemd). Avoids custom `setuid` and double disk writes | Spike 4 hits `os.Root` or proxy edge cases |
-| Moby, `compose-go` and the Compose binary | High | Clean process isolation, low dependency bloat, battle-tested by DDEV and Portainer | Spike 1 proves the Compose v5 Go SDK is cleaner |
+| Moby, `compose-go` and the Compose binary | High | Clean process isolation, low dependency bloat, battle-tested by DDEV and Portainer | A future Compose SDK is much smaller |
 | restic | High | Mature, stable format | Restore tests fail |
 | Remote access contract on systemd (Tailscale first) | Medium | Survives `acasad` restarts, but one provider can't prove a shared contract. Stays alpha until Pangolin works | Spike 3 or the paper mapping shows a bad fit |
 | Kotlin client from OpenAPI 3.1 | Medium | The generator still calls its 3.1 support beta | Spike 5 fails. Then feed it OpenAPI 3.0 |
