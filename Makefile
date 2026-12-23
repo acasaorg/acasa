@@ -4,8 +4,8 @@ SHELL := bash
 MAKEFLAGS += --no-print-directory
 
 PROGRAMS := acasad acasa-hostd acasa-filed acasa-updater acasa
-WEB := pnpm --dir web
-WEB_READY := web/node_modules/.modules.yaml
+WEB := bun run --cwd web
+WEB_READY := web/node_modules/.installed
 
 # ---- Build ----
 
@@ -14,14 +14,14 @@ build: web
 	$(MAKE) programs
 
 web: $(WEB_READY)
-	$(WEB) run build
+	$(WEB) build
 
 programs:
 	mkdir -p bin
 	CGO_ENABLED=0 go build -trimpath -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
 
-$(WEB_READY): web/pnpm-lock.yaml web/package.json web/client-generator/package.json
-	$(WEB) install --frozen-lockfile
+$(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
+	bun install --cwd web --frozen-lockfile
 	touch $@
 
 # ---- Development ----
@@ -38,14 +38,14 @@ dev-host:
 	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock
 
 dev-web:
-	$(WEB) run dev
+	$(WEB) dev
 
 # ---- Generated files ----
 
 .PHONY: generate
 generate: $(WEB_READY)
 	go run ./internal/api/openapi > api/openapi.json
-	$(WEB) run generate
+	$(WEB) generate
 
 # ---- Checks ----
 
@@ -66,21 +66,21 @@ check-go-test:
 check-go-modules:
 	go mod tidy -diff
 check-web-format:
-	$(WEB) run fmt:check
+	$(WEB) fmt:check
 check-web-lint:
-	$(WEB) run lint
+	$(WEB) lint
 check-web-types:
-	$(WEB) run typecheck
+	$(WEB) typecheck
 check-web-test:
-	$(WEB) run test
+	$(WEB) test
 check-web-build:
-	$(WEB) exec vite build --outDir ../.dev/web-build --logLevel warn
+	$(WEB) build --outDir ../.dev/web-build --logLevel warn
 
 # Generates a second copy in .dev and compares it with what is committed.
 check-generated:
 	mkdir -p .dev/generated
 	go run ./internal/api/openapi > .dev/generated/openapi.json
-	CLIENT_OUT=../../.dev/generated/client $(WEB) run generate > /dev/null
+	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
