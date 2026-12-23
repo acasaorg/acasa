@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Today the programs only start, answer a health check and stop. `acasa-hostd` listens only on a Unix socket and refuses to start without root unless it runs with `--fake`. Everything else on this page is not built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, and keeps the audit log. `acasad` doesn't call it yet, and nothing about disks and apps is built.
 
 ## Rules
 
@@ -25,6 +25,8 @@ Today the programs only start, answer a health check and stop. `acasa-hostd` lis
 - `acasa-hostd` keeps its own append-only audit log.
 
 ## How it works
+
+**The requests** are in `proto/acasa/hostd/v1/hostd.proto`. That file is the whole list. Limits, files and what they mean after a crash are in the [design note](../design/2026-12-24-admin-proof.md).
 
 **First credential.** It needs the installer's setup code, which `acasa-hostd` verifies and then destroys.
 
@@ -56,8 +58,8 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- The attempts of spike 4 become the first tests of the real step-up verification.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root.
 
 ## Not yet
 
-Typed requests, step-up verification, credentials, the audit log, catalogue checks and `acasa plan show`.
+Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, and `acasad` as the caller.

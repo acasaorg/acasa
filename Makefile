@@ -35,7 +35,7 @@ dev-api:
 	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad
 
 dev-host:
-	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock
+	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --state .dev/hostd --audit .dev/audit
 
 dev-web:
 	$(WEB) dev
@@ -46,10 +46,11 @@ dev-web:
 generate: $(WEB_READY)
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
+	buf generate
 
 # ---- Checks ----
 
-CHECKS := check-go-format check-go-lint check-go-test check-go-modules \
+CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
 	check-generated check-links check-workflows check-secrets check-agent-block
 
@@ -67,6 +68,9 @@ check-go-test:
 	go test ./...
 check-go-modules:
 	go mod tidy -diff
+check-proto:
+	buf format --diff --exit-code
+	buf lint
 check-web-format:
 	$(WEB) fmt:check
 check-web-lint:
@@ -83,7 +87,9 @@ check-generated:
 	mkdir -p .dev/generated
 	go run ./internal/api/openapi > .dev/generated/openapi.json
 	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
+	buf generate --output .dev/generated/proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
+		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 check-links:

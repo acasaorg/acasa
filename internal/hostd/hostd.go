@@ -1,0 +1,453 @@
+// Package hostd is the part of acasa with root rights. It accepts the requests
+// in proto/acasa/hostd/v1, and acts only with proof from an admin.
+// docs/architecture/root-boundary.md explains the rules.
+package hostd
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"regexp"
+	"sync"
+	"time"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/password"
+)
+
+const (
+	planLifetime = 5 * time.Minute
+	maxPlans     = 16
+	maxWrong     = 5
+	lockTime     = time.Minute
+	maxRefusals  = 100 // recorded in 24 hours
+	maxEntries   = 500
+)
+
+const actionClaim = "claim-server"
+
+type details = map[string]string
+
+// Names in the details of an entry.
+const (
+	detailAccount = "account"
+	detailSetup   = "setup"
+)
+
+// What the audit log says about a change.
+const (
+	resultStarted = "started"
+	resultDone    = "done"
+	resultFailed  = "failed"
+	resultRefused = "refused"
+	resultLocked  = "locked" // refused, and the fifth in a row
+)
+
+// Server answers acasad's requests.
+type Server struct {
+	hostdv1.UnimplementedHostServiceServer
+
+	version string
+	now     func() time.Time
+	audit   *auditLog
+
+	mu     sync.Mutex // one request at a time, so plans never overlap
+	vault  *vault
+	plans  map[string]plan
+	wrongs map[string]wrong // by account ID, or strangers
+
+	refusalDay time.Time // when counting refusals began
+	refusals   int
+}
+
+// plan is one action that waits for proof.
+type plan struct {
+	action  string
+	account string
+	expires time.Time
+	allowed func(account string) error // asked again just before run
+	run     func() error
+}
+
+// wrong counts the wrong proofs in a row.
+type wrong struct {
+	count       int
+	lockedUntil time.Time
+}
+
+// strangers counts all proofs that belong to no admin.
+const strangers = ""
+
+// New reads the state in dir. The audit log has a folder of its own, because it
+// is never restored together with the state. Damaged credentials are no error here: the server
+// then refuses every plan, but still says what is wrong.
+func New(dir, auditDir, version string) (*Server, error) {
+	audit, err := openAuditLog(auditDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		version: version, now: time.Now, audit: audit,
+		plans: map[string]plan{}, wrongs: map[string]wrong{},
+	}
+	s.vault, err = openVault(dir, func(id string) bool { return audit.usedCodes[id] })
+	if err != nil {
+		slog.Error("the admin credentials are damaged, so nothing that needs proof will run", "error", err)
+		e := entry{Time: s.now().UTC(), Version: version, Action: "start", Result: "damaged", Details: details{"problem": err.Error()}}
+		if _, err := audit.add(e); err != nil {
+			slog.Error("this is missing in the audit log", "error", err)
+		}
+	}
+	return s, nil
+}
+
+// refuse returns an error with a reason that acasad can turn into a sentence in
+// the user's language.
+func refuse(code codes.Code, reason, message string) error {
+	s, err := status.New(code, message).WithDetails(&errdetails.ErrorInfo{Reason: reason, Domain: "acasa-hostd"})
+	if err != nil {
+		return status.Error(code, message)
+	}
+	return s.Err()
+}
+
+func internal(err error) error {
+	return refuse(codes.Internal, "FAILED", err.Error())
+}
+
+// GetStatus implements the contract.
+func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1.GetStatusResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &hostdv1.GetStatusResponse{Version: s.version, SetupState: map[setupState]hostdv1.SetupState{
+		damaged: hostdv1.SetupState_SETUP_STATE_DAMAGED,
+		waiting: hostdv1.SetupState_SETUP_STATE_WAITING,
+		done:    hostdv1.SetupState_SETUP_STATE_DONE,
+	}[s.vault.state]}, nil
+}
+
+// ListAdmins implements the contract.
+func (s *Server) ListAdmins(context.Context, *hostdv1.ListAdminsRequest) (*hostdv1.ListAdminsResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.vault.state == damaged { // an empty list would look like "no admins"
+		return nil, errDamaged()
+	}
+	res := &hostdv1.ListAdminsResponse{}
+	for id, a := range s.vault.admins {
+		res.Admins = append(res.Admins, &hostdv1.Admin{AccountId: id, PasswordHash: a.PasswordHash})
+	}
+	return res, nil
+}
+
+func errBadAccount() error {
+	return refuse(codes.InvalidArgument, "BAD_ACCOUNT", "this is no account ID")
+}
+
+func errWrongProof() error {
+	return refuse(codes.PermissionDenied, "WRONG_PROOF", "the proof is wrong")
+}
+
+func errDamaged() error {
+	return refuse(codes.FailedPrecondition, "CREDENTIALS_DAMAGED", "the admin credentials on the server are damaged")
+}
+
+// accountID is what crypto/rand.Text returns. Numbers would be used again after
+// an account is deleted, and a new member could then be taken for an old admin.
+var accountID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
+func hashNew(text string) (string, error) {
+	hash, err := password.Hash(text)
+	switch {
+	case errors.Is(err, password.ErrTooShort):
+		return "", refuse(codes.InvalidArgument, "PASSWORD_TOO_SHORT", err.Error())
+	case errors.Is(err, password.ErrTooLong):
+		return "", refuse(codes.InvalidArgument, "PASSWORD_TOO_LONG", err.Error())
+	case errors.Is(err, password.ErrCommon):
+		return "", refuse(codes.InvalidArgument, "PASSWORD_COMMON", err.Error())
+	case err != nil:
+		return "", internal(err)
+	}
+	return hash, nil
+}
+
+// ClaimServer implements the contract.
+func (s *Server) ClaimServer(_ context.Context, req *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch s.vault.state {
+	case damaged:
+		return nil, errDamaged()
+	case done:
+		return nil, refuse(codes.FailedPrecondition, "ALREADY_CLAIMED", "this server has an owner")
+	}
+	account := req.GetAccountId()
+	if !accountID.MatchString(account) {
+		return nil, errBadAccount()
+	}
+	// The code is too long to guess, so a wrong one locks nothing. Otherwise
+	// anybody on the network could keep the owner out. It comes before the hash,
+	// which takes a lot of memory.
+	setupID, ok := s.vault.checkCode(req.GetSetupCode())
+	if !ok {
+		s.recordRefusal(strangers, actionClaim, details{detailAccount: account})
+		return nil, errWrongProof()
+	}
+	hash, err := hashNew(req.GetPassword())
+	if err != nil {
+		return nil, err
+	}
+	err = s.record(actionClaim, "setup-code", details{detailAccount: account, detailSetup: setupID}, func() error {
+		return s.vault.setPassword(account, hash)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &hostdv1.ClaimServerResponse{}, nil
+}
+
+// ResetAdmins implements the contract.
+func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest) (*hostdv1.ResetAdminsResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !callerIsUs(ctx) {
+		return nil, refuse(codes.PermissionDenied, "NOT_ROOT", "only root on the server may do this")
+	}
+	var code string
+	err := s.record("reset-admins", "root", nil, func() (err error) {
+		code, err = s.vault.reset()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	clear(s.plans)
+	clear(s.wrongs)
+	return &hostdv1.ResetAdminsResponse{SetupCode: code}, nil
+}
+
+// MakePlan implements the contract.
+func (s *Server) MakePlan(_ context.Context, req *hostdv1.MakePlanRequest) (*hostdv1.MakePlanResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.wantAdmins(); err != nil {
+		return nil, err
+	}
+	for id, p := range s.plans {
+		if !s.now().Before(p.expires) {
+			delete(s.plans, id)
+		}
+	}
+	if len(s.plans) >= maxPlans {
+		return nil, refuse(codes.ResourceExhausted, "TOO_MANY_PLANS", "too many plans wait for proof")
+	}
+	p, err := s.plan(req)
+	if err != nil {
+		return nil, err
+	}
+	p.expires = s.now().Add(planLifetime)
+	id := rand.Text()
+	s.plans[id] = p
+	return &hostdv1.MakePlanResponse{PlanId: id, ExpiresAt: timestamppb.New(p.expires)}, nil
+}
+
+func (s *Server) wantAdmins() error {
+	switch s.vault.state {
+	case done:
+		return nil
+	case waiting:
+		return refuse(codes.FailedPrecondition, "NOT_CLAIMED", "this server has no owner yet")
+	default:
+		return errDamaged()
+	}
+}
+
+func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
+	var p plan
+	var newPassword *string
+	switch a := req.GetAction().(type) {
+	case *hostdv1.MakePlanRequest_AddAdmin:
+		p = plan{action: "add-admin", account: a.AddAdmin.GetAccountId(), allowed: s.isNoAdmin}
+		newPassword = new(a.AddAdmin.GetPassword())
+	case *hostdv1.MakePlanRequest_ChangePassword:
+		p = plan{action: "change-password", account: a.ChangePassword.GetAccountId(), allowed: s.isAdmin}
+		newPassword = new(a.ChangePassword.GetPassword())
+	case *hostdv1.MakePlanRequest_RemoveAdmin:
+		p = plan{action: "remove-admin", account: a.RemoveAdmin.GetAccountId(), allowed: s.isNotLastAdmin}
+		p.run = func() error { return s.vault.removeAdmin(p.account) }
+	default: // also an action that only a newer version knows
+		return plan{}, refuse(codes.InvalidArgument, "UNKNOWN_ACTION", "this version doesn't know the action")
+	}
+	if !accountID.MatchString(p.account) {
+		return plan{}, errBadAccount()
+	}
+	if err := p.allowed(p.account); err != nil {
+		return plan{}, err
+	}
+	if newPassword != nil {
+		hash, err := hashNew(*newPassword)
+		if err != nil {
+			return plan{}, err
+		}
+		p.run = func() error { return s.vault.setPassword(p.account, hash) }
+	}
+	return p, nil
+}
+
+func (s *Server) isAdmin(account string) error {
+	if _, ok := s.vault.admins[account]; !ok {
+		return refuse(codes.NotFound, "NOT_AN_ADMIN", "this account is no admin")
+	}
+	return nil
+}
+
+func (s *Server) isNoAdmin(account string) error {
+	if s.isAdmin(account) == nil {
+		return refuse(codes.AlreadyExists, "ALREADY_AN_ADMIN", "this account is an admin already")
+	}
+	return nil
+}
+
+func (s *Server) isNotLastAdmin(account string) error {
+	if err := s.isAdmin(account); err != nil {
+		return err
+	}
+	if len(s.vault.admins) == 1 {
+		return refuse(codes.FailedPrecondition, "LAST_ADMIN", "the last admin can't be removed")
+	}
+	return nil
+}
+
+// ConfirmPlan implements the contract.
+func (s *Server) ConfirmPlan(_ context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.wantAdmins(); err != nil {
+		return nil, err
+	}
+	id := req.GetPlanId()
+	p, ok := s.plans[id]
+	delete(s.plans, id) // one attempt, right or wrong
+	if !ok || !s.now().Before(p.expires) {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	about := details{detailAccount: p.account, "plan": id}
+	provenBy, err := s.prove(req, p.action, about)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.allowed(p.account); err != nil { // another plan may have run since
+		return nil, err
+	}
+	if err := s.record(p.action, provenBy, about, p.run); err != nil {
+		return nil, err
+	}
+	return &hostdv1.ConfirmPlanResponse{}, nil
+}
+
+// prove returns the account whose proof is right.
+func (s *Server) prove(req *hostdv1.ConfirmPlanRequest, action string, about details) (string, error) {
+	proof, ok := req.GetProof().(*hostdv1.ConfirmPlanRequest_Password)
+	if !ok {
+		s.recordRefusal(strangers, action, about)
+		return "", errWrongProof()
+	}
+	account := proof.Password.GetAccountId()
+	known, ok := s.vault.admins[account]
+	if !ok {
+		s.recordRefusal(strangers, action, about)
+		return "", errWrongProof()
+	}
+	if s.now().Before(s.wrongs[account].lockedUntil) {
+		return "", refuse(codes.ResourceExhausted, "LOCKED", "too many wrong passwords, try again in a minute")
+	}
+	right, err := password.Check(proof.Password.GetPassword(), known.PasswordHash)
+	if err != nil {
+		return "", internal(err)
+	}
+	if !right {
+		about["claimed-admin"] = account
+		s.recordRefusal(account, action, about)
+		return "", errWrongProof()
+	}
+	delete(s.wrongs, account)
+	return account, nil
+}
+
+// record runs a change between two entries in the audit log. Nothing runs
+// without the first one.
+func (s *Server) record(action, provenBy string, about details, run func() error) error {
+	e := entry{Time: s.now().UTC(), Version: s.version, Action: action, ProvenBy: provenBy, Details: about, Result: resultStarted}
+	number, err := s.audit.add(e)
+	if err != nil {
+		return internal(err)
+	}
+	runErr := run()
+	e.Time, e.StartedAs, e.Result = s.now().UTC(), number, resultDone
+	if runErr != nil {
+		e.Result = resultFailed
+	}
+	if _, err := s.audit.add(e); err != nil {
+		slog.Error("the result of a change is missing in the audit log", "action", action, "result", e.Result, "error", err)
+	}
+	if runErr != nil {
+		return internal(runErr)
+	}
+	return nil
+}
+
+// recordRefusal counts a wrong proof for an admin or for all strangers. The
+// fifth in a row starts a lock of one minute. For strangers it only means that
+// nothing is recorded, so that nobody can fill the disk.
+func (s *Server) recordRefusal(who, action string, about details) {
+	now := s.now()
+	w := s.wrongs[who]
+	if now.Before(w.lockedUntil) {
+		return
+	}
+	result := resultRefused
+	if w.count++; w.count >= maxWrong {
+		w = wrong{lockedUntil: now.Add(lockTime)}
+		result = resultLocked
+	}
+	s.wrongs[who] = w
+
+	if !now.Before(s.refusalDay.Add(24 * time.Hour)) {
+		s.refusalDay, s.refusals = now, 0
+	}
+	if s.refusals++; s.refusals > maxRefusals {
+		return
+	}
+	if s.refusals == maxRefusals {
+		about["more"] = "further refusals in the next 24 hours are not recorded"
+	}
+	if _, err := s.audit.add(entry{Time: now.UTC(), Version: s.version, Action: action, Result: result, Details: about}); err != nil {
+		slog.Error("a refused proof is missing in the audit log", "error", err)
+	}
+}
+
+// ListAuditEntries implements the contract.
+func (s *Server) ListAuditEntries(_ context.Context, req *hostdv1.ListAuditEntriesRequest) (*hostdv1.ListAuditEntriesResponse, error) {
+	limit := int(req.GetLimit())
+	if limit <= 0 || limit > maxEntries {
+		limit = maxEntries
+	}
+	entries, broken, err := s.audit.list(req.GetAfter(), limit)
+	if err != nil {
+		return nil, internal(err)
+	}
+	res := &hostdv1.ListAuditEntriesResponse{DamagedLines: int32(min(broken, 1<<30))} //nolint:gosec // limited
+	for _, e := range entries {
+		res.Entries = append(res.Entries, &hostdv1.AuditEntry{
+			Number: e.Number, Time: timestamppb.New(e.Time), Version: e.Version, StartedAs: e.StartedAs,
+			Action: e.Action, Result: e.Result, ProvenBy: e.ProvenBy, Details: e.Details,
+		})
+	}
+	return res, nil
+}

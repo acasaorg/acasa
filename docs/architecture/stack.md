@@ -65,7 +65,7 @@ It is a mobile-responsive single-page app, and an installable PWA once HTTPS is 
 
 ### Tooling
 
-- **mise** pins Go, Node, Bun, buf and sqlc, so every machine and agent session gets the same tools. buf and sqlc join when they are first used.
+- **mise** pins Go, Node, Bun, buf and sqlc, so every machine and agent session gets the same tools. sqlc joins when it is first used.
 - **Incus** runs the test virtual machines on the developer's Linux PC and in CI.
 - **golangci-lint 2.16** enforces import boundaries between packages.
 - **GoReleaser 2.20** builds releases.
