@@ -118,7 +118,7 @@ install/                   install.sh and systemd units (including acasa-filed@.
 
 Three programs, because each needs different rights. One program with all of them would give root to whoever breaks the web part. Splitting the server programs into their own repositories was rejected too: it would turn one change into four pull requests, and would let their versions drift apart.
 
-Confidence in socket-activated `acasa-filed` with `tusd` is high. It is the standard Linux privilege model, as in Cockpit and systemd, and avoids custom `setuid` code and double disk writes. Change it if spike 4 hits `os.Root` or proxy edge cases.
+Confidence in socket-activated `acasa-filed` with `tusd` is high. It is the standard Linux privilege model, as in Cockpit and systemd, and avoids custom `setuid` code and double disk writes. It worked in [spike 4](../design/2026-12-24-files-and-proof.md).
 
 ## Tests
 
