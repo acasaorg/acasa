@@ -11,6 +11,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
 - acasa installs only apps from our own signed catalogue. There are no custom Compose files in v1.
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
+- `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md).
 - No privileged containers, host networking or Docker socket unless the app cannot work without it. `acasa-hostd` enforces this by inspecting the file with `compose-go`. An exception needs the other AI tool and the owner, and a visible warning.
 - All state lives under the app's own data folder. No anonymous volumes.
 - Secrets are generated on the user's server.
@@ -44,7 +45,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-Spike 1 confirms that Compose runs our resolved file unchanged. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
+Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files, one good and seventeen bad, become the first tests of the real check. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
 
 ## Not yet
 
