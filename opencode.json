@@ -110,6 +110,26 @@
       "action": "shell",
       "resource": "*/btrfs -* b*",
       "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "mount.*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*/mount.*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "sudoedit *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*/sudoedit *",
+      "effect": "deny"
     }
   ]
 }

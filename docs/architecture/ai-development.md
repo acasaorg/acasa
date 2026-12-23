@@ -50,7 +50,7 @@ Don't write detailed docs for features that come much later. They go stale, and 
 | Antigravity | Gemini and others | `.agents/hooks.json`, which starts `.agents/block-disk-commands.py`. It works only after you trust the workspace |
 | opencode, version 2 | DeepSeek | `opencode.json` |
 
-All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `btrfs device` and `btrfs balance`. Change them together. Known gap: `.claude/settings.json` doesn't match a full path such as `/usr/sbin/wipefs`, or short forms such as `btrfs dev`. The other two do.
+All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `btrfs device` and `btrfs balance`. Change them together. Known gap: `.claude/settings.json` doesn't match a full path such as `/usr/sbin/wipefs`, or short forms such as `btrfs dev`. The other two do. The rules in `opencode.json` may miss a command behind another one, such as `env dd` or `sh -c`.
 
 **Who does what**
 
