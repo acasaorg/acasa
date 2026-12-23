@@ -121,8 +121,11 @@ is "after the worker is stopped" "$(as ion -o /dev/null -w '%{http_code}' $api/f
 echo "== a full disk"
 head -c 1700M /dev/zero | tr '\0' x >/tmp/huge
 read -r code id < <(create maria maria huge.bin "$(stat -c %s /tmp/huge)")
-echo "note  answer: $(part maria "$id" 0 /tmp/huge) $(head -c 200 /tmp/answer)"
+echo "note  answer: $(as maria -o /tmp/answer -w '%{http_code}' -X PATCH -T /tmp/huge -H 'Expect:' -H 'Upload-Offset: 0' -H 'Content-Type: application/offset+octet-stream' "$api/upload/$id") $(head -c 200 /tmp/answer)"
+df -h --output=used,avail /srv/files | tail -1
+echo "note  staged: $(stat -c %s /srv/files/maria/.acasa-uploads-"$(id -u maria)"/"$id".part), known offset: $(as maria -I "$api/upload/$id" | tr -d '\r' | sed -n 's/^[Uu]pload-[Oo]ffset: //p')"
+rm /srv/files/maria/film.bin
 is "nothing in place" "$(ls /srv/files/maria/huge.bin 2>/dev/null)" ""
-cmp /tmp/big /srv/files/maria/film.bin && echo "ok    the other files"
+is "another file" "$(cat /srv/files/maria/a.txt)" old
 journalctl -u 'acasa-filed@*' --no-pager -o cat | grep -iE 'panic|fatal' | head
 exit $wrong
