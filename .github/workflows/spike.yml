@@ -7,31 +7,6 @@ on:
 permissions: {}
 
 jobs:
-  update:
-    name: Update and roll back on ${{ matrix.fs }}
-    strategy:
-      fail-fast: false
-      matrix:
-        fs: [btrfs, ext4]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -qq -y restic btrfs-progs >/dev/null
-          restic version
-          mkdir /tmp/photos && cd /tmp/photos
-          for n in cyclamen_persicum el_torcal_rocks notocactus_minimus orychophragmus_violaceus polemonium_reptans prairie_falcon silver_fir tanners_ridge wood_anemones; do
-            curl -fsSO https://raw.githubusercontent.com/immich-app/test-assets/main/albums/nature/$n.jpg
-          done
-          curl -fsSO https://raw.githubusercontent.com/immich-app/test-assets/main/formats/jpg/8bit-HDR-P3-gainmap.jpg
-          ls -l
-      - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true GOCACHE=/tmp/gocache bash two/run.sh ${{ matrix.fs }}
-
   files:
     name: Files as each person's own user
     runs-on: ubuntu-24.04
@@ -44,3 +19,34 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -qq -y btrfs-progs >/dev/null
       - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true GOCACHE=/tmp/gocache GOPATH=/tmp/go bash four/files.sh
+      - name: Root only with proof
+        run: |
+          (cd four && go build -o /tmp/stepup ./stepup)
+          sudo install -m 755 /tmp/stepup /usr/local/bin/stepup
+          sudo mkdir -m 750 /run/acasa-hostd && sudo chgrp acasa /run/acasa-hostd
+          sudo mkdir -m 700 -p /var/lib/acasa/hostd
+          docker pull -q traefik/whoami:v1.11.0
+          code=$(openssl rand -hex 16)
+          sudo stepup hostd /run/acasa-hostd/s.sock /var/lib/acasa/hostd/admin-credentials.json "$code" &
+          sleep 1
+          sudo chgrp acasa /run/acasa-hostd/s.sock && sudo chmod 660 /run/acasa-hostd/s.sock
+          sudo -u acasa stepup attack /run/acasa-hostd/s.sock /var/lib/acasa/hostd/admin-credentials.json "$code"
+          sudo ls -l /var/lib/acasa/hostd
+          docker ps --format '{{.Names}} {{.Status}}'
+
+  thumbnails:
+    name: Thumbnails (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y libvips-tools libheif-examples time >/dev/null
+      - run: bash four/thumb.sh

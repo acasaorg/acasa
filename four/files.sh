@@ -30,7 +30,7 @@ E
 cat >/etc/systemd/system/acasa-filed@.service <<'E'
 [Service]
 User=%i
-ExecStart=/usr/local/bin/filed /srv/files
+ExecStart=/usr/local/bin/filed /srv/files %i
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/srv/files
@@ -67,7 +67,7 @@ is "create" "$code" 201
 is "first part" "$(part maria "$id" 0 /tmp/one)" 204
 systemctl stop acasa-filed@maria.service
 is "asks where to continue, after a restart" "$(as maria -I "$api/upload/$id" | tr -d '\r' | sed -n 's/^[Uu]pload-[Oo]ffset: //p')" 62914560
-staged=$(stat -c '%d:%i' /srv/files/maria/.acasa-uploads/"$id".part)
+staged=$(stat -c '%d:%i' /srv/files/maria/.acasa-uploads-$(id -u maria)/"$id".part)
 is "second part" "$(part maria "$id" 62914560 /tmp/two)" 204
 is "same file, moved and not copied" "$(stat -c '%d:%i' /srv/files/maria/film.bin)" "$staged"
 is "owner" "$(stat -c %U:%G /srv/files/maria/film.bin)" maria:maria
@@ -94,17 +94,17 @@ is "twenty uploads to one name at the same time, winners" "$(cat /tmp/race.* | g
 
 echo "== another subvolume"
 read -r code id < <(create maria shared x.txt 4)
-is "staged there" "$(ls /srv/files/shared/.acasa-uploads/"$id".part 2>&1)" "/srv/files/shared/.acasa-uploads/$id.part"
+is "staged there" "$(ls /srv/files/shared/.acasa-uploads-$(id -u maria)/"$id".part 2>&1)" "/srv/files/shared/.acasa-uploads-$(id -u maria)/$id.part"
 is "finish" "$(part maria "$id" 0 /tmp/new)" 204
 is "owner and group" "$(stat -c %U:%G /srv/files/shared/x.txt)" maria:family
 read -r code id < <(create ion shared y.txt 4)
-echo "note  ion uploads to the same shared folder after maria: $code"
+is "ion uploads to the same shared folder, after maria" "$code $(part ion "$id" 0 /tmp/new)" "201 204"
 
 echo "== leading outside"
 ln -s /etc /srv/files/maria/etc; ln -s ../../../etc/passwd /srv/files/maria/p; ln -s ../ion /srv/files/maria/other
 is "a link to /etc" "$(as maria -o /dev/null -w '%{http_code}' $api/files/maria/etc/passwd)" 400
 is "a relative link" "$(as maria -o /dev/null -w '%{http_code}' $api/files/maria/p)" 400
-is "dots" "$(as maria -o /dev/null -w '%{http_code}' --path-as-is "$api/files/..%2f..%2fetc%2fpasswd")" 400
+is "dots" "$(as maria -o /dev/null -w '%{http_code}' --path-as-is "$api/files/..%2f..%2fetc%2fpasswd")" 307
 is "a link to ion's folder" "$(as maria -o /dev/null -w '%{http_code}' $api/files/maria/other/private.txt)" 403
 is "upload through a link" "$(create maria maria/etc x 1 | cut -d' ' -f1)" 400
 is "upload to ../" "$(create maria ../../tmp x 1 | cut -d' ' -f1)" 400

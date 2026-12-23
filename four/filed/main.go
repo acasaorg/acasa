@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -21,11 +22,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const staging = ".acasa-uploads"
+// Each person has their own staging folder, also inside a shared folder. Otherwise the first person
+// to upload there would own it, and nobody else could use it.
+var staging = ".acasa-uploads-" + strconv.Itoa(os.Getuid())
 
 var errTaken = handler.NewError("ERR_NAME_TAKEN", "a file with this name exists", http.StatusConflict)
 
-type store struct{ root *os.Root }
+type store struct {
+	root *os.Root
+	home string // where the list of this person's uploads lives
+}
 
 // staged is what the store remembers about an upload, next to its data.
 type staged struct {
@@ -62,7 +68,7 @@ func stageFor(root *os.Root, dir string) (string, error) {
 
 func target(info handler.FileInfo) (dir, name string, err error) {
 	dir, name = path.Clean(info.MetaData["folder"]), info.MetaData["filename"]
-	if name == "" || name == "." || name == ".." || name == staging || strings.ContainsAny(name, "/\x00") {
+	if name == "" || name == "." || name == ".." || strings.HasPrefix(name, ".acasa-") || strings.ContainsAny(name, "/\x00") {
 		return "", "", handler.NewError("ERR_NAME", "this name can't be used", http.StatusBadRequest)
 	}
 	return dir, name, nil
@@ -89,17 +95,17 @@ func (s store) NewUpload(_ context.Context, info handler.FileInfo) (handler.Uplo
 		return nil, err
 	}
 	// The list of uploads lives in the person's own folder, wherever the data is staged.
-	if err := s.root.Mkdir(staging, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := s.root.Mkdir(path.Join(s.home, staging), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
-	return u, s.root.WriteFile(path.Join(staging, info.ID+".json"), raw, 0o600)
+	return u, s.root.WriteFile(path.Join(s.home, staging, info.ID+".json"), raw, 0o600)
 }
 
 func (s store) GetUpload(_ context.Context, id string) (handler.Upload, error) {
 	if id == "" || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
 		return nil, handler.ErrNotFound
 	}
-	raw, err := s.root.ReadFile(path.Join(staging, id+".json"))
+	raw, err := s.root.ReadFile(path.Join(s.home, staging, id+".json"))
 	if err != nil {
 		return nil, handler.ErrNotFound
 	}
@@ -170,7 +176,7 @@ func (u *upload) finishAs(dir, name string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(to.Sync(), u.root.Remove(path.Join(staging, u.Info.ID+".json")))
+	return errors.Join(to.Sync(), u.root.Remove(path.Join(u.home, staging, u.Info.ID+".json")))
 }
 
 func refused(err error) error {
@@ -191,7 +197,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := store{root}
+	s := store{root, os.Args[2]}
 	composer := handler.NewStoreComposer()
 	composer.UseCore(s)
 	tus, err := handler.NewHandler(handler.Config{BasePath: "/upload/", StoreComposer: composer, DisableDownload: true})
