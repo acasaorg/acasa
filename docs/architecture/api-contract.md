@@ -13,7 +13,7 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 - Keep Huma at the edge: only route registration and API errors import it. Handlers must not import Huma types beyond that, and business logic never does.
 - **The API only grows within a major version,** so an older phone app keeps working with a newer server. Removing or renaming anything needs a new version.
 - **Never use `enum` in an answer for a set that may grow.** The Swift app refuses the whole answer when it meets a value it doesn't know. Use plain text, name the values in its description, and say what an app does with an unknown one.
-- **`internal/api/wire.go` decides how answers are written:** times in UTC with three digits after the second, and `[]` for a list without a value. Handlers never format times themselves.
+- **`internal/api/wire.go` decides how answers are written:** times in UTC with three digits after the second, and `[]` for a list without a value. Handlers never format times themselves. A length of time is a number with its unit in the name, such as `timeout_seconds`.
 - **The API sends codes and values, not sentences,** so each app shows errors in its own language. See [i18n.md](i18n.md).
 - Errors shown to users say what happened, what it means for their data and what to do next.
 - Uploads take the raw file as the request body, with metadata in headers. Phone systems cannot send form uploads in the background.
@@ -39,7 +39,7 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 ## When it fails
 
 - **A client is out of date:** `make check` fails, because it generates the files again and compares.
-- **A generator stops handling OpenAPI 3.1:** feed it the 3.0 version that Huma can also write. Today none needs it.
+- **A generator stops handling OpenAPI 3.1:** feed it the 3.0 version that Huma can also write. Today none needs it, and nobody has tested it.
 - **Huma is abandoned:** handlers are ordinary Go functions and the OpenAPI file stays, so only the registration code changes.
 
 ## Why this way

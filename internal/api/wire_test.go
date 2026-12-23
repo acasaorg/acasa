@@ -20,16 +20,22 @@ type sample struct {
 
 func TestAnswersThatEveryClientReads(t *testing.T) {
 	east := time.FixedZone("", 2*60*60)
-	for name, c := range map[string]struct{ in, want string }{
-		"whole second": {"2026-12-24T01:02:03+02:00", "2026-12-23T23:02:03.000Z"},
-		"nanoseconds":  {"2026-12-24T01:02:03.456789123+02:00", "2026-12-23T23:02:03.456Z"},
+	for name, c := range map[string]struct {
+		in    string
+		years int
+		want  string
+	}{
+		"whole second":  {"2026-12-24T01:02:03+02:00", 0, "2026-12-23T23:02:03.000Z"},
+		"nanoseconds":   {"2026-12-24T01:02:03.456789123+02:00", 0, "2026-12-23T23:02:03.456Z"},
+		"far future":    {"2026-12-24T01:02:03+02:00", 9000, "9999-12-31T23:59:59.000Z"},
+		"before year 1": {"2026-12-24T01:02:03+02:00", -3000, "0001-01-01T00:00:00.000Z"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			when, err := time.Parse(time.RFC3339Nano, c.in)
 			if err != nil {
 				t.Fatal(err)
 			}
-			when = when.In(east)
+			when = when.In(east).AddDate(c.years, 0, 0)
 			var out bytes.Buffer
 			if err := wireFormat().Marshal(&out, sample{Time: when, Later: &when}); err != nil {
 				t.Fatal(err)
@@ -46,8 +52,18 @@ func TestRequestsAndDescription(t *testing.T) {
 	mux := http.NewServeMux()
 	a := newAPI(mux)
 	huma.Register(a, huma.Operation{OperationID: "sample", Method: http.MethodPost, Path: "/sample"},
-		func(context.Context, *struct{ Body sample }) (*struct{ Body sample }, error) {
-			return &struct{ Body sample }{}, nil
+		func(context.Context, *struct {
+			Body sample
+		},
+		) (*struct{ Body sample }, error) {
+			return &struct{ Body sample }{sample{Later: &time.Time{}}}, nil
+		})
+	huma.Register(a, huma.Operation{OperationID: "names", Method: http.MethodGet, Path: "/names"},
+		func(context.Context, *struct {
+			Page int `query:"page"`
+		},
+		) (*struct{ Body sample }, error) {
+			return &struct{ Body sample }{sample{List: []string{"caf\xe9.jpg", "b.jpg"}}}, nil
 		})
 
 	description, err := Description(a.OpenAPI())
@@ -60,16 +76,23 @@ func TestRequestsAndDescription(t *testing.T) {
 		}
 	}
 
-	for body, want := range map[string]int{
-		`{"list":[],"time":"2026-12-24T01:02:03Z"}`:         http.StatusOK,
-		`{"list":[],"time":"2026-12-24T01:02:03Z","new":1}`: http.StatusUnprocessableEntity,
+	const zero = `"0001-01-01T00:00:00.000Z"`
+	for _, c := range []struct {
+		method, url, body string
+		status            int
+		want              string
+	}{
+		{"POST", "/sample", `{"list":[],"time":"2026-12-24T01:02:03Z"}`, 200, `{"list":[],"time":` + zero + `,"later":` + zero + `}`},
+		{"POST", "/sample", `{"list":[],"time":"2026-12-24T01:02:03Z","new":1}`, 422, "unexpected property"},
+		{"GET", "/names", "", 200, "[\"caf\uFFFD.jpg\",\"b.jpg\"]"},
+		{"GET", "/names?page=%ff", "", 422, "\uFFFD"},
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/sample", strings.NewReader(body))
+		req := httptest.NewRequestWithContext(t.Context(), c.method, c.url, strings.NewReader(c.body))
 		req.Header.Set("Content-Type", "application/json")
 		mux.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Errorf("%s: status %d, want %d", body, rec.Code, want)
+		if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s %s %s: status %d, body %s", c.method, c.url, c.body, rec.Code, rec.Body)
 		}
 	}
 }

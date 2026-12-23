@@ -37,7 +37,9 @@ This would have broken the rule that an older app keeps working with a newer ser
 - **Every time is written in one form,** UTC with three digits after the second: `2026-12-24T01:02:03.000Z`. The Swift app uses `.iso8601WithFractionalSeconds`.
 - **A list is never `null`.** An unset list is written as `[]`.
 - **`enum` only for a set that can never grow,** in answers. Otherwise the field is plain text, its description names the values, and says what an app does with an unknown one.
-- All three generators get OpenAPI 3.1. The 3.0 version isn't needed.
+- All three generators get OpenAPI 3.1. The 3.0 version isn't needed, and wasn't tested: that job stopped before it got to the generator's result.
+
+A review of the code found one more trap, now fixed and tested: an old file name that isn't valid UTF-8 would have made the answer for its whole folder unreadable.
 
 The first three are one place in the code, `internal/api/wire.go`, with tests. No handler has to think of them. With them, and with plain text instead of the `enum`, the same nine calls all work in Kotlin and Swift.
 

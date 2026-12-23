@@ -15,13 +15,20 @@ import (
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
 // wireFormat writes answers so that the phone apps can always read them. A list
-// without a value is [], never null.
+// without a value is [], never null. A text that isn't valid UTF-8, such as an old
+// file name, gets a replacement character instead of breaking the whole answer.
 func wireFormat() huma.Format {
 	times := json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, t time.Time) error {
-		return enc.WriteToken(jsontext.String(t.UTC().Format(timeLayout)))
+		t = t.UTC()
+		if t.Year() > 9999 { // a damaged file date. No client can read a longer year
+			t = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+		} else if t.Year() < 1 {
+			t = time.Time{}
+		}
+		return enc.WriteToken(jsontext.String(t.Format(timeLayout)))
 	}))
 	return huma.Format{
-		Marshal:   func(w io.Writer, v any) error { return json.MarshalWrite(w, v, times) },
+		Marshal:   func(w io.Writer, v any) error { return json.MarshalWrite(w, v, times, jsontext.AllowInvalidUTF8(true)) },
 		Unmarshal: huma.DefaultJSONFormat.Unmarshal,
 	}
 }
