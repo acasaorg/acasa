@@ -2,7 +2,21 @@
 
 For people and agents who change the code. Guides for people who *use* acasa will be in `acasa-website`.
 
-Every architecture doc starts with a status line:
+## How these docs work
+
+| Place | What it holds |
+| --- | --- |
+| `architecture/` | **The truth about the present.** How each part works now, one file per subsystem. Rewritten when behaviour changes. It never tells the history |
+| `design/` | **Thinking before building.** Dated proposals and test results, such as `2026-12-28-app-rollback.md`. A note states the problem, the options and the decision. When it ships, its result moves into `architecture/`, and the note gets a line saying where. Afterwards it is not edited. Appears with the first note |
+| `<area>-api.md` | One file per API area, for app and plugin developers. Written with the feature, never in advance |
+
+- A doc lives in the repository that owns the behaviour. Other repositories link to it and never copy it.
+- Write each fact in one place and link to it from others.
+- Agents' task lists and working notes stay out of the repository.
+- Keep each file under about 1,500 words, and split it by topic when it grows. Silo's backup doc has 27,000 words, which fills much of an agent's memory before it starts working.
+- `AGENTS.md` holds rules and links, and explanations belong here. When it grows past about 1,200 words, move something out.
+
+Every architecture doc starts with a status line, because many describe things that don't exist yet:
 
 | Status | Meaning |
 | --- | --- |
@@ -10,12 +24,24 @@ Every architecture doc starts with a status line:
 | `Partial` | Some of it works. The doc says exactly which parts |
 | `Shipped` | Describes the current code, with real file paths |
 
+Then one paragraph says what the part does and for whom, and these sections follow:
+
+| Section | What it holds |
+| --- | --- |
+| Rules | What must always be true. Breaking one is a bug |
+| How it works | The flow, with file paths once they exist |
+| When it fails | Each failure, what the user sees, how it recovers |
+| Why this way | The decision and the main alternative that was rejected |
+| Tests | Which tests protect the rules |
+| Not yet | Known gaps, with issue numbers |
+
 ## Scope and plans
 
 | Doc | What it covers |
 | --- | --- |
 | [Version 1 scope](architecture/v1-scope.md) | What acasa is for, the decisions, what waits, and the open risks |
 | [Build order](architecture/build-order.md) | The steps, the six spikes, and when each one is done |
+| [Stack](architecture/stack.md) | What acasa is built with, why, how sure we are, and how it stays current |
 | [Non-goals](non-goals.md) | What acasa will never do, and why |
 | [Held back](held-back.md) | Versions that are not the latest, and why |
 
@@ -23,8 +49,43 @@ Every architecture doc starts with a status line:
 
 | Doc | What it covers |
 | --- | --- |
+| [Overview](architecture/overview.md) | The programs, what each may do, and where every service lives. Read this first |
 | [Root boundary](architecture/root-boundary.md) | What keeps the network-facing part away from root |
+| [Database](architecture/database.md) | SQLite rules, migrations and safe copies |
+| [API contract](architecture/api-contract.md) | One file that the web, Android and iOS clients come from |
+| [HTTPS](architecture/https.md) | When acasa is encrypted, and what the user is told |
+| [Installer](architecture/installer.md) | Supported systems, folders, and the rules for a future ISO |
+| [Self-update](architecture/self-update.md) | How acasa replaces itself and rolls back |
+| [Diagnostics](architecture/diagnostics.md) | `acasa doctor`, `acasa diag`, metrics and the network view |
+| [Activity & Health](architecture/activity.md) | The timeline of what the server did |
+| [Notifications](architecture/notifications.md) | Alerts without a server of ours in between |
+
+## People
+
+| Doc | What it covers |
+| --- | --- |
+| [Accounts](architecture/accounts.md) | Signing in, roles, and the Linux users behind them |
+| [Network identity](architecture/network-identity.md) | "Continue as Maria", through a remote access provider |
+| [Device pairing](architecture/device-pairing.md) | Connecting a phone with a QR code |
+
+## Data
+
+| Doc | What it covers |
+| --- | --- |
 | [Storage](architecture/storage.md) | Disks, pools, and why every change is a plan first |
+| [Files](architecture/files.md) | Uploads, streaming, trash and thumbnails, as the right Linux user |
+| [Shares](architecture/shares.md) | Samba, Time Machine and discovery |
+| [Backups](architecture/backups.md) | Encrypted copies, and proving that they can be restored |
+
+## Apps and extensions
+
+| Doc | What it covers |
+| --- | --- |
+| [Apps](architecture/apps.md) | Installing from the catalogue, and the gateway |
+| [App updates](architecture/app-updates.md) | Updating with a way back for code and data |
+| [Remote access](architecture/remote-access.md) | One contract for every provider, Tailscale first |
+| [Plugins](architecture/plugins.md) | What a plugin is and how far it is trusted |
+| [MCP server](architecture/mcp.md) | What an AI assistant may do on a server |
 
 ## Web interface
 
@@ -32,11 +93,14 @@ Every architecture doc starts with a status line:
 | --- | --- |
 | [Design system](architecture/design-system.md) | The idea behind every screen, and the rules that follow from it |
 | [Performance](architecture/performance.md) | Speed limits and how to stay inside them |
+| [Texts and languages](architecture/i18n.md) | How `acasa` uses the shared translations |
 
 ## Working on acasa
 
 | Doc | What it covers |
 | --- | --- |
+| [Building with AI](architecture/ai-development.md) | From idea to code with Claude Code, Antigravity and opencode |
 | [Pull requests](architecture/pull-requests.md) | Risk levels, checks and who reviews what |
-
-The docs for the other subsystems are being written.
+| [Testing](architecture/testing.md) | Test levels, and what acasa must survive |
+| [Releases](architecture/releases.md) | Channels, signing keys and trust |
+| [Reused code](architecture/reused-code.md) | What we learn from Silo and ReCasaOS, and under which licence |
