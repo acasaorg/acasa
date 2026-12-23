@@ -1,0 +1,51 @@
+# Self-update
+
+Status: Planned · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/updates
+
+Replaces acasa with a newer version, and brings back the old one with its data when the new one doesn't work.
+
+## Rules
+
+- **A separate program, `acasa-updater`, runs the update.** `acasa-hostd` can't supervise its own replacement: if the new one doesn't start, nothing would be left to roll back.
+- The updater is tiny and free of dependencies. It lives outside the release folder, and is itself replaced only after a release has proved healthy.
+- **`acasa.db` and the state of `acasa-hostd` are one set.** They are copied together and restored together, so the two programs never disagree about an update.
+- **The audit log is never restored.** The rollback is recorded in it as a new entry. An older version must accept entries that a newer one wrote.
+- After a restore, `acasa-hostd` compares its state with the real system before it acts.
+- Copy the database with `VACUUM INTO`, never as a raw file under WAL.
+- Apps keep running during the update.
+
+## How it works
+
+`acasa-updater` is a small one-time systemd service.
+
+1. Verify the release signature and unpack it into `/var/lib/acasa/releases/<version>`.
+2. Stop `acasad` and `acasa-hostd`, so nothing is written after the copy.
+3. Copy `acasa.db` with `VACUUM INTO` to a new file name, and the state of `acasa-hostd` with it.
+4. Record the step in the update journal, switch the `current` symlink, and start `acasa-hostd` and `acasad`.
+5. Check health. On failure: stop both, delete `acasa.db`, `acasa.db-wal` and `acasa.db-shm`, restore the whole set, switch the symlink back, and start the old version.
+
+The gateway is part of `acasad`, so apps are unreachable for a few seconds during an update. The target is under 5 seconds. New connections wait in `acasad.socket` instead of failing. See [overview.md](overview.md).
+
+## When it fails
+
+| Failure | What happens |
+| --- | --- |
+| The new version doesn't start, hangs, or fails after its database migration | The old version comes back with its data |
+| Power cut during the update | At boot, `acasa-updater` reads the journal before anything else starts, and finishes or undoes the update |
+| The signature doesn't match | Nothing changes |
+
+## Why this way
+
+Migrations only go forward, so going back means restoring a copy. An earlier plan copied only `acasa.db`. It was rejected: after a rollback, `acasa-hostd` could hold credentials or plans that `acasad` no longer knows.
+
+A package manager such as `apt` could replace the files, but it can't restore the data that belongs to them, and works differently on every distribution.
+
+## Tests
+
+- Power cut at every step of a self-update.
+- A new `acasa-hostd` that exits at once, hangs, or fails after its database migration.
+- Step 1 is done when a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start.
+
+## Not yet
+
+Everything. `cmd/acasa-updater` only checks that it starts.
