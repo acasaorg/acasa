@@ -21,7 +21,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 1. The user picks an app and fills in its settings, which `app.yaml` describes as a JSON Schema.
 2. `acasad` asks `acasa-hostd` to install that app in that version with those settings.
-3. `acasa-hostd` checks everything, and writes the resolved file.
+3. `acasa-hostd` checks everything, writes the resolved file, and reads it again to confirm that it still means the same.
 4. The Compose binary pulls the images and starts them, with `--progress json`. The interface shows real progress: downloaded size, current step and time left.
 5. The gateway gives the app its port.
 
@@ -40,7 +40,7 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 Curated apps are what make the root boundary strong, because a Compose file can take over the host. If custom files are added later, they require step-up verification.
 
-Moby, `compose-go` and the Compose binary keep processes apart and add few dependencies. DDEV and Portainer use them too. The alternative is the Compose v5 Go SDK. Spike 1 looks at it.
+Moby, `compose-go` and the Compose binary keep processes apart and add few dependencies. DDEV and Portainer use them too. The alternative, the Compose v5 Go SDK, was rejected: it nearly triples the number of modules and would run Compose inside the root program.
 
 ## Tests
 

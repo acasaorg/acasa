@@ -12,6 +12,7 @@ Today the programs only start, answer a health check and stop. `acasa-hostd` lis
 - `acasa-hostd` is root and never listens on the network. It accepts a fixed list of typed gRPC requests. It has no "run this command" request and never will.
 - `acasad` asks for "install app `immich` version X with these settings". It never sends Compose text, or file paths that `acasa-hostd` would trust.
 - `acasa-hostd` loads the app from the catalogue, checks the signature, and validates the Compose YAML through `compose-go` itself. It then writes out the checked, fully resolved result and gives Compose *that* file, never the original. What was checked is exactly what runs.
+- **The written file must mean the same when it is read again.** `compose-go` writes `$$` as `$`, and Compose would then replace variables a second time. So `acasa-hostd` doubles `$` in values, reads its own file again, compares, and runs nothing if anything differs. Compose gets an empty environment, apart from what it needs itself. See the [design note](../design/2026-12-24-one-binary-and-compose.md).
 - Disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
 - `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/admin-credentials.json` (`0600`).
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
