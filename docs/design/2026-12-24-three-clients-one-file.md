@@ -39,7 +39,7 @@ This would have broken the rule that an older app keeps working with a newer ser
 - **`enum` only for a set that can never grow,** in answers. Otherwise the field is plain text, its description names the values, and says what an app does with an unknown one.
 - All three generators get OpenAPI 3.1. The 3.0 version isn't needed.
 
-The first three are one place in the code, `internal/api/wire.go`, with tests. No handler has to think of them.
+The first three are one place in the code, `internal/api/wire.go`, with tests. No handler has to think of them. With them, and with plain text instead of the `enum`, the same nine calls all work in Kotlin and Swift.
 
 ## Still open
 
