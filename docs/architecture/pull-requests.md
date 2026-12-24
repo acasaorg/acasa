@@ -32,7 +32,7 @@ Patch updates were green in the first plan. They are yellow now, because a workf
 | Check | Runs on | About |
 | --- | --- | --- |
 | `Fast` | Every pull request | `make check`, race tests, generated files current |
-| `Web` | When `web/` or the API changes | Playwright, and the limits in [performance.md](performance.md) |
+| `Web` | Every pull request | Playwright, and the limits in [performance.md](performance.md) |
 | `VM` | Red and yellow, and the merge queue | Install, update, rollback and storage scenarios on Debian and Ubuntu |
 | `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
 | `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |
@@ -61,7 +61,7 @@ The first plan was that no AI review ever merges, and that a check called `Owner
 
 ## Not yet
 
-- `Web`, `VM`, `Contracts` and the merge queue arrive in step 1. `Review` starts working here when the owner has stored the secret `CLAUDE_CODE_OAUTH_TOKEN`.
+- `VM`, `Contracts` and the merge queue arrive in step 1. `Review` starts working here when the owner has stored the secret `CLAUDE_CODE_OAUTH_TOKEN`.
 - `Security` doesn't check the licence of new dependencies.
 - `Docs` doesn't check that every feature folder has a doc.
 - While the repositories are private on GitHub's free plan, rulesets and the merge queue are unavailable. A failed check warns but does not block, and Renovate doesn't merge by itself.

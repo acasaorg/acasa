@@ -4,7 +4,7 @@ Status: Partial · Step 0 · Risk: Yellow · Code: go.mod, web/package.json, mis
 
 What acasa is built with, why, how sure we are of each choice, and how everything stays current.
 
-In use today: Go, Huma, gRPC, React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, Bun, golangci-lint and mise. The exact versions are in the lockfiles. Everything else is planned.
+In use today: Go, Huma, gRPC, React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, TanStack Query, Tailwind CSS, react-intl, Playwright, Bun, golangci-lint and mise. The exact versions are in the lockfiles. Everything else is planned.
 
 ## Rules
 

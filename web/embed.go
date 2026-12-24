@@ -38,7 +38,7 @@ func compressed(built fs.FS, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(strings.TrimSuffix(name, ".gz"))))
-		http.ServeFileFS(w, r, built, name)
+		http.ServeFileFS(w, r, built, name) //nolint:gosec // fs.FS refuses names outside of it
 	})
 }
 
