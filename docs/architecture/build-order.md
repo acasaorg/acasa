@@ -52,9 +52,9 @@ The catalogue repository (`acasa-apps`) and its checks, app store, install, quie
 
 ### Step 5: remote access, alerts and AI operability
 
-The remote access SDK and the deep Tailscale provider, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), MCP server, `skills/acasa-troubleshooting`.
+The remote access SDK, the deep Tailscale provider with Headscale, then WireGuard, Pangolin and NetBird, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), MCP server, `skills/acasa-troubleshooting`.
 
-**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password, cannot reach anything else, and an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill. **First public release.**
+**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password, cannot reach anything else, and an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill. **First public release.** It doesn't wait for WireGuard, Pangolin and NetBird.
 
 ### Step 6: Android companion app
 
@@ -62,9 +62,9 @@ Daily access and drive companion (Apache-2.0): QR-code pairing with the certific
 
 **Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away.
 
-### Step 7: more remote providers, single sign-on for apps, and the iOS companion app
+### Step 7: stable remote access contract, single sign-on for apps, and the iOS companion app
 
-Add the Pangolin provider, correct the contract and release it as stable `remote_access.v1`. Then add NetBird and WireGuard, acasa as an OIDC sign-in provider for catalogue apps, and the native iOS companion app (with an iOS File Provider Extension).
+Release the contract as stable `remote_access.v1`, once Pangolin runs on it. Then acasa as an OIDC sign-in provider for catalogue apps, and the native iOS companion app (with an iOS File Provider Extension).
 
 **Done when:** a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
 

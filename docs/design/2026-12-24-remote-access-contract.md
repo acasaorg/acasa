@@ -8,6 +8,8 @@ acasa wants one contract for every remote access provider. Tailscale is built fi
 
 Read for this: the source of `tsnet` (Tailscale 1.106.7) and of `client/embed` (NetBird 0.85.2), the docs of Pangolin (1.28.3) and NetBird, the source of Pangolin's proxy plugin Badger, and Silo's `network_access_provider.v1`. Nothing was run yet.
 
+**Corrected later the same day** in [more remote access providers](2026-12-24-more-remote-access-providers.md): WireGuard needs no root and can share single apps, NetBird can name the person with an API token, and Pangolin's ID is trusted only on private resources and under conditions.
+
 ## What each provider can do
 
 | Call | Tailscale (`tsnet`) | Pangolin (Newt and its API) | NetBird (`client/embed`) | WireGuard (kernel) |

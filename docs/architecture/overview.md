@@ -92,7 +92,7 @@ internal/
 proto/          hostd contract
 sdk/            plugin SDK and remote access Protobufs (own Go module, Apache-2.0)
 providers/
-  tailscale/    first-party remote access provider (NetBird, Pangolin, WireGuard later)
+  tailscale/    first-party remote access provider (also Headscale. WireGuard, Pangolin and NetBird follow)
 skills/
   acasa-troubleshooting/   AI troubleshooting skill, for users
 AGENTS.md                  rules for all coding agents
