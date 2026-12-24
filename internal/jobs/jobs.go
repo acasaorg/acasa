@@ -27,6 +27,7 @@ const (
 	// A job that ends acasad each time, for example by using all memory, must
 	// not do so forever.
 	maxRestarts = 5
+	saveEvery   = 5 * time.Minute
 )
 
 // State says whether a job is still running.
@@ -113,7 +114,10 @@ func (s *Service) Resume(ctx context.Context) {
 	}
 	for _, row := range rows {
 		job := fromStore(row)
-		if kind, ok := s.kinds[row.Kind]; ok && kind.Again && s.mayRestart(ctx, row.ID) {
+		if ctx.Err() != nil {
+			return // acasad stops already, and the next start does this
+		}
+		if kind, ok := s.kinds[row.Kind]; ok && kind.Again && s.mayRestart(row.ID) {
 			s.run(kind, &job, []byte(row.Input))
 			continue
 		}
@@ -126,9 +130,26 @@ func (s *Service) Resume(ctx context.Context) {
 	if err != nil {
 		slog.Error("old jobs can't be deleted", "error", err)
 	}
+	s.wg.Go(func() { s.keepSaving(saveEvery) })
 }
 
-func (s *Service) mayRestart(ctx context.Context, id string) bool {
+// keepSaving saves ends as soon as the disk has space again, also when nobody
+// starts another job.
+func (s *Service) keepSaving(every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+			s.saveEnds(s.ctx)
+		}
+	}
+}
+
+func (s *Service) mayRestart(id string) bool {
+	ctx := context.Background() // or a stop in this moment would end the job for good
 	var restarts int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
 		restarts, err = store.New(tx).RestartJob(ctx, id)
@@ -204,7 +225,7 @@ func (s *Service) work(kind Kind, job *Job, input []byte) {
 	case err == nil:
 		end.State = Done
 	case s.ctx.Err() != nil && kind.Again:
-		s.forget(job.ID)
+		s.pause(job.ID)
 		return // stays "running" in the database, and runs again after the restart
 	case s.ctx.Err() != nil:
 		end.State = Interrupted
@@ -230,14 +251,20 @@ func safely(run func() error) (err error) {
 	return run()
 }
 
-func (s *Service) forget(id string) {
+// pause also forgets the restarts: only stops without a word, one after the
+// other, say that the job itself is the problem.
+func (s *Service) pause(id string) {
+	err := s.db.Write(context.Background(), func(tx *sql.Tx) error { return store.New(tx).ForgetRestarts(context.Background(), id) })
+	if err != nil {
+		slog.Error("the restarts of a job can't be reset", "job", id, "error", err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.running, id)
 }
 
 // finish saves the end first and tells it afterwards. When the disk is full, the
-// end stays in memory, and Start and Close try again.
+// end stays in memory, and saveEnds tries again.
 func (s *Service) finish(ctx context.Context, job Job) {
 	job.FinishedAt = time.UnixMilli(s.now().UnixMilli())
 	err := s.save(ctx, job)
