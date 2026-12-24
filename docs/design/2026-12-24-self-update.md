@@ -48,7 +48,7 @@ A damaged journal, an unknown step, or a copy that is missing in `switch` change
 4. Check that `core`, `hostd` and `updater` are on the same disk and Btrfs subvolume, so that the copies can be moved back. **Write `copy`.**
 5. **Stop** every unit of the old release: `acasad.socket`, `acasad`, `acasa-hostd`, and whatever comes later.
 6. **Copy** `acasa.db` and the folder `hostd/state` into `updater`. Write a reserve of 4 MB beside them and in `/etc/systemd/system`. Flush.
-7. **Close the port** to everybody else, then **write `switch`.** In this order, acasa can never run openly with `switch` in the journal, also when somebody starts it by hand.
+7. **Close the port** to everybody else and let systemd read it, then **write `switch`.** In this order, acasa can never run openly with `switch` in the journal, also when somebody starts it by hand.
 8. **Switch** `installation.json`, the link `current`, and the units. Units that only the old release has are disabled and removed, and new ones are enabled. Then systemd reads them.
 9. **Start** `acasa-hostd`, `acasad` and the port.
 10. **Check** that the new version works. If not, go back.
