@@ -4,46 +4,31 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
-export type ErrorDetail = {
+export type Account = {
+    created_at: string;
     /**
-     * Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
+     * Never changes, and is never used again
      */
-    location?: string;
+    id: string;
     /**
-     * Error message text
+     * Whether the password was chosen by an admin. Until the person changes it, nothing else works
      */
-    message?: string;
+    must_change_password: boolean;
     /**
-     * The value at the given location
+     * Shown, and used for signing in
      */
-    value?: unknown;
+    name: string;
+    /**
+     * admin or member. Treat an unknown value like member
+     */
+    role: string;
 };
 
-export type ErrorModel = {
+export type FirstPasswordInputBody = {
     /**
-     * A human-readable explanation specific to this occurrence of the problem.
+     * At least 12 characters. It works for 7 days, and only for choosing a new one
      */
-    detail?: string;
-    /**
-     * Optional list of individual error details
-     */
-    errors?: Array<ErrorDetail>;
-    /**
-     * A URI reference that identifies the specific occurrence of the problem.
-     */
-    instance?: string;
-    /**
-     * HTTP status code
-     */
-    status?: number;
-    /**
-     * A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
-     */
-    title?: string;
-    /**
-     * A URI reference to human-readable documentation for the error.
-     */
-    type?: string;
+    password: string;
 };
 
 export type Health = {
@@ -57,6 +42,229 @@ export type Health = {
     version: string;
 };
 
+export type MemberInputBody = {
+    name: string;
+    /**
+     * A first password of at least 12 characters. It works for 7 days, and only for choosing a new one
+     */
+    password: string;
+};
+
+export type PasswordInputBody = {
+    /**
+     * At least 12 characters
+     */
+    new_password: string;
+    old_password: string;
+};
+
+export type Problem = {
+    /**
+     * What went wrong, such as name_taken. New ones appear over time: for an unknown code, an app shows a general message
+     */
+    code: string;
+    /**
+     * For developers: which part of the request is wrong. Never shown to people
+     */
+    details?: Array<string>;
+    /**
+     * How long to wait before trying again
+     */
+    retry_after_seconds?: number;
+};
+
+export type RenameInputBody = {
+    name: string;
+};
+
+export type Session = {
+    /**
+     * What the browser or app calls itself
+     */
+    client: string;
+    created_at: string;
+    /**
+     * Whether this is the one that asks
+     */
+    current: boolean;
+    id: string;
+    /**
+     * Exact to about an hour
+     */
+    last_used_at: string;
+};
+
+export type Setup = {
+    /**
+     * waiting: nobody owns this server yet. ready: sign in. damaged: the admin credentials can't be read, and sudo acasa admin reset helps. Treat an unknown value like ready
+     */
+    state: string;
+};
+
+export type SetupInputBody = {
+    /**
+     * The setup code that the installer printed
+     */
+    code: string;
+    name: string;
+    /**
+     * At least 12 characters
+     */
+    password: string;
+    /**
+     * For apps, which keep the token themselves. Browsers leave it out and get a cookie that scripts can't read
+     */
+    want_token?: boolean;
+};
+
+export type SignInInputBody = {
+    name: string;
+    password: string;
+    /**
+     * For apps, which keep the token themselves. Browsers leave it out and get a cookie that scripts can't read
+     */
+    want_token?: boolean;
+};
+
+export type SignedIn = {
+    account: Account;
+    /**
+     * Only when the request asked for it. Send it as Authorization: Bearer
+     */
+    token?: string;
+};
+
+export type ListAccountsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/accounts';
+};
+
+export type ListAccountsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAccountsError = ListAccountsErrors[keyof ListAccountsErrors];
+
+export type ListAccountsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Account>;
+};
+
+export type ListAccountsResponse = ListAccountsResponses[keyof ListAccountsResponses];
+
+export type CreateMemberData = {
+    body: MemberInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/accounts';
+};
+
+export type CreateMemberErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateMemberError = CreateMemberErrors[keyof CreateMemberErrors];
+
+export type CreateMemberResponses = {
+    /**
+     * Created
+     */
+    201: Account;
+};
+
+export type CreateMemberResponse = CreateMemberResponses[keyof CreateMemberResponses];
+
+export type DeleteMemberData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{id}';
+};
+
+export type DeleteMemberErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteMemberError = DeleteMemberErrors[keyof DeleteMemberErrors];
+
+export type DeleteMemberResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteMemberResponse = DeleteMemberResponses[keyof DeleteMemberResponses];
+
+export type RenameAccountData = {
+    body: RenameInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{id}';
+};
+
+export type RenameAccountErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenameAccountError = RenameAccountErrors[keyof RenameAccountErrors];
+
+export type RenameAccountResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RenameAccountResponse = RenameAccountResponses[keyof RenameAccountResponses];
+
+export type ResetMemberData = {
+    body: FirstPasswordInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{id}/password/reset';
+};
+
+export type ResetMemberErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResetMemberError = ResetMemberErrors[keyof ResetMemberErrors];
+
+export type ResetMemberResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -68,7 +276,7 @@ export type GetHealthErrors = {
     /**
      * Error
      */
-    default: ErrorModel;
+    default: Problem;
 };
 
 export type GetHealthError = GetHealthErrors[keyof GetHealthErrors];
@@ -81,3 +289,205 @@ export type GetHealthResponses = {
 };
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
+
+export type ChangePasswordData = {
+    body: PasswordInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/password/change';
+};
+
+export type ChangePasswordErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type SignOutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/session';
+};
+
+export type SignOutErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SignOutError = SignOutErrors[keyof SignOutErrors];
+
+export type SignOutResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type GetMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/session';
+};
+
+export type GetMeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetMeError = GetMeErrors[keyof GetMeErrors];
+
+export type GetMeResponses = {
+    /**
+     * OK
+     */
+    200: Account;
+};
+
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type SignInData = {
+    body: SignInInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/session';
+};
+
+export type SignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SignInError = SignInErrors[keyof SignInErrors];
+
+export type SignInResponses = {
+    /**
+     * OK
+     */
+    200: SignedIn;
+};
+
+export type SignInResponse = SignInResponses[keyof SignInResponses];
+
+export type ListSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/sessions';
+};
+
+export type ListSessionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSessionsError = ListSessionsErrors[keyof ListSessionsErrors];
+
+export type ListSessionsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Session>;
+};
+
+export type ListSessionsResponse = ListSessionsResponses[keyof ListSessionsResponses];
+
+export type EndSessionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/sessions/{id}';
+};
+
+export type EndSessionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type EndSessionError = EndSessionErrors[keyof EndSessionErrors];
+
+export type EndSessionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndSessionResponse = EndSessionResponses[keyof EndSessionResponses];
+
+export type GetSetupData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/setup';
+};
+
+export type GetSetupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSetupError = GetSetupErrors[keyof GetSetupErrors];
+
+export type GetSetupResponses = {
+    /**
+     * OK
+     */
+    200: Setup;
+};
+
+export type GetSetupResponse = GetSetupResponses[keyof GetSetupResponses];
+
+export type ClaimServerData = {
+    body: SetupInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/setup';
+};
+
+export type ClaimServerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClaimServerError = ClaimServerErrors[keyof ClaimServerErrors];
+
+export type ClaimServerResponses = {
+    /**
+     * OK
+     */
+    200: SignedIn;
+};
+
+export type ClaimServerResponse = ClaimServerResponses[keyof ClaimServerResponses];

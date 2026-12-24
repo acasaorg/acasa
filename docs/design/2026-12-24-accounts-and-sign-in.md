@@ -96,8 +96,8 @@ This doesn't stop somebody with many addresses, and with IPv6 every device can h
 | `GET /api/v1/session` | Signed in | Who I am |
 | `DELETE /api/v1/session` | Signed in | Signs out |
 | `GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id}` | Signed in | My sessions |
-| `PUT /api/v1/password` | Signed in, also with a first password | A new password, with the old one. For an admin, it goes to `acasa-hostd` as a plan with its proof |
-| `GET`, `POST /api/v1/accounts`, `PATCH`, `DELETE /api/v1/accounts/{id}` | Admins | The family. **`PATCH` changes only the name, and `DELETE` and a first password are refused for an admin.** Removing an admin needs a plan and its proof in `acasa-hostd` |
+| `POST /api/v1/password/change` | Signed in, also with a first password | A new password, with the old one. For an admin, it goes to `acasa-hostd` as a plan with its proof |
+| `GET`, `POST /api/v1/accounts`, `PATCH`, `DELETE /api/v1/accounts/{id}`, `POST /api/v1/accounts/{id}/password/reset` | Admins | The family. **`PATCH` changes only the name, and `DELETE` and a first password are refused for an admin.** Removing an admin needs a plan and its proof in `acasa-hostd` |
 
 **Every request is closed unless its registration says otherwise.** A route has to state its audience, and a test fails for one that doesn't, also for routes outside the API, such as uploads and live updates. There are four: `Everybody`, `FirstPassword`, `SignedIn` and `Admins`. A session with a first password reaches only the first two. So a forgotten check locks people out instead of letting them in.
 
