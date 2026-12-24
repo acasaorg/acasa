@@ -112,7 +112,9 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 	// The reader exists already, so nothing gets lost between this and the
 	// answers that the app asks for now.
 	ready := Event{Type: "ready", Account: c.session.Account.ID}
-	if !event(ready) {
+	// Browsers wait up to 5 seconds before they connect again. That is longer than
+	// the pages wait before they say that the server is gone.
+	if !send("retry: 1000\n\n") || !event(ready) {
 		return
 	}
 	check := time.Now().Add(r.checkEvery)
