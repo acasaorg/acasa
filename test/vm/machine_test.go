@@ -27,7 +27,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -168,78 +168,78 @@ func download(t *testing.T, folder, system string) string {
 	part, err := os.CreateTemp(folder, "download-*")
 	must(t, err)
 	defer func() { _ = os.Remove(part.Name()) }()
+	must(t, errors.Join(fetch(t.Context(), img.URL, part), part.Close()))
+	text, err := os.Open(part.Name())
+	must(t, err)
 	sum, want := sha256.New(), img.SHA256
 	if img.SHA512 != "" {
 		sum, want = sha512.New(), img.SHA512
 	}
-	out, done := &counter{to: io.MultiWriter(part, sum)}, false
-	for try := 1; try <= 40 && !done; try++ {
-		if done, err = fetch(t.Context(), img.URL, out); err != nil {
-			t.Logf("try %d stopped after %d MB: %v", try, out.n.Load()>>20, err)
-			time.Sleep(time.Second)
-		}
-	}
-	must(t, part.Close())
-	if got := hex.EncodeToString(sum.Sum(nil)); !done || got != want {
-		t.Fatalf("%s: got %d MB with checksum %s, want %s", img.URL, out.n.Load()>>20, got, want)
+	_, err = io.Copy(sum, text)
+	must(t, errors.Join(err, text.Close()))
+	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
+		t.Fatalf("%s has the checksum %s, want %s", img.URL, got, want)
 	}
 	must(t, os.Link(part.Name(), file))
 	return file
 }
 
-// counter remembers how much went through, so that a download can continue.
-type counter struct {
-	to io.Writer
-	n  atomic.Int64
+// fetch downloads a file in pieces, eight at a time. The server of Ubuntu gives
+// some connections almost nothing for an hour, so a slow piece starts again.
+func fetch(ctx context.Context, url string, to io.WriterAt) error {
+	ctx, stop := context.WithTimeoutCause(ctx, 20*time.Minute, errors.New("the download took too long"))
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.ContentLength <= 0 {
+		return fmt.Errorf("%s: %s with %d bytes", url, res.Status, res.ContentLength)
+	}
+	const size = 8 << 20
+	starts := make(chan int64)
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Go(func() {
+			for start := range starts {
+				for ctx.Err() == nil && piece(ctx, url, to, start, min(size, res.ContentLength-start)) != nil {
+					time.Sleep(time.Second)
+				}
+			}
+		})
+	}
+	for start := int64(0); start < res.ContentLength; start += size {
+		starts <- start
+	}
+	close(starts)
+	workers.Wait()
+	return context.Cause(ctx)
 }
 
-func (c *counter) Write(p []byte) (int, error) {
-	n, err := c.to.Write(p)
-	c.n.Add(int64(n))
-	return n, err
-}
-
-// fetch downloads the rest of a file. The server of Ubuntu sometimes sends
-// almost nothing for an hour, so a slow connection is given up for a new one.
-func fetch(ctx context.Context, url string, to *counter) (done bool, err error) {
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	from := to.n.Load()
+func piece(ctx context.Context, url string, to io.WriterAt, start, size int64) error {
+	ctx, stop := context.WithTimeout(ctx, 40*time.Second)
+	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return false, err
+		return err
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
-	go func() {
-		tick := time.NewTicker(15 * time.Second)
-		defer tick.Stop()
-		for last := from; ; {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-				now := to.n.Load()
-				if now-last < 5<<20 {
-					stop(errors.New("too slow"))
-					return
-				}
-				last = now
-			}
-		}
-	}()
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, start+size-1))
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // a new connection each time
 	res, err := client.Do(req)
 	if err != nil {
-		return false, errors.Join(err, context.Cause(ctx))
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusPartialContent {
-		return false, errors.New(res.Status)
+		return errors.New(res.Status)
 	}
-	if _, err := io.Copy(to, res.Body); err != nil {
-		return false, errors.Join(err, context.Cause(ctx))
-	}
-	return true, nil
+	_, err = io.CopyN(io.NewOffsetWriter(to, start), res.Body, size)
+	return err
 }
 
 // seed offers the machine its first settings: a user, and keys for both sides.
