@@ -23,7 +23,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/password"
 )
@@ -102,13 +101,13 @@ type wrong struct {
 const strangers = ""
 
 // New reads the files in dir. When they are damaged, the server refuses every
-// change, but still starts and says what is wrong. startUpdate runs once an
-// approved archive is there.
-func New(dir, version string, startUpdate func(context.Context) error) *Server {
+// change, but still starts and says what is wrong. Only releaseKey may say which
+// versions there are. startUpdate runs once an approved archive is there.
+func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
-		dir: dir, releaseKey: channel.OfflineKey(), startUpdate: startUpdate,
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)
