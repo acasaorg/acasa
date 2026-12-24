@@ -51,7 +51,7 @@ Working today: the five programs in `cmd/` start and stop, and the three servers
 
 **Group changes.** Linux reads a program's group memberships only when it starts. When someone's folder access changes, `acasa-hostd` stops their `acasa-filed`, so the change applies immediately and not up to 15 minutes later.
 
-**Restarts without dropped connections.** systemd holds `acasad`'s network ports through `acasad.socket`. While `acasad` restarts for an update, new connections wait a moment instead of failing. `acasad` also needs no special right to use ports 80 and 443.
+**Restarts without dropped connections.** systemd holds `acasad`'s network ports through `acasad.socket`. While `acasad` restarts, new connections wait a moment instead of failing. Only a [self-update](self-update.md) closes the port for some seconds. `acasad` also needs no special right to use ports 80 and 443.
 
 ### Where every service lives
 
