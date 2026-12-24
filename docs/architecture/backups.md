@@ -1,8 +1,10 @@
 # Backups
 
-Status: Planned · Step 4 · Risk: Red · Code: internal/backup
+Status: Partial · Step 4 · Risk: Red · Code: internal/backup
 
 Encrypted copies of apps, files and acasa itself, and a way back to a working server from nothing but the recovery key.
+
+Working today: `internal/backup` implements 256-bit recovery key generation and full-digest constant-time confirmation (resetting on key rotation), strict target validation (local, SFTP/acasa with SSH option-injection protection, HTTPS-by-default S3 with SSRF checks) with redacted `ResticEnv` secret passing and error scrubbing, restic `--json` output parsing (`backup`, `snapshots`, `check`, `restore`), and a serialized `Manager` enforcing recovery-key confirmation and monthly randomized test-restore verification with alerting on failure. See the [design note](../design/2026-12-24-backups.md).
 
 ## Rules
 
@@ -38,4 +40,4 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 
 **Open question for step 4:** what happens to the admin credentials in `acasa-hostd`. A restore that brings back credentials could be used to get around the [proof](root-boundary.md). So either `acasa-hostd` reads and checks the backup itself, or the owner claims the new server again.
 
-Everything.
+Bundled `restic` subprocess runner, `VACUUM INTO` database hook wiring, app `hooks.yaml` execution, full-server restore wizard with step-up verification, monthly scheduler wiring, web backup screens, and the wiped-VM restore test.
