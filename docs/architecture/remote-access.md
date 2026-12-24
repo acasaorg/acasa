@@ -11,7 +11,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - Every app request goes provider → `acasad` gateway → app, so sign-in and access rules always apply.
 - Create a Tailscale node for an app only when that app is shared with someone outside the household.
 - **Tailscale Services are a choice for the household,** off by default, because they need a tagged node and an approval in Tailscale's console.
-- A provider that receives requests on a local port accepts them only from its own Linux user. Otherwise any program on the server could claim to be anybody.
+- A provider that receives requests on a local port accepts them only from its own process or one that it started, and checks that for each connection. Otherwise any program on the server could claim to be anybody.
 - If the server already runs Tailscale, detect it and offer to integrate cleanly. Never install a second daemon silently.
 - We run no relay.
 
@@ -48,7 +48,7 @@ Each shared app runs its own Tailscale node, which costs memory. The household u
 | --- | --- | --- | --- | --- |
 | **Headscale** | The Tailscale program, with the address of your own control server | One node per app. No Services, and no sharing with another network | No | Permanent user ID, valid on that server only |
 | **WireGuard** | `wireguard-go` inside the plugin, without root. A QR code per device, and an open router port, tested from outside before enabling | One address in the tunnel per app | No | The device. The admin picks its person when adding it |
-| **Pangolin** | Newt plus the Pangolin API | One resource per app, private or public | Yes, on your domain | Permanent user ID on private resources. Only a name on public ones |
+| **Pangolin** | Newt plus the Pangolin API | One resource per app, private or public | Yes, on your domain | Permanent user ID on private resources, under conditions. Only a name on public ones |
 | **NetBird** | `client/embed` library | One peer per app | Only for public apps | Permanent user ID with an API token that may only read. Otherwise the device |
 
 Without HTTPS, passkeys and installing the web app don't work, but the tunnel still encrypts everything. See [https.md](https.md).

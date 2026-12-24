@@ -20,7 +20,7 @@ Read for this, and not run: the source of Tailscale 1.106.7, Headscale 0.29.9, N
 | **Pangolin** | A [private resource](https://docs.pangolin.net/manage/resources/private/private-http) per app | They need a user in Pangolin | A public resource | Yes, on the user's domain |
 | **WireGuard** | One address in the tunnel per app | A device that an admin adds | Not possible | **No** |
 
-**Tailscale Services** give each app a name and an address of its own without a node of its own, so they save memory. They have a price:
+**Tailscale Services** give each app a name and an address of its own without a node of its own, so they should save memory. They have a price:
 
 - The acasa node must have a tag. A node that belongs to a person is refused.
 - An admin of the network defines each Service in Tailscale's console and approves the server once, or writes a rule that approves it.
@@ -37,48 +37,108 @@ So a Service is a choice for the household, off by default. An app shared with s
 | Provider | What we get | Kind | Signing in |
 | --- | --- | --- | --- |
 | **Tailscale** | User ID from WhoIs, also through a Service | Permanent user | By itself |
-| **Headscale** | User ID from WhoIs | Permanent user, on that one server | By itself, see the first danger |
-| **NetBird**, with an API token that may only read | `user_id` of the person who enrolled the device | Permanent user | By itself |
+| **Headscale** | User ID from WhoIs | Permanent user, on that one server | By itself, see danger 1 |
+| **NetBird**, with an API token that may only read | `user_id` of the person who enrolled the device | Permanent user. A device, if nobody enrolled it | By itself |
 | **NetBird**, without a token | Public key of the device | Device | An admin links the device once |
-| **Pangolin**, private resource | `Remote-User-Id`, set by Newt from the address in the tunnel | Permanent user | By itself |
-| **Pangolin**, public resource | The same header, but see the second danger | Name only | Password or passkey |
+| **Pangolin**, private resource | `Remote-User-Id`, set by Newt from the address in the tunnel | Permanent user, if danger 3 is ruled out. Otherwise a name | By itself |
+| **Pangolin**, public resource | The same header, but see danger 2 | Name only | Password or passkey |
 | **WireGuard** | Public key of the device | Device | The admin picks the person when adding the device |
 
 **Plain WireGuard never knows a person.** Whoever holds the device, or a copy of its QR code, is that person for acasa.
 
 "By itself" still means: only after an admin has turned it on, and by the rules in [network-identity.md](../architecture/network-identity.md).
 
+**For every provider:**
+
+- A publication for the internet never gives an identity that signs in.
+- An empty or zero ID is no identity. Otherwise all devices without an owner would be one person.
+- When the provider can't check something, there is no identity.
+
 ## Dangers found
 
-**1. A rebuilt Headscale gives old numbers to new people.** Its user IDs count up from 1. Whoever sets up the server again, or points acasa at another one, has a new user 1. That person would be signed in as the old one.
+**1. Headscale can give an old number to a new person.** Its user IDs count up from 1. Whoever sets up the server again, or points acasa at another one, has a new user 1. A restored backup of the server also turns the counter back.
 
-→ Every identity also has a **realm**: the network it is valid in. The provider makes a new random realm whenever its node had to register as a new one. Identities of another realm sign nobody in, until an admin confirms that it is the same network. Tailscale's own IDs are valid everywhere, so its realm is fixed. NetBird's realm is its management address with the account, and Pangolin's is its address with the organization.
+→ Every identity has a **realm**: the network it is valid in. Identities of another realm sign nobody in, until an admin confirms that it is the same network.
+
+| Provider | Realm |
+| --- | --- |
+| Tailscale | Fixed, because its IDs are valid everywhere |
+| Headscale | Address and public key of the server, and the registration of acasa's own node. Renewing an expired key is not a new registration |
+| NetBird | Management address, and the public key of acasa's own peer |
+| Pangolin | Address of the server, and the organization |
+| WireGuard | The server's public key |
+
+A node for a shared app gives identities only while it is connected to the same server as acasa's own node. For Headscale, acasa also keeps the login name from the linking. When the same ID arrives with another login name, nobody is signed in until an admin confirms it.
 
 **2. A link can carry somebody else's name in Pangolin.** On a public resource, a visitor with a [shareable link](https://docs.pangolin.net/manage/access-control/forwarded-headers) or an API key arrives with the user ID of the account that the link or key belongs to. The request looks the same as after a real sign-in. A friend with a link from the admin would be offered "Continue as" the admin.
 
-→ On a public resource, the identity is a name only and never signs anybody in. On a private one it comes from the person's own tunnel, and Newt removes these headers when a visitor sends them.
+→ On a public resource, the identity is a name only. Both kinds come through the same Newt with the same headers, so the provider tells them apart by the port: each publication has a random one of its own. Through the API it checks that only the expected private HTTP resource points there, and gives no identity otherwise. Newt older than 1.19.0 is refused, because it doesn't set these headers itself.
 
-**3. The last step is a local port.** Newt can forward only to an address with a port, and `tsnet` hands over the traffic of a Service on `localhost`. Any program on the server could connect there and claim to be anybody.
+**3. A Pangolin account can pass to another person.** Its ID is random and never changes. But when people sign in to Pangolin through an identity service, it finds the account by a value from there. That can be an email address or a username, which somebody else can get later.
 
-→ The provider accepts a connection on such a port only when the other end belongs to its own Linux user, which the kernel lists in `/proc/net/tcp` and `tcp6`. Newt runs as that user, and each plugin has a user of its own. When this can't be read, the connection is refused.
+→ The ID counts as permanent only for accounts of Pangolin itself, and for services that Pangolin recognizes by an unchanging value such as `sub` or `oid`. The provider asks the API. If it can't tell, the identity is a name only.
 
-**4. A device can speak for others.** A NetBird routing peer can hide the devices behind it, like a subnet router in Tailscale. The NetBird library doesn't reliably say which peers do that.
+**4. The last step is a local port.** Newt can forward only to an address with a port, and `tsnet` hands over the traffic of a Service on `localhost`. Any program on the server could connect there and claim to be anybody. So could an app with the [network of the host](../architecture/root-boundary.md).
+
+→ Before it reads anything from a new connection, the provider looks up who opened it:
+
+- It listens on the loopback address only.
+- In `/proc/net/tcp` and `tcp6` it looks for the one line whose **local** address is the caller's, whose remote address is our port, and whose state is `ESTABLISHED`. The line for our own end proves nothing. IPv4 addresses written as IPv6 are converted first.
+- The socket of that line must be open in the plugin's own process, or in the Newt that it started. The Linux user alone is no proof, because a container can run under the same number.
+- No line, or more than one, means that the connection is refused.
+
+**5. In a Service, the visitor could write the sender's address.** `tsnet` puts it in front of the connection (PROXY protocol) only when asked to, and only in TCP mode. If that fails, it forwards without it. Then the first bytes are the visitor's own.
+
+→ Use TCP mode with the version set, and read exactly one such line. Then ask WhoIs both about that address and about the local connection itself. Only if both name the same device is there an identity.
+
+**6. The control server decides who is who.** `tsnet` takes another server from the variable `TS_CONTROL_URL`, and an existing `tailscaled` may belong to a Headscale server. Its numbers would count as Tailscale's.
+
+→ The `tailscale` provider sets Tailscale's address itself and checks the one in use. Any other gives no identity. An existing `tailscaled` runs as root, so it can't pass the check of danger 4. Until there is a safe way, apps reached through it have no identity.
+
+**7. Tagged devices share one user.** WhoIs names a user for them too, and in Headscale it is the same for all of them.
+
+→ Tailscale and Headscale look at the tags of the device, not at the user. A tagged device has no identity.
+
+**8. A device can speak for others.** A NetBird routing peer can hide the devices behind it, like a subnet router in Tailscale. We found no reliable way to see that in the NetBird library.
 
 → With an API token, the provider looks it up, and such a peer has no identity. Without one, the interface tells the admin never to link a device that forwards the traffic of others.
 
-**5. An address can change hands.** NetBird's API finds a device by its address, not by its key.
+**9. An address can change hands.** NetBird's API finds a device by its address, and also returns addresses that only contain it. Newt keeps a list of addresses that can be out of date.
 
-→ The provider takes the key from its own connection, asks the API for the address, and compares the device's full name. If they differ, there is no identity. It keeps the answer for at most a minute.
+→ With NetBird, the provider takes the key from its own connection, wants exactly one device with exactly this address, and compares its full name. With Pangolin, it asks the API whether the client at this address still belongs to this user and may still use the resource. That happens each time `acasad` asks again, so that a session really ends when somebody loses access. An answer is kept for at most a minute.
 
-**6. One user for the whole family.** In Headscale it is common to put all devices under one user. Then acasa sees one person.
+**10. One user for the whole family.** In Headscale it is common to put all devices under one user. Then acasa sees one person.
 
 → The interface says so before the admin turns signing in on.
 
+**11. A user of the network reaches more than one app.** With Headscale, NetBird and Pangolin, somebody from outside gets a user in the whole network. What else they reach there depends on the rules of that network, not on acasa.
+
+→ The interface says so when an app is shared.
+
 ## What changes in the contract
 
-Three additions to `remote_access.v1alpha1`:
+Additions to `remote_access.v1alpha1`:
 
 ```proto
+service RemoteAccessProvider {
+  // ...
+  // Only for providers with manages_devices. Makes a key and saves nothing.
+  rpc MakeDevice(MakeDeviceRequest) returns (MakeDeviceResponse);
+  // The whole list, after every connection from acasad and every change.
+  // Cuts off whoever is no longer in it before it returns.
+  rpc SetDevices(SetDevicesRequest) returns (SetDevicesResponse);
+}
+
+message GetCapabilitiesResponse {
+  // ...
+  bool manages_devices = 8; // WireGuard
+}
+
+message WatchStatusResponse {
+  // ...
+  string realm = 5; // of the network that is connected now
+}
+
 message PublishRequest {
   // ...
   // Somebody outside the household's network gets access. Tailscale then uses a
@@ -88,19 +148,29 @@ message PublishRequest {
 
 message IdentifyPeerResponse {
   // ...
-  // The network in which the subject is valid. Empty counts as no identity.
-  string realm = 5;
+  string realm = 5; // where the subject is valid. Empty counts as no identity
 }
 
-message WatchStatusResponse {
-  // ...
-  string realm = 5; // of the network that is connected now
+message MakeDeviceRequest {
+  uint32 number = 1; // its address, chosen by acasad. Never given to another device
+}
+message MakeDeviceResponse {
+  string subject = 1;  // the public key
+  string settings = 2; // text of the QR code. Secret, never logged or saved
+}
+
+message SetDevicesRequest { repeated Device devices = 1; }
+message SetDevicesResponse {}
+message Device {
+  string subject = 1;
+  uint32 number = 2;
+  repeated string publication_ids = 3; // what it may reach, also over TCP
 }
 ```
 
 **Headscale is a provider with its own name,** `headscale`, from the same program as `tailscale`. Capabilities never change while a provider runs, and the two differ in HTTPS and sharing. A name of its own also keeps their identities apart.
 
-**WireGuard now says** that it shares single apps.
+**WireGuard now says** that it shares single apps. `acasad` keeps the list of devices. Removing a device closes its connections and deletes its link to the person.
 
 ## Decision
 
@@ -118,8 +188,9 @@ message WatchStatusResponse {
 ## Still open
 
 - Can a Tailscale Service be reached by somebody from outside with whom the machine is shared?
-- Does WhoIs name the right person behind a Service? The source says so, with the PROXY protocol.
+- Does WhoIs name the right person behind a Service, by the sender's address and by the local connection? The source says so.
 - How fast is WireGuard inside the program, on a small ARM server?
-- Does `Remote-User-Id` really stay the same after a person is renamed in Pangolin? The source says so: it is a random key that no update changes.
+- Does `Remote-User-Id` stay the same after a person is renamed in Pangolin? The source says so for the ID. Danger 3 is about who holds it.
+- How does an app reached through an existing `tailscaled` get an identity safely?
 
 Each needs an account or a test server, except the speed.
