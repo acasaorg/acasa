@@ -1,8 +1,10 @@
 # Device pairing
 
-Status: Planned · Step 6 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 6 · Risk: Red · Code: internal/accounts, internal/pairing
 
 Connects a phone to the server by scanning a QR code, for people who use the companion app.
+
+Working today: `internal/pairing` generates and persists the pinned ECDSA P-256 server TLS certificate (`server.crt`/`server.key` via `os.Root` + `O_NOFOLLOW`, 820-day validity, SHA-256 DER fingerprint), creates short-lived (2-minute) single-use HTTPS-only QR pairing sessions carrying local and remote URLs with per-account quotas, issues 256-bit per-device SHA-256-hashed bearer tokens (in-memory storage until SQLite migration lands), and supports immediate individual device revocation. See the [design note](../design/2026-12-24-device-pairing.md).
 
 ## Rules
 
@@ -24,6 +26,7 @@ This and the `devices` table arrive in step 6, with the first app that uses them
 
 - **A phone is lost:** revoke it in the web interface. Only that phone loses access.
 - **The code expired:** show a new one.
+- **The server certificate expired or was rotated:** `LoadOrCreateServerCert` refuses expired or partial cert/key files; rotating the certificate invalidates existing pins and requires re-pairing phones.
 
 ## Why this way
 
@@ -31,8 +34,8 @@ A phone can't check a certificate that the server made itself, unless it learns 
 
 ## Tests
 
-None yet. They are written with the feature.
+`internal/pairing` tests persistent ECDSA P-256 certificate generation and fingerprinting, short-lived QR pairing sessions, single-use claim enforcement, expiry refusal, cross-account isolation, and immediate individual device revocation.
 
 ## Not yet
 
-Everything.
+SQLite `devices` table migration (paired devices are currently held in memory), HTTP endpoints (`/start`, `/poll`, `/claim`, list, and revoke) with rate limiting in `internal/api`, TLS listener wiring in `cmd/acasad`, device token rotation/expiry policy, and the web QR pairing / device management screens.

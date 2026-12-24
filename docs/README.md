@@ -118,3 +118,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Three clients from one file](design/2026-12-24-three-clients-one-file.md) | How answers are written so that an installed app keeps working with a newer server |
 | [One binary and Compose](design/2026-12-24-one-binary-and-compose.md) | Static builds, the Compose binary instead of its SDK, and how a checked file stays the same |
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
+| [Device pairing and server certificate](design/2026-12-24-device-pairing.md) | Pinned self-signed TLS certificate, short-lived QR codes, and per-device tokens |
