@@ -36,6 +36,7 @@ type Session struct {
 	ID         string // safe to show, unlike the token
 	Account    Account
 	Client     string
+	Provider   string // the remote access provider it began through, or empty
 	CreatedAt  time.Time
 	LastUsedAt time.Time
 }
@@ -100,31 +101,34 @@ func (s *Service) checkPassword(ctx context.Context, name, address, text string)
 // newSession signs an account in whose password has this hash. Checking a
 // password takes a while, and it may have changed in the meantime.
 func (s *Service) newSession(ctx context.Context, account, hash, client string) (token string, err error) {
-	token = TokenPrefix + rand.Text() + rand.Text() // 256 bits
-	now := s.now()
 	err = s.write(ctx, func(q *store.Queries) error {
-		p, err := q.GetPassword(ctx, account)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && p.Secret != hash) {
-			return ErrWrongPassword
-		}
-		if err != nil {
+		if err := wantPassword(ctx, q, account, hash); err != nil {
 			return err
 		}
-		err = q.DeleteOldSessions(ctx, store.DeleteOldSessionsParams{
-			UsedBefore: now.Add(-SessionLifetime).UnixMilli(), CreatedBefore: now.Add(-LongestSession).UnixMilli(),
-		})
-		if err != nil {
-			return err
-		}
-		return q.CreateSession(ctx, store.CreateSessionParams{
-			ID: rand.Text(), TokenHash: hashToken(token), AccountID: account, Client: cleanClient(client),
-			CreatedAt: now.UnixMilli(), LastUsedAt: now.UnixMilli(),
-		})
+		token, err = s.createSession(ctx, q, account, client, "", "")
+		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	return token, nil
+}
+
+// createSession runs inside a write that has checked who this is. The provider
+// and identity are empty after a password.
+func (s *Service) createSession(ctx context.Context, q *store.Queries, account, client, provider, identity string) (token string, err error) {
+	now := s.now()
+	err = q.DeleteOldSessions(ctx, store.DeleteOldSessionsParams{
+		UsedBefore: now.Add(-SessionLifetime).UnixMilli(), CreatedBefore: now.Add(-LongestSession).UnixMilli(),
+	})
+	if err != nil {
+		return "", err
+	}
+	token = TokenPrefix + rand.Text() + rand.Text() // 256 bits
+	return token, q.CreateSession(ctx, store.CreateSessionParams{
+		ID: rand.Text(), TokenHash: hashToken(token), AccountID: account, Client: cleanClient(client),
+		CreatedAt: now.UnixMilli(), LastUsedAt: now.UnixMilli(), Provider: provider, Subject: identity,
+	})
 }
 
 // cleanClient shortens what a browser says about itself.
@@ -137,8 +141,41 @@ func cleanClient(client string) string {
 	return client
 }
 
-// Authenticate returns the session that a token belongs to, or ErrSignedOut.
+// Authenticate returns the session that a token belongs to, or ErrSignedOut. It
+// never accepts one that began through a remote access provider.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
+	return s.authenticate(ctx, token, nil)
+}
+
+// AuthenticatePeer is Authenticate for a request that came through a provider.
+// A session that began there works only for the same person or device, only while
+// they are linked, and only while an admin allows it.
+func (s *Service) AuthenticatePeer(ctx context.Context, token string, p Peer) (Session, error) {
+	return s.authenticate(ctx, token, &p)
+}
+
+// stillThere checks a session that began through a provider.
+func (s *Service) stillThere(ctx context.Context, row store.Session, p *Peer) error {
+	if p == nil {
+		return ErrSignedOut
+	}
+	peer, err := p.check()
+	if err != nil || peer.Provider != row.Provider || peer.id() != row.Subject {
+		return ErrSignedOut
+	}
+	_, err = allowed(ctx, s.read, peer)
+	var a store.Account
+	if err == nil {
+		a, err = linked(ctx, s.read, peer)
+	}
+	var known *Error
+	if errors.As(err, &known) || (err == nil && a.ID != row.AccountID) {
+		return ErrSignedOut
+	}
+	return err
+}
+
+func (s *Service) authenticate(ctx context.Context, token string, p *Peer) (Session, error) {
 	now := s.now()
 	row, err := s.read.GetSessionByToken(ctx, store.GetSessionByTokenParams{
 		TokenHash: hashToken(token), UsedAfter: now.Add(-SessionLifetime).UnixMilli(), CreatedAfter: now.Add(-LongestSession).UnixMilli(),
@@ -148,6 +185,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if row.Session.Provider != "" {
+		if err := s.stillThere(ctx, row.Session, p); err != nil {
+			return Session{}, err
+		}
 	}
 	session := sessionFromStore(row.Session)
 	session.Account = fromStore(row.Account)
@@ -168,7 +210,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 }
 
 func sessionFromStore(row store.Session) Session {
-	return Session{ID: row.ID, Client: row.Client, CreatedAt: time.UnixMilli(row.CreatedAt), LastUsedAt: time.UnixMilli(row.LastUsedAt)}
+	return Session{ID: row.ID, Client: row.Client, Provider: row.Provider, CreatedAt: time.UnixMilli(row.CreatedAt), LastUsedAt: time.UnixMilli(row.LastUsedAt)}
 }
 
 // Sessions lists where somebody is signed in, the last used one first.

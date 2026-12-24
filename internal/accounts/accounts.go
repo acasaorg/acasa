@@ -180,10 +180,14 @@ func (s *Service) SetFirstPassword(ctx context.Context, id, address, firstPasswo
 	})
 }
 
-// DeleteMember deletes an account, but never its files.
+// DeleteMember deletes an account, but never its files. Whoever signed in to it
+// through a remote access provider is refused from then on.
 func (s *Service) DeleteMember(ctx context.Context, id string) error {
 	return s.write(ctx, func(q *store.Queries) error {
 		if err := wantMember(ctx, q, id); err != nil {
+			return err
+		}
+		if err := s.refuseIdentities(ctx, q, id); err != nil {
 			return err
 		}
 		n, err := q.DeleteAccount(ctx, id)
@@ -346,6 +350,13 @@ func (s *Service) syncAdmin(ctx context.Context, q *store.Queries, id, hash, kee
 	}
 	if p.Secret == hash {
 		return nil
+	}
+	if keepSession == "" {
+		// Not a change by the admin in the browser. After a reset, whoever was
+		// linked before must not come back through a remote access provider.
+		if err := q.UnlinkAll(ctx, id); err != nil {
+			return err
+		}
 	}
 	if hash == "" {
 		if err := q.DeletePasswordHash(ctx, id); err != nil {
