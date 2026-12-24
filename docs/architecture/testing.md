@@ -19,7 +19,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | Level | When | What |
 | --- | --- | --- |
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
-| **Slower checks** | Every pull request | `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
+| **Slower checks** | Every pull request that changes more than Markdown | `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
 | **VM tests** | Pull requests that change files about the system | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 24.04 and 26.04 |
 | **Real hardware** | Before "Preview" is removed from pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 

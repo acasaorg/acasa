@@ -32,7 +32,7 @@ Patch updates were green in the first plan. They are yellow now, because a workf
 | Check | Runs on | About |
 | --- | --- | --- |
 | `Fast` | Every pull request | `make check`, race tests, generated files current |
-| `Web` | Every pull request | Playwright, and the limits in [performance.md](performance.md) |
+| `Web` | Every pull request that changes more than Markdown | Playwright, and the limits in [performance.md](performance.md) |
 | `VM` | When files about the system change | Install, update, rollback and storage scenarios on Debian and Ubuntu |
 | `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
 | `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |

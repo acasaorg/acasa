@@ -40,12 +40,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Does more than the docs change?
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }} # a push to main has none, and runs everything
+        run: |
+          if [ -z "$BASE" ] || ! git diff --quiet "$BASE...HEAD" -- . ':!*.md'; then echo "needed=true" >> "$GITHUB_OUTPUT"; fi
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        if: steps.changes.outputs.needed
         with:
           install_args: go node bun
       - run: make race
+        if: steps.changes.outputs.needed
       - run: make build
+        if: steps.changes.outputs.needed
       - name: Build for arm64
+        if: steps.changes.outputs.needed
         run: make programs
         env:
           GOARCH: arm64
@@ -59,10 +70,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Does more than the docs change?
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }} # a push to main has none, and runs everything
+        run: |
+          if [ -z "$BASE" ] || ! git diff --quiet "$BASE...HEAD" -- . ':!*.md'; then echo "needed=true" >> "$GITHUB_OUTPUT"; fi
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        if: steps.changes.outputs.needed
         with:
           install_args: go node bun
       - run: make e2e
+        if: steps.changes.outputs.needed
   vm:
     name: VM / ${{ matrix.system }}
     strategy:
@@ -81,10 +101,10 @@ jobs:
       - name: Is it about the system?
         id: changes
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }} # a push to main has none, and runs everything
         run: |
           if [ -z "$BASE" ] || ! git diff --quiet "$BASE...HEAD" -- cmd db install test/vm go.mod go.sum mise.toml Makefile .github \
-            internal/database internal/doctor internal/hostd internal/network internal/platform internal/service internal/storage internal/updates; then
+            internal/api internal/database internal/doctor internal/hostd internal/network internal/platform internal/service internal/storage internal/updates; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
