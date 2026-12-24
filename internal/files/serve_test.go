@@ -36,6 +36,7 @@ func TestRequests(t *testing.T) {
 		{"POST", "/files/folders", `{"path":"../New"}`, 422, `{"code":"bad_name"}`},
 		{"POST", "/files/folders", `{"paht":"New"}`, 400, `{"code":"bad_request"}`},
 		{"POST", "/files/folders", `{"path":"` + strings.Repeat("a", maxRequest) + `"}`, 400, `{"code":"bad_request"}`},
+		{"POST", "/files/folders", `{"path":"Two"}{"path":"Three"}`, 400, `{"code":"bad_request"}`},
 		{"POST", "/files/move", `{"from":"a.txt","to":"New/b.txt"}`, 204, ``},
 		{"POST", "/files/move", `{"from":"a.txt","to":"c.txt"}`, 404, `{"code":"not_found"}`},
 		{"POST", "/files/move", `{"from":"New","to":"New/New"}`, 409, `{"code":"into_itself"}`},
@@ -77,6 +78,12 @@ func TestPartsOfAFile(t *testing.T) {
 	}
 	if again := ask(t, h, "GET", "/files/content?path=film.mp4", "", "If-None-Match", tag); again.Code != 304 {
 		t.Errorf("not changed: got %d", again.Code)
+	}
+	// A date can't say that nothing has changed.
+	date := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
+	part = ask(t, h, "GET", "/files/content?path=film.mp4", "", "Range", "bytes=2-4", "If-Range", date)
+	if part.Code != 200 || part.Header().Get("Last-Modified") != "" {
+		t.Errorf("compared by date: got %d %v", part.Code, part.Header())
 	}
 
 	// The same size and the same date, but another file. Continuing the old download would mix the two.

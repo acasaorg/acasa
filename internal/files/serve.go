@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // maxRequest is far above two of the longest paths that Linux knows.
@@ -110,11 +112,12 @@ func content(t *Tree, w http.ResponseWriter, r *http.Request) {
 	if kind != "application/pdf" {              // Chrome's viewer doesn't start in a sandbox
 		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	}
-	// Without it, two halves of a download could come from two versions of the file.
+	// Without it, two halves of a download could come from two versions of the file. The
+	// date is not sent as another way to compare: a program can set it, and it counts in seconds.
 	if tag := etag(info); tag != "" {
 		h.Set("ETag", tag)
 	}
-	http.ServeContent(w, r, name, info.ModTime(), f)
+	http.ServeContent(w, r, name, time.Time{}, f)
 }
 
 // etag names one version of a file. The kernel changes the last time with every
@@ -130,7 +133,13 @@ func etag(info fs.FileInfo) string {
 func read(w http.ResponseWriter, r *http.Request, in any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(in); err != nil {
+	err := dec.Decode(in)
+	if err == nil {
+		if _, more := dec.Token(); !errors.Is(more, io.EOF) {
+			err = errors.New("something follows the request")
+		}
+	}
+	if err != nil {
 		answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
 		return false
 	}

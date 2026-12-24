@@ -25,7 +25,7 @@ var (
 	ErrOtherDisk   = &Error{"other_disk"} // or another subvolume: a move would be a copy
 	ErrDiskFull    = &Error{"disk_full"}
 	ErrReadOnly    = &Error{"read_only"}
-	ErrNotPossible = &Error{"not_possible"} // this file system can't do it safely
+	ErrNotPossible = &Error{"not_possible"} // this file system, or this folder, can't do it safely
 )
 
 // translate finds the refusal behind an error of the kernel or of os.Root.
@@ -65,7 +65,7 @@ func translate(err error) error {
 		return ErrDiskFull
 	case syscall.EROFS:
 		return ErrReadOnly
-	case syscall.EINVAL, syscall.ENOSYS, syscall.EOPNOTSUPP:
+	case syscall.EINVAL, syscall.ENOSYS, syscall.EOPNOTSUPP, syscall.EBUSY: // EBUSY: a disk is mounted there
 		return ErrNotPossible
 	}
 	return err

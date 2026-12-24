@@ -5,6 +5,7 @@ package files
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -136,6 +137,9 @@ func (t *Tree) Read(file string) (*os.File, fs.FileInfo, error) {
 	if info, err = f.Stat(); err == nil && kind(info) != File {
 		err = ErrNotAFile
 	}
+	if err == nil {
+		_, err = t.where(f)
+	}
 	if err != nil {
 		_ = f.Close()
 		return nil, nil, translate(err)
@@ -164,25 +168,40 @@ func (t *Tree) MakeFolder(folder string) error {
 	}
 	made := os.NewFile(uintptr(fd), name)
 	defer func() { _ = made.Close() }()
-	if err := likeParent(made, parent); err != nil {
-		return translate(err)
+	err = like(made, parent, 0o700)
+	if err == nil {
+		err = errors.Join(flush(made), flush(parent))
 	}
-	return translate(errors.Join(flush(made), flush(parent)))
+	if err != nil {
+		// A refusal means that nothing has changed. This removes only an empty folder.
+		_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+	}
+	return translate(err)
 }
 
-// likeParent gives a new folder the group and the rights of its parent.
-func likeParent(made, parent *os.File) error {
+// like gives something new the group and the rights of the folder that it is
+// in. least is what the person can always do with it.
+func like(made, parent *os.File, least fs.FileMode) error {
 	info, err := parent.Stat()
 	if err != nil {
 		return err
 	}
+	mode := info.Mode() & (fs.ModePerm | fs.ModeSetgid | fs.ModeSticky)
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		// Somebody who may write here isn't always in the group. Then it stays the person's own.
-		if err := unix.Fchown(int(made.Fd()), -1, int(st.Gid)); err != nil && !errors.Is(err, unix.EPERM) {
+		err := unix.Fchown(int(made.Fd()), -1, int(st.Gid))
+		if errors.Is(err, unix.EPERM) {
+			// Somebody who may write here isn't always in the group. It keeps their own
+			// group then, and that one must not get rights that were meant for another.
+			mode &^= 0o070 | fs.ModeSetgid
+		} else if err != nil {
 			return err
 		}
 	}
-	return made.Chmod(info.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSticky) | 0o700)
+	err = made.Chmod(mode | least)
+	if errors.Is(err, unix.EPERM) {
+		return nil // a disk without rights, such as a USB stick: every file has the same ones
+	}
+	return err
 }
 
 // Move renames a file or a folder, or puts it into another folder. It never
@@ -227,7 +246,40 @@ func (t *Tree) parent(p string) (*os.File, string, error) {
 
 func (t *Tree) folder(name string) (*os.File, error) {
 	dir, err := t.root.OpenFile(name, os.O_RDONLY|unix.O_DIRECTORY, 0)
-	return dir, translate(err)
+	if err != nil {
+		return nil, translate(err)
+	}
+	if _, err := t.where(dir); err != nil {
+		_ = dir.Close()
+		return nil, err
+	}
+	return dir, nil
+}
+
+// where returns the path of something open, without any links in it. It
+// refuses what belongs to acasa, also when a link led there.
+func (t *Tree) where(f *os.File) (string, error) {
+	top, err := t.root.Open(".")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = top.Close() }()
+	base, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", top.Fd()))
+	if err != nil {
+		return "", err
+	}
+	full, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
+	if err != nil {
+		return "", err
+	}
+	if full == base {
+		return ".", nil
+	}
+	inside, ok := strings.CutPrefix(full, strings.TrimSuffix(base, "/")+"/")
+	if !ok {
+		return "", ErrOutside // moved away since it was opened
+	}
+	return clean(inside)
 }
 
 // clean checks a path that an app sent. "" is the top folder.

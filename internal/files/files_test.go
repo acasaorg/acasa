@@ -269,16 +269,60 @@ func TestAnotherDiskIsRefused(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(other) })
 	dir := t.TempDir()
-	write(t, dir+"/a", "x")
-	from, err := os.Open(dir)
-	must(t, err)
-	defer func() { _ = from.Close() }()
-	to, err := os.Open(other)
-	must(t, err)
-	defer func() { _ = to.Close() }()
-	err = unix.Renameat2(int(from.Fd()), "a", int(to.Fd()), "a", unix.RENAME_NOREPLACE)
-	if err == nil {
+	var here, there unix.Stat_t
+	must(t, unix.Stat(dir, &here))
+	must(t, unix.Stat(other, &there))
+	if here.Dev == there.Dev {
 		t.Skip("the test folder is on the same file system")
 	}
-	wants(t, "another disk", translate(err), ErrOtherDisk)
+	write(t, dir+"/a", "x")
+	tr, err := Open("/") // the one folder that holds both
+	must(t, err)
+	defer func() { _ = tr.Close() }()
+	wants(t, "another disk", tr.Move(dir[1:]+"/a", other[1:]+"/a"), ErrOtherDisk)
+	if left, _ := os.ReadDir(other); len(left) != 0 {
+		t.Errorf("something arrived: %v", left)
+	}
+	if got, _ := os.ReadFile(dir + "/a"); string(got) != "x" {
+		t.Errorf("the file is now %q", got)
+	}
+}
+
+// Another member can make a link to a folder of acasa under a harmless name.
+func TestNoLinkLeadsToAcasasOwnFolders(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/.acasa-uploads/1000/part", "x")
+	write(t, dir+"/mine", "x")
+	must(t, os.Symlink(".acasa-uploads/1000", dir+"/Photos"))
+	must(t, os.Symlink(".acasa-uploads/1000/part", dir+"/photo.jpg"))
+	_, _, err := tr.List("Photos")
+	wants(t, "list", err, ErrBadName)
+	_, _, err = tr.Read("photo.jpg")
+	wants(t, "read", err, ErrBadName)
+	wants(t, "make", tr.MakeFolder("Photos/new"), ErrBadName)
+	wants(t, "move in", tr.Move("mine", "Photos/mine"), ErrBadName)
+	wants(t, "move out", tr.Move("Photos/part", "part"), ErrBadName)
+}
+
+// Root owns /dev/shm, everybody may write in it, and nobody else is in its group.
+func TestAGroupGetsNoRightsMeantForAnother(t *testing.T) {
+	groups, err := os.Getgroups()
+	must(t, err)
+	if os.Geteuid() == 0 || os.Getegid() == 0 || slices.Contains(groups, 0) {
+		t.Skip("this person is in the group root")
+	}
+	shm, err := os.Open("/dev/shm")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer func() { _ = shm.Close() }()
+	made, err := os.Open(t.TempDir())
+	must(t, err)
+	defer func() { _ = made.Close() }()
+	must(t, like(made, shm, 0o700))
+	info, err := made.Stat()
+	must(t, err)
+	if info.Mode()&(0o070|fs.ModeSetgid) != 0 {
+		t.Errorf("the own group got %v", info.Mode())
+	}
 }
