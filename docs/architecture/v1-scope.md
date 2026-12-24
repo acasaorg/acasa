@@ -46,7 +46,7 @@ The decisions, taken on 23 December 2026:
 | Remote access | Provider-agnostic contract. Deep Tailscale integration ships in v1, with NetBird, Pangolin and WireGuard added later on the same contract. We run no relay |
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
 | Single sign-on for apps | After the first release. The account model supports it from the first migration |
-| Sign-in by network identity | Yes: "Continue as Maria" for people reaching acasa through a remote access provider |
+| Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
 | Interface | Home screen with apps and widgets, plus a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
 | AI and operability | MCP server, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
 | Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS (Apache-2.0). Full server administration stays in the mobile-responsive web interface |
