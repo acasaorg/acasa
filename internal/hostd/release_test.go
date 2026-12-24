@@ -198,9 +198,13 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 		t.Error("a refused list isn't in the audit log")
 	}
 
-	// The numbers count after a restart, too.
+	// Seeing a list is enough to refuse all older ones, also after a restart.
+	_, err := h.makePlan(update(h.list(8, nil), ""))
+	h.want("NOT_OFFERED", err)
+	_, err = h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	h.want("LIST_UNTRUSTED", err)
 	h = h.again()
-	_, err := h.makePlan(update(h.list(6, nil), "v1.1.0"))
+	_, err = h.makePlan(update(h.list(7, nil), "v1.1.0"))
 	h.want("LIST_UNTRUSTED", err)
 	h.server.version = "v1.0.0-0.20261224-abc"
 	_, err = h.makePlan(update(h.list(9, nil), "v1.1.0"))
