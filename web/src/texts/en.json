@@ -76,7 +76,7 @@
   "addPersonText": "They can use the apps, but not manage the server.",
   "add": "Add",
   "passwordGive": "Give {name} this password",
-  "passwordGiveText": "It works for 7 days, and only for choosing an own one. You can't see it again later.",
+  "passwordGiveText": "It works for 7 days, and only for choosing their own password. You can't see it again later.",
   "resetPerson": "New password",
   "resetPersonTitle": "Make a new password for {name}?",
   "resetPersonText": "The old one stops working, and all their devices are signed out. Nothing else changes.",
