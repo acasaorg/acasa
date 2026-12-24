@@ -110,6 +110,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | Note | What it decided |
 | --- | --- |
 | [Accounts, setup and sign-in](design/2026-12-24-accounts-and-sign-in.md) | Tables, sessions, slowing down wrong passwords, and how `acasad` follows `acasa-hostd` |
+| [Access grants and Linux users](design/2026-12-24-access-and-linux-users.md) | Per-account app/folder ACLs, reserved non-reused Linux UID/GID allocation, and admin role transitions |
 | [Admin proof and audit log](design/2026-12-24-admin-proof.md) | The first requests of `acasa-hostd`, its files, and what they mean after a crash |
 | [App update and rollback](design/2026-12-24-app-update-and-rollback.md) | Immich to a new major version and back, on Btrfs and ext4, and why ext4 copies twice |
 | [File worker](design/2026-12-24-file-worker.md) | What `acasa-filed` accepts and answers, and why nothing it does can replace a file |
