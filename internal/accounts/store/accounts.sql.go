@@ -9,6 +9,53 @@ import (
 	"context"
 )
 
+const countCollidingIdentities = `-- name: CountCollidingIdentities :one
+SELECT count(*) FROM identities AS old JOIN identities AS new
+    ON new.provider = old.provider AND new.subject = CAST(?1 || substr(old.subject, length(?2) + 1) AS TEXT)
+WHERE old.provider = ?3 AND substr(old.subject, 1, length(?2) + 1) = ?2 || ' '
+`
+
+type CountCollidingIdentitiesParams struct {
+	NewRealm string
+	OldRealm string
+	Provider string
+}
+
+func (q *Queries) CountCollidingIdentities(ctx context.Context, arg CountCollidingIdentitiesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCollidingIdentities, arg.NewRealm, arg.OldRealm, arg.Provider)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUsableIdentities = `-- name: CountUsableIdentities :one
+SELECT count(*) FROM identities JOIN network_providers ON network_providers.provider = identities.provider
+WHERE identities.account_id = ? AND network_providers.enabled = 1
+    AND substr(identities.subject, 1, length(network_providers.realm) + 1) = network_providers.realm || ' '
+    AND NOT EXISTS (
+        SELECT 1 FROM network_visitors AS refused_one
+        WHERE refused_one.provider = identities.provider AND refused_one.subject = identities.subject AND refused_one.refused = 1
+    )
+`
+
+func (q *Queries) CountUsableIdentities(ctx context.Context, accountID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUsableIdentities, accountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWaiting = `-- name: CountWaiting :one
+SELECT count(*) FROM network_visitors WHERE refused = 0
+`
+
+func (q *Queries) CountWaiting(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaiting)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAccount = `-- name: CreateAccount :exec
 INSERT INTO accounts (id, name, name_key, role, must_change_password, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -36,8 +83,8 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) er
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (id, token_hash, account_id, client, created_at, last_used_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, token_hash, account_id, client, created_at, last_used_at, provider, subject)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateSessionParams struct {
@@ -47,6 +94,8 @@ type CreateSessionParams struct {
 	Client     string
 	CreatedAt  int64
 	LastUsedAt int64
+	Provider   string
+	Subject    string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
@@ -57,6 +106,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.Client,
 		arg.CreatedAt,
 		arg.LastUsedAt,
+		arg.Provider,
+		arg.Subject,
 	)
 	return err
 }
@@ -71,6 +122,20 @@ func (q *Queries) DeleteAccount(ctx context.Context, id string) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteIdentitySessions = `-- name: DeleteIdentitySessions :exec
+DELETE FROM sessions WHERE provider = ? AND subject = ?
+`
+
+type DeleteIdentitySessionsParams struct {
+	Provider string
+	Subject  string
+}
+
+func (q *Queries) DeleteIdentitySessions(ctx context.Context, arg DeleteIdentitySessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteIdentitySessions, arg.Provider, arg.Subject)
+	return err
 }
 
 const deleteOldSessions = `-- name: DeleteOldSessions :exec
@@ -96,6 +161,15 @@ func (q *Queries) DeletePasswordHash(ctx context.Context, subject string) error 
 	return err
 }
 
+const deleteProviderSessions = `-- name: DeleteProviderSessions :exec
+DELETE FROM sessions WHERE provider = ?
+`
+
+func (q *Queries) DeleteProviderSessions(ctx context.Context, provider string) error {
+	_, err := q.db.ExecContext(ctx, deleteProviderSessions, provider)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE id = ? AND account_id = ?
 `
@@ -113,6 +187,25 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 	return result.RowsAffected()
 }
 
+const deleteSessionsBeyond = `-- name: DeleteSessionsBeyond :exec
+DELETE FROM sessions WHERE sessions.provider = ?1 AND sessions.subject = ?2 AND sessions.id NOT IN (
+    SELECT newest.id FROM sessions AS newest
+    WHERE newest.provider = ?1 AND newest.subject = ?2
+    ORDER BY newest.last_used_at DESC, newest.created_at DESC LIMIT ?3
+)
+`
+
+type DeleteSessionsBeyondParams struct {
+	Provider string
+	Subject  string
+	Keep     int64
+}
+
+func (q *Queries) DeleteSessionsBeyond(ctx context.Context, arg DeleteSessionsBeyondParams) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionsBeyond, arg.Provider, arg.Subject, arg.Keep)
+	return err
+}
+
 const deleteSessionsExcept = `-- name: DeleteSessionsExcept :exec
 DELETE FROM sessions WHERE account_id = ? AND id <> ?
 `
@@ -124,6 +217,47 @@ type DeleteSessionsExceptParams struct {
 
 func (q *Queries) DeleteSessionsExcept(ctx context.Context, arg DeleteSessionsExceptParams) error {
 	_, err := q.db.ExecContext(ctx, deleteSessionsExcept, arg.AccountID, arg.Keep)
+	return err
+}
+
+const deleteVisitor = `-- name: DeleteVisitor :execrows
+DELETE FROM network_visitors WHERE provider = ? AND subject = ?
+`
+
+type DeleteVisitorParams struct {
+	Provider string
+	Subject  string
+}
+
+func (q *Queries) DeleteVisitor(ctx context.Context, arg DeleteVisitorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteVisitor, arg.Provider, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteVisitorsOf = `-- name: DeleteVisitorsOf :exec
+DELETE FROM network_visitors
+WHERE provider = ?1 AND substr(subject, 1, length(?2) + 1) = ?2 || ' '
+`
+
+type DeleteVisitorsOfParams struct {
+	Provider string
+	Realm    string
+}
+
+func (q *Queries) DeleteVisitorsOf(ctx context.Context, arg DeleteVisitorsOfParams) error {
+	_, err := q.db.ExecContext(ctx, deleteVisitorsOf, arg.Provider, arg.Realm)
+	return err
+}
+
+const deleteWaiting = `-- name: DeleteWaiting :exec
+DELETE FROM network_visitors WHERE provider = ? AND refused = 0
+`
+
+func (q *Queries) DeleteWaiting(ctx context.Context, provider string) error {
+	_, err := q.db.ExecContext(ctx, deleteWaiting, provider)
 	return err
 }
 
@@ -163,6 +297,61 @@ func (q *Queries) GetAccountByName(ctx context.Context, nameKey string) (Account
 	return i, err
 }
 
+const getNetworkIdentity = `-- name: GetNetworkIdentity :one
+SELECT identities.provider, identities.subject, identities.account_id, identities.secret, identities.created_at, identities.kind, identities.must_match, identities.shown_name, identities.shown_email, accounts.id, accounts.name, accounts.name_key, accounts.role, accounts.must_change_password, accounts.created_at
+FROM identities JOIN accounts ON accounts.id = identities.account_id
+WHERE identities.provider = ? AND identities.subject = ? AND identities.provider <> 'password'
+`
+
+type GetNetworkIdentityParams struct {
+	Provider string
+	Subject  string
+}
+
+type GetNetworkIdentityRow struct {
+	Identity Identity
+	Account  Account
+}
+
+func (q *Queries) GetNetworkIdentity(ctx context.Context, arg GetNetworkIdentityParams) (GetNetworkIdentityRow, error) {
+	row := q.db.QueryRowContext(ctx, getNetworkIdentity, arg.Provider, arg.Subject)
+	var i GetNetworkIdentityRow
+	err := row.Scan(
+		&i.Identity.Provider,
+		&i.Identity.Subject,
+		&i.Identity.AccountID,
+		&i.Identity.Secret,
+		&i.Identity.CreatedAt,
+		&i.Identity.Kind,
+		&i.Identity.MustMatch,
+		&i.Identity.ShownName,
+		&i.Identity.ShownEmail,
+		&i.Account.ID,
+		&i.Account.Name,
+		&i.Account.NameKey,
+		&i.Account.Role,
+		&i.Account.MustChangePassword,
+		&i.Account.CreatedAt,
+	)
+	return i, err
+}
+
+const getNetworkProvider = `-- name: GetNetworkProvider :one
+SELECT provider, enabled, new_people, realm FROM network_providers WHERE provider = ?
+`
+
+func (q *Queries) GetNetworkProvider(ctx context.Context, provider string) (NetworkProvider, error) {
+	row := q.db.QueryRowContext(ctx, getNetworkProvider, provider)
+	var i NetworkProvider
+	err := row.Scan(
+		&i.Provider,
+		&i.Enabled,
+		&i.NewPeople,
+		&i.Realm,
+	)
+	return i, err
+}
+
 const getPassword = `-- name: GetPassword :one
 SELECT secret, created_at FROM identities WHERE provider = 'password' AND subject = ?
 `
@@ -180,7 +369,7 @@ func (q *Queries) GetPassword(ctx context.Context, subject string) (GetPasswordR
 }
 
 const getSessionByToken = `-- name: GetSessionByToken :one
-SELECT sessions.id, sessions.token_hash, sessions.account_id, sessions.client, sessions.created_at, sessions.last_used_at, accounts.id, accounts.name, accounts.name_key, accounts.role, accounts.must_change_password, accounts.created_at
+SELECT sessions.id, sessions.token_hash, sessions.account_id, sessions.client, sessions.created_at, sessions.last_used_at, sessions.provider, sessions.subject, accounts.id, accounts.name, accounts.name_key, accounts.role, accounts.must_change_password, accounts.created_at
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
 WHERE token_hash = ? AND last_used_at > ? AND sessions.created_at > ?
 `
@@ -206,6 +395,8 @@ func (q *Queries) GetSessionByToken(ctx context.Context, arg GetSessionByTokenPa
 		&i.Session.Client,
 		&i.Session.CreatedAt,
 		&i.Session.LastUsedAt,
+		&i.Session.Provider,
+		&i.Session.Subject,
 		&i.Account.ID,
 		&i.Account.Name,
 		&i.Account.NameKey,
@@ -214,6 +405,97 @@ func (q *Queries) GetSessionByToken(ctx context.Context, arg GetSessionByTokenPa
 		&i.Account.CreatedAt,
 	)
 	return i, err
+}
+
+const getVisitor = `-- name: GetVisitor :one
+SELECT provider, subject, refused, kind, must_match, shown_name, shown_email, created_at FROM network_visitors WHERE provider = ? AND subject = ?
+`
+
+type GetVisitorParams struct {
+	Provider string
+	Subject  string
+}
+
+func (q *Queries) GetVisitor(ctx context.Context, arg GetVisitorParams) (NetworkVisitor, error) {
+	row := q.db.QueryRowContext(ctx, getVisitor, arg.Provider, arg.Subject)
+	var i NetworkVisitor
+	err := row.Scan(
+		&i.Provider,
+		&i.Subject,
+		&i.Refused,
+		&i.Kind,
+		&i.MustMatch,
+		&i.ShownName,
+		&i.ShownEmail,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getVisitorAndLink = `-- name: GetVisitorAndLink :one
+SELECT network_visitors.provider, network_visitors.subject, network_visitors.refused, network_visitors.kind, network_visitors.must_match, network_visitors.shown_name, network_visitors.shown_email, network_visitors.created_at, COALESCE(identities.account_id, '') AS linked_to
+FROM network_visitors LEFT JOIN identities
+    ON identities.provider = network_visitors.provider AND identities.subject = network_visitors.subject
+WHERE network_visitors.provider = ? AND network_visitors.subject = ?
+`
+
+type GetVisitorAndLinkParams struct {
+	Provider string
+	Subject  string
+}
+
+type GetVisitorAndLinkRow struct {
+	NetworkVisitor NetworkVisitor
+	LinkedTo       string
+}
+
+func (q *Queries) GetVisitorAndLink(ctx context.Context, arg GetVisitorAndLinkParams) (GetVisitorAndLinkRow, error) {
+	row := q.db.QueryRowContext(ctx, getVisitorAndLink, arg.Provider, arg.Subject)
+	var i GetVisitorAndLinkRow
+	err := row.Scan(
+		&i.NetworkVisitor.Provider,
+		&i.NetworkVisitor.Subject,
+		&i.NetworkVisitor.Refused,
+		&i.NetworkVisitor.Kind,
+		&i.NetworkVisitor.MustMatch,
+		&i.NetworkVisitor.ShownName,
+		&i.NetworkVisitor.ShownEmail,
+		&i.NetworkVisitor.CreatedAt,
+		&i.LinkedTo,
+	)
+	return i, err
+}
+
+const linkIdentity = `-- name: LinkIdentity :exec
+INSERT INTO identities (provider, subject, account_id, secret, kind, must_match, shown_name, shown_email, created_at)
+VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
+ON CONFLICT (provider, subject) DO UPDATE SET account_id = excluded.account_id, kind = excluded.kind, must_match = excluded.must_match,
+    shown_name = excluded.shown_name, shown_email = excluded.shown_email, created_at = excluded.created_at
+`
+
+type LinkIdentityParams struct {
+	Provider   string
+	Subject    string
+	AccountID  string
+	Kind       string
+	MustMatch  string
+	ShownName  string
+	ShownEmail string
+	CreatedAt  int64
+}
+
+func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) error {
+	_, err := q.db.ExecContext(ctx, linkIdentity,
+		arg.Provider,
+		arg.Subject,
+		arg.AccountID,
+		arg.Kind,
+		arg.MustMatch,
+		arg.ShownName,
+		arg.ShownEmail,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const listAccounts = `-- name: ListAccounts :many
@@ -250,8 +532,77 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 	return items, nil
 }
 
+const listNetworkIdentities = `-- name: ListNetworkIdentities :many
+SELECT provider, subject, account_id, secret, created_at, kind, must_match, shown_name, shown_email FROM identities WHERE account_id = ? AND provider <> 'password' ORDER BY provider, created_at, subject
+`
+
+func (q *Queries) ListNetworkIdentities(ctx context.Context, accountID string) ([]Identity, error) {
+	rows, err := q.db.QueryContext(ctx, listNetworkIdentities, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Identity
+	for rows.Next() {
+		var i Identity
+		if err := rows.Scan(
+			&i.Provider,
+			&i.Subject,
+			&i.AccountID,
+			&i.Secret,
+			&i.CreatedAt,
+			&i.Kind,
+			&i.MustMatch,
+			&i.ShownName,
+			&i.ShownEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNetworkProviders = `-- name: ListNetworkProviders :many
+SELECT provider, enabled, new_people, realm FROM network_providers ORDER BY provider
+`
+
+func (q *Queries) ListNetworkProviders(ctx context.Context) ([]NetworkProvider, error) {
+	rows, err := q.db.QueryContext(ctx, listNetworkProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NetworkProvider
+	for rows.Next() {
+		var i NetworkProvider
+		if err := rows.Scan(
+			&i.Provider,
+			&i.Enabled,
+			&i.NewPeople,
+			&i.Realm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessions = `-- name: ListSessions :many
-SELECT id, token_hash, account_id, client, created_at, last_used_at FROM sessions WHERE account_id = ? AND last_used_at > ? AND created_at > ?
+SELECT id, token_hash, account_id, client, created_at, last_used_at, provider, subject FROM sessions WHERE account_id = ? AND last_used_at > ? AND created_at > ?
 ORDER BY last_used_at DESC, id
 `
 
@@ -277,6 +628,8 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 			&i.Client,
 			&i.CreatedAt,
 			&i.LastUsedAt,
+			&i.Provider,
+			&i.Subject,
 		); err != nil {
 			return nil, err
 		}
@@ -289,6 +642,88 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const listVisitors = `-- name: ListVisitors :many
+SELECT network_visitors.provider, network_visitors.subject, network_visitors.refused, network_visitors.kind, network_visitors.must_match, network_visitors.shown_name, network_visitors.shown_email, network_visitors.created_at, COALESCE(identities.account_id, '') AS linked_to
+FROM network_visitors LEFT JOIN identities
+    ON identities.provider = network_visitors.provider AND identities.subject = network_visitors.subject
+ORDER BY network_visitors.refused, network_visitors.created_at, network_visitors.provider, network_visitors.subject
+`
+
+type ListVisitorsRow struct {
+	NetworkVisitor NetworkVisitor
+	LinkedTo       string
+}
+
+func (q *Queries) ListVisitors(ctx context.Context) ([]ListVisitorsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVisitors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVisitorsRow
+	for rows.Next() {
+		var i ListVisitorsRow
+		if err := rows.Scan(
+			&i.NetworkVisitor.Provider,
+			&i.NetworkVisitor.Subject,
+			&i.NetworkVisitor.Refused,
+			&i.NetworkVisitor.Kind,
+			&i.NetworkVisitor.MustMatch,
+			&i.NetworkVisitor.ShownName,
+			&i.NetworkVisitor.ShownEmail,
+			&i.NetworkVisitor.CreatedAt,
+			&i.LinkedTo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveIdentities = `-- name: MoveIdentities :exec
+UPDATE identities SET subject = CAST(?1 || substr(subject, length(?2) + 1) AS TEXT)
+WHERE provider = ?3 AND substr(subject, 1, length(?2) + 1) = ?2 || ' '
+`
+
+type MoveIdentitiesParams struct {
+	NewRealm string
+	OldRealm string
+	Provider string
+}
+
+func (q *Queries) MoveIdentities(ctx context.Context, arg MoveIdentitiesParams) error {
+	_, err := q.db.ExecContext(ctx, moveIdentities, arg.NewRealm, arg.OldRealm, arg.Provider)
+	return err
+}
+
+const moveRefused = `-- name: MoveRefused :exec
+INSERT INTO network_visitors (provider, subject, refused, kind, must_match, shown_name, shown_email, created_at)
+SELECT old.provider, CAST(?1 || substr(old.subject, length(?2) + 1) AS TEXT),
+    1, old.kind, old.must_match, old.shown_name, old.shown_email, old.created_at
+FROM network_visitors AS old
+WHERE old.provider = ?3 AND old.refused = 1
+    AND substr(old.subject, 1, length(?2) + 1) = ?2 || ' '
+ON CONFLICT (provider, subject) DO UPDATE SET refused = 1
+`
+
+type MoveRefusedParams struct {
+	NewRealm string
+	OldRealm string
+	Provider string
+}
+
+func (q *Queries) MoveRefused(ctx context.Context, arg MoveRefusedParams) error {
+	_, err := q.db.ExecContext(ctx, moveRefused, arg.NewRealm, arg.OldRealm, arg.Provider)
+	return err
 }
 
 const renameAccount = `-- name: RenameAccount :execrows
@@ -309,6 +744,38 @@ func (q *Queries) RenameAccount(ctx context.Context, arg RenameAccountParams) (i
 	return result.RowsAffected()
 }
 
+const saveVisitor = `-- name: SaveVisitor :exec
+INSERT INTO network_visitors (provider, subject, refused, kind, must_match, shown_name, shown_email, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (provider, subject) DO UPDATE SET refused = excluded.refused, must_match = excluded.must_match,
+    shown_name = excluded.shown_name, shown_email = excluded.shown_email
+`
+
+type SaveVisitorParams struct {
+	Provider   string
+	Subject    string
+	Refused    int64
+	Kind       string
+	MustMatch  string
+	ShownName  string
+	ShownEmail string
+	CreatedAt  int64
+}
+
+func (q *Queries) SaveVisitor(ctx context.Context, arg SaveVisitorParams) error {
+	_, err := q.db.ExecContext(ctx, saveVisitor,
+		arg.Provider,
+		arg.Subject,
+		arg.Refused,
+		arg.Kind,
+		arg.MustMatch,
+		arg.ShownName,
+		arg.ShownEmail,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const setMustChangePassword = `-- name: SetMustChangePassword :exec
 UPDATE accounts SET must_change_password = ? WHERE id = ?
 `
@@ -320,6 +787,28 @@ type SetMustChangePasswordParams struct {
 
 func (q *Queries) SetMustChangePassword(ctx context.Context, arg SetMustChangePasswordParams) error {
 	_, err := q.db.ExecContext(ctx, setMustChangePassword, arg.MustChangePassword, arg.ID)
+	return err
+}
+
+const setNetworkProvider = `-- name: SetNetworkProvider :exec
+INSERT INTO network_providers (provider, enabled, new_people, realm) VALUES (?, ?, ?, ?)
+ON CONFLICT (provider) DO UPDATE SET enabled = excluded.enabled, new_people = excluded.new_people, realm = excluded.realm
+`
+
+type SetNetworkProviderParams struct {
+	Provider  string
+	Enabled   int64
+	NewPeople string
+	Realm     string
+}
+
+func (q *Queries) SetNetworkProvider(ctx context.Context, arg SetNetworkProviderParams) error {
+	_, err := q.db.ExecContext(ctx, setNetworkProvider,
+		arg.Provider,
+		arg.Enabled,
+		arg.NewPeople,
+		arg.Realm,
+	)
 	return err
 }
 
@@ -352,4 +841,31 @@ type TouchSessionParams struct {
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ID)
 	return err
+}
+
+const unlinkAll = `-- name: UnlinkAll :exec
+DELETE FROM identities WHERE account_id = ? AND provider <> 'password'
+`
+
+func (q *Queries) UnlinkAll(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, unlinkAll, accountID)
+	return err
+}
+
+const unlinkIdentity = `-- name: UnlinkIdentity :execrows
+DELETE FROM identities WHERE provider = ? AND subject = ? AND account_id = ? AND provider <> 'password'
+`
+
+type UnlinkIdentityParams struct {
+	Provider  string
+	Subject   string
+	AccountID string
+}
+
+func (q *Queries) UnlinkIdentity(ctx context.Context, arg UnlinkIdentityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unlinkIdentity, arg.Provider, arg.Subject, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

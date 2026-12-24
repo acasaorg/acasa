@@ -20,6 +20,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
@@ -75,12 +76,26 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
+	absDB, err := filepath.Abs(o.database)
+	if err != nil {
+		absDB = o.database
+	}
+	dataDir := filepath.Dir(absDB)
+	if filepath.Base(dataDir) == "core" {
+		dataDir = filepath.Dir(dataDir)
+	}
 	features := api.Services{
 		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
-		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
-		Live:     hub,
-		Metrics:  metrics.New(ctx, measurements, hub),
-		Network:  network.Inspect,
+		Doctor: doctor.Config{
+			DataDir:      dataDir,
+			DatabasePath: absDB,
+			HostSocket:   socket,
+			SelfHealthy:  true,
+		},
+		Jobs:    jobs.New(store, hub), // the first kind of job comes with its feature
+		Live:    hub,
+		Metrics: metrics.New(ctx, measurements, hub),
+		Network: network.Inspect,
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
