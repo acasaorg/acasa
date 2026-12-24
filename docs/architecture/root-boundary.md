@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, and keeps the audit log. `acasad` doesn't call it yet, and nothing about disks and apps is built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, and keeps the audit log. `acasad` uses it for the setup and for admin passwords. Nothing about disks and apps is built.
 
 ## Rules
 
@@ -62,4 +62,4 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Not yet
 
-Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, `acasad` as the caller, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
+Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
