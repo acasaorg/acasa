@@ -1,0 +1,31 @@
+[Unit]
+Description=acasa: hands a downloaded version over to the updater
+Documentation=https://github.com/acasaorg/acasa
+# acasa-get-update.path starts it, and nothing else does. The updater leaves it
+# alone, because it waits for the end of the update.
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/acasa/releases/current/bin/acasa update --downloaded
+# How it ended is in result.json. A unit that failed would look like a problem
+# of the version that is running.
+SuccessExitStatus=1
+UMask=0077
+
+# The same as acasa-update.service: only acasa's own files, but as root.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/acasa /etc/systemd/system /run
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

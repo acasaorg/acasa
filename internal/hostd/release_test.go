@@ -116,8 +116,11 @@ func TestAnApprovedUpdate(t *testing.T) {
 	if err != nil || !started || h.updates != 1 {
 		t.Fatal(started, err, h.updates)
 	}
-	if text, err := os.ReadFile(release.Downloaded(h.dir)); err != nil || !bytes.Equal(text, archive) {
+	if text, err := os.ReadFile(release.Archive(h.dir, "v1.1.0")); err != nil || !bytes.Equal(text, archive) {
 		t.Errorf("the archive: %d bytes, %v", len(text), err)
+	}
+	if path, version, err := release.Downloaded(h.dir); err != nil || version != "v1.1.0" || path != release.Archive(h.dir, version) {
+		t.Errorf("found %s %s, %v", path, version, err)
 	}
 	if s := h.state(); s.GetState() != hostdv1.UpdateState_UPDATE_STATE_INSTALLING {
 		t.Errorf("started: %v", s)
@@ -308,7 +311,7 @@ func TestAnUpdateThatCannotStart(t *testing.T) {
 	if s := h.state(); s.GetState() != hostdv1.UpdateState_UPDATE_STATE_NONE || h.logged(actionStart, resultFailed) != 1 {
 		t.Errorf("got %v", s)
 	}
-	if _, err := os.Stat(release.Downloaded(h.dir)); err == nil {
+	if _, err := os.Stat(release.Archive(h.dir, "v1.1.0")); err == nil {
 		t.Error("the archive stays")
 	}
 }
