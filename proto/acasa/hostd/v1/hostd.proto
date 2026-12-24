@@ -23,6 +23,15 @@ service HostService {
   // ConfirmPlan checks the proof and carries out the plan. A plan gets one
   // attempt.
   rpc ConfirmPlan(ConfirmPlanRequest) returns (ConfirmPlanResponse);
+  // GetUpdate says how far an update of acasa is that an admin has approved.
+  rpc GetUpdate(GetUpdateRequest) returns (GetUpdateResponse);
+  // SendRelease takes the archive of the approved version. When all of it is
+  // here and the checksum is right, the update starts. A broken connection keeps
+  // what has arrived.
+  rpc SendRelease(stream SendReleaseRequest) returns (SendReleaseResponse);
+  // CancelUpdate forgets the approval and what has arrived. An update that has
+  // started goes on.
+  rpc CancelUpdate(CancelUpdateRequest) returns (CancelUpdateResponse);
   // ResetAdmins removes all admin credentials and returns a new setup code. Only
   // for root on the server.
   rpc ResetAdmins(ResetAdminsRequest) returns (ResetAdminsResponse);
@@ -77,7 +86,17 @@ message MakePlanRequest {
     AddAdmin add_admin = 1;
     ChangePassword change_password = 2;
     RemoveAdmin remove_admin = 3;
+    UpdateAcasa update_acasa = 4;
   }
+}
+
+// UpdateAcasa approves one version for an hour. acasa-hostd reads it from the
+// signed list itself, and believes nothing else.
+message UpdateAcasa {
+  // The whole release.json. See docs/architecture/releases.md.
+  bytes releases = 1;
+  // The version that the admin has seen.
+  string version = 2;
 }
 
 message AddAdmin {
@@ -115,6 +134,43 @@ message ConfirmPlanResponse {
   // The change is made, but its result is missing in the audit log.
   bool audit_incomplete = 1;
 }
+
+message GetUpdateRequest {}
+
+message GetUpdateResponse {
+  UpdateState state = 1;
+  // These are only there while the state is APPROVED.
+  string version = 2;
+  int64 size = 3;
+  // How much of the archive is here.
+  int64 received = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+enum UpdateState {
+  UPDATE_STATE_UNSPECIFIED = 0;
+  // Nothing is approved. This is also the answer after a restart of
+  // acasa-hostd, which forgets every approval.
+  UPDATE_STATE_NONE = 1;
+  UPDATE_STATE_APPROVED = 2;
+  // It has started. How it ended will be in the audit log.
+  UPDATE_STATE_INSTALLING = 3;
+}
+
+message SendReleaseRequest {
+  // Where these bytes belong. It must be the end of what is here already.
+  int64 offset = 1;
+  bytes data = 2;
+}
+
+message SendReleaseResponse {
+  // Whether everything was here, and the update has started.
+  bool started = 1;
+}
+
+message CancelUpdateRequest {}
+
+message CancelUpdateResponse {}
 
 message ResetAdminsRequest {}
 

@@ -54,7 +54,7 @@ func newServer(t *testing.T) *server {
 	dir := t.TempDir()
 	code, err := hostd.CreateSetupCode(dir)
 	ok(err)
-	host := hostd.New(dir, "1.0.0")
+	host := hostd.New(dir, "1.0.0", nil)
 	socket := filepath.Join(t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(t.Context(), socket)
 	ok(err)

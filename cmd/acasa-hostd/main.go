@@ -20,6 +20,8 @@ import (
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -62,7 +64,16 @@ func run(ctx context.Context, o options) error {
 			return err
 		}
 	}
-	host := hostd.New(o.dir, brand.Version())
+	startUpdate := func(ctx context.Context) error {
+		return platform.Systemctl(ctx, "start", "--no-block", release.DownloadUnit)
+	}
+	if o.fake {
+		startUpdate = func(context.Context) error {
+			slog.Info("a real server would now replace acasa")
+			return nil
+		}
+	}
+	host := hostd.New(o.dir, brand.Version(), startUpdate)
 	ln, err := service.ListenUnix(ctx, o.socket)
 	if err != nil {
 		return err

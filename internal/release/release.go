@@ -74,6 +74,16 @@ const (
 	RecoverUnit = "acasa-recover.service"
 )
 
+// DownloadUnit hands a downloaded archive to "acasa update". acasa-hostd starts
+// it, so the update goes on while acasa-hostd is replaced.
+const DownloadUnit = "acasa-get-update.service"
+
+// Downloads is where acasa-hostd collects an archive, inside its own folder.
+func Downloads(hostd string) string { return filepath.Join(hostd, "download") }
+
+// Downloaded is the archive that is complete and right.
+func Downloaded(hostd string) string { return filepath.Join(Downloads(hostd), "release.tar.gz") }
+
 // What every release has. A newer one may have more.
 var (
 	programs = []string{"acasa", "acasa-hostd", "acasa-updater", "acasad"}

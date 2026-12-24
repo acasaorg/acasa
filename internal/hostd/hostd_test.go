@@ -2,6 +2,7 @@ package hostd
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"github.com/acasaorg/acasa/internal/channel/testsign"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/service"
 )
@@ -35,12 +37,20 @@ type host struct {
 	server *Server
 	client hostdv1.HostServiceClient
 	clock  time.Time
+
+	updates    int // how many have started
+	startFails error
 }
 
 func start(t *testing.T, dir string) *host {
 	t.Helper()
-	server := New(dir, "1.0.0")
-	h := &host{t: t, dir: dir, server: server, clock: time.Now()}
+	h := &host{t: t, dir: dir, clock: time.Now()}
+	server := New(dir, "v1.0.0", func(context.Context) error {
+		h.updates++
+		return h.startFails
+	})
+	h.server = server
+	server.releaseKey = testsign.Offline().Public().(ed25519.PublicKey)
 	server.now = func() time.Time { return h.clock }
 
 	socket := filepath.Join(t.TempDir(), "s.sock")
