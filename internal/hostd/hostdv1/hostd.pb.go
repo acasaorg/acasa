@@ -266,26 +266,26 @@ func (*ClaimServerResponse) Descriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{3}
 }
 
-type ListAdminsRequest struct {
+type WatchAdminsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListAdminsRequest) Reset() {
-	*x = ListAdminsRequest{}
+func (x *WatchAdminsRequest) Reset() {
+	*x = WatchAdminsRequest{}
 	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListAdminsRequest) String() string {
+func (x *WatchAdminsRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListAdminsRequest) ProtoMessage() {}
+func (*WatchAdminsRequest) ProtoMessage() {}
 
-func (x *ListAdminsRequest) ProtoReflect() protoreflect.Message {
+func (x *WatchAdminsRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -297,32 +297,33 @@ func (x *ListAdminsRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListAdminsRequest.ProtoReflect.Descriptor instead.
-func (*ListAdminsRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use WatchAdminsRequest.ProtoReflect.Descriptor instead.
+func (*WatchAdminsRequest) Descriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{4}
 }
 
-type ListAdminsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Admins        []*Admin               `protobuf:"bytes,1,rep,name=admins,proto3" json:"admins,omitempty"`
+type WatchAdminsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty while the server waits for its owner.
+	Admins        []*Admin `protobuf:"bytes,1,rep,name=admins,proto3" json:"admins,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListAdminsResponse) Reset() {
-	*x = ListAdminsResponse{}
+func (x *WatchAdminsResponse) Reset() {
+	*x = WatchAdminsResponse{}
 	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListAdminsResponse) String() string {
+func (x *WatchAdminsResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListAdminsResponse) ProtoMessage() {}
+func (*WatchAdminsResponse) ProtoMessage() {}
 
-func (x *ListAdminsResponse) ProtoReflect() protoreflect.Message {
+func (x *WatchAdminsResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -334,12 +335,12 @@ func (x *ListAdminsResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListAdminsResponse.ProtoReflect.Descriptor instead.
-func (*ListAdminsResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use WatchAdminsResponse.ProtoReflect.Descriptor instead.
+func (*WatchAdminsResponse) Descriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *ListAdminsResponse) GetAdmins() []*Admin {
+func (x *WatchAdminsResponse) GetAdmins() []*Admin {
 	if x != nil {
 		return x.Admins
 	}
@@ -1170,9 +1171,9 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\"\x15\n" +
-	"\x13ClaimServerResponse\"\x13\n" +
-	"\x11ListAdminsRequest\"C\n" +
-	"\x12ListAdminsResponse\x12-\n" +
+	"\x13ClaimServerResponse\"\x14\n" +
+	"\x12WatchAdminsRequest\"D\n" +
+	"\x13WatchAdminsResponse\x12-\n" +
 	"\x06admins\x18\x01 \x03(\v2\x15.acasa.hostd.v1.AdminR\x06admins\"P\n" +
 	"\x05Admin\x12\x1d\n" +
 	"\n" +
@@ -1236,12 +1237,11 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x17SETUP_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SETUP_STATE_WAITING\x10\x01\x12\x14\n" +
 	"\x10SETUP_STATE_DONE\x10\x02\x12\x17\n" +
-	"\x13SETUP_STATE_DAMAGED\x10\x032\xf2\x04\n" +
+	"\x13SETUP_STATE_DAMAGED\x10\x032\xf7\x04\n" +
 	"\vHostService\x12P\n" +
 	"\tGetStatus\x12 .acasa.hostd.v1.GetStatusRequest\x1a!.acasa.hostd.v1.GetStatusResponse\x12V\n" +
-	"\vClaimServer\x12\".acasa.hostd.v1.ClaimServerRequest\x1a#.acasa.hostd.v1.ClaimServerResponse\x12S\n" +
-	"\n" +
-	"ListAdmins\x12!.acasa.hostd.v1.ListAdminsRequest\x1a\".acasa.hostd.v1.ListAdminsResponse\x12M\n" +
+	"\vClaimServer\x12\".acasa.hostd.v1.ClaimServerRequest\x1a#.acasa.hostd.v1.ClaimServerResponse\x12X\n" +
+	"\vWatchAdmins\x12\".acasa.hostd.v1.WatchAdminsRequest\x1a#.acasa.hostd.v1.WatchAdminsResponse0\x01\x12M\n" +
 	"\bMakePlan\x12\x1f.acasa.hostd.v1.MakePlanRequest\x1a .acasa.hostd.v1.MakePlanResponse\x12V\n" +
 	"\vConfirmPlan\x12\".acasa.hostd.v1.ConfirmPlanRequest\x1a#.acasa.hostd.v1.ConfirmPlanResponse\x12V\n" +
 	"\vResetAdmins\x12\".acasa.hostd.v1.ResetAdminsRequest\x1a#.acasa.hostd.v1.ResetAdminsResponse\x12e\n" +
@@ -1267,8 +1267,8 @@ var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
 	(*GetStatusResponse)(nil),        // 2: acasa.hostd.v1.GetStatusResponse
 	(*ClaimServerRequest)(nil),       // 3: acasa.hostd.v1.ClaimServerRequest
 	(*ClaimServerResponse)(nil),      // 4: acasa.hostd.v1.ClaimServerResponse
-	(*ListAdminsRequest)(nil),        // 5: acasa.hostd.v1.ListAdminsRequest
-	(*ListAdminsResponse)(nil),       // 6: acasa.hostd.v1.ListAdminsResponse
+	(*WatchAdminsRequest)(nil),       // 5: acasa.hostd.v1.WatchAdminsRequest
+	(*WatchAdminsResponse)(nil),      // 6: acasa.hostd.v1.WatchAdminsResponse
 	(*Admin)(nil),                    // 7: acasa.hostd.v1.Admin
 	(*MakePlanRequest)(nil),          // 8: acasa.hostd.v1.MakePlanRequest
 	(*AddAdmin)(nil),                 // 9: acasa.hostd.v1.AddAdmin
@@ -1288,7 +1288,7 @@ var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
 }
 var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	0,  // 0: acasa.hostd.v1.GetStatusResponse.setup_state:type_name -> acasa.hostd.v1.SetupState
-	7,  // 1: acasa.hostd.v1.ListAdminsResponse.admins:type_name -> acasa.hostd.v1.Admin
+	7,  // 1: acasa.hostd.v1.WatchAdminsResponse.admins:type_name -> acasa.hostd.v1.Admin
 	9,  // 2: acasa.hostd.v1.MakePlanRequest.add_admin:type_name -> acasa.hostd.v1.AddAdmin
 	10, // 3: acasa.hostd.v1.MakePlanRequest.change_password:type_name -> acasa.hostd.v1.ChangePassword
 	11, // 4: acasa.hostd.v1.MakePlanRequest.remove_admin:type_name -> acasa.hostd.v1.RemoveAdmin
@@ -1299,14 +1299,14 @@ var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	21, // 9: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
 	1,  // 10: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
 	3,  // 11: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
-	5,  // 12: acasa.hostd.v1.HostService.ListAdmins:input_type -> acasa.hostd.v1.ListAdminsRequest
+	5,  // 12: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
 	8,  // 13: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
 	13, // 14: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
 	16, // 15: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
 	18, // 16: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
 	2,  // 17: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
 	4,  // 18: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
-	6,  // 19: acasa.hostd.v1.HostService.ListAdmins:output_type -> acasa.hostd.v1.ListAdminsResponse
+	6,  // 19: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
 	12, // 20: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
 	15, // 21: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
 	17, // 22: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse

@@ -35,8 +35,6 @@ type auditLog struct {
 	file     *os.File
 	last     int64
 	halfLine bool // the file ends in the middle of a line
-
-	usedCodes map[string]bool // the IDs of all setup codes that claimed the server
 }
 
 func openAuditLog(dir string) (*auditLog, error) {
@@ -45,13 +43,8 @@ func openAuditLog(dir string) (*auditLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &auditLog{path: path, file: f, usedCodes: map[string]bool{}}
-	err = l.read(func(e entry) {
-		l.last = max(l.last, e.Number)
-		if e.Action == actionClaim && e.Result == resultDone {
-			l.usedCodes[e.Details[detailSetup]] = true
-		}
-	}, func() {}, &l.halfLine)
+	l := &auditLog{path: path, file: f}
+	err = l.read(func(e entry) { l.last = max(l.last, e.Number) }, func() {}, &l.halfLine)
 	if err := errors.Join(err, syncFolder(dir)); err != nil {
 		return nil, errors.Join(err, f.Close())
 	}

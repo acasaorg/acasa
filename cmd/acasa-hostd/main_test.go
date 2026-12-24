@@ -18,7 +18,7 @@ func TestAnswersHealthAndStops(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, options{socket: socket, state: filepath.Join(t.TempDir(), "state"), audit: filepath.Join(t.TempDir(), "audit"), fake: true, uid: 1000})
+		done <- run(ctx, options{socket: socket, dir: filepath.Join(t.TempDir(), "hostd"), fake: true, uid: 1000})
 	}()
 
 	conn, err := grpc.NewClient("unix://"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -52,14 +52,14 @@ func TestAnswersHealthAndStops(t *testing.T) {
 
 func TestRefusesToStart(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "hostd.sock")
-	state := t.TempDir()
-	if err := run(t.Context(), options{socket: socket, state: state, audit: state, uid: 1000}); err == nil {
+	dir := t.TempDir()
+	if err := run(t.Context(), options{socket: socket, dir: dir, uid: 1000}); err == nil {
 		t.Error("started without root and without --fake")
 	}
-	if err := run(t.Context(), options{state: state, audit: state, fake: true}); err == nil {
+	if err := run(t.Context(), options{dir: dir, fake: true}); err == nil {
 		t.Error("started without a socket")
 	}
-	if err := run(t.Context(), options{socket: socket, audit: state, fake: true}); err == nil {
+	if err := run(t.Context(), options{socket: socket, fake: true}); err == nil {
 		t.Error("started without a folder")
 	}
 }

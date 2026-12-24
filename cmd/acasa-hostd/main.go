@@ -26,8 +26,7 @@ import (
 func main() {
 	socket := flag.String("socket", "", "Unix socket to listen on")
 	fake := flag.Bool("fake", false, "development mode: needs no root and never touches this computer")
-	state := flag.String("state", "", "folder for the credentials")
-	audit := flag.String("audit", "", "folder for the audit log, which must not be inside --state")
+	dir := flag.String("dir", "", "folder for credentials and the audit log")
 	newCode := flag.Bool("new-setup-code", false, "print the code that claims a fresh server, and stop")
 	flag.Parse()
 
@@ -35,9 +34,9 @@ func main() {
 	defer stop()
 	var err error
 	if *newCode {
-		err = printSetupCode(os.Stdout, *state, *audit)
+		err = printSetupCode(os.Stdout, *dir)
 	} else {
-		err = run(ctx, options{socket: *socket, state: *state, audit: *audit, fake: *fake, uid: os.Geteuid()})
+		err = run(ctx, options{socket: *socket, dir: *dir, fake: *fake, uid: os.Geteuid()})
 	}
 	if err != nil {
 		slog.Error("acasa-hostd stopped", "error", err)
@@ -46,24 +45,24 @@ func main() {
 }
 
 type options struct {
-	socket, state, audit string
-	fake                 bool
-	uid                  int
+	socket, dir string
+	fake        bool
+	uid         int
 }
 
 func run(ctx context.Context, o options) error {
-	if o.socket == "" || o.state == "" || o.audit == "" {
-		return errors.New("--socket, --state and --audit are required")
+	if o.socket == "" || o.dir == "" {
+		return errors.New("--socket and --dir are required")
 	}
 	if !o.fake && o.uid != 0 {
 		return errors.New("acasa-hostd needs root. For development, use --fake")
 	}
 	if o.fake {
-		if err := prepareFake(o.state, o.audit); err != nil {
+		if err := prepareFake(o.dir); err != nil {
 			return err
 		}
 	}
-	host, err := hostd.New(o.state, o.audit, brand.Version())
+	host, err := hostd.New(o.dir, brand.Version())
 	if err != nil {
 		return err
 	}
@@ -93,12 +92,12 @@ func run(ctx context.Context, o options) error {
 	return nil
 }
 
-// printSetupCode is for the installer, which has made the folders.
-func printSetupCode(w io.Writer, state, audit string) error {
-	if state == "" || audit == "" {
-		return errors.New("--state and --audit are required")
+// printSetupCode is for the installer, which has made the folder.
+func printSetupCode(w io.Writer, dir string) error {
+	if dir == "" {
+		return errors.New("--dir is required")
 	}
-	code, err := hostd.CreateSetupCode(state, audit)
+	code, err := hostd.CreateSetupCode(dir)
 	if err != nil {
 		return err
 	}
@@ -107,14 +106,12 @@ func printSetupCode(w io.Writer, state, audit string) error {
 }
 
 // prepareFake does what the installer does on a real server.
-func prepareFake(state, audit string) error {
-	if _, err := os.Stat(state); !errors.Is(err, fs.ErrNotExist) {
+func prepareFake(dir string) error {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	for _, dir := range []string{state, audit} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
-	return printSetupCode(os.Stderr, state, audit)
+	return printSetupCode(os.Stderr, dir)
 }

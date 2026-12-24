@@ -31,19 +31,18 @@ var (
 type host struct {
 	t      *testing.T
 	dir    string
-	audit  string
 	server *Server
 	client hostdv1.HostServiceClient
 	clock  time.Time
 }
 
-func start(t *testing.T, dir, audit string) *host {
+func start(t *testing.T, dir string) *host {
 	t.Helper()
-	server, err := New(dir, audit, "1.0.0")
+	server, err := New(dir, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &host{t: t, dir: dir, audit: audit, server: server, clock: time.Now()}
+	h := &host{t: t, dir: dir, server: server, clock: time.Now()}
 	server.now = func() time.Time { return h.clock }
 
 	socket := filepath.Join(t.TempDir(), "s.sock")
@@ -66,12 +65,12 @@ func start(t *testing.T, dir, audit string) *host {
 // fresh is a server before setup.
 func fresh(t *testing.T) (h *host, code string) {
 	t.Helper()
-	dir, audit := t.TempDir(), t.TempDir()
-	code, err := CreateSetupCode(dir, audit)
+	dir := t.TempDir()
+	code, err := CreateSetupCode(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return start(t, dir, audit), code
+	return start(t, dir), code
 }
 
 // claimed is a server whose admin is ana.
@@ -85,7 +84,7 @@ func claimed(t *testing.T) *host {
 // again is the same server after a restart.
 func (h *host) again() *host {
 	h.t.Helper()
-	return start(h.t, h.dir, h.audit)
+	return start(h.t, h.dir)
 }
 
 func (h *host) claim(code, account, password string) error {
@@ -194,14 +193,14 @@ func TestClaimingAServer(t *testing.T) {
 	_, err := h.makePlan(addAdmin(eve, evePassword))
 	h.want("NOT_CLAIMED", err)
 	h.want("NOT_CLAIMED", h.confirm("x", withPassword(eve, evePassword)))
-	if admins, err := h.client.ListAdmins(t.Context(), &hostdv1.ListAdminsRequest{}); err != nil || len(admins.GetAdmins()) != 0 {
-		t.Errorf("got %v, %v", admins, err)
+	if admins := h.watch()(); len(admins) != 0 {
+		t.Errorf("got %v", admins)
 	}
 
 	h.want("", h.claim(" "+strings.ToLower(strings.ReplaceAll(code, "-", "")), ana, anaPassword))
 	h.wantState(hostdv1.SetupState_SETUP_STATE_DONE)
 	h.want("ALREADY_CLAIMED", h.claim(code, eve, evePassword))
-	if _, err := CreateSetupCode(h.dir, h.audit); err == nil {
+	if _, err := CreateSetupCode(h.dir); err == nil {
 		t.Error("made a setup code for a server that has an admin")
 	}
 }
@@ -249,9 +248,7 @@ func TestATakenOverAcasadGetsNowhere(t *testing.T) {
 		h.want(want, err)
 	}
 
-	admins, err := h.client.ListAdmins(t.Context(), &hostdv1.ListAdminsRequest{})
-	h.want("", err)
-	if len(admins.GetAdmins()) != 1 || admins.GetAdmins()[0].GetAccountId() != ana {
+	if admins := h.watch()(); !slices.Equal(admins, []string{ana}) {
 		t.Errorf("the admins changed: %v", admins)
 	}
 }
@@ -369,7 +366,7 @@ func TestAuditLog(t *testing.T) {
 	if got := h.log(); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	raw, err := os.ReadFile(filepath.Join(h.audit, auditFile))
+	raw, err := os.ReadFile(filepath.Join(h.dir, auditFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +394,7 @@ func TestNothingRunsWithoutARecord(t *testing.T) {
 
 func TestAuditLogSurvivesDamage(t *testing.T) {
 	h := claimed(t) // entries 1 and 2
-	path := filepath.Join(h.audit, auditFile)
+	path := filepath.Join(h.dir, auditFile)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -452,22 +449,25 @@ func TestWhatTheFilesMean(t *testing.T) {
 		"written by a newer version": {true, strings.Replace(string(saved), `"format": 1`, `"format": 2`, 1), damaged},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir, audit := t.TempDir(), t.TempDir()
+			dir := t.TempDir()
 			var code string
 			if c.setup {
-				if code, err = CreateSetupCode(dir, audit); err != nil {
+				if code, err = CreateSetupCode(dir); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if c.credentials != "" {
+				if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
+					t.Fatal(err)
+				}
 				if err := os.WriteFile(filepath.Join(dir, credentialsFile), []byte(c.credentials), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := CreateSetupCode(dir, audit); err == nil {
+				if _, err := CreateSetupCode(dir); err == nil {
 					t.Error("made a setup code beside existing credentials")
 				}
 			}
-			h := start(t, dir, audit)
+			h := start(t, dir)
 			h.wantState(c.want)
 			switch c.want {
 			case ready:
@@ -494,26 +494,57 @@ func (h *host) wantDamaged(code string) {
 	h.want("CREDENTIALS_DAMAGED", err)
 	h.want("CREDENTIALS_DAMAGED", h.confirm("x", withPassword(ana, anaPassword)))
 	h.want("CREDENTIALS_DAMAGED", h.claim(code, eve, evePassword))
-	_, err = h.client.ListAdmins(h.t.Context(), &hostdv1.ListAdminsRequest{})
+	stream, err := h.client.WatchAdmins(h.t.Context(), &hostdv1.WatchAdminsRequest{})
+	h.want("", err)
+	_, err = stream.Recv()
 	h.want("CREDENTIALS_DAMAGED", err)
 }
 
+// watch returns a function that waits for the next list of admins.
+func (h *host) watch() (next func() []string) {
+	h.t.Helper()
+	stream, err := h.client.WatchAdmins(h.t.Context(), &hostdv1.WatchAdminsRequest{})
+	h.want("", err)
+	return func() (ids []string) {
+		h.t.Helper()
+		res, err := stream.Recv()
+		h.want("", err)
+		for _, a := range res.GetAdmins() {
+			ids = append(ids, a.GetAccountId())
+		}
+		slices.Sort(ids)
+		return ids
+	}
+}
+
+func TestWatchingTheAdmins(t *testing.T) {
+	h, code := fresh(t)
+	next := h.watch()
+	want := func(ids ...string) {
+		t.Helper()
+		slices.Sort(ids)
+		if got := next(); !slices.Equal(got, ids) {
+			t.Errorf("got %v, want %v", got, ids)
+		}
+	}
+	want()
+	h.want("", h.claim(code, ana, anaPassword))
+	want(ana)
+	h.want("", h.confirm(h.plan(addAdmin(ion, ionPassword)), withPassword(ana, anaPassword)))
+	want(ana, ion)
+	_, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("", err)
+	want()
+}
+
+// A rollback or a restored backup brings back the folder "state", and only that.
 func TestAnOldStateDoesNotReviveTheSetupCode(t *testing.T) {
 	h, code := fresh(t)
-	before, err := os.ReadFile(filepath.Join(h.dir, setupFile))
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.want("", h.claim(code, ana, anaPassword))
-
-	restored := t.TempDir()
-	if err := os.WriteFile(filepath.Join(restored, setupFile), before, 0o600); err != nil {
+	if err := os.Remove(filepath.Join(h.dir, credentialsFile)); err != nil { // the state before the claim
 		t.Fatal(err)
 	}
-	start(t, restored, h.audit).wantDamaged(code)
-	if _, err := CreateSetupCode(t.TempDir(), h.audit); err == nil {
-		t.Error("the installer can make a new code for a server that had an owner")
-	}
+	h.again().wantDamaged(code)
 }
 
 func TestReset(t *testing.T) {
@@ -561,12 +592,13 @@ func TestAFailedSaveKeepsTheOldPassword(t *testing.T) {
 	}
 	h := claimed(t)
 	id := h.plan(changePassword(ana, evePassword))
-	if err := os.Chmod(h.dir, 0o500); err != nil {
+	state := filepath.Join(h.dir, "state")
+	if err := os.Chmod(state, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(h.dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
 	h.want("FAILED", h.confirm(id, withPassword(ana, anaPassword)))
-	if err := os.Chmod(h.dir, 0o700); err != nil {
+	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if log := h.log(); log[len(log)-1] != "change-password ana failed ana" {
@@ -583,7 +615,7 @@ func TestOnlyRootCanReadTheFiles(t *testing.T) {
 	h := claimed(t)
 	fresh, _ := fresh(t)
 	for _, path := range []string{
-		filepath.Join(h.dir, credentialsFile), filepath.Join(h.audit, auditFile), filepath.Join(fresh.dir, setupFile),
+		filepath.Join(h.dir, credentialsFile), filepath.Join(h.dir, auditFile), filepath.Join(fresh.dir, setupFile),
 	} {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -593,16 +625,17 @@ func TestOnlyRootCanReadTheFiles(t *testing.T) {
 			t.Errorf("%s has mode %o", path, info.Mode().Perm())
 		}
 	}
-	entries, err := os.ReadDir(h.dir)
-	if err != nil || len(entries) != 1 {
-		t.Errorf("something was left behind: %v %v", entries, err)
+	for dir, want := range map[string]int{h.dir: 2, filepath.Join(h.dir, "state"): 1} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != want {
+			t.Errorf("something was left behind: %v %v", entries, err)
+		}
 	}
 }
 
 func TestSetupCodes(t *testing.T) {
 	seen := map[string]bool{}
 	for range 50 {
-		code, err := CreateSetupCode(t.TempDir(), t.TempDir())
+		code, err := CreateSetupCode(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}

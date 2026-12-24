@@ -35,7 +35,7 @@ dev-api:
 	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad
 
 dev-host:
-	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --state .dev/hostd --audit .dev/audit
+	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --dir .dev/hostd
 
 dev-web:
 	$(WEB) dev

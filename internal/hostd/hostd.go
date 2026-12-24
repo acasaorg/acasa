@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -34,11 +35,7 @@ const actionClaim = "claim-server"
 
 type details = map[string]string
 
-// Names in the details of an entry.
-const (
-	detailAccount = "account"
-	detailSetup   = "setup"
-)
+const detailAccount = "account" // the one that a change is about
 
 // What the audit log says about a change.
 const (
@@ -59,6 +56,7 @@ type Server struct {
 
 	mu     sync.Mutex // one request at a time, so plans never overlap
 	vault  *vault
+	watch  chan struct{} // closed when the admins change
 	plans  map[string]plan
 	wrongs map[string]wrong // by account ID, or strangers
 
@@ -84,19 +82,18 @@ type wrong struct {
 // strangers counts all proofs that belong to no admin.
 const strangers = ""
 
-// New reads the state in dir. The audit log has a folder of its own, because it
-// is never restored together with the state. Damaged credentials are no error here: the server
+// New reads the files in dir. Damaged credentials are no error here: the server
 // then refuses every plan, but still says what is wrong.
-func New(dir, auditDir, version string) (*Server, error) {
-	audit, err := openAuditLog(auditDir)
+func New(dir, version string) (*Server, error) {
+	audit, err := openAuditLog(dir)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
 		version: version, now: time.Now, audit: audit,
-		plans: map[string]plan{}, wrongs: map[string]wrong{},
+		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
 	}
-	s.vault, err = openVault(dir, func(id string) bool { return audit.usedCodes[id] })
+	s.vault, err = openVault(dir)
 	if err != nil {
 		slog.Error("the admin credentials are damaged, so nothing that needs proof will run", "error", err)
 		e := entry{Time: s.now().UTC(), Version: version, Action: "start", Result: "damaged", Details: details{"problem": err.Error()}}
@@ -132,18 +129,36 @@ func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1
 	}[s.vault.state]}, nil
 }
 
-// ListAdmins implements the contract.
-func (s *Server) ListAdmins(context.Context, *hostdv1.ListAdminsRequest) (*hostdv1.ListAdminsResponse, error) {
+// WatchAdmins implements the contract.
+func (s *Server) WatchAdmins(_ *hostdv1.WatchAdminsRequest, stream grpc.ServerStreamingServer[hostdv1.WatchAdminsResponse]) error {
+	for {
+		admins, changed, err := s.admins()
+		if err != nil {
+			return err
+		}
+		if err := stream.Send(admins); err != nil {
+			return err
+		}
+		select {
+		case <-changed:
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		}
+	}
+}
+
+// admins returns the list, and a channel that closes when it changes.
+func (s *Server) admins() (*hostdv1.WatchAdminsResponse, <-chan struct{}, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.vault.state == damaged { // an empty list would look like "no admins"
-		return nil, errDamaged()
+		return nil, nil, errDamaged()
 	}
-	res := &hostdv1.ListAdminsResponse{}
+	res := &hostdv1.WatchAdminsResponse{}
 	for id, a := range s.vault.admins {
 		res.Admins = append(res.Admins, &hostdv1.Admin{AccountId: id, PasswordHash: a.PasswordHash})
 	}
-	return res, nil
+	return res, s.watch, nil
 }
 
 func errBadAccount() error {
@@ -188,22 +203,21 @@ func (s *Server) ClaimServer(_ context.Context, req *hostdv1.ClaimServerRequest)
 		return nil, refuse(codes.FailedPrecondition, "ALREADY_CLAIMED", "this server has an owner")
 	}
 	account := req.GetAccountId()
-	if !accountID.MatchString(account) {
-		return nil, errBadAccount()
-	}
 	// The code is too long to guess, so a wrong one locks nothing. Otherwise
 	// anybody on the network could keep the owner out. It comes before the hash,
-	// which takes a lot of memory.
-	setupID, ok := s.vault.checkCode(req.GetSetupCode())
-	if !ok {
+	// which takes a lot of memory, and before any answer that tells more.
+	if !s.vault.checkCode(req.GetSetupCode()) {
 		s.recordRefusal(strangers, actionClaim, details{detailAccount: account})
 		return nil, errWrongProof()
+	}
+	if !accountID.MatchString(account) {
+		return nil, errBadAccount()
 	}
 	hash, err := hashNew(req.GetPassword())
 	if err != nil {
 		return nil, err
 	}
-	err = s.record(actionClaim, "setup-code", details{detailAccount: account, detailSetup: setupID}, func() error {
+	err = s.record(actionClaim, "setup-code", details{detailAccount: account}, func() error {
 		return s.vault.setPassword(account, hash)
 	})
 	if err != nil {
@@ -389,6 +403,8 @@ func (s *Server) record(action, provenBy string, about details, run func() error
 		return internal(err)
 	}
 	runErr := run()
+	close(s.watch) // look again, also after an error
+	s.watch = make(chan struct{})
 	e.Time, e.StartedAs, e.Result = s.now().UTC(), number, resultDone
 	if runErr != nil {
 		e.Result = resultFailed

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	credentialsFile = "admin-credentials.json" //nolint:gosec // a file name
+	credentialsFile = "state/admin-credentials.json" //nolint:gosec // a file name
 	setupFile       = "setup.json"
 	fileFormat      = 1
 )
@@ -34,7 +34,6 @@ type admin struct {
 // setup is the content of setup.json.
 type setup struct {
 	Format     int    `json:"format"`
-	ID         string `json:"id"` // for the audit log, which must not hold the code
 	CodeSHA256 string `json:"code_sha256"`
 }
 
@@ -51,14 +50,13 @@ type vault struct {
 	dir    string
 	state  setupState
 	admins map[string]admin
-	used   func(setupID string) bool // whether a setup code was used before
 }
 
 // openVault reads the files. What they mean together is a table in
 // docs/design/2026-12-24-admin-proof.md. When it returns an error, the vault is
 // damaged and still usable to say so.
-func openVault(dir string, used func(setupID string) bool) (*vault, error) {
-	v := &vault{dir: dir, used: used}
+func openVault(dir string) (*vault, error) {
+	v := &vault{dir: dir}
 	var c savedAdmins
 	err := readJSON(v.path(credentialsFile), &c)
 	switch {
@@ -104,11 +102,8 @@ func (v *vault) readSetup() (setup, error) {
 	if err := readJSON(v.path(setupFile), &s); err != nil {
 		return s, err
 	}
-	if s.Format != fileFormat || s.ID == "" || len(s.CodeSHA256) != 2*sha256.Size {
+	if s.Format != fileFormat || len(s.CodeSHA256) != 2*sha256.Size {
 		return s, fmt.Errorf("%s is damaged", setupFile)
-	}
-	if v.used(s.ID) { // an old state came back, for example from a backup
-		return s, fmt.Errorf("the code in %s was used before", setupFile)
 	}
 	return s, nil
 }
@@ -145,18 +140,11 @@ func (v *vault) save(admins map[string]admin) error {
 	return nil
 }
 
-// checkCode returns the ID of the setup code if the code is right. It reads the
-// file each time, because the installer can run again and make a new code while
-// acasa-hostd is running.
-func (v *vault) checkCode(code string) (setupID string, ok bool) {
-	if v.state != waiting {
-		return "", false
-	}
+// checkCode reads the file each time, because the installer can run again and
+// make a new code while acasa-hostd is running.
+func (v *vault) checkCode(code string) bool {
 	s, err := v.readSetup()
-	if err != nil || subtle.ConstantTimeCompare([]byte(hashCode(code)), []byte(s.CodeSHA256)) != 1 {
-		return "", false
-	}
-	return s.ID, true
+	return err == nil && subtle.ConstantTimeCompare([]byte(hashCode(code)), []byte(s.CodeSHA256)) == 1
 }
 
 // reset removes all admins, also damaged ones, and returns a new setup code.
@@ -177,17 +165,11 @@ func (v *vault) reset() (string, error) {
 const codeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 
 // CreateSetupCode prepares a fresh server and returns the code that claims it.
-// The installer calls it, and shows the code. It refuses when the server has or
-// had an admin.
-func CreateSetupCode(dir, auditDir string) (string, error) {
-	log, err := openAuditLog(auditDir)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = log.file.Close() }()
+// The installer calls it, and shows the code. It refuses when there are
+// credentials, in any condition.
+func CreateSetupCode(dir string) (string, error) {
 	v := vault{dir: dir}
-	_, err = os.Lstat(v.path(credentialsFile))
-	if !errors.Is(err, fs.ErrNotExist) || len(log.usedCodes) > 0 {
+	if _, err := os.Lstat(v.path(credentialsFile)); !errors.Is(err, fs.ErrNotExist) {
 		return "", errors.New("this server was set up before. To get back in, use: sudo acasa admin reset")
 	}
 	return v.newCode()
@@ -195,6 +177,10 @@ func CreateSetupCode(dir, auditDir string) (string, error) {
 
 // newCode saves a new code and returns it, such as K7QF-2MXP-9TRD.
 func (v *vault) newCode() (string, error) {
+	// Everything in this folder, and nothing else, is copied and restored.
+	if err := os.MkdirAll(filepath.Dir(v.path(credentialsFile)), 0o700); err != nil {
+		return "", err
+	}
 	var code strings.Builder
 	for i := range 12 {
 		if i > 0 && i%4 == 0 {
@@ -202,7 +188,7 @@ func (v *vault) newCode() (string, error) {
 		}
 		code.WriteByte(codeAlphabet[randomBelow(len(codeAlphabet))])
 	}
-	s := setup{Format: fileFormat, ID: rand.Text(), CodeSHA256: hashCode(code.String())}
+	s := setup{Format: fileFormat, CodeSHA256: hashCode(code.String())}
 	return code.String(), replaceJSON(v.path(setupFile), s)
 }
 

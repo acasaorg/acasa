@@ -25,7 +25,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	HostService_GetStatus_FullMethodName        = "/acasa.hostd.v1.HostService/GetStatus"
 	HostService_ClaimServer_FullMethodName      = "/acasa.hostd.v1.HostService/ClaimServer"
-	HostService_ListAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/ListAdmins"
+	HostService_WatchAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/WatchAdmins"
 	HostService_MakePlan_FullMethodName         = "/acasa.hostd.v1.HostService/MakePlan"
 	HostService_ConfirmPlan_FullMethodName      = "/acasa.hostd.v1.HostService/ConfirmPlan"
 	HostService_ResetAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/ResetAdmins"
@@ -40,9 +40,10 @@ type HostServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	// ClaimServer creates the first admin with the setup code.
 	ClaimServer(ctx context.Context, in *ClaimServerRequest, opts ...grpc.CallOption) (*ClaimServerResponse, error)
-	// ListAdmins lets acasad repair its own copy of the credentials. It fails
-	// when they are damaged, so that nobody takes an empty list for the truth.
-	ListAdmins(ctx context.Context, in *ListAdminsRequest, opts ...grpc.CallOption) (*ListAdminsResponse, error)
+	// WatchAdmins lets acasad keep its own copy of the credentials right. It sends
+	// the whole list now and after every change. It fails when the credentials
+	// are damaged, so that nobody takes an empty list for the truth.
+	WatchAdmins(ctx context.Context, in *WatchAdminsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAdminsResponse], error)
 	// MakePlan changes nothing. It says what would be done, and waits for proof.
 	MakePlan(ctx context.Context, in *MakePlanRequest, opts ...grpc.CallOption) (*MakePlanResponse, error)
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
@@ -82,15 +83,24 @@ func (c *hostServiceClient) ClaimServer(ctx context.Context, in *ClaimServerRequ
 	return out, nil
 }
 
-func (c *hostServiceClient) ListAdmins(ctx context.Context, in *ListAdminsRequest, opts ...grpc.CallOption) (*ListAdminsResponse, error) {
+func (c *hostServiceClient) WatchAdmins(ctx context.Context, in *WatchAdminsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAdminsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ListAdminsResponse)
-	err := c.cc.Invoke(ctx, HostService_ListAdmins_FullMethodName, in, out, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[0], HostService_WatchAdmins_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	x := &grpc.GenericClientStream[WatchAdminsRequest, WatchAdminsResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAdminsClient = grpc.ServerStreamingClient[WatchAdminsResponse]
 
 func (c *hostServiceClient) MakePlan(ctx context.Context, in *MakePlanRequest, opts ...grpc.CallOption) (*MakePlanResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -140,9 +150,10 @@ type HostServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	// ClaimServer creates the first admin with the setup code.
 	ClaimServer(context.Context, *ClaimServerRequest) (*ClaimServerResponse, error)
-	// ListAdmins lets acasad repair its own copy of the credentials. It fails
-	// when they are damaged, so that nobody takes an empty list for the truth.
-	ListAdmins(context.Context, *ListAdminsRequest) (*ListAdminsResponse, error)
+	// WatchAdmins lets acasad keep its own copy of the credentials right. It sends
+	// the whole list now and after every change. It fails when the credentials
+	// are damaged, so that nobody takes an empty list for the truth.
+	WatchAdmins(*WatchAdminsRequest, grpc.ServerStreamingServer[WatchAdminsResponse]) error
 	// MakePlan changes nothing. It says what would be done, and waits for proof.
 	MakePlan(context.Context, *MakePlanRequest) (*MakePlanResponse, error)
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
@@ -168,8 +179,8 @@ func (UnimplementedHostServiceServer) GetStatus(context.Context, *GetStatusReque
 func (UnimplementedHostServiceServer) ClaimServer(context.Context, *ClaimServerRequest) (*ClaimServerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ClaimServer not implemented")
 }
-func (UnimplementedHostServiceServer) ListAdmins(context.Context, *ListAdminsRequest) (*ListAdminsResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ListAdmins not implemented")
+func (UnimplementedHostServiceServer) WatchAdmins(*WatchAdminsRequest, grpc.ServerStreamingServer[WatchAdminsResponse]) error {
+	return status.Error(codes.Unimplemented, "method WatchAdmins not implemented")
 }
 func (UnimplementedHostServiceServer) MakePlan(context.Context, *MakePlanRequest) (*MakePlanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method MakePlan not implemented")
@@ -240,23 +251,16 @@ func _HostService_ClaimServer_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
-func _HostService_ListAdmins_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListAdminsRequest)
-	if err := dec(in); err != nil {
-		return nil, err
+func _HostService_WatchAdmins_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchAdminsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
 	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).ListAdmins(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_ListAdmins_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).ListAdmins(ctx, req.(*ListAdminsRequest))
-	}
-	return interceptor(ctx, in, info, handler)
+	return srv.(HostServiceServer).WatchAdmins(m, &grpc.GenericServerStream[WatchAdminsRequest, WatchAdminsResponse]{ServerStream: stream})
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAdminsServer = grpc.ServerStreamingServer[WatchAdminsResponse]
 
 func _HostService_MakePlan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MakePlanRequest)
@@ -346,10 +350,6 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_ClaimServer_Handler,
 		},
 		{
-			MethodName: "ListAdmins",
-			Handler:    _HostService_ListAdmins_Handler,
-		},
-		{
 			MethodName: "MakePlan",
 			Handler:    _HostService_MakePlan_Handler,
 		},
@@ -366,6 +366,12 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_ListAuditEntries_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "WatchAdmins",
+			Handler:       _HostService_WatchAdmins_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "acasa/hostd/v1/hostd.proto",
 }

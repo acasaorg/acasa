@@ -14,9 +14,10 @@ service HostService {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   // ClaimServer creates the first admin with the setup code.
   rpc ClaimServer(ClaimServerRequest) returns (ClaimServerResponse);
-  // ListAdmins lets acasad repair its own copy of the credentials. It fails
-  // when they are damaged, so that nobody takes an empty list for the truth.
-  rpc ListAdmins(ListAdminsRequest) returns (ListAdminsResponse);
+  // WatchAdmins lets acasad keep its own copy of the credentials right. It sends
+  // the whole list now and after every change. It fails when the credentials
+  // are damaged, so that nobody takes an empty list for the truth.
+  rpc WatchAdmins(WatchAdminsRequest) returns (stream WatchAdminsResponse);
   // MakePlan changes nothing. It says what would be done, and waits for proof.
   rpc MakePlan(MakePlanRequest) returns (MakePlanResponse);
   // ConfirmPlan checks the proof and carries out the plan. A plan gets one
@@ -54,9 +55,10 @@ message ClaimServerRequest {
 
 message ClaimServerResponse {}
 
-message ListAdminsRequest {}
+message WatchAdminsRequest {}
 
-message ListAdminsResponse {
+message WatchAdminsResponse {
+  // Empty while the server waits for its owner.
   repeated Admin admins = 1;
 }
 
