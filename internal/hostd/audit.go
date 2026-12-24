@@ -36,7 +36,10 @@ type auditLog struct {
 	last     int64
 	halfLine bool // the file ends in the middle of a line
 	failed   bool // the last add didn't work
+	added    chan struct{} // closed when there is a new entry
 }
+
+func newAuditLog(path string) *auditLog { return &auditLog{path: path, added: make(chan struct{})} }
 
 func (l *auditLog) open() error {
 	l.mu.Lock()
@@ -93,17 +96,32 @@ func (l *auditLog) add(e entry) (number int64, err error) {
 	}
 	l.halfLine = false
 	l.last = e.Number // also when the flush fails, because the line may be there
+	close(l.added)
+	l.added = make(chan struct{})
 	return e.Number, l.file.Sync()
 }
 
+// newest returns the last number, and a channel that closes when it changes.
+func (l *auditLog) newest() (int64, <-chan struct{}, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	err := l.openLocked()
+	return l.last, l.added, err
+}
+
 // list returns the entries after a number, oldest first, and how many lines of
-// the whole log can't be read.
-func (l *auditLog) list(after int64, limit int) (entries []entry, damaged int, err error) {
+// the whole log can't be read. With before, it returns the last ones that are
+// older than that, and otherwise the first ones.
+func (l *auditLog) list(after, before int64, limit int) (entries []entry, damaged int, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	err = l.read(func(e entry) {
-		if e.Number > after && len(entries) < limit {
+		switch {
+		case e.Number <= after || before > 0 && e.Number >= before:
+		case len(entries) < limit:
 			entries = append(entries, e)
+		case before > 0:
+			entries = append(entries[1:], e)
 		}
 	}, func() { damaged++ }, nil)
 	return entries, damaged, err

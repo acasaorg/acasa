@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -380,6 +382,74 @@ func TestAuditLog(t *testing.T) {
 	h.want("", err)
 	if len(page.GetEntries()) != 1 || page.GetEntries()[0].GetNumber() != 4 || page.GetEntries()[0].GetStartedAs() != 4 {
 		t.Errorf("wrong page: %v", page)
+	}
+}
+
+// The timeline shows the newest entries first, and asks for older ones.
+func TestTheNewestEntries(t *testing.T) {
+	h := claimed(t) // entries 1 and 2
+	for range 5 {
+		h.want("", h.confirm(h.plan(changePassword(ana, anaPassword)), withPassword(ana, anaPassword)))
+	}
+	for _, c := range []struct {
+		after, before int64
+		limit         int32
+		want          []int64
+	}{
+		{0, math.MaxInt64, 3, []int64{10, 11, 12}},
+		{0, 10, 3, []int64{7, 8, 9}},
+		{0, 3, 3, []int64{1, 2}},
+		{0, 1, 3, nil},
+		{8, 11, 3, []int64{9, 10}},
+		{0, 0, 3, []int64{1, 2, 3}},
+	} {
+		res, err := h.client.ListAuditEntries(t.Context(), &hostdv1.ListAuditEntriesRequest{After: c.after, Before: c.before, Limit: c.limit})
+		h.want("", err)
+		var got []int64
+		for _, e := range res.GetEntries() {
+			got = append(got, e.GetNumber())
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("after %d and before %d: got %v, want %v", c.after, c.before, got, c.want)
+		}
+	}
+}
+
+func TestWatchingTheAuditLog(t *testing.T) {
+	h := claimed(t)
+	stream, err := h.client.WatchAuditEntries(t.Context(), &hostdv1.WatchAuditEntriesRequest{})
+	h.want("", err)
+	first, err := stream.Recv()
+	h.want("", err)
+	if len(first.GetEntries()) != 0 {
+		t.Errorf("old entries are sent: %v", first)
+	}
+
+	// More than one message holds, while nobody reads.
+	const added = maxEntries + 10
+	for i := range added {
+		if _, err := h.server.audit.add(entry{Action: "test", Result: fmt.Sprint(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.want("WRONG_PROOF", h.confirm(h.plan(addAdmin(eve, evePassword)), withPassword(ana, evePassword)))
+	next := int64(3) // after the two of the claim
+	for next <= 3+added {
+		res, err := stream.Recv()
+		h.want("", err)
+		if err != nil || len(res.GetEntries()) == 0 {
+			t.Fatalf("got %v %v before entry %d", res, err, next)
+		}
+		for _, e := range res.GetEntries() {
+			if e.GetNumber() != next {
+				t.Fatalf("got entry %d, want %d", e.GetNumber(), next)
+			}
+			next++
+		}
+	}
+	h.server.Close()
+	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+		t.Errorf("after the stop: %v", err)
 	}
 }
 

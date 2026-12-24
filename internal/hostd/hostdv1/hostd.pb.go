@@ -980,7 +980,10 @@ type ListAuditEntriesRequest struct {
 	// Only entries with a higher number.
 	After int64 `protobuf:"varint,1,opt,name=after,proto3" json:"after,omitempty"`
 	// At most 500, which is also the default.
-	Limit         int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Only entries with a lower number, and of those the newest instead of the
+	// oldest. 0 means that it isn't set.
+	Before        int64 `protobuf:"varint,3,opt,name=before,proto3" json:"before,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1025,6 +1028,13 @@ func (x *ListAuditEntriesRequest) GetAfter() int64 {
 func (x *ListAuditEntriesRequest) GetLimit() int32 {
 	if x != nil {
 		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListAuditEntriesRequest) GetBefore() int64 {
+	if x != nil {
+		return x.Before
 	}
 	return 0
 }
@@ -1082,6 +1092,86 @@ func (x *ListAuditEntriesResponse) GetDamagedLines() int32 {
 	return 0
 }
 
+type WatchAuditEntriesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchAuditEntriesRequest) Reset() {
+	*x = WatchAuditEntriesRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchAuditEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchAuditEntriesRequest) ProtoMessage() {}
+
+func (x *WatchAuditEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchAuditEntriesRequest.ProtoReflect.Descriptor instead.
+func (*WatchAuditEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{19}
+}
+
+type WatchAuditEntriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*AuditEntry          `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchAuditEntriesResponse) Reset() {
+	*x = WatchAuditEntriesResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchAuditEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchAuditEntriesResponse) ProtoMessage() {}
+
+func (x *WatchAuditEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchAuditEntriesResponse.ProtoReflect.Descriptor instead.
+func (*WatchAuditEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *WatchAuditEntriesResponse) GetEntries() []*AuditEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
 type AuditEntry struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Number  int64                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -1107,7 +1197,7 @@ type AuditEntry struct {
 
 func (x *AuditEntry) Reset() {
 	*x = AuditEntry{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[19]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1209,7 @@ func (x *AuditEntry) String() string {
 func (*AuditEntry) ProtoMessage() {}
 
 func (x *AuditEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[19]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1222,7 @@ func (x *AuditEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditEntry.ProtoReflect.Descriptor instead.
 func (*AuditEntry) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{19}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AuditEntry) GetNumber() int64 {
@@ -1251,13 +1341,17 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x13ResetAdminsResponse\x12\"\n" +
 	"\n" +
 	"setup_code\x18\x01 \x01(\tB\x03\x80\x01\x01R\tsetupCode\x12)\n" +
-	"\x10audit_incomplete\x18\x02 \x01(\bR\x0fauditIncomplete\"E\n" +
+	"\x10audit_incomplete\x18\x02 \x01(\bR\x0fauditIncomplete\"]\n" +
 	"\x17ListAuditEntriesRequest\x12\x14\n" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"u\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06before\x18\x03 \x01(\x03R\x06before\"u\n" +
 	"\x18ListAuditEntriesResponse\x124\n" +
 	"\aentries\x18\x01 \x03(\v2\x1a.acasa.hostd.v1.AuditEntryR\aentries\x12#\n" +
-	"\rdamaged_lines\x18\x02 \x01(\x05R\fdamagedLines\"\xd9\x02\n" +
+	"\rdamaged_lines\x18\x02 \x01(\x05R\fdamagedLines\"\x1a\n" +
+	"\x18WatchAuditEntriesRequest\"Q\n" +
+	"\x19WatchAuditEntriesResponse\x124\n" +
+	"\aentries\x18\x01 \x03(\v2\x1a.acasa.hostd.v1.AuditEntryR\aentries\"\xd9\x02\n" +
 	"\n" +
 	"AuditEntry\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x03R\x06number\x12.\n" +
@@ -1277,7 +1371,7 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x17SETUP_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SETUP_STATE_WAITING\x10\x01\x12\x14\n" +
 	"\x10SETUP_STATE_DONE\x10\x02\x12\x17\n" +
-	"\x13SETUP_STATE_DAMAGED\x10\x032\xf7\x04\n" +
+	"\x13SETUP_STATE_DAMAGED\x10\x032\xe3\x05\n" +
 	"\vHostService\x12P\n" +
 	"\tGetStatus\x12 .acasa.hostd.v1.GetStatusRequest\x1a!.acasa.hostd.v1.GetStatusResponse\x12V\n" +
 	"\vClaimServer\x12\".acasa.hostd.v1.ClaimServerRequest\x1a#.acasa.hostd.v1.ClaimServerResponse\x12X\n" +
@@ -1285,7 +1379,8 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\bMakePlan\x12\x1f.acasa.hostd.v1.MakePlanRequest\x1a .acasa.hostd.v1.MakePlanResponse\x12V\n" +
 	"\vConfirmPlan\x12\".acasa.hostd.v1.ConfirmPlanRequest\x1a#.acasa.hostd.v1.ConfirmPlanResponse\x12V\n" +
 	"\vResetAdmins\x12\".acasa.hostd.v1.ResetAdminsRequest\x1a#.acasa.hostd.v1.ResetAdminsResponse\x12e\n" +
-	"\x10ListAuditEntries\x12'.acasa.hostd.v1.ListAuditEntriesRequest\x1a(.acasa.hostd.v1.ListAuditEntriesResponseB2Z0github.com/acasaorg/acasa/internal/hostd/hostdv1b\x06proto3"
+	"\x10ListAuditEntries\x12'.acasa.hostd.v1.ListAuditEntriesRequest\x1a(.acasa.hostd.v1.ListAuditEntriesResponse\x12j\n" +
+	"\x11WatchAuditEntries\x12(.acasa.hostd.v1.WatchAuditEntriesRequest\x1a).acasa.hostd.v1.WatchAuditEntriesResponse0\x01B2Z0github.com/acasaorg/acasa/internal/hostd/hostdv1b\x06proto3"
 
 var (
 	file_acasa_hostd_v1_hostd_proto_rawDescOnce sync.Once
@@ -1300,31 +1395,33 @@ func file_acasa_hostd_v1_hostd_proto_rawDescGZIP() []byte {
 }
 
 var file_acasa_hostd_v1_hostd_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
-	(SetupState)(0),                  // 0: acasa.hostd.v1.SetupState
-	(*GetStatusRequest)(nil),         // 1: acasa.hostd.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),        // 2: acasa.hostd.v1.GetStatusResponse
-	(*ClaimServerRequest)(nil),       // 3: acasa.hostd.v1.ClaimServerRequest
-	(*ClaimServerResponse)(nil),      // 4: acasa.hostd.v1.ClaimServerResponse
-	(*WatchAdminsRequest)(nil),       // 5: acasa.hostd.v1.WatchAdminsRequest
-	(*WatchAdminsResponse)(nil),      // 6: acasa.hostd.v1.WatchAdminsResponse
-	(*Admin)(nil),                    // 7: acasa.hostd.v1.Admin
-	(*MakePlanRequest)(nil),          // 8: acasa.hostd.v1.MakePlanRequest
-	(*AddAdmin)(nil),                 // 9: acasa.hostd.v1.AddAdmin
-	(*ChangePassword)(nil),           // 10: acasa.hostd.v1.ChangePassword
-	(*RemoveAdmin)(nil),              // 11: acasa.hostd.v1.RemoveAdmin
-	(*MakePlanResponse)(nil),         // 12: acasa.hostd.v1.MakePlanResponse
-	(*ConfirmPlanRequest)(nil),       // 13: acasa.hostd.v1.ConfirmPlanRequest
-	(*PasswordProof)(nil),            // 14: acasa.hostd.v1.PasswordProof
-	(*ConfirmPlanResponse)(nil),      // 15: acasa.hostd.v1.ConfirmPlanResponse
-	(*ResetAdminsRequest)(nil),       // 16: acasa.hostd.v1.ResetAdminsRequest
-	(*ResetAdminsResponse)(nil),      // 17: acasa.hostd.v1.ResetAdminsResponse
-	(*ListAuditEntriesRequest)(nil),  // 18: acasa.hostd.v1.ListAuditEntriesRequest
-	(*ListAuditEntriesResponse)(nil), // 19: acasa.hostd.v1.ListAuditEntriesResponse
-	(*AuditEntry)(nil),               // 20: acasa.hostd.v1.AuditEntry
-	nil,                              // 21: acasa.hostd.v1.AuditEntry.DetailsEntry
-	(*timestamppb.Timestamp)(nil),    // 22: google.protobuf.Timestamp
+	(SetupState)(0),                   // 0: acasa.hostd.v1.SetupState
+	(*GetStatusRequest)(nil),          // 1: acasa.hostd.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),         // 2: acasa.hostd.v1.GetStatusResponse
+	(*ClaimServerRequest)(nil),        // 3: acasa.hostd.v1.ClaimServerRequest
+	(*ClaimServerResponse)(nil),       // 4: acasa.hostd.v1.ClaimServerResponse
+	(*WatchAdminsRequest)(nil),        // 5: acasa.hostd.v1.WatchAdminsRequest
+	(*WatchAdminsResponse)(nil),       // 6: acasa.hostd.v1.WatchAdminsResponse
+	(*Admin)(nil),                     // 7: acasa.hostd.v1.Admin
+	(*MakePlanRequest)(nil),           // 8: acasa.hostd.v1.MakePlanRequest
+	(*AddAdmin)(nil),                  // 9: acasa.hostd.v1.AddAdmin
+	(*ChangePassword)(nil),            // 10: acasa.hostd.v1.ChangePassword
+	(*RemoveAdmin)(nil),               // 11: acasa.hostd.v1.RemoveAdmin
+	(*MakePlanResponse)(nil),          // 12: acasa.hostd.v1.MakePlanResponse
+	(*ConfirmPlanRequest)(nil),        // 13: acasa.hostd.v1.ConfirmPlanRequest
+	(*PasswordProof)(nil),             // 14: acasa.hostd.v1.PasswordProof
+	(*ConfirmPlanResponse)(nil),       // 15: acasa.hostd.v1.ConfirmPlanResponse
+	(*ResetAdminsRequest)(nil),        // 16: acasa.hostd.v1.ResetAdminsRequest
+	(*ResetAdminsResponse)(nil),       // 17: acasa.hostd.v1.ResetAdminsResponse
+	(*ListAuditEntriesRequest)(nil),   // 18: acasa.hostd.v1.ListAuditEntriesRequest
+	(*ListAuditEntriesResponse)(nil),  // 19: acasa.hostd.v1.ListAuditEntriesResponse
+	(*WatchAuditEntriesRequest)(nil),  // 20: acasa.hostd.v1.WatchAuditEntriesRequest
+	(*WatchAuditEntriesResponse)(nil), // 21: acasa.hostd.v1.WatchAuditEntriesResponse
+	(*AuditEntry)(nil),                // 22: acasa.hostd.v1.AuditEntry
+	nil,                               // 23: acasa.hostd.v1.AuditEntry.DetailsEntry
+	(*timestamppb.Timestamp)(nil),     // 24: google.protobuf.Timestamp
 }
 var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	0,  // 0: acasa.hostd.v1.GetStatusResponse.setup_state:type_name -> acasa.hostd.v1.SetupState
@@ -1332,30 +1429,33 @@ var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	9,  // 2: acasa.hostd.v1.MakePlanRequest.add_admin:type_name -> acasa.hostd.v1.AddAdmin
 	10, // 3: acasa.hostd.v1.MakePlanRequest.change_password:type_name -> acasa.hostd.v1.ChangePassword
 	11, // 4: acasa.hostd.v1.MakePlanRequest.remove_admin:type_name -> acasa.hostd.v1.RemoveAdmin
-	22, // 5: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 5: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
 	14, // 6: acasa.hostd.v1.ConfirmPlanRequest.password:type_name -> acasa.hostd.v1.PasswordProof
-	20, // 7: acasa.hostd.v1.ListAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
-	22, // 8: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
-	21, // 9: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
-	1,  // 10: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
-	3,  // 11: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
-	5,  // 12: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
-	8,  // 13: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
-	13, // 14: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
-	16, // 15: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
-	18, // 16: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
-	2,  // 17: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
-	4,  // 18: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
-	6,  // 19: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
-	12, // 20: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
-	15, // 21: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
-	17, // 22: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
-	19, // 23: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
-	17, // [17:24] is the sub-list for method output_type
-	10, // [10:17] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	22, // 7: acasa.hostd.v1.ListAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
+	22, // 8: acasa.hostd.v1.WatchAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
+	24, // 9: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
+	23, // 10: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
+	1,  // 11: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
+	3,  // 12: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
+	5,  // 13: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
+	8,  // 14: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
+	13, // 15: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
+	16, // 16: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
+	18, // 17: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
+	20, // 18: acasa.hostd.v1.HostService.WatchAuditEntries:input_type -> acasa.hostd.v1.WatchAuditEntriesRequest
+	2,  // 19: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
+	4,  // 20: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
+	6,  // 21: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
+	12, // 22: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
+	15, // 23: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
+	17, // 24: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
+	19, // 25: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
+	21, // 26: acasa.hostd.v1.HostService.WatchAuditEntries:output_type -> acasa.hostd.v1.WatchAuditEntriesResponse
+	19, // [19:27] is the sub-list for method output_type
+	11, // [11:19] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_acasa_hostd_v1_hostd_proto_init() }
@@ -1377,7 +1477,7 @@ func file_acasa_hostd_v1_hostd_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_acasa_hostd_v1_hostd_proto_rawDesc), len(file_acasa_hostd_v1_hostd_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   21,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
