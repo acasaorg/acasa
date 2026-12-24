@@ -346,7 +346,7 @@ func TestOnlyAbsolutePaths(t *testing.T) {
 }
 
 func TestReplaceableFiles(t *testing.T) {
-	one := fstest.MapFS{"0001_a.sql": {Data: []byte("CREATE TABLE a (x INTEGER) STRICT;")}}
+	one := fstest.MapFS{"0001_a.sql": {Data: fmt.Appendf(nil, "PRAGMA application_id = %d; CREATE TABLE a (x INTEGER) STRICT;", replaceable)}}
 	two := fstest.MapFS{"0001_a.sql": one["0001_a.sql"], "0002_b.sql": {Data: []byte("CREATE TABLE b (x INTEGER) STRICT;")}}
 	fill := func(db *DB) {
 		t.Helper()
@@ -407,5 +407,19 @@ func TestReplaceableFiles(t *testing.T) {
 				t.Errorf("the old file: %v", err)
 			}
 		})
+	}
+}
+
+// A wrong path must never put the accounts aside.
+func TestOtherFilesAreNotReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acasa.db")
+	db := open(t, path, files("CREATE TABLE a (x INTEGER) STRICT;", "CREATE TABLE b (x INTEGER) STRICT;"))
+	must(t, db.Close())
+	if db, err := OpenReplaceable(t.Context(), path, files("CREATE TABLE c (x INTEGER) STRICT;")); err == nil {
+		_ = db.Close()
+		t.Error("it was opened")
+	}
+	if _, err := os.Stat(path + ".old"); err == nil {
+		t.Error("it was put aside")
 	}
 }

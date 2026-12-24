@@ -1,3 +1,6 @@
+-- Says that this file may be put aside and begun again. acasa.db never has it.
+PRAGMA application_id = 1633903981;
+
 -- One row is the average of a stretch of time. A value is NULL when the server
 -- can't measure it.
 CREATE TABLE samples (

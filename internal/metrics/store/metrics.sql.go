@@ -10,17 +10,18 @@ import (
 	"database/sql"
 )
 
-const deleteOldSamples = `-- name: DeleteOldSamples :exec
-DELETE FROM samples WHERE seconds = ? AND at < ?
+const deleteSamplesOutside = `-- name: DeleteSamplesOutside :exec
+DELETE FROM samples WHERE seconds = ? AND (at < ? OR at > ?)
 `
 
-type DeleteOldSamplesParams struct {
+type DeleteSamplesOutsideParams struct {
 	Seconds int64
-	Before  int64
+	Since   int64
+	Until   int64
 }
 
-func (q *Queries) DeleteOldSamples(ctx context.Context, arg DeleteOldSamplesParams) error {
-	_, err := q.db.ExecContext(ctx, deleteOldSamples, arg.Seconds, arg.Before)
+func (q *Queries) DeleteSamplesOutside(ctx context.Context, arg DeleteSamplesOutsideParams) error {
+	_, err := q.db.ExecContext(ctx, deleteSamplesOutside, arg.Seconds, arg.Since, arg.Until)
 	return err
 }
 
@@ -31,7 +32,7 @@ SELECT
     avg(disk_used) AS disk_used, avg(disk_total) AS disk_total, avg(disk_read) AS disk_read, avg(disk_written) AS disk_written,
     avg(network_received) AS network_received, avg(network_sent) AS network_sent
 FROM samples
-WHERE seconds = ?2 AND at >= ?3
+WHERE seconds = ?2 AND at >= ?3 AND at <= ?4
 GROUP BY start ORDER BY start
 `
 
@@ -39,6 +40,7 @@ type ListSamplesParams struct {
 	Step    int64
 	Seconds int64
 	Since   int64
+	Until   int64
 }
 
 type ListSamplesRow struct {
@@ -56,7 +58,12 @@ type ListSamplesRow struct {
 }
 
 func (q *Queries) ListSamples(ctx context.Context, arg ListSamplesParams) ([]ListSamplesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSamples, arg.Step, arg.Seconds, arg.Since)
+	rows, err := q.db.QueryContext(ctx, listSamples,
+		arg.Step,
+		arg.Seconds,
+		arg.Since,
+		arg.Until,
+	)
 	if err != nil {
 		return nil, err
 	}

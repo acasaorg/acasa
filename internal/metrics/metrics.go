@@ -46,6 +46,10 @@ const (
 	long     = 900 // and in a long one
 	keptFor  = 48 * time.Hour
 	keptLong = 90 * 24 * time.Hour
+	// A wrong clock must not delete the past. So nothing is deleted until the
+	// clock has run without a jump for this long.
+	trustClock = time.Hour
+	smallJump  = time.Minute
 )
 
 // Service measures and remembers.
@@ -70,12 +74,15 @@ func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	var sum average
+	var clock clock
+	begun := time.Now()
 	for {
 		now := time.Now()
+		clock.see(now.Round(0), now.Sub(begun)) // Round takes out the clock that Sub uses
 		sample := s.source.read(now)
 		s.hub.Publish(live.Event{Key: "metrics", Data: sample})
 		if start := now.Truncate(short * time.Second); !start.Equal(sum.start) {
-			s.remember(ctx, sum.sample())
+			s.remember(ctx, sum.sample(), clock.isSteady())
 			sum = average{start: start}
 		}
 		sum.add(sample)
@@ -94,6 +101,22 @@ func (s *Service) Close() error {
 	}
 	return s.db.Close()
 }
+
+// clock notices when somebody, or the time server, sets the time.
+type clock struct {
+	shown  time.Time     // the time of day at the last look
+	ran    time.Duration // and how long acasad had run, which nobody can set
+	steady time.Duration // where the last jump was
+}
+
+func (c *clock) see(shown time.Time, ran time.Duration) {
+	if c.shown.IsZero() || (shown.Sub(c.shown)-(ran-c.ran)).Abs() > smallJump {
+		c.steady = ran
+	}
+	c.shown, c.ran = shown, ran
+}
+
+func (c *clock) isSteady() bool { return c.ran-c.steady >= trustClock }
 
 // average adds up samples. The missing ones don't count as 0.
 type average struct {
@@ -120,7 +143,7 @@ func (a *average) sample() Sample {
 }
 
 // remember saves a finished minute, and makes longer stretches out of old ones.
-func (s *Service) remember(ctx context.Context, minute Sample) {
+func (s *Service) remember(ctx context.Context, minute Sample, deleteOld bool) {
 	if s.db == nil || minute.At.IsZero() {
 		return
 	}
@@ -131,7 +154,7 @@ func (s *Service) remember(ctx context.Context, minute Sample) {
 		}
 		// Again for every minute, so nothing is missing after a restart.
 		quarter := minute.At.Truncate(long * time.Second)
-		rows, err := list(ctx, q, short, long, quarter)
+		rows, err := list(ctx, q, short, long, quarter, quarter.Add((long-1)*time.Second))
 		if err != nil {
 			return err
 		}
@@ -140,8 +163,13 @@ func (s *Service) remember(ctx context.Context, minute Sample) {
 				return err
 			}
 		}
+		if !deleteOld {
+			return nil
+		}
 		for seconds, kept := range map[int64]time.Duration{short: keptFor, long: keptLong} {
-			if err := q.DeleteOldSamples(ctx, store.DeleteOldSamplesParams{Seconds: seconds, Before: minute.At.Add(-kept).Unix()}); err != nil {
+			// What is in the future comes from a clock that was wrong.
+			keep := store.DeleteSamplesOutsideParams{Seconds: seconds, Since: minute.At.Add(-kept).Unix(), Until: minute.At.Unix()}
+			if err := q.DeleteSamplesOutside(ctx, keep); err != nil {
 				return err
 			}
 		}
@@ -163,8 +191,8 @@ func save(ctx context.Context, q *store.Queries, seconds int64, s Sample) error 
 	})
 }
 
-func list(ctx context.Context, q *store.Queries, seconds, step int64, since time.Time) ([]Sample, error) {
-	rows, err := q.ListSamples(ctx, store.ListSamplesParams{Step: step, Seconds: seconds, Since: since.Unix()})
+func list(ctx context.Context, q *store.Queries, seconds, step int64, since, until time.Time) ([]Sample, error) {
+	rows, err := q.ListSamples(ctx, store.ListSamplesParams{Step: step, Seconds: seconds, Since: since.Unix(), Until: until.Unix()})
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +222,7 @@ func (s *Service) Past(ctx context.Context, back time.Duration) (step time.Durat
 	if s.db == nil {
 		return step, nil, nil
 	}
-	samples, err = list(ctx, store.New(s.db.Read()), seconds, size, time.Now().Add(-back))
+	now := time.Now()
+	samples, err = list(ctx, store.New(s.db.Read()), seconds, size, now.Add(-back), now)
 	return step, samples, err
 }

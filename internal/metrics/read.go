@@ -24,10 +24,28 @@ type source struct {
 
 // counters only grow. The difference between two readings is the use.
 type counters struct {
-	at                          time.Time
-	busy, total                 float64 // seconds of the processor
-	diskRead, diskWritten       float64 // bytes
-	networkReceived, networkOut float64
+	at           time.Time
+	busy, total  float64            // seconds of the processor
+	disks, cards map[string]traffic // by name
+}
+
+type traffic struct{ in, out float64 } // bytes
+
+// rates adds up what each device did since before. A device that is new or was
+// reset starts to count now. Without any, the answer is NaN.
+func rates(before, after map[string]traffic, seconds float64) (in, out float64) {
+	found := false
+	for name, now := range after {
+		if then, ok := before[name]; ok && now.in >= then.in && now.out >= then.out {
+			found = true
+			in += (now.in - then.in) / seconds
+			out += (now.out - then.out) / seconds
+		}
+	}
+	if !found {
+		return math.NaN(), math.NaN()
+	}
+	return in, out
 }
 
 // read returns the use since the last call. The first call can't know it.
@@ -39,20 +57,11 @@ func (s *source) read(now time.Time) Sample {
 	next := s.count(now)
 	seconds := next.at.Sub(s.before.at).Seconds()
 	if !s.before.at.IsZero() && seconds > 0 {
-		// Smaller than before means that a disk or card is gone, or was reset.
-		rate := func(before, after float64) float64 {
-			if after < before {
-				return math.NaN()
-			}
-			return (after - before) / seconds
-		}
 		if total := next.total - s.before.total; total > 0 {
 			out.Values[CPU] = min(100, max(0, 100*(next.busy-s.before.busy)/total))
 		}
-		out.Values[DiskRead] = rate(s.before.diskRead, next.diskRead)
-		out.Values[DiskWritten] = rate(s.before.diskWritten, next.diskWritten)
-		out.Values[NetworkReceived] = rate(s.before.networkReceived, next.networkReceived)
-		out.Values[NetworkSent] = rate(s.before.networkOut, next.networkOut)
+		out.Values[DiskRead], out.Values[DiskWritten] = rates(s.before.disks, next.disks, seconds)
+		out.Values[NetworkReceived], out.Values[NetworkSent] = rates(s.before.cards, next.cards, seconds)
 	}
 	s.before = next
 
@@ -75,10 +84,7 @@ func (s *source) read(now time.Time) Sample {
 }
 
 func (s *source) count(now time.Time) counters {
-	c := counters{
-		at: now, total: math.NaN(), busy: math.NaN(), diskRead: math.NaN(), diskWritten: math.NaN(),
-		networkReceived: math.NaN(), networkOut: math.NaN(),
-	}
+	c := counters{at: now, total: math.NaN(), busy: math.NaN(), disks: map[string]traffic{}, cards: map[string]traffic{}}
 	if fs, err := procfs.NewFS(s.proc); err == nil {
 		if stat, err := fs.Stat(); err == nil {
 			t := stat.CPUTotal // guest time is a part of user time already
@@ -86,22 +92,19 @@ func (s *source) count(now time.Time) counters {
 			c.total = c.busy + t.Idle + t.Iowait
 		}
 		if cards, err := fs.NetDev(); err == nil {
-			c.networkReceived, c.networkOut = 0, 0
 			for name, card := range cards {
 				if s.isHardware("class/net", name) {
-					c.networkReceived += float64(card.RxBytes)
-					c.networkOut += float64(card.TxBytes)
+					c.cards[name] = traffic{float64(card.RxBytes), float64(card.TxBytes)}
 				}
 			}
 		}
 	}
 	if fs, err := blockdevice.NewFS(s.proc, s.sys); err == nil {
 		if disks, err := fs.ProcDiskstats(); err == nil {
-			c.diskRead, c.diskWritten = 0, 0
 			for _, disk := range disks {
 				if s.isHardware("block", disk.DeviceName) {
-					c.diskRead += float64(disk.ReadSectors) * 512 // always, for every disk
-					c.diskWritten += float64(disk.WriteSectors) * 512
+					const sector = 512 // always, for every disk
+					c.disks[disk.DeviceName] = traffic{float64(disk.ReadSectors) * sector, float64(disk.WriteSectors) * sector}
 				}
 			}
 		}

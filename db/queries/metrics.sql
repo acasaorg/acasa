@@ -4,8 +4,8 @@ INSERT OR REPLACE INTO samples (
     disk_read, disk_written, network_received, network_sent
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: DeleteOldSamples :exec
-DELETE FROM samples WHERE seconds = ? AND at < sqlc.arg(before);
+-- name: DeleteSamplesOutside :exec
+DELETE FROM samples WHERE seconds = ? AND (at < sqlc.arg(since) OR at > sqlc.arg(until));
 
 -- name: ListSamples :many
 SELECT
@@ -14,5 +14,5 @@ SELECT
     avg(disk_used) AS disk_used, avg(disk_total) AS disk_total, avg(disk_read) AS disk_read, avg(disk_written) AS disk_written,
     avg(network_received) AS network_received, avg(network_sent) AS network_sent
 FROM samples
-WHERE seconds = sqlc.arg(seconds) AND at >= sqlc.arg(since)
+WHERE seconds = sqlc.arg(seconds) AND at >= sqlc.arg(since) AND at <= sqlc.arg(until)
 GROUP BY start ORDER BY start;

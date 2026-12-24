@@ -52,6 +52,10 @@ func run(ctx context.Context, o options) (err error) {
 	if o.database == "" || o.hostSocket == "" {
 		return errors.New("--database and --host-socket are required")
 	}
+	measurements := filepath.Join(filepath.Dir(o.database), "metrics.db")
+	if filepath.Base(o.database) == filepath.Base(measurements) {
+		return errors.New("--database must not be metrics.db, which is for the measurements beside it")
+	}
 	store, err := database.Open(ctx, o.database, db.Migrations())
 	if err != nil {
 		return err
@@ -70,7 +74,6 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
-	measurements := filepath.Join(filepath.Dir(o.database), "metrics.db")
 	features := api.Services{
 		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
 		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature

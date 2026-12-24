@@ -3,10 +3,13 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -44,6 +47,9 @@ const (
 // set aside with ".old" at the end of its name, and a new one starts. A power cut
 // can undo the last changes.
 func OpenReplaceable(ctx context.Context, path string, migrations fs.FS) (*DB, error) {
+	if err := mayReplace(path); err != nil {
+		return nil, err
+	}
 	db, err := openWith(ctx, path, sometimes, migrations)
 	if err == nil {
 		if err = db.check(ctx); err == nil {
@@ -68,6 +74,32 @@ func OpenReplaceable(ctx context.Context, path string, migrations fs.FS) (*DB, e
 
 // errDamaged is what check finds and SQLite doesn't report as an error.
 var errDamaged = errors.New("the database is damaged")
+
+// replaceable is what the first migration of such a file writes into it.
+const replaceable = 1633903981
+
+// mayReplace refuses every healthy SQLite file that doesn't say that it can be
+// begun again. Otherwise a wrong path could put the accounts aside.
+func mayReplace(path string) error {
+	f, err := os.Open(path) //nolint:gosec // our own path
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	header := make([]byte, 100)
+	if _, err := io.ReadFull(f, header); err != nil || !bytes.HasPrefix(header, []byte("SQLite format 3\x00")) {
+		return nil //nolint:nilerr // empty or damaged
+	}
+	// See "The Database Header" in SQLite's documentation.
+	version, id := binary.BigEndian.Uint32(header[60:]), binary.BigEndian.Uint32(header[68:])
+	if version > 0 && id != replaceable {
+		return fmt.Errorf("%s holds something else, so it stays as it is", path)
+	}
+	return nil
+}
 
 func isDamaged(err error) bool {
 	var e *sqlite.Error

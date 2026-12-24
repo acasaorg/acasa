@@ -87,6 +87,9 @@ func TestReading(t *testing.T) {
 	}
 	s.record(1050, 9250, 0, 1500) // another disk
 	want(t, src.read(start.Add(4*time.Second)), map[Value]float64{CPU: 0, DiskRead: missing, DiskWritten: missing, NetworkSent: 0})
+	s.record(1050, 9250, 10, 1500)
+	s.write("sys/class/net/docker0/device/vendor", "a card that appears, with an old counter")
+	want(t, src.read(start.Add(6*time.Second)), map[Value]float64{DiskRead: 2560, NetworkReceived: 0, NetworkSent: 0})
 }
 
 func TestWhatIsMissingIsLeftOut(t *testing.T) {
@@ -98,6 +101,9 @@ func TestWhatIsMissingIsLeftOut(t *testing.T) {
 		now := time.Now()
 		src.read(now)
 		got := src.read(now.Add(time.Second))
+		if gone == "sys" { // like in a container: there are cards and disks, but none is known to be real
+			want(t, got, map[Value]float64{DiskRead: missing, DiskWritten: missing, NetworkReceived: missing, NetworkSent: missing})
+		}
 		n := 0
 		for _, v := range got.Values {
 			if !math.IsNaN(v) {
@@ -146,7 +152,7 @@ func TestThePast(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "metrics.db"))
 	now := time.Now().Truncate(long * time.Second)
 	for i := range 30 { // half an hour, and the server was off before
-		s.remember(t.Context(), flat(now.Add(time.Duration(i-30)*time.Minute), float64(i)))
+		s.remember(t.Context(), flat(now.Add(time.Duration(i-30)*time.Minute), float64(i)), true)
 	}
 	step, minutes, err := s.Past(t.Context(), time.Hour)
 	if err != nil || step != time.Minute || len(minutes) != 30 {
@@ -173,11 +179,11 @@ func TestOldSamplesAreDeleted(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "metrics.db"))
 	now := time.Now().Truncate(long * time.Second)
 	for _, ago := range []time.Duration{keptLong + time.Hour, keptFor + time.Hour, 0} {
-		s.remember(t.Context(), flat(now.Add(-ago), 1))
+		s.remember(t.Context(), flat(now.Add(-ago), 1), true)
 	}
 	rows := map[int64]int{}
 	for _, seconds := range []int64{short, long} {
-		list, err := store.New(s.db.Read()).ListSamples(t.Context(), store.ListSamplesParams{Step: seconds, Seconds: seconds})
+		list, err := store.New(s.db.Read()).ListSamples(t.Context(), store.ListSamplesParams{Step: seconds, Seconds: seconds, Until: math.MaxInt64})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,10 +194,51 @@ func TestOldSamplesAreDeleted(t *testing.T) {
 	}
 }
 
+// The clock is a year ahead for a minute, and right again afterwards.
+func TestAWrongClock(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "metrics.db"))
+	now := time.Now().Truncate(long * time.Second)
+	for i := range 30 {
+		s.remember(t.Context(), flat(now.Add(time.Duration(i-30)*time.Minute), 1), true)
+	}
+	s.remember(t.Context(), flat(now.AddDate(1, 0, 0), 1), false) // what Run says after a jump
+	if _, list, err := s.Past(t.Context(), time.Hour); err != nil || len(list) != 30 {
+		t.Errorf("%d minutes, %v", len(list), err)
+	}
+	s.remember(t.Context(), flat(now.Add(-time.Minute), 1), true)
+	var future int
+	err := s.db.Read().QueryRowContext(t.Context(), "SELECT count(*) FROM samples WHERE at > ?", now.Unix()).Scan(&future)
+	if err != nil || future != 0 {
+		t.Errorf("%d samples from the future stay, %v", future, err)
+	}
+}
+
+func TestTheClockIsTrustedLater(t *testing.T) {
+	day := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	var c clock
+	for _, step := range []struct {
+		shown  time.Time
+		ran    time.Duration
+		steady bool
+	}{
+		{day, 0, false},
+		{day.Add(59 * time.Minute), 59 * time.Minute, false},
+		{day.Add(61 * time.Minute), 61 * time.Minute, true},
+		{day.AddDate(1, 0, 0), 62 * time.Minute, false},
+		{day.Add(63 * time.Minute), 63 * time.Minute, false},
+		{day.Add(63*time.Minute + 2*time.Second), 63 * time.Minute, false}, // corrected a little
+		{day.Add(123 * time.Minute), 123 * time.Minute, true},
+	} {
+		if c.see(step.shown, step.ran); c.isSteady() != step.steady {
+			t.Errorf("after %v at %v: %v", step.ran, step.shown, c.isSteady())
+		}
+	}
+}
+
 func TestADamagedFileIsReplaced(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "metrics.db")
 	s := open(t, path)
-	s.remember(t.Context(), flat(time.Now().Truncate(time.Minute), 1))
+	s.remember(t.Context(), flat(time.Now().Truncate(time.Minute), 1), true)
 	_ = s.Close()
 	if err := os.WriteFile(path, []byte("this is no database, but long enough to look like one"), 0o600); err != nil {
 		t.Fatal(err)
