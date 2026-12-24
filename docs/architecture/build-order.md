@@ -54,7 +54,7 @@ The catalogue repository (`acasa-apps`) and its CI, app store, install, quiesced
 
 The remote access SDK and the deep Tailscale provider, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), MCP server, `skills/acasa-troubleshooting`.
 
-**Done when:** someone outside your home opens one shared app over Tailscale, is signed in automatically, cannot reach anything else, and an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill. **First public release.**
+**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password, cannot reach anything else, and an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill. **First public release.**
 
 ### Step 6: Android companion app
 

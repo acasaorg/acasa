@@ -14,7 +14,7 @@ Who can sign in to acasa, how they prove who they are, and what they may see.
 - Two roles: admin and member. Members see only the apps and folders they were given.
 - An admin credential changes only with proof of an existing one, checked by `acasa-hostd`. See [root-boundary.md](root-boundary.md).
 - The setup code works once, and is compared with constant-time equality.
-- The interface always keeps the password as a second way in.
+- The interface always keeps the password as a second way in. Only a member who came through a [remote access provider](network-identity.md) may have none.
 
 ## How it works
 
