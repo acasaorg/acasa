@@ -431,7 +431,7 @@ func (m *machine) put(from, to string) {
 func (m *machine) restart() {
 	m.t.Helper()
 	old := m.run("cat /proc/sys/kernel/random/boot_id")
-	_, _ = m.try("systemctl reboot")
+	_, _ = m.within(dialTimeout, "systemctl reboot", nil) // the answer can get lost
 	_ = m.client.Close()
 	m.connect(old)
 }
