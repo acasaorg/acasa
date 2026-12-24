@@ -112,9 +112,11 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Accounts, setup and sign-in](design/2026-12-24-accounts-and-sign-in.md) | Tables, sessions, slowing down wrong passwords, and how `acasad` follows `acasa-hostd` |
 | [Admin proof and audit log](design/2026-12-24-admin-proof.md) | The first requests of `acasa-hostd`, its files, and what they mean after a crash |
 | [App update and rollback](design/2026-12-24-app-update-and-rollback.md) | Immich to a new major version and back, on Btrfs and ext4, and why ext4 copies twice |
+| [Files and per-user worker](design/2026-12-24-files.md) | `acasa-filed` boundary, shared `renameat2(RENAME_NOREPLACE)` helper, custom `os.Root` tusd store, trash, thumbnails and share links |
 | [Files as each person, and root only with proof](design/2026-12-24-files-and-proof.md) | A staging folder per person, our own upload store, how a proof is tied to a plan, and the thumbnail libraries |
 | [Installation](design/2026-12-24-installation.md) | Where every file lives and who owns it, the order of the steps, and whom the first installation trusts |
 | [Self-update](design/2026-12-24-self-update.md) | The journal, the order of the steps forwards and back, and what happens after a power cut in each |
+| [Storage, disk plans and Btrfs pools](design/2026-12-24-storage.md) | Read-only inspection, `Plan`/`Apply` disk identity verification, crash-resumable journal and Btrfs pool management |
 | [Three clients from one file](design/2026-12-24-three-clients-one-file.md) | How answers are written so that an installed app keeps working with a newer server |
 | [One binary and Compose](design/2026-12-24-one-binary-and-compose.md) | Static builds, the Compose binary instead of its SDK, and how a checked file stays the same |
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
