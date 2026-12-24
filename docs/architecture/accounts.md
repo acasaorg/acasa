@@ -55,5 +55,4 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Not yet
 
 - The screens. The requests work, and `api/openapi.json` lists them.
-- The rules for apps on the same address, which come with the gateway.
 - Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.

@@ -69,7 +69,7 @@ An admin can set a new first password for a member who forgot theirs. That ends 
 
 ## Apps on the same address
 
-Browsers send a cookie to every port of an address. Without these rules, an app at `acasa.local:8081` would receive the session of everybody who opens it. They are built with the gateway, in step 2:
+Browsers send a cookie to every port of an address. Without these rules, an app at `acasa.local:8081` would receive the session of everybody who opens it. The gateway follows them, see [apps.md](../architecture/apps.md):
 
 - The gateway removes acasa's cookie from requests to an app, and `Authorization` when it holds a token that starts with `acasa_`.
 - It removes acasa's cookie name from the answers of an app, so an app can't sign somebody in as another person.

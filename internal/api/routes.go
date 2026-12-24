@@ -123,18 +123,11 @@ func address(remote string) string {
 	return ap.Addr().Unmap().WithZone("").String()
 }
 
-// Browsers refuse to replace a cookie that came over HTTPS from plain HTTP, so
-// each has a name of its own.
-const (
-	plainCookie  = "acasa_session"
-	secureCookie = "__Host-acasa_session"
-)
-
 func cookieName(secure bool) string {
 	if secure {
-		return secureCookie
+		return accounts.SecureCookie
 	}
-	return plainCookie
+	return accounts.PlainCookie
 }
 
 func tokenOf(req *http.Request) string {
