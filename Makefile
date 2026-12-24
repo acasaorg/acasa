@@ -63,7 +63,8 @@ VM := debian-13 ubuntu-24.04 ubuntu-26.04
 T := .
 .PHONY: vm-test
 vm-test:
-	ACASA_VM="$(VM)" go test ./test/vm -count=1 -timeout 60m -v -run '$(T)'
+	go test ./test/vm -list '$(T)' | grep -q ^Test || { echo "no scenario is called $(T)"; exit 1; }
+	ACASA_VM="$(VM)" go test ./test/vm -count=1 -timeout 50m -v -run '$(T)'
 
 # ---- Checks ----
 

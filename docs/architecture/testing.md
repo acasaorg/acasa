@@ -28,8 +28,8 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 **VM tests** are Go tests in `test/vm`. `make vm-test T=<name> VM=debian-13` runs one scenario on one system.
 
 - They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.8 GB of system images.
-- Every image and its checksum is pinned in `systems.json`. A test never changes the image, so each one starts with a fresh system.
-- `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost.
+- Every image and its checksum is pinned in `systems.json`, and checked before every test. A test never changes the image, so each one starts with a fresh system.
+- `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost. What it had written without a flush is not lost, unlike with a real disk, so a missing flush can go unnoticed.
 - When a test fails, the text from the machine's screen is in `.dev/vm`. GitHub keeps it with the run.
 
 ### Update scenarios that must pass

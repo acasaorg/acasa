@@ -83,8 +83,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -z "$BASE" ] || ! git diff --quiet "$BASE...HEAD" -- cmd db install test/vm go.mod Makefile .github \
-            internal/doctor internal/hostd internal/platform internal/service internal/storage internal/updates; then
+          if [ -z "$BASE" ] || ! git diff --quiet "$BASE...HEAD" -- cmd db install test/vm go.mod go.sum mise.toml Makefile .github \
+            internal/database internal/doctor internal/hostd internal/network internal/platform internal/service internal/storage internal/updates; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2

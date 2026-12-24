@@ -39,6 +39,7 @@ const (
 	bootTimeout    = 4 * time.Minute
 	commandTimeout = 3 * time.Minute
 	dialTimeout    = 10 * time.Second
+	retryPause     = 200 * time.Millisecond
 	systemDisk     = 12 << 30 // the file grows only with what the test writes
 )
 
@@ -161,31 +162,40 @@ func download(t *testing.T, folder, system string) string {
 		t.Fatalf("unknown system %q", system)
 	}
 	file := filepath.Join(folder, path.Base(img.URL))
-	if _, err := os.Stat(file); err == nil {
+	if check(file, img) == nil {
 		return file
 	}
 	t.Logf("downloading %s", img.URL)
-	part, err := os.CreateTemp(folder, "download-*")
+	part, err := os.Create(file + ".part")
 	must(t, err)
-	defer func() { _ = os.Remove(part.Name()) }()
-	must(t, errors.Join(fetch(t.Context(), img.URL, part), part.Close()))
-	text, err := os.Open(part.Name())
-	must(t, err)
+	must(t, errors.Join(fetch(t.Context(), img.URL, part), part.Close(), check(part.Name(), img)))
+	must(t, os.Rename(part.Name(), file)) //nolint:forbidigo // tests may lose it in a power cut
+	return file
+}
+
+// check compares a file with the pinned checksum. It does so before every test,
+// because the file may come from the cache of an earlier run.
+func check(file string, img image) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
 	sum, want := sha256.New(), img.SHA256
 	if img.SHA512 != "" {
 		sum, want = sha512.New(), img.SHA512
 	}
-	_, err = io.Copy(sum, text)
-	must(t, errors.Join(err, text.Close()))
-	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
-		t.Fatalf("%s has the checksum %s, want %s", img.URL, got, want)
+	if _, err := io.Copy(sum, f); err != nil {
+		return err
 	}
-	must(t, os.Link(part.Name(), file))
-	return file
+	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
+		return fmt.Errorf("%s has the checksum %s, want %s", file, got, want)
+	}
+	return nil
 }
 
 // fetch downloads a file in pieces, eight at a time. The server of Ubuntu gives
-// some connections almost nothing for an hour, so a slow piece starts again.
+// some connections almost nothing for an hour, so a slow piece goes on with a new one.
 func fetch(ctx context.Context, url string, to io.WriterAt) error {
 	ctx, stop := context.WithTimeoutCause(ctx, 20*time.Minute, errors.New("the download took too long"))
 	defer stop()
@@ -207,8 +217,11 @@ func fetch(ctx context.Context, url string, to io.WriterAt) error {
 	for range 8 {
 		workers.Go(func() {
 			for start := range starts {
-				for ctx.Err() == nil && piece(ctx, url, to, start, min(size, res.ContentLength-start)) != nil {
-					time.Sleep(time.Second)
+				for end := min(start+size, res.ContentLength); start < end && ctx.Err() == nil; {
+					n, err := piece(ctx, url, to, start, end)
+					if start += n; err != nil || n == 0 {
+						time.Sleep(retryPause)
+					}
 				}
 			}
 		})
@@ -221,25 +234,25 @@ func fetch(ctx context.Context, url string, to io.WriterAt) error {
 	return context.Cause(ctx)
 }
 
-func piece(ctx context.Context, url string, to io.WriterAt, start, size int64) error {
+// piece returns how much it has got, also when it fails.
+func piece(ctx context.Context, url string, to io.WriterAt, start, end int64) (int64, error) {
 	ctx, stop := context.WithTimeout(ctx, 40*time.Second)
 	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, start+size-1))
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // a new connection each time
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusPartialContent {
-		return errors.New(res.Status)
+		return 0, errors.New(res.Status)
 	}
-	_, err = io.CopyN(io.NewOffsetWriter(to, start), res.Body, size)
-	return err
+	return io.Copy(io.NewOffsetWriter(to, start), io.LimitReader(res.Body, end-start))
 }
 
 // seed offers the machine its first settings: a user, and keys for both sides.
