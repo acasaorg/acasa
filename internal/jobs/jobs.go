@@ -331,6 +331,21 @@ func (s *Service) List(ctx context.Context, account string) ([]Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.current(rows), nil
+}
+
+// Before returns the jobs of everybody that come after this one in List, which
+// are the older ones. A job from the far future gives the newest.
+func (s *Service) Before(ctx context.Context, job Job, limit int) ([]Job, error) {
+	rows, err := s.read.ListJobsBefore(ctx, store.ListJobsBeforeParams{CreatedAt: job.CreatedAt.UnixMilli(), ID: job.ID, Max: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return s.current(rows), nil
+}
+
+// current adds what the database doesn't know yet.
+func (s *Service) current(rows []store.Job) []Job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := make([]Job, len(rows))
@@ -343,7 +358,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Job, error) {
 			list[i] = job
 		}
 	}
-	return list, nil
+	return list
 }
 
 func fromStore(row store.Job) Job {

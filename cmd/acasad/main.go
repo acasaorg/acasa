@@ -18,6 +18,7 @@ import (
 
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
@@ -88,15 +89,17 @@ func run(ctx context.Context, o options) (err error) {
 	if filepath.Base(dataDir) == "core" {
 		dataDir = filepath.Dir(dataDir)
 	}
+	work := jobs.New(store, hub) // the first kind of job comes with its feature
 	features := api.Services{
 		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
+		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
 		Doctor: doctor.Config{
 			DataDir:      dataDir,
 			DatabasePath: absDB,
 			HostSocket:   socket,
 			SelfHealthy:  true,
 		},
-		Jobs:          jobs.New(store, hub), // the first kind of job comes with its feature
+		Jobs:          work,
 		Live:          hub,
 		Metrics:       metrics.New(ctx, measurements, hub),
 		Network:       network.Inspect,
@@ -122,6 +125,7 @@ func run(ctx context.Context, o options) (err error) {
 	defer background.Wait() // before the database closes
 	defer stop()
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
+	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
