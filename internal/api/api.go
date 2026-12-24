@@ -18,6 +18,7 @@ import (
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/storage"
 )
 
@@ -55,6 +56,7 @@ type Services struct {
 	Network       func(context.Context) (network.Status, error)
 	Disks         func(context.Context) ([]storage.Disk, error)
 	Notifications *notifications.Service
+	Updates       *selfupdate.Service
 }
 
 // Register adds every API route to mux and returns the description of them. For
@@ -79,6 +81,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addNetwork(r)
 	addDisks(r)
 	addNotifications(r)
+	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		description, err := Description(r.huma.OpenAPI())

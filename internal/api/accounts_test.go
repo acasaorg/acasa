@@ -23,6 +23,7 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -32,6 +33,7 @@ import (
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
 )
@@ -89,6 +91,7 @@ func newServer(t *testing.T) *server {
 	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
 	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
 	t.Cleanup(apps.Stop)
+	news := selfupdate.New(d, hub, channel.Source{}, "1.0.0", t.TempDir())
 	services := Services{
 		Accounts: people,
 		Activity: timeline,
@@ -105,6 +108,7 @@ func newServer(t *testing.T) *server {
 		Metrics:       numbers,
 		Notifications: alerts,
 		Disks:         storage.Example,
+		Updates:       news,
 	}
 	Register(mux, services)
 	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
@@ -373,10 +377,17 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
+<<<<<<< HEAD
 		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
 		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody give-app:admins
 		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
 		sign-in:everybody sign-out:everybody take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+=======
+		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
+		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins
+		list-accounts:admins list-jobs:signed-in list-sessions:signed-in look-for-updates:admins rename-account:admins reset-member:admins
+		set-update-settings:admins sign-in:everybody sign-out:first-password watch-events:signed-in`)
+>>>>>>> d2d129c (feat(api): show admins whether there is a new version)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
