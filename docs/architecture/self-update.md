@@ -10,6 +10,7 @@ Replaces acasa with a newer version, and brings back the old one with its data w
 - The updater is tiny and free of dependencies. It lives outside the release folder, and is itself replaced only after a release has proved healthy.
 - **`acasa.db` and the state of `acasa-hostd` are one set.** They are copied together and restored together, so the two programs never disagree about an update.
 - **The audit log is never restored.** The rollback is recorded in it as a new entry. An older version must accept entries that a newer one wrote.
+- **While an update is open in the journal, `acasa-hostd` refuses every change of an admin,** because a rollback would undo it.
 - After a restore, `acasa-hostd` compares its state with the real system before it acts.
 - Copy the database with `VACUUM INTO`, never as a raw file under WAL.
 - Apps keep running during the update.

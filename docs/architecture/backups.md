@@ -18,7 +18,6 @@ Encrypted copies of apps, files and acasa itself, and a way back to a working se
 - **Tool and places:** restic, encrypted, to a local disk, SFTP, S3 or another acasa server. The binary is bundled and driven through its JSON output.
 - **Per app:** run the dump hook, snapshot or stop, back up, start again. The hook comes from the app's `hooks.yaml`, for example to dump a database.
 - **acasa's own database** is copied with `VACUUM INTO`. See [database.md](database.md).
-- **The admin credentials in `acasa-hostd`** are copied and restored together with it, but without the audit log. See [root-boundary.md](root-boundary.md).
 - **Every month,** restore one random app into a temporary folder and check it.
 
 ## When it fails
@@ -36,5 +35,7 @@ restic is mature and its format is stable. Confidence is high. Change it if rest
 Step 4 is done when a wiped VM returns to its previous state from a restic backup, using only the recovery key.
 
 ## Not yet
+
+**Open question for step 4:** what happens to the admin credentials in `acasa-hostd`. A restore that brings back credentials could be used to get around the [proof](root-boundary.md). So either `acasa-hostd` reads and checks the backup itself, or the owner claims the new server again.
 
 Everything.

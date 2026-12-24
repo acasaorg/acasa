@@ -1,6 +1,6 @@
 # Admin proof and audit log in acasa-hostd
 
-Status: proposed · 24 December 2026 · [Issue 17](https://github.com/acasaorg/acasa/issues/17)
+Status: agreed · 24 December 2026 · [Issue 17](https://github.com/acasaorg/acasa/issues/17)
 
 ## Problem
 
@@ -10,13 +10,13 @@ Status: proposed · 24 December 2026 · [Issue 17](https://github.com/acasaorg/a
 
 ## Requests
 
-gRPC over a Unix socket that belongs to `root:acasa` with mode `0660`, defined in `proto/acasa/hostd/v1/hostd.proto`.
+gRPC over a Unix socket that belongs to `root:acasa` with mode `0660`, in a folder that only root can change, so that nobody can put a false socket in its place. It is defined in `proto/acasa/hostd/v1/hostd.proto`.
 
 | Request | Needs | About |
 | --- | --- | --- |
 | `GetStatus` | Nothing | Version, and whether the server waits for its owner, is ready, or is damaged |
 | `ClaimServer` | The setup code | Creates the first admin |
-| `ListAdmins` | Nothing | Account IDs and password hashes, so that `acasad` can repair its own copy. An error when the credentials are damaged, never an empty list |
+| `WatchAdmins` | Nothing | Account IDs and password hashes, now and after every change, so that `acasad` can keep its own copy right. An empty list while the server waits for its owner. An error when the credentials are damaged, never an empty list |
 | `MakePlan` | Nothing | Takes one action from a fixed list. Changes nothing. Returns an ID and when it expires |
 | `ConfirmPlan` | A proof | Takes the ID and one proof. Runs the plan |
 | `ResetAdmins` | Root on the server | Removes all admin credentials and returns a new setup code. For `sudo acasa admin reset` |
@@ -35,15 +35,23 @@ The actions are a `oneof` in the contract: `AddAdmin`, `ChangePassword` and `Rem
 1. Check the setup code. Only then hash the password, which takes 64 MB of memory.
 2. Save the credentials, then delete the setup code.
 
-`acasad` saves the account before it calls `ClaimServer`. So after a crash, no admin exists that `acasad` doesn't know. If it happens anyway, for example with an older `acasa.db`, `sudo acasa admin reset` gives a new setup code.
+`acasad` saves the account before it calls `ClaimServer`. So after a crash, no admin exists that `acasad` doesn't know. That account has no password and can't sign in, and it is removed again when the claim is refused. It gets its hash only from `WatchAdmins`.
 
 The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and `U`, which is about 58 bits. That is too much to guess, so wrong codes don't lock anything. Otherwise anybody on the network could keep the owner out.
+
+## The way back in
+
+`ResetAdmins` helps after a lost password, damaged files or a break-in.
+
+1. Write a new `setup.json`, then delete the credentials. After a crash in between, the old admins still count, and the reset can be repeated.
+2. `WatchAdmins` sends an empty list. `acasad` removes the passwords of all admins and ends their sessions at once, so an intruder is signed out.
+3. The owner claims the server again. With the name of an existing admin, they keep that account with its files and apps.
 
 ## Plans
 
 - A plan lives only in the memory of `acasa-hostd`, for 5 minutes. A restart forgets it, and the admin asks again.
 - It gets one attempt. A wrong proof ends it, and so does an attempt while the password is locked.
-- At most 16 are open. More are refused until one expires.
+- At most 16 are open. More are refused until one expires, before anything is hashed. `acasad` passes plans on only for signed-in admins.
 - A new password is hashed when the plan is made. The plan keeps only the hash.
 - Requests run one after the other. A plan that has started runs to its end, also when the caller goes away.
 
@@ -61,23 +69,24 @@ Only root can open them.
 
 | File | Content |
 | --- | --- |
-| `/var/lib/acasa/hostd/setup.json` | A random ID and a SHA-256 hash of the setup code. The installer creates it with a command of `acasa-hostd` |
-| `/var/lib/acasa/hostd/admin-credentials.json` | A format version, and for each admin the account ID and the password hash |
-| `/var/lib/acasa/audit/audit.jsonl` | One line of JSON for each entry. In a folder of its own, because it is never restored together with the state |
+| `/var/lib/acasa/hostd/setup.json` | A SHA-256 hash of the setup code. The installer creates it with a command of `acasa-hostd` |
+| `/var/lib/acasa/hostd/audit.jsonl` | One line of JSON for each entry |
+| `/var/lib/acasa/hostd/state/admin-credentials.json` | A format version, and for each admin the account ID and the password hash |
 
-What the first two mean together:
+**Only the folder `state` is ever copied and restored.** So a used setup code can't come back, and the audit log never loses an entry.
+
+What `setup.json` and `admin-credentials.json` mean together:
 
 | `setup.json` | `admin-credentials.json` | Meaning |
 | --- | --- | --- |
 | Valid | Doesn't exist | A server that waits for its owner |
-| Valid, but the audit log says that its code was used | Doesn't exist | **Damaged.** An old state came back |
 | Any or none | Valid, with at least one admin | Ready. A `setup.json` is left over from a crash, and is deleted |
 | Any or none | Can't be read, has no admin, or has a newer format | **Damaged** |
 | Missing or can't be read | Doesn't exist | **Damaged** |
 
 **Damaged means that every plan and every claim is refused.** It never means "not set up yet", or deleting one file would hand the server to whoever comes first. `acasa-hostd` still starts, says what is wrong, and shows the audit log. The way out is a backup or `sudo acasa admin reset`.
 
-The installer's command refuses to make a code when credentials exist, in any condition, or when the audit log shows that the server was claimed before.
+The installer's command refuses to make a code when credentials exist, in any condition.
 
 A file is replaced as a whole: write a new one, flush it, move it over the old one, flush the folder. So after a power cut, either the old or the new password works, never none.
 
@@ -96,9 +105,9 @@ A signature or chain of hashes was rejected. Whoever can change this file is roo
 
 ## After a rollback of acasa
 
-`acasa-updater` replaces the whole folder `hostd` with the copy, so no newer file stays behind. The audit log stays and its numbers go on. The new entry about the rollback is written by the old `acasa-hostd` when it starts, from the updater's journal.
+`acasa-updater` replaces the whole folder `state` with the copy, so no newer file stays behind. The audit log stays and its numbers go on.
 
-An admin password that was changed during the minutes of the update is the old one again, and an admin removed in that time is back. Nobody can make a plan while the updater runs, so the only gap is the time between the copy and the health check. The details belong to [self-update.md](../architecture/self-update.md).
+**While an update is open in the updater's journal, `acasa-hostd` refuses `ClaimServer`, `ConfirmPlan` and `ResetAdmins`.** So a rollback can't undo a changed password or bring back a removed admin. This is built together with [self-update](../architecture/self-update.md), and so is the entry about the rollback. It carries the ID of the update, so that it is written only once.
 
 ## How it can fail
 
@@ -106,10 +115,11 @@ An admin password that was changed during the minutes of the update is the old o
 | --- | --- |
 | A taken-over `acasad` makes plans | Nothing runs without a proof. It can fill the 16 places, but it could also simply stop passing requests on |
 | It sees a password that passes through | It can use it. This known limit is in [root-boundary.md](../architecture/root-boundary.md), and passkeys solve it |
+| It sees the setup code, which also passes through it | It can become an admin, but only during the setup or after a reset |
 | It guesses passwords, or somebody steals `acasa.db` | They have the hash and can guess on their own computer, without a limit and without a trace. Only a good password protects against that |
 | Power cut in the middle of a change | The old or the new password is valid. The audit log shows a start without a result |
-| Disk full | Nothing changes, and the answer says why |
-| A crash after the change, before `acasad` knows | `acasad` compares with `ListAdmins` when it starts |
+| Disk full | Nothing changes, and the answer says why. Only when the disk becomes full in the middle, the change is made and its second entry is missing |
+| A crash after the change, before `acasad` knows | `acasad` gets the list from `WatchAdmins` when it connects |
 
 ## Rejected
 
