@@ -77,9 +77,10 @@ func (us Units) names(want func(Unit) bool) []string {
 }
 
 // ToStop returns what stops these units: the port first, or the next visitor
-// would start acasad again. For a template, that is everything made from it.
+// would start acasad again. For a template, that is everything made from it. A
+// slice stays, because stopping it kills whatever is inside, such as apps.
 func ToStop(names []string) []string {
-	names = slices.Clone(names)
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return strings.HasSuffix(name, ".slice") })
 	slices.Reverse(names)
 	for i, name := range names {
 		names[i] = strings.Replace(name, "@.", "@*.", 1)

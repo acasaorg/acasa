@@ -86,7 +86,7 @@ const versionFile = "version"
 var (
 	programName = regexp.MustCompile(`^acasa[a-z0-9-]*$`)
 	unitName    = regexp.MustCompile(`^acasa[a-z0-9-]*@?\.(service|socket|timer|path|slice|target)$`) // with @, a template
-	shareName   = regexp.MustCompile(`^share(/[0-9A-Za-z][0-9A-Za-z._-]*)+$`)
+	shareName   = regexp.MustCompile(`^share(/[0-9A-Za-z_@+][0-9A-Za-z_@+.-]*)+$`)
 	// It is the name of a folder, too.
 	versionText = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]*)?$`)
 )

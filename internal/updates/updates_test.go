@@ -121,6 +121,11 @@ func (s *server) Start(_ context.Context, units ...string) error {
 		}
 	}
 	s.running = append(s.running, units...)
+	if version == newVersion && j != nil && j.Step == release.Switch {
+		s.write(s.p.Core+"/"+fresh, "from somebody who has taken over acasad")
+	} else if s.read(s.p.Core+"/"+fresh) != "nothing" {
+		s.t.Error("half a copy is there when acasad starts for good")
+	}
 	if version == newVersion {
 		s.running = append(s.running, "acasa-filed@ana.service") // acasa-hostd starts it
 		s.write(s.p.Core+"/acasa.db-wal", newVersion)
@@ -389,6 +394,12 @@ func TestWhatNobodyCanDelete(t *testing.T) {
 	s := newServer(t, false)
 	block(s, fresh)
 	s.write(s.p.Units+"/.acasa-new-1", "left over")
+	s.must(s.updater().Run(t.Context()))
+	s.done(newVersion)
+
+	// A left-over file that can't be deleted must not keep the update open.
+	s = newServer(t, false)
+	s.write(s.p.Home+"/.acasa-new-1/x", "in the way")
 	s.must(s.updater().Run(t.Context()))
 	s.done(newVersion)
 

@@ -166,8 +166,8 @@ func TestPort(t *testing.T) {
 
 func TestUnpack(t *testing.T) {
 	from := newRelease(t, "")
-	if err := errors.Join(os.MkdirAll(filepath.Join(from, "share/plugins/a"), 0o700),
-		os.WriteFile(filepath.Join(from, "share/plugins/a/plugin.json"), []byte("{}"), 0o600),
+	if err := errors.Join(os.MkdirAll(filepath.Join(from, "share/_app/@a+b"), 0o700),
+		os.WriteFile(filepath.Join(from, "share/_app/@a+b/plugin.json"), []byte("{}"), 0o600),
 		os.WriteFile(filepath.Join(from, "share/LICENSE"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -215,6 +215,7 @@ func TestUnpack(t *testing.T) {
 	}
 	normal := func(name string) *tar.Header { return &tar.Header{Typeflag: tar.TypeReg, Name: "acasa/" + name} }
 
+	defer unix.Umask(unix.Umask(0o077)) // a hardened server
 	p := At(t.TempDir())
 	if err := os.MkdirAll(p.Releases, 0o700); err != nil {
 		t.Fatal(err)
@@ -232,7 +233,7 @@ func TestUnpack(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(target, "bin/acasad")); err != nil || info.Mode() != 0o755 {
 		t.Error(info, err)
 	}
-	if ok, err := hasMode(filepath.Join(target, "share/plugins/a"), 0o755); err != nil || !ok {
+	if ok, err := hasMode(filepath.Join(target, "share/_app/@a+b"), 0o755); err != nil || !ok {
 		t.Error("acasad can't read share", err)
 	}
 
@@ -262,6 +263,21 @@ func TestUnpack(t *testing.T) {
 		if entries, err := os.ReadDir(p.Releases); err != nil || len(entries) != 1 {
 			t.Errorf("%s: left %v, %v", name, entries, err)
 		}
+	}
+}
+
+func TestTooManyFiles(t *testing.T) {
+	var archive bytes.Buffer
+	out := tar.NewWriter(&archive)
+	for i := range maxFiles + 1 {
+		if err := out.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: fmt.Sprintf("acasa/share/%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	added := 0
+	err := eachFile(tar.NewReader(&archive), func(string, io.Reader) error { added++; return nil })
+	if err == nil || added != maxFiles {
+		t.Errorf("%d files, %v", added, err)
 	}
 }
 
@@ -359,7 +375,7 @@ func TestUnits(t *testing.T) {
 		want string
 	}{
 		{us.Starting(), "acasa-once2.service acasad.service acasa-job.timer acasad.socket"},
-		{ToStop(us.All()), "acasad.socket acasa.slice acasa-job.timer acasa-filed@*.socket acasad.service acasa-once2.service acasa-job.service acasa-filed@*.service"},
+		{ToStop(us.All()), "acasad.socket acasa-job.timer acasa-filed@*.socket acasad.service acasa-once2.service acasa-job.service acasa-filed@*.service"},
 	} {
 		if got := strings.Join(c.got, " "); got != c.want {
 			t.Errorf("got %s, want %s", got, c.want)
