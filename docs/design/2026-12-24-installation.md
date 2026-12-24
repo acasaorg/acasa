@@ -16,7 +16,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 | `…/core` | `acasa` 0700 | `acasa.db` and `metrics.db` |
 | `…/hostd` | `root` 0700 | Admin passwords and the audit log |
 | `…/updater` | `root` 0700 | `acasa-updater` and its journal, outside of every release. Comes with the update |
-| `…/installation.json` | `root` 0644 | The newest version that ever ran here, and whether the installation is finished |
+| `…/installation.json` | `root` 0644 | The version that the data belongs to, and whether the installation is finished. Always replaced as a whole |
 | `/etc/acasa` | `root` 0755 | Configuration. Empty until there is some |
 | `/etc/systemd/system/acasa*` | `root` 0644 | Copies of the release's units, and a drop-in file for another port |
 | `/etc/sysusers.d/acasa.conf` | `root` 0644 | Describes the Linux user `acasa` |
@@ -25,7 +25,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 
 - **The units are copies, not links into `/var/lib`.** systemd reads them before it mounts a separate `/var`. So an update replaces them too, and a rollback brings the old ones back.
 - `acasad` can write only to `core`. The units forbid the rest, also if `acasad` is taken over.
-- The Linux user `acasa` is a system user without a shell. `systemd-sysusers` creates it from a file in `/etc/sysusers.d`, which works the same on every distribution. If somebody is already called `acasa`, the installer refuses: that person would own the accounts.
+- The Linux user `acasa` is a system user without a shell. `systemd-sysusers` creates it from a file in `/etc/sysusers.d`, which works the same on every distribution. If somebody is already called `acasa`, the installer refuses: that person would own the accounts. Its own user is the one whose home folder is `core`.
 - systemd holds the port in `acasad.socket`, so `acasad` never needs the right to open port 80. Another port is a drop-in file next to the unit, which survives updates but not an uninstall.
 
 ## How it installs
@@ -40,18 +40,22 @@ Where does acasa live on a server, who owns which file, and what happens when th
 - nobody else is called `acasa`
 - no update is open in the journal
 - no other version is installed. That is the job of the update, which can go back. An installation that never finished doesn't count, so any version may continue it
-- this version isn't older than the newest one that ran here, also after an uninstall. It couldn't read the kept data
+- this version isn't older than the one that the data belongs to, also after an uninstall. It couldn't read the data
 
 Then it works in this order:
 
 1. Create the user and the folders.
-2. Delete an old `releases/<version>.partial`, copy the release there, flush it to disk, and rename it.
-3. Stop acasa if it runs, point `current` to the release, copy the units, and write the version into `installation.json`.
+2. Compare `releases/<version>` with the download. If anything is missing or different, copy the release to `releases/<version>.partial` and flush it to disk.
+3. Stop acasa if it runs. Write the version into `installation.json` and take away the mark that the installation is finished. Then put the new copy in place of the old folder, point `current` to it, and copy the units.
 4. Make a setup code, unless the server has an owner already.
 5. Flush everything to disk, and let systemd read the units. Enable and start the services, and wait until both are ready and `acasad` answers. `acasa-hostd` reads the code only when it starts.
 6. Mark the installation as finished, and print the address and the code.
 
-**Every step can run again.** After a power cut, the same command starts from the beginning and arrives at the same result. It never deletes `core` or `hostd`. Because only a hash of the setup code is saved, a second run on a server without an owner makes a new code, and the old one stops working. The installer makes the code itself, with the same Go function as `acasa-hostd --new-setup-code`.
+**Every step can run again.** After a power cut, the same command starts from the beginning and arrives at the same result. So does a newer version, because the mark is gone before anything that runs is touched. It never deletes `core` or `hostd`. Because only a hash of the setup code is saved, a second run on a server without an owner makes a new code, and the old one stops working. The installer makes the code itself, with the same Go function as `acasa-hostd --new-setup-code`.
+
+**A newer version over data that was kept can't go back.** It changes the database, and only the update makes a copy first. The installer says so before it starts, and names the version that the data belongs to.
+
+**When `installation.json` is missing or damaged,** the installer goes on without it. `acasad` checks the database itself: it refuses one from a newer version and leaves it unchanged. The installation then stays unfinished, and a newer version can continue it.
 
 ## How it uninstalls
 
@@ -91,6 +95,8 @@ On throwaway machines with Debian 13, Ubuntu 24.04 and 26.04, on amd64 and arm64
 
 - install, `acasa doctor`, restart the machine, install again, uninstall, install again: the owner can still sign in
 - cut the power at many moments of installing and uninstalling, and run the command again
+- the same version twice, also with a damaged release folder or a damaged `installation.json`
 - continue an unfinished installation with a newer version, and install an older one over kept data
+- with the update: roll back, uninstall, and install the old version again
 - a taken port, a person called `acasa`, an open update, and a user who isn't root: nothing has changed afterwards
 - as the user `acasa`: every folder except `core` refuses to be written
