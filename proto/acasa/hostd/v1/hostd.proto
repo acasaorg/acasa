@@ -26,7 +26,11 @@ service HostService {
   // ResetAdmins removes all admin credentials and returns a new setup code. Only
   // for root on the server.
   rpc ResetAdmins(ResetAdminsRequest) returns (ResetAdminsResponse);
+  // ListAuditEntries reads a page of the audit log, oldest entry first.
   rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse);
+  // WatchAuditEntries sends every new entry. The first message is empty and comes
+  // at once: whatever is written after it will be sent.
+  rpc WatchAuditEntries(WatchAuditEntriesRequest) returns (stream WatchAuditEntriesResponse);
 }
 
 message GetStatusRequest {}
@@ -129,12 +133,21 @@ message ListAuditEntriesRequest {
   int64 after = 1;
   // At most 500, which is also the default.
   int32 limit = 2;
+  // Only entries with a lower number, and of those the newest instead of the
+  // oldest. 0 means that it isn't set.
+  int64 before = 3;
 }
 
 message ListAuditEntriesResponse {
   repeated AuditEntry entries = 1;
   // Lines that can't be read, in the whole log.
   int32 damaged_lines = 2;
+}
+
+message WatchAuditEntriesRequest {}
+
+message WatchAuditEntriesResponse {
+  repeated AuditEntry entries = 1;
 }
 
 message AuditEntry {
