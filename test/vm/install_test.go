@@ -15,9 +15,9 @@ const (
 )
 
 // withRelease starts a system and unpacks what "make release" built.
-func withRelease(t *testing.T, system string) *machine {
+func withRelease(t *testing.T, system string, disks ...int64) *machine {
 	t.Helper()
-	m := boot(t, system)
+	m := boot(t, system, disks...)
 	m.put("../../dist/acasa-linux-amd64.tar.gz", "/root/acasa.tar.gz")
 	m.run("tar -C /root -xzf /root/acasa.tar.gz")
 	return m
