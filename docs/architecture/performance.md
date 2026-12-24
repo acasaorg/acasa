@@ -41,8 +41,14 @@ The limits are release requirements, so `make verify` checks them instead of tru
 
 ## Tests
 
-`make e2e` opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once. See [pull-requests.md](pull-requests.md).
+`make e2e` opens ten tabs at once, and checks these limits:
+
+- **First download:** about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once.
+- **Home screen and keys:** the first visit, and how long the search takes to appear. A busy computer gets three attempts.
+- **Memory and processor** of all three programs when idle, after somebody has signed in.
+
+These run on the computer of the developer, not in the test VM. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
-All limits except the first download.
+Scrolling a folder of 50,000 files, which arrives with the file manager in step 2.
