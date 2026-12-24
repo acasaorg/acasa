@@ -72,6 +72,15 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) error {
 	return err
 }
 
+const forgetRestarts = `-- name: ForgetRestarts :exec
+UPDATE jobs SET restarts = 0 WHERE id = ?
+`
+
+func (q *Queries) ForgetRestarts(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, forgetRestarts, id)
+	return err
+}
+
 const isSubjectBusy = `-- name: IsSubjectBusy :one
 SELECT EXISTS (SELECT 1 FROM jobs WHERE subject = ? AND state = 'running')
 `
