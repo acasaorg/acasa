@@ -85,7 +85,7 @@ func TestRequestsAndDescription(t *testing.T) {
 		{"POST", "/sample", `{"list":[],"time":"2026-12-24T01:02:03Z"}`, 200, `{"list":[],"time":` + zero + `,"later":` + zero + `}`},
 		{"POST", "/sample", `{"list":[],"time":"2026-12-24T01:02:03Z","new":1}`, 422, "unexpected property"},
 		{"GET", "/names", "", 200, "[\"caf\uFFFD.jpg\",\"b.jpg\"]"},
-		{"GET", "/names?page=%ff", "", 422, "\uFFFD"},
+		{"GET", "/names?page=%ff", "", 422, `{"code":"bad_request","details":["query.page: invalid integer"]}`},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), c.method, c.url, strings.NewReader(c.body))
@@ -99,7 +99,7 @@ func TestRequestsAndDescription(t *testing.T) {
 
 func TestDescriptionIsServed(t *testing.T) {
 	mux := http.NewServeMux()
-	o := Register(mux)
+	o := Register(mux, nil)
 	want, err := Description(o)
 	if err != nil {
 		t.Fatal(err)

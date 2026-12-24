@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	description, err := api.Description(api.Register(http.NewServeMux()))
+	description, err := api.Description(api.Register(http.NewServeMux(), nil))
 	if err != nil {
 		log.Fatal(err)
 	}

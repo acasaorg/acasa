@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: internal/api, api/openapi.jso
 
 How the web, Android and iOS apps talk to `acasad`, and how one file keeps all of them correct.
 
-Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds one request, the health check.
+Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions and accounts.
 
 ## Rules
 
@@ -15,6 +15,8 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 - **Never use `enum` in an answer for a set that may grow.** The Swift app refuses the whole answer when it meets a value it doesn't know. Use plain text, name the values in its description, and say what an app does with an unknown one.
 - **`internal/api/wire.go` decides how answers are written:** times in UTC with three digits after the second, and `[]` for a list without a value. Handlers never format times themselves. A length of time is a number with its unit in the name, such as `timeout_seconds`.
 - **The API sends codes and values, not sentences,** so each app shows errors in its own language. See [i18n.md](i18n.md).
+- **Every route states its audience:** `everybody`, `first-password`, `signed-in` or `admins`. `internal/api/routes.go` is the only way to add one, also outside Huma, and a route without an audience stops the program at the start.
+- **An answer that isn't a success is `{"code": "name_taken"}`,** sometimes with `retry_after_seconds`. `details` is for developers and never repeats a value, which may be a password. The status 401 always means `signed_out`.
 - Errors shown to users say what happened, what it means for their data and what to do next.
 - Uploads take the raw file as the request body, with metadata in headers. Phone systems cannot send form uploads in the background.
 - Never log secrets, tokens or sign-in links.
@@ -51,10 +53,11 @@ OpenAPI is a standard format with generators for all three platforms. The altern
 ## Tests
 
 - `make check` compares the generated files.
+- `internal/api/accounts_test.go` calls every route in the description as a stranger, a member and an admin, also routes that are added later.
 - `internal/api/wire_test.go`: times, empty lists, open objects in the description, and unknown fields refused in requests.
 - `.golangci.yml` stops other packages from importing Huma.
 - The planned `Contracts` check fails when something is removed or renamed without a new version.
 
 ## Not yet
 
-Errors with codes, versioning, streams, server-sent events, the Android and iOS clients, and the `Contracts` check.
+Versioning, streams, server-sent events, the Android and iOS clients, and the `Contracts` check.

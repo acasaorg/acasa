@@ -44,7 +44,7 @@ When the setup runs again with the name of an admin who has no password, that ac
 | Doesn't have them | An admin without a password | Nothing. The setup can use it again |
 | Damaged, or not reachable | Anything | Nothing |
 
-**Known limit:** when the owner takes another name after a reset, the old admin's account stays, can't sign in, and can't be deleted yet. That comes with removing admins.
+**Known limit:** when the owner takes another name after a reset, or after a setup that ended in an unclear error, the first account stays in the list as an admin, can't sign in, and can't be deleted yet. That comes with removing admins.
 
 **`acasad` never makes somebody an admin because of this comparison,** and never deletes an account.
 
@@ -99,8 +99,8 @@ This doesn't stop somebody with many addresses, and with IPv6 every device can h
 | `GET /api/v1/session` | Signed in | Who I am |
 | `DELETE /api/v1/session` | Signed in | Signs out |
 | `GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id}` | Signed in | My sessions |
-| `PUT /api/v1/password` | Signed in, also with a first password | A new password, with the old one. For an admin, it goes to `acasa-hostd` as a plan with its proof |
-| `GET`, `POST /api/v1/accounts`, `PATCH`, `DELETE /api/v1/accounts/{id}` | Admins | The family. **`PATCH` changes only the name, and `DELETE` and a first password are refused for an admin.** Removing an admin needs a plan and its proof in `acasa-hostd` |
+| `POST /api/v1/password/change` | Signed in, also with a first password | A new password, with the old one. For an admin, it goes to `acasa-hostd` as a plan with its proof |
+| `GET`, `POST /api/v1/accounts`, `PATCH`, `DELETE /api/v1/accounts/{id}`, `POST /api/v1/accounts/{id}/password/reset` | Admins | The family. **`PATCH` changes only the name, and `DELETE` and a first password are refused for an admin.** Removing an admin needs a plan and its proof in `acasa-hostd` |
 
 **Every request is closed unless its registration says otherwise.** A route has to state its audience, and a test fails for one that doesn't, also for routes outside the API, such as uploads and live updates. There are four: `Everybody`, `FirstPassword`, `SignedIn` and `Admins`. A session with a first password reaches only the first two. So a forgotten check locks people out instead of letting them in.
 
@@ -113,6 +113,7 @@ This doesn't stop somebody with many addresses, and with IPv6 every device can h
 | Crash between the two halves | Repaired at the next start, see the table |
 | Somebody listens on the network, on plain HTTP | They can read the setup code, passwords and sessions. See [https.md](../architecture/https.md) |
 | A stolen `acasa.db` | No usable session. The hashes allow guessing, so only good passwords stay safe |
+| The disk is full | Everybody who is signed in stays so. Nobody can sign in newly, because a session has to be saved |
 | `acasa.db` is lost, but not the files of `acasa-hostd` | Nobody can sign in. A backup, or `sudo acasa admin reset` and a new setup |
 
 ## Rejected

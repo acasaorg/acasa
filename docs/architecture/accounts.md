@@ -26,6 +26,8 @@ The decisions and their reasons are in the [design note](../design/2026-12-24-ac
 
 **First sign-in.** The installer prints a one-time setup code, so nobody else on the network can claim a fresh server.
 
+**Browsers and apps.** A browser gets a cookie that scripts can't read. An app asks for the token itself with `want_token` and sends it as `Authorization: Bearer`. `internal/api/routes.go` checks who asks before it reads the rest of a request.
+
 **Admin credential changes** go to `acasa-hostd` first, with proof of an existing credential. `acasad` updates its own copy only after `acasa-hostd` confirms.
 
 **Passkeys belong to one address.** A passkey made on the Tailscale address does not work on the home network address, so the interface says where each one works.
@@ -52,5 +54,6 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 ## Not yet
 
-- The requests of the API and the screens. The code exists, but `acasad` doesn't use it yet.
+- The screens. The requests work, and `api/openapi.json` lists them.
+- The rules for apps on the same address, which come with the gateway.
 - Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.

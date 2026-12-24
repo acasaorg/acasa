@@ -18,9 +18,9 @@ import (
 const (
 	// SessionLifetime is how long a session lasts without being used.
 	SessionLifetime = 30 * 24 * time.Hour
-	// longestSession ends a session that is in use, or a stolen token would work
+	// LongestSession ends a session that is in use, or a stolen token would work
 	// forever.
-	longestSession = 365 * 24 * time.Hour
+	LongestSession = 365 * 24 * time.Hour
 	// firstPasswordLifetime is how long a password works that an admin chose.
 	firstPasswordLifetime = 7 * 24 * time.Hour
 	// touchEvery limits how often a use is written to the disk.
@@ -111,7 +111,7 @@ func (s *Service) newSession(ctx context.Context, account, hash, client string) 
 			return err
 		}
 		err = q.DeleteOldSessions(ctx, store.DeleteOldSessionsParams{
-			UsedBefore: now.Add(-SessionLifetime).UnixMilli(), CreatedBefore: now.Add(-longestSession).UnixMilli(),
+			UsedBefore: now.Add(-SessionLifetime).UnixMilli(), CreatedBefore: now.Add(-LongestSession).UnixMilli(),
 		})
 		if err != nil {
 			return err
@@ -141,7 +141,7 @@ func cleanClient(client string) string {
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
 	now := s.now()
 	row, err := s.read.GetSessionByToken(ctx, store.GetSessionByTokenParams{
-		TokenHash: hashToken(token), UsedAfter: now.Add(-SessionLifetime).UnixMilli(), CreatedAfter: now.Add(-longestSession).UnixMilli(),
+		TokenHash: hashToken(token), UsedAfter: now.Add(-SessionLifetime).UnixMilli(), CreatedAfter: now.Add(-LongestSession).UnixMilli(),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrSignedOut
@@ -175,7 +175,7 @@ func sessionFromStore(row store.Session) Session {
 func (s *Service) Sessions(ctx context.Context, account Account) ([]Session, error) {
 	now := s.now()
 	rows, err := s.read.ListSessions(ctx, store.ListSessionsParams{
-		AccountID: account.ID, UsedAfter: now.Add(-SessionLifetime).UnixMilli(), CreatedAfter: now.Add(-longestSession).UnixMilli(),
+		AccountID: account.ID, UsedAfter: now.Add(-SessionLifetime).UnixMilli(), CreatedAfter: now.Add(-LongestSession).UnixMilli(),
 	})
 	if err != nil {
 		return nil, err
