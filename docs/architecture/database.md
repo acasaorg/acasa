@@ -25,7 +25,7 @@ Working today: opening a file safely, updating its tables, and copying it. No pr
 
 ## How it works
 
-`internal/database` opens the files. Migrations and SQL queries (sqlc) will live in `db/`, as plain SQL. Migrations are called `0001_name.sql`, `0002_name.sql` and so on, without a gap, and `PRAGMA user_version` counts how many a file has. After the last one, SQLite checks that every row still points to a row that exists. The driver is `modernc.org/sqlite`: pure Go, so builds are static and cross-compile to arm64.
+`internal/database` opens the files. Migrations and SQL queries live in `db/`, as plain SQL, and sqlc writes the Go code for the queries. Migrations are called `0001_name.sql`, `0002_name.sql` and so on, without a gap, and `PRAGMA user_version` counts how many a file has. After the last one, SQLite checks that every row still points to a row that exists. The driver is `modernc.org/sqlite`: pure Go, so builds are static and cross-compile to arm64.
 
 Copies are made in two places: before a [self-update](self-update.md), and for every [backup](backups.md).
 
@@ -53,6 +53,5 @@ The core must start on a broken system, without Docker or other services. That r
 
 ## Not yet
 
-- The first table, which arrives with accounts, and sqlc with it.
 - `metrics.db`.
 - A test that cuts the power. It needs a VM.
