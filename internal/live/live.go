@@ -22,6 +22,8 @@ type Event struct {
 	Data any
 	// Account may see the event, and so may every admin.
 	Account string
+	// Everybody may see it.
+	Everybody bool
 }
 
 // Hub passes events on. The zero value is ready to use.
@@ -49,7 +51,7 @@ func (h *Hub) Publish(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for r := range h.readers {
-		if !r.admin && (e.Account == "" || e.Account != r.account) {
+		if !r.admin && !e.Everybody && (e.Account == "" || e.Account != r.account) {
 			continue
 		}
 		r.add(e)
