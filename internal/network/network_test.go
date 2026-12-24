@@ -40,8 +40,9 @@ func TestInspectRecordedHost(t *testing.T) {
 		},
 	})
 
-	// Hostname
+	// Hostname and running Avahi responder.
 	writeFixture(t, filepath.Join(r.procDir, "sys/kernel/hostname"), "homeserver.lan\n")
+	writeFixture(t, filepath.Join(r.runDir, "avahi-daemon/socket"), "")
 
 	// Regular file in /sys/class/net (e.g. bonding_masters) must not become a phantom interface.
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/bonding_masters"), "bond0\n")
@@ -64,10 +65,11 @@ func TestInspectRecordedHost(t *testing.T) {
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/wlan0/mtu"), "1500\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/wlan0/address"), "11:22:33:44:55:66\n")
 
-	// Tunnel interface (tailscale0: ARPHRD_NONE, no speed file, 4-byte all-zero address)
+	// Tunnel interface (tailscale0: ARPHRD_NONE, bogus TUN 10000 speed must be omitted, 4-byte all-zero address)
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/type"), "65534\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/operstate"), "unknown\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/carrier"), "1\n")
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/speed"), "10000\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/mtu"), "1280\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/tailscale0/address"), "00:00:00:00\n")
 
@@ -88,9 +90,10 @@ func TestInspectRecordedHost(t *testing.T) {
 		gw2, gw1, gwRej,
 	))
 
-	// IPv6 routes: valid default gateway, RTF_REJECT with next hop, source-specific default route, non-default prefix.
+	// IPv6 routes: valid default gateway, RTF_REJECT, RTF_NONEXTHOP with next hop, source-specific route, non-default prefix.
 	writeFixture(t, filepath.Join(r.procDir, "net/ipv6_route"), ""+
 		"00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000099 0000000a 00000001 00000000 00000203 enp3s0\n"+
+		"00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000088 0000000b 00000001 00000000 00200003 enp3s0\n"+
 		"00000000000000000000000000000000 00 20010db8000000000000000000000000 30 fe800000000000000000000000000002 00000010 00000001 00000000 00000003 enp3s0\n"+
 		"00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000064 00000001 00000000 00000003 enp3s0\n"+
 		"20010db8000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001 enp3s0\n",
@@ -157,7 +160,7 @@ func TestInspectRecordedHost(t *testing.T) {
 		t.Errorf("wlan0 = %+v", wifi)
 	}
 
-	// Gateways sorted by family then metric; rejected and source-specific routes excluded.
+	// Gateways sorted by family then metric; rejected, nonexthop, and source-specific routes excluded.
 	wantGateways := []Gateway{
 		{Family: "ipv4", Address: netip.MustParseAddr("192.168.1.1"), Interface: "enp3s0", Metric: 100},
 		{Family: "ipv4", Address: netip.MustParseAddr("10.0.0.1"), Interface: "wlan0", Metric: 600},
@@ -177,6 +180,24 @@ func TestInspectRecordedHost(t *testing.T) {
 	}
 	if !slices.Equal(got.SearchDomains, []string{"home.arpa"}) {
 		t.Errorf("SearchDomains = %v, want [home.arpa]", got.SearchDomains)
+	}
+}
+
+func TestNoAvahiNoMDNSHostname(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureReader(t.TempDir(), nil)
+	writeFixture(t, filepath.Join(r.procDir, "sys/kernel/hostname"), "server\n")
+
+	got, err := r.inspect(context.Background())
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	if got.Hostname != "server" {
+		t.Errorf("Hostname = %q, want server", got.Hostname)
+	}
+	if got.MDNSHostname != "" {
+		t.Errorf("MDNSHostname = %q, want empty when Avahi is not running", got.MDNSHostname)
 	}
 }
 
@@ -214,6 +235,7 @@ func TestAvahiCustomHostnameAndDomainWithComments(t *testing.T) {
 
 	r := newFixtureReader(t.TempDir(), nil)
 	writeFixture(t, filepath.Join(r.procDir, "sys/kernel/hostname"), "debian\n")
+	writeFixture(t, filepath.Join(r.runDir, "avahi-daemon/pid"), "1234\n")
 	writeFixture(t, filepath.Join(r.etcDir, "avahi/avahi-daemon.conf"), ""+
 		"[wide-area]\n"+
 		"host-name=ignored\n"+
@@ -229,6 +251,28 @@ func TestAvahiCustomHostnameAndDomainWithComments(t *testing.T) {
 	}
 	if got.MDNSHostname != "myacasa.home.local" {
 		t.Errorf("MDNSHostname = %q, want myacasa.home.local", got.MDNSHostname)
+	}
+}
+
+func TestResolvConfMultiServerDoesNotReplaceWithStubUpstream(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureReader(t.TempDir(), nil)
+	writeFixture(t, filepath.Join(r.etcDir, "resolv.conf"), ""+
+		"nameserver 127.0.0.53\n"+
+		"nameserver 8.8.8.8\n",
+	)
+	writeFixture(t, filepath.Join(r.runDir, "systemd/resolve/resolv.conf"), ""+
+		"nameserver 1.1.1.1\n",
+	)
+
+	got, err := r.inspect(context.Background())
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	want := []netip.Addr{netip.MustParseAddr("127.0.0.53"), netip.MustParseAddr("8.8.8.8")}
+	if !slices.Equal(got.DNS, want) {
+		t.Errorf("DNS = %v, want %v", got.DNS, want)
 	}
 }
 
@@ -273,6 +317,7 @@ func TestLocalhostHasNoMDNSHostname(t *testing.T) {
 
 	r := newFixtureReader(t.TempDir(), nil)
 	writeFixture(t, filepath.Join(r.procDir, "sys/kernel/hostname"), "localhost.localdomain\n")
+	writeFixture(t, filepath.Join(r.runDir, "avahi-daemon/socket"), "")
 
 	got, err := r.inspect(context.Background())
 	if err != nil {
@@ -300,7 +345,12 @@ func TestInterfaceKindsAndSentinels(t *testing.T) {
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/eth0.10/type"), "1\n")
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/eth0.10/uevent"), "DEVTYPE=vlan\n")
 
-	// WireGuard.
+	// WireGuard recognized via DEVTYPE=wireguard regardless of interface name, speed omitted.
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/vpn0/type"), "65534\n")
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/vpn0/uevent"), "DEVTYPE=wireguard\n")
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/vpn0/speed"), "10000\n")
+
+	// WireGuard recognized via wg prefix fallback.
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/wg0/type"), "65534\n")
 
 	// Virtual ethernet (e.g. docker0 without /device or /bridge).
@@ -313,8 +363,8 @@ func TestInterfaceKindsAndSentinels(t *testing.T) {
 	kinds := map[string]string{}
 	for _, iface := range got.Interfaces {
 		kinds[iface.Name] = iface.Kind
-		if iface.Name == "br0" && iface.SpeedMbps != nil {
-			t.Errorf("br0 speed sentinel 65535 should be nil, got %d", *iface.SpeedMbps)
+		if (iface.Name == "br0" || iface.Name == "vpn0") && iface.SpeedMbps != nil {
+			t.Errorf("%s speed should be nil, got %d", iface.Name, *iface.SpeedMbps)
 		}
 	}
 	want := map[string]string{
@@ -322,6 +372,7 @@ func TestInterfaceKindsAndSentinels(t *testing.T) {
 		"br0":     "bridge",
 		"dummy0":  "virtual",
 		"eth0.10": "vlan",
+		"vpn0":    "wireguard",
 		"wg0":     "wireguard",
 	}
 	for name, wantKind := range want {

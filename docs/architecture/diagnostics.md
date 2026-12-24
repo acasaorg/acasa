@@ -40,7 +40,7 @@ One set of checks serves the command line, the interface and AI assistants, so a
 
 `internal/metrics` reads recorded `/proc` and `/sys` files, also with some of them missing, and a damaged database. One measurement takes about half a millisecond on a laptop.
 
-`internal/network` reads recorded `/proc`, `/sys`, `/etc` and `/run` files covering interfaces, link speed, IPv4 and IPv6 gateways, DNS (including systemd-resolved stub fallback), mDNS hostname, and missing files. `internal/api` checks that only admins can read `GET /api/v1/network`.
+`internal/network` reads recorded `/proc`, `/sys`, `/etc` and `/run` files covering interfaces, link speed, IPv4 and IPv6 gateways, DNS (including systemd-resolved stub fallback), mDNS hostname (only when Avahi is running), and missing files. `internal/api` checks that only admins can read `GET /api/v1/network`.
 
 Step 1 is done when `acasa doctor` reports green on fresh Debian and Ubuntu VMs.
 

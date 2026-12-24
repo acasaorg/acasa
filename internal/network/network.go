@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -61,7 +62,7 @@ type Interface struct {
 	IPv6      []netip.Prefix
 }
 
-// Gateway is a default route for IPv4 or IPv6.
+// Gateway is a default route with a next-hop address for IPv4 or IPv6.
 type Gateway struct {
 	Family    string
 	Address   netip.Addr
@@ -125,7 +126,15 @@ func (r reader) readHostname() string {
 	return ""
 }
 
+func (r reader) avahiRunning() bool {
+	return pathExists(filepath.Join(r.runDir, "avahi-daemon", "socket")) ||
+		pathExists(filepath.Join(r.runDir, "avahi-daemon", "pid"))
+}
+
 func (r reader) readMDNSHostname(hostname string) string {
+	if !r.avahiRunning() {
+		return ""
+	}
 	avahiHost, avahiDomain := r.readAvahiConfig()
 	name := avahiHost
 	if name == "" {
@@ -179,7 +188,10 @@ func (r reader) readAvahiConfig() (host, domain string) {
 func (r reader) readInterfaces() []Interface {
 	addrs := map[string][]netip.Prefix{}
 	if r.ifaceAddrs != nil {
-		if got, err := r.ifaceAddrs(); err == nil && got != nil {
+		got, err := r.ifaceAddrs()
+		if err != nil {
+			slog.Warn("could not read network interface addresses", "error", err)
+		} else if got != nil {
 			addrs = got
 		}
 	}
@@ -245,16 +257,20 @@ func (r reader) readInterface(name, dir string, prefixes []netip.Prefix) Interfa
 		mtu = m
 	}
 
+	kind := detectKind(name, dir)
 	var speed *int
-	if s, ok := readIntFile(filepath.Join(dir, "speed")); ok && isValidSpeedMbps(s) {
-		v := s
-		speed = &v
+	// Linux TUN devices report a made-up 10000 Mbit/s; leave speed out for tunnels.
+	if kind != "tunnel" && kind != "wireguard" {
+		if s, ok := readIntFile(filepath.Join(dir, "speed")); ok && isValidSpeedMbps(s) {
+			v := s
+			speed = &v
+		}
 	}
 
 	v4, v6 := splitPrefixes(prefixes)
 	return Interface{
 		Name:      name,
-		Kind:      detectKind(name, dir),
+		Kind:      kind,
 		State:     state,
 		LinkUp:    linkUp,
 		MAC:       mac,
@@ -287,6 +303,8 @@ func detectKind(name, dir string) string {
 				return "bond"
 			case "vlan":
 				return "vlan"
+			case "wireguard":
+				return "wireguard"
 			case "wwan":
 				return "cellular"
 			}
@@ -319,24 +337,29 @@ func detectKind(name, dir string) string {
 	}
 }
 
+func normalizePrefix(p netip.Prefix) (netip.Prefix, bool) {
+	if !p.IsValid() {
+		return netip.Prefix{}, false
+	}
+	addr := p.Addr()
+	bits := p.Bits()
+	if addr.Is4In6() {
+		if bits < 96 {
+			return netip.Prefix{}, false
+		}
+		addr = addr.Unmap()
+		bits -= 96
+	}
+	clean := netip.PrefixFrom(addr.WithZone(""), bits)
+	return clean, clean.IsValid()
+}
+
 func splitPrefixes(prefixes []netip.Prefix) (v4, v6 []netip.Prefix) {
 	v4 = make([]netip.Prefix, 0)
 	v6 = make([]netip.Prefix, 0)
 	for _, p := range prefixes {
-		if !p.IsValid() {
-			continue
-		}
-		addr := p.Addr()
-		bits := p.Bits()
-		if addr.Is4In6() {
-			if bits < 96 {
-				continue
-			}
-			addr = addr.Unmap()
-			bits -= 96
-		}
-		clean := netip.PrefixFrom(addr.WithZone(""), bits)
-		if !clean.IsValid() {
+		clean, ok := normalizePrefix(p)
+		if !ok {
 			continue
 		}
 		if clean.Addr().Is4() {
@@ -615,13 +638,7 @@ func systemAddrs() (map[string][]netip.Prefix, error) {
 			if bits == 0 {
 				continue
 			}
-			if addr.Is4In6() {
-				if bits == 128 {
-					if ones < 96 {
-						continue
-					}
-					ones -= 96
-				}
+			if addr.Is4In6() && bits == 32 {
 				addr = addr.Unmap()
 			}
 			if p := netip.PrefixFrom(addr, ones); p.IsValid() {

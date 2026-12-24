@@ -61,7 +61,7 @@ export type HostNetwork = {
      */
     dns: Array<string>;
     /**
-     * Default routes for IPv4 and IPv6
+     * Default routes with a next-hop address for IPv4 and IPv6
      */
     gateways: Array<NetworkGateway>;
     /**

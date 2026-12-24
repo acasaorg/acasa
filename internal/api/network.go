@@ -14,7 +14,7 @@ type HostNetwork struct {
 	Hostname      string             `json:"hostname,omitempty" doc:"The server's host name"`
 	MDNSHostname  string             `json:"mdns_hostname,omitempty" doc:"Address on the local network, such as acasa.local"`
 	Interfaces    []NetworkInterface `json:"interfaces" doc:"Network cards and tunnels on the server"`
-	Gateways      []NetworkGateway   `json:"gateways" doc:"Default routes for IPv4 and IPv6"`
+	Gateways      []NetworkGateway   `json:"gateways" doc:"Default routes with a next-hop address for IPv4 and IPv6"`
 	DNS           []string           `json:"dns" doc:"DNS server addresses"`
 	SearchDomains []string           `json:"search_domains" doc:"DNS search domains"`
 }
