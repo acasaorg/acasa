@@ -431,6 +431,9 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if err := os.RemoveAll(at.Updater); err != nil {
 		return err
 	}
+	if err := release.RemoveAll(release.Downloads(at.Hostd)); err != nil {
+		return err
+	}
 	if err := at.RemoveReleases(); err != nil {
 		return err
 	}

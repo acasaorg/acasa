@@ -17,56 +17,106 @@ import (
 	"github.com/acasaorg/acasa/internal/release"
 )
 
-// Update hands a newer version over to acasa-updater, and says how it ended.
-// Nothing changes until everything fits. The steps are in
+// Update hands the newer version in an archive over to acasa-updater, and says
+// how it ended. Nothing changes until everything fits. The steps are in
 // docs/design/2026-12-24-self-update.md.
 func Update(ctx context.Context, archive string, out io.Writer) error {
-	say := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
-	if os.Geteuid() != 0 {
-		return errors.New("this needs root. Use: sudo acasa update <archive>")
-	}
-	unix.Umask(0o022)
-	unlock, err := alone()
+	from, unlock, err := begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := forgetUnstarted(ctx); err != nil {
-		return err
+	_, err = replace(ctx, from, archive, "", sayTo(out))
+	return err
+}
+
+// UpdateDownloaded is Update for the archive that acasa-hostd has checked. The
+// web interface shows how it ends, so an early end must be written down, too.
+func UpdateDownloaded(ctx context.Context, out io.Writer) error {
+	from, unlock, err := begin(ctx)
+	if err != nil {
+		return err // perhaps because another update runs, which has its own end
 	}
-	from, err := mayUpdate()
+	defer unlock()
+	archive, version, err := release.Downloaded(at.Hostd)
 	if err != nil {
 		return err
 	}
+	started, err := replace(ctx, from, archive, version, sayTo(out))
+	if err != nil && !started {
+		r := release.Result{ID: rand.Text(), From: from, To: version, Reason: err.Error(), Time: time.Now()}
+		return errors.Join(err, r.Save(at.Updater))
+	}
+	return err
+}
+
+type say func(format string, args ...any)
+
+func sayTo(out io.Writer) say {
+	return func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
+}
+
+// begin returns the installed version when an update may start now.
+func begin(ctx context.Context) (from string, unlock func(), err error) {
+	if os.Geteuid() != 0 {
+		return "", nil, errors.New("this needs root. Use: sudo acasa update")
+	}
+	unix.Umask(0o022)
+	unlock, err = alone()
+	if err != nil {
+		return "", nil, err
+	}
+	if err = forgetUnstarted(ctx); err == nil {
+		from, err = mayUpdate()
+	}
+	if err != nil {
+		unlock()
+		return "", nil, err
+	}
+	return from, unlock, nil
+}
+
+// replace installs an archive. With want, somebody has downloaded it, so it must
+// hold that version, and it is deleted as soon as it is unpacked. started says
+// that the updater takes care of the end.
+func replace(ctx context.Context, from, archive, want string, say say) (started bool, err error) {
 	say("Unpacking %s", filepath.Base(archive))
 	to, target, err := release.Unpack(archive, at)
-	if err != nil {
-		return err
+	if want != "" {
+		err = errors.Join(err, release.Remove(archive)) // it takes space
 	}
-	if semver.Compare(to, from) <= 0 {
-		err := fmt.Errorf("this is acasa %s, and %s is installed already", to, from)
-		return errors.Join(err, release.RemoveAll(release.Staged(target)))
+	if err != nil {
+		return false, err
+	}
+	if want != "" && to != want {
+		err = fmt.Errorf("this is acasa %s, but it should be %s", to, want)
+	} else if semver.Compare(to, from) <= 0 {
+		err = fmt.Errorf("this is acasa %s, and %s is installed already", to, from)
+	}
+	if err != nil {
+		return false, errors.Join(err, release.RemoveAll(release.Staged(target)))
 	}
 	if err := release.Place(target); err != nil {
-		return err
+		return false, err
 	}
 	j := release.Journal{ID: rand.Text(), From: from, To: to, Step: release.Asked}
 	if err := j.Save(at.Updater); err != nil {
-		return err
+		return false, err
 	}
 	say("Updating acasa from %s to %s. It can't be reached for some seconds", from, to)
 	if err := startUpdater(context.WithoutCancel(ctx), j, target); err != nil {
-		return err
+		open, openErr := release.OpenUpdate(at.Updater)
+		return openErr != nil || open != nil, err
 	}
 	r, err := follow(ctx, j.ID)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if !r.Worked {
-		return fmt.Errorf("the update didn't work, so acasa %s is back with all its data. Why: %s", from, r.Reason)
+		return true, fmt.Errorf("the update didn't work, so acasa %s is back with all its data. Why: %s", from, r.Reason)
 	}
 	say("acasa %s is running", to)
-	return whetherItRuns(ctx)
+	return true, whetherItRuns(ctx)
 }
 
 // startUpdater doesn't stop for Ctrl+C, because then nobody would know whether
