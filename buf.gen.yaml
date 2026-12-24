@@ -1,0 +1,9 @@
+version: v2
+clean: true
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: internal/hostd/hostdv1
+    opt: module=github.com/acasaorg/acasa/internal/hostd/hostdv1
+  - local: [go, tool, protoc-gen-go-grpc]
+    out: internal/hostd/hostdv1
+    opt: module=github.com/acasaorg/acasa/internal/hostd/hostdv1
