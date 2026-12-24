@@ -102,11 +102,10 @@ func (r refused) Unwrap() error { return r.error }
 // signed size and never more. When the connection breaks, it goes on where it
 // was, until nothing has arrived for as long as patience. Nobody has compared
 // the checksum yet.
-func (s Source) Archive(ctx context.Context, r *Release, from int64, patience time.Duration, take func([]byte) error) error {
-	size := r.Archives[Processor].Size
+func (s Source) Archive(ctx context.Context, version string, from, size int64, patience time.Duration, take func([]byte) error) error {
 	last, rest := time.Now(), firstRest
 	for from < size {
-		n, err := s.piece(ctx, r.Version, from, size, take)
+		n, err := s.piece(ctx, version, from, size, take)
 		from += n
 		var no refused
 		switch {
