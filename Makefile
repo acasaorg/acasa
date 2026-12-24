@@ -46,6 +46,7 @@ dev-web:
 generate: $(WEB_READY)
 	sqlc generate
 	buf generate
+	cd sdk && buf generate
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
 	cd web && bun tokens.ts src/tokens.css
@@ -83,15 +84,20 @@ check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-go-format:
 	golangci-lint fmt --diff
+	cd sdk && golangci-lint fmt --diff
 check-go-lint:
 	golangci-lint run
+	cd sdk && golangci-lint run
 check-go-test:
 	go test ./...
+	cd sdk && go test ./...
 check-go-modules:
 	go mod tidy -diff
+	cd sdk && go mod tidy -diff
 check-proto:
 	buf format --diff --exit-code
 	buf lint
+	cd sdk && buf format --diff --exit-code && buf lint
 check-web-format:
 	$(WEB) fmt:check
 check-web-lint:
@@ -111,9 +117,11 @@ check-generated:
 	cd web && bun tokens.ts ../.dev/generated/tokens.css
 	bun web/texts.ts --check
 	buf generate --output .dev/generated/proto
+	cd sdk && buf generate --output ../.dev/generated/sdk-proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
+		&& diff -ru sdk/remoteaccess/v1alpha1 .dev/generated/sdk-proto/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 # Compares the committed queries with what sqlc would write.
@@ -150,3 +158,4 @@ e2e: build
 .PHONY: race
 race:
 	CGO_ENABLED=1 go test -race ./...
+	cd sdk && CGO_ENABLED=1 go test -race ./...
