@@ -55,6 +55,33 @@ export type Health = {
     version: string;
 };
 
+export type HostNetwork = {
+    /**
+     * DNS server addresses
+     */
+    dns: Array<string>;
+    /**
+     * Default routes with a next-hop address for IPv4 and IPv6
+     */
+    gateways: Array<NetworkGateway>;
+    /**
+     * The server's host name
+     */
+    hostname?: string;
+    /**
+     * Network cards and tunnels on the server
+     */
+    interfaces: Array<NetworkInterface>;
+    /**
+     * Address on the local network, such as acasa.local
+     */
+    mdns_hostname?: string;
+    /**
+     * DNS search domains
+     */
+    search_domains: Array<string>;
+};
+
 export type Job = {
     created_at: string;
     /**
@@ -127,6 +154,55 @@ export type Metrics = {
      * Of the processor
      */
     temperature_celsius?: number;
+};
+
+export type NetworkGateway = {
+    address: string;
+    /**
+     * ipv4 or ipv6. Show unknown values as given
+     */
+    family: string;
+    interface: string;
+    /**
+     * Lower metric is preferred
+     */
+    metric: number;
+};
+
+export type NetworkInterface = {
+    /**
+     * IPv4 addresses in CIDR notation
+     */
+    ipv4: Array<string>;
+    /**
+     * IPv6 addresses in CIDR notation
+     */
+    ipv6: Array<string>;
+    /**
+     * ethernet, wifi, bridge, bond, vlan, wireguard, tunnel, cellular, virtual or other. Treat unknown values as other
+     */
+    kind: string;
+    /**
+     * True when a link is active
+     */
+    link_up: boolean;
+    /**
+     * Hardware address, omitted when the interface has none
+     */
+    mac?: string;
+    /**
+     * Maximum packet size in bytes, omitted when unknown
+     */
+    mtu?: number;
+    name: string;
+    /**
+     * Link speed in megabits per second, omitted when unknown
+     */
+    speed_mbps?: number;
+    /**
+     * up, down, dormant, lowerlayerdown or unknown. Treat unknown values as unknown
+     */
+    state: string;
 };
 
 export type PasswordInputBody = {
@@ -459,6 +535,31 @@ export type GetPastMetricsResponses = {
 };
 
 export type GetPastMetricsResponse = GetPastMetricsResponses[keyof GetPastMetricsResponses];
+
+export type GetHostNetworkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/network';
+};
+
+export type GetHostNetworkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetHostNetworkError = GetHostNetworkErrors[keyof GetHostNetworkErrors];
+
+export type GetHostNetworkResponses = {
+    /**
+     * OK
+     */
+    200: HostNetwork;
+};
+
+export type GetHostNetworkResponse = GetHostNetworkResponses[keyof GetHostNetworkResponses];
 
 export type ChangePasswordData = {
     body: PasswordInputBody;

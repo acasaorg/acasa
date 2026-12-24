@@ -339,7 +339,7 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
-		end-session:signed-in get-health:everybody get-me:first-password get-past-metrics:admins get-setup:everybody
+		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
 		list-accounts:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
 		sign-in:everybody sign-out:first-password watch-events:signed-in`)
 	var got []string
