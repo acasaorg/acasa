@@ -1,8 +1,10 @@
 # Plugins
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/plugins, sdk
+Status: Partial · Step 5 · Risk: Red · Code: internal/plugins, sdk
 
 Programs that extend acasa through a fixed contract. In v1 there is one public kind: [remote access](remote-access.md) providers.
+
+Working today: `internal/plugins` strictly parses `plugin.json` manifests (rejecting unknown and duplicate keys, `$ref` schemas, and JavaScript bundles; limiting v1 to `remote_access`), verifies domain-separated Ed25519 catalogue signatures before probing the filesystem, verifies the plugin binary's SHA-256 digest and permissions component-wise through `os.Root` without following symlinks or permitting setuid/world-writable binaries, flags unsigned plugins for admin step-up and all unsandboxed plugins with the full-control warning, and renders hardened systemd `acasa-plugin@<id>` units with an isolated `StateDirectory`.
 
 ## Rules
 
@@ -35,8 +37,8 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-None yet. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+`internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
 
 ## Not yet
 
-Everything. `sdk/` and `providers/` don't exist.
+Live systemd unit installation/supervision, gRPC client wiring in `acasad`, and `sdk/` / `providers/` integration.
