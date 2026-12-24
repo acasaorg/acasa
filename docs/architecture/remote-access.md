@@ -1,8 +1,10 @@
 # Remote access
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/network, providers, sdk
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/remoteaccess, internal/network, providers, sdk
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
+
+Working today: `internal/remoteaccess` implements `acasad`'s provider-agnostic coordinator: capability & reach enforcement (never widening audience), non-reused publication IDs, per-provider realm pinning and `must_match` identity change guards, monotonic non-reused WireGuard device numbers, and post-backup-restore device freeze until admin confirmation.
 
 ## Rules
 
@@ -67,9 +69,10 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 
 ## Tests
 
+- `internal/remoteaccess/manager_test.go` verifies provider reach/capability enforcement (including `SharesSingleApps`, unique names/ports, and private-only device allowlists), Danger 1 realm-change and `must_match` pin carryover across confirmed realm migrations, Danger 3 non-email/non-display-name/non-zero identity enforcement, TCP and public internet non-identity enforcement, monotonic non-reused reserved WireGuard device numbers, atomic post-backup-restore device freeze and typo-safe confirmation, and `-race` concurrency.
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
 - Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
-Everything.
+gRPC client/plugin transport in `acasad`, the Tailscale/Headscale/WireGuard/Pangolin/NetBird provider plugins in `providers/`, SQLite persistence, and web remote-access settings screens.
