@@ -1,0 +1,158 @@
+// What acasad may ask of acasa-hostd, the root program. This list is the whole
+// boundary: docs/architecture/root-boundary.md. There is no request that runs a
+// command, and no text that acasa-hostd interprets.
+syntax = "proto3";
+
+package acasa.hostd.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/acasaorg/acasa/internal/hostd/hostdv1";
+
+service HostService {
+  // GetStatus always answers, also when something is damaged.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // ClaimServer creates the first admin with the setup code.
+  rpc ClaimServer(ClaimServerRequest) returns (ClaimServerResponse);
+  // WatchAdmins lets acasad keep its own copy of the credentials right. It sends
+  // the whole list now and after every change. It fails when the credentials
+  // are damaged, so that nobody takes an empty list for the truth.
+  rpc WatchAdmins(WatchAdminsRequest) returns (stream WatchAdminsResponse);
+  // MakePlan changes nothing. It says what would be done, and waits for proof.
+  rpc MakePlan(MakePlanRequest) returns (MakePlanResponse);
+  // ConfirmPlan checks the proof and carries out the plan. A plan gets one
+  // attempt.
+  rpc ConfirmPlan(ConfirmPlanRequest) returns (ConfirmPlanResponse);
+  // ResetAdmins removes all admin credentials and returns a new setup code. Only
+  // for root on the server.
+  rpc ResetAdmins(ResetAdminsRequest) returns (ResetAdminsResponse);
+  rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse);
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  string version = 1;
+  SetupState setup_state = 2;
+  // The audit log can't be written, so every change is refused.
+  bool audit_log_broken = 3;
+}
+
+enum SetupState {
+  SETUP_STATE_UNSPECIFIED = 0;
+  // The server waits for its owner, who has the setup code.
+  SETUP_STATE_WAITING = 1;
+  SETUP_STATE_DONE = 2;
+  // The credentials are missing or can't be read. Everything that needs a
+  // proof is refused.
+  SETUP_STATE_DAMAGED = 3;
+}
+
+message ClaimServerRequest {
+  string setup_code = 1 [debug_redact = true];
+  // 26 random characters. The account must exist in acasad already.
+  string account_id = 2;
+  string password = 3 [debug_redact = true];
+}
+
+message ClaimServerResponse {
+  // The change is made, but its result is missing in the audit log.
+  bool audit_incomplete = 1;
+}
+
+message WatchAdminsRequest {}
+
+message WatchAdminsResponse {
+  // Empty while the server waits for its owner.
+  repeated Admin admins = 1;
+}
+
+message Admin {
+  string account_id = 1;
+  string password_hash = 2 [debug_redact = true];
+}
+
+message MakePlanRequest {
+  oneof action {
+    AddAdmin add_admin = 1;
+    ChangePassword change_password = 2;
+    RemoveAdmin remove_admin = 3;
+  }
+}
+
+message AddAdmin {
+  string account_id = 1;
+  string password = 2 [debug_redact = true];
+}
+
+message ChangePassword {
+  string account_id = 1;
+  string password = 2 [debug_redact = true];
+}
+
+message RemoveAdmin {
+  string account_id = 1;
+}
+
+message MakePlanResponse {
+  string plan_id = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ConfirmPlanRequest {
+  string plan_id = 1;
+  oneof proof {
+    PasswordProof password = 2;
+  }
+}
+
+message PasswordProof {
+  string account_id = 1;
+  string password = 2 [debug_redact = true];
+}
+
+message ConfirmPlanResponse {
+  // The change is made, but its result is missing in the audit log.
+  bool audit_incomplete = 1;
+}
+
+message ResetAdminsRequest {}
+
+message ResetAdminsResponse {
+  string setup_code = 1 [debug_redact = true];
+  // The change is made, but its result is missing in the audit log.
+  bool audit_incomplete = 2;
+}
+
+message ListAuditEntriesRequest {
+  // Only entries with a higher number.
+  int64 after = 1;
+  // At most 500, which is also the default.
+  int32 limit = 2;
+}
+
+message ListAuditEntriesResponse {
+  repeated AuditEntry entries = 1;
+  // Lines that can't be read, in the whole log.
+  int32 damaged_lines = 2;
+}
+
+message AuditEntry {
+  int64 number = 1;
+  google.protobuf.Timestamp time = 2;
+  string version = 3;
+  // The number of the entry in which this plan started. It is the same as
+  // number for the start itself, and 0 when no plan ran.
+  int64 started_as = 4;
+  // Such as "change-password". A newer acasa may have written one that this
+  // version doesn't know.
+  string action = 5;
+  // Such as "started", "done", "failed", "refused" or "locked".
+  string result = 6;
+  // The account whose proof was accepted, "setup-code" or "root". Empty when no
+  // proof was accepted.
+  string proven_by = 7;
+  // Such as the plan, the account that it is about, and for a refused proof the
+  // admin that somebody claimed to be.
+  map<string, string> details = 8;
+}

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Today the programs only start, answer a health check and stop. `acasa-hostd` listens only on a Unix socket and refuses to start without root unless it runs with `--fake`. Everything else on this page is not built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, and keeps the audit log. `acasad` doesn't call it yet, and nothing about disks and apps is built.
 
 ## Rules
 
@@ -18,13 +18,15 @@ Today the programs only start, answer a health check and stop. `acasa-hostd` lis
 - **The list alone is not enough, because an allowed field can hold a dangerous value.** Until values are checked too, no app is installed. Folders that an app mounts stay inside its own data folder, also when a part of the path is a symbolic link that the app made later. Volume names belong to the app. The Docker socket needs an exception.
 - **The file must stand on its own.** One YAML document only. No variable without a value, no `env_file`, `label_file`, `extends` or `include`, and no configs or secrets that come from elsewhere. Compose runs with an empty environment, `--env-file /dev/null` and an explicit `-f`, in a folder that only root can write.
 - Disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
-- `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/admin-credentials.json` (`0600`).
+- `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/state/admin-credentials.json` (`0600`).
 - **`acasa-hostd` keeps the plan, and gives out only a random ID and challenge.** The proof names the plan and can't bring another one. A plan gets one attempt, and expires after minutes. The number of open plans is limited, so that `acasad` can't fill the memory.
 - **After setup, a missing or damaged credentials file is an error,** never a server that isn't set up yet. The file and its folder are flushed to disk with every change.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
 
 ## How it works
+
+**The requests** are in `proto/acasa/hostd/v1/hostd.proto`. That file is the whole list. Limits, files and what they mean after a crash are in the [design note](../design/2026-12-24-admin-proof.md).
 
 **First credential.** It needs the installer's setup code, which `acasa-hostd` verifies and then destroys.
 
@@ -56,8 +58,8 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- The attempts of spike 4 become the first tests of the real step-up verification.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root.
 
 ## Not yet
 
-Typed requests, step-up verification, credentials, the audit log, catalogue checks and `acasa plan show`.
+Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, `acasad` as the caller, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
