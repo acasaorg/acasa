@@ -118,11 +118,13 @@ func (*GetStatusRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetStatusResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	SetupState    SetupState             `protobuf:"varint,2,opt,name=setup_state,json=setupState,proto3,enum=acasa.hostd.v1.SetupState" json:"setup_state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Version    string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	SetupState SetupState             `protobuf:"varint,2,opt,name=setup_state,json=setupState,proto3,enum=acasa.hostd.v1.SetupState" json:"setup_state,omitempty"`
+	// The audit log can't be written, so every change is refused.
+	AuditLogBroken bool `protobuf:"varint,3,opt,name=audit_log_broken,json=auditLogBroken,proto3" json:"audit_log_broken,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetStatusResponse) Reset() {
@@ -167,6 +169,13 @@ func (x *GetStatusResponse) GetSetupState() SetupState {
 		return x.SetupState
 	}
 	return SetupState_SETUP_STATE_UNSPECIFIED
+}
+
+func (x *GetStatusResponse) GetAuditLogBroken() bool {
+	if x != nil {
+		return x.AuditLogBroken
+	}
+	return false
 }
 
 type ClaimServerRequest struct {
@@ -231,9 +240,11 @@ func (x *ClaimServerRequest) GetPassword() string {
 }
 
 type ClaimServerResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The change is made, but its result is missing in the audit log.
+	AuditIncomplete bool `protobuf:"varint,1,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ClaimServerResponse) Reset() {
@@ -264,6 +275,13 @@ func (x *ClaimServerResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ClaimServerResponse.ProtoReflect.Descriptor instead.
 func (*ClaimServerResponse) Descriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ClaimServerResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
 }
 
 type WatchAdminsRequest struct {
@@ -824,9 +842,11 @@ func (x *PasswordProof) GetPassword() string {
 }
 
 type ConfirmPlanResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The change is made, but its result is missing in the audit log.
+	AuditIncomplete bool `protobuf:"varint,1,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ConfirmPlanResponse) Reset() {
@@ -857,6 +877,13 @@ func (x *ConfirmPlanResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ConfirmPlanResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmPlanResponse) Descriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ConfirmPlanResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
 }
 
 type ResetAdminsRequest struct {
@@ -896,10 +923,12 @@ func (*ResetAdminsRequest) Descriptor() ([]byte, []int) {
 }
 
 type ResetAdminsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SetupCode     string                 `protobuf:"bytes,1,opt,name=setup_code,json=setupCode,proto3" json:"setup_code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SetupCode string                 `protobuf:"bytes,1,opt,name=setup_code,json=setupCode,proto3" json:"setup_code,omitempty"`
+	// The change is made, but its result is missing in the audit log.
+	AuditIncomplete bool `protobuf:"varint,2,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ResetAdminsResponse) Reset() {
@@ -937,6 +966,13 @@ func (x *ResetAdminsResponse) GetSetupCode() string {
 		return x.SetupCode
 	}
 	return ""
+}
+
+func (x *ResetAdminsResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
 }
 
 type ListAuditEntriesRequest struct {
@@ -1160,18 +1196,20 @@ var File_acasa_hostd_v1_hostd_proto protoreflect.FileDescriptor
 const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\n" +
 	"\x1aacasa/hostd/v1/hostd.proto\x12\x0eacasa.hostd.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x12\n" +
-	"\x10GetStatusRequest\"j\n" +
+	"\x10GetStatusRequest\"\x94\x01\n" +
 	"\x11GetStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12;\n" +
 	"\vsetup_state\x18\x02 \x01(\x0e2\x1a.acasa.hostd.v1.SetupStateR\n" +
-	"setupState\"x\n" +
+	"setupState\x12(\n" +
+	"\x10audit_log_broken\x18\x03 \x01(\bR\x0eauditLogBroken\"x\n" +
 	"\x12ClaimServerRequest\x12\"\n" +
 	"\n" +
 	"setup_code\x18\x01 \x01(\tB\x03\x80\x01\x01R\tsetupCode\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1f\n" +
-	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\"\x15\n" +
-	"\x13ClaimServerResponse\"\x14\n" +
+	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\"@\n" +
+	"\x13ClaimServerResponse\x12)\n" +
+	"\x10audit_incomplete\x18\x01 \x01(\bR\x0fauditIncomplete\"\x14\n" +
 	"\x12WatchAdminsRequest\"D\n" +
 	"\x13WatchAdminsResponse\x12-\n" +
 	"\x06admins\x18\x01 \x03(\v2\x15.acasa.hostd.v1.AdminR\x06admins\"P\n" +
@@ -1206,12 +1244,14 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\rPasswordProof\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1f\n" +
-	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\x15\n" +
-	"\x13ConfirmPlanResponse\"\x14\n" +
-	"\x12ResetAdminsRequest\"9\n" +
+	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"@\n" +
+	"\x13ConfirmPlanResponse\x12)\n" +
+	"\x10audit_incomplete\x18\x01 \x01(\bR\x0fauditIncomplete\"\x14\n" +
+	"\x12ResetAdminsRequest\"d\n" +
 	"\x13ResetAdminsResponse\x12\"\n" +
 	"\n" +
-	"setup_code\x18\x01 \x01(\tB\x03\x80\x01\x01R\tsetupCode\"E\n" +
+	"setup_code\x18\x01 \x01(\tB\x03\x80\x01\x01R\tsetupCode\x12)\n" +
+	"\x10audit_incomplete\x18\x02 \x01(\bR\x0fauditIncomplete\"E\n" +
 	"\x17ListAuditEntriesRequest\x12\x14\n" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"u\n" +

@@ -62,16 +62,13 @@ func run(ctx context.Context, o options) error {
 			return err
 		}
 	}
-	host, err := hostd.New(o.dir, brand.Version())
-	if err != nil {
-		return err
-	}
+	host := hostd.New(o.dir, brand.Version())
 	ln, err := service.ListenUnix(ctx, o.socket)
 	if err != nil {
 		return err
 	}
 
-	srv := grpc.NewServer(grpc.Creds(hostd.SocketCredentials()))
+	srv := grpc.NewServer(hostd.ServerOptions()...)
 	hostdv1.RegisterHostServiceServer(srv, host)
 	checks := health.NewServer()
 	grpc_health_v1.RegisterHealthServer(srv, checks)
@@ -86,6 +83,7 @@ func run(ctx context.Context, o options) error {
 	case <-ctx.Done():
 	}
 	checks.Shutdown()
+	host.Close()
 	force := time.AfterFunc(service.StopTimeout, srv.Stop)
 	defer force.Stop()
 	srv.GracefulStop()

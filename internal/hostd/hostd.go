@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
@@ -50,9 +51,11 @@ const (
 type Server struct {
 	hostdv1.UnimplementedHostServiceServer
 
-	version string
-	now     func() time.Time
-	audit   *auditLog
+	version  string
+	now      func() time.Time
+	audit    *auditLog
+	stopping chan struct{}
+	stopOnce sync.Once
 
 	mu     sync.Mutex // one request at a time, so plans never overlap
 	vault  *vault
@@ -82,27 +85,39 @@ type wrong struct {
 // strangers counts all proofs that belong to no admin.
 const strangers = ""
 
-// New reads the files in dir. Damaged credentials are no error here: the server
-// then refuses every plan, but still says what is wrong.
-func New(dir, version string) (*Server, error) {
-	audit, err := openAuditLog(dir)
-	if err != nil {
-		return nil, err
-	}
+// New reads the files in dir. When they are damaged, the server refuses every
+// change, but still starts and says what is wrong.
+func New(dir, version string) *Server {
 	s := &Server{
-		version: version, now: time.Now, audit: audit,
+		version: version, now: time.Now, audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
 	}
+	if err := s.audit.open(); err != nil {
+		slog.Error("the audit log can't be written, so nothing can change", "error", err)
+	}
+	var err error
 	s.vault, err = openVault(dir)
 	if err != nil {
 		slog.Error("the admin credentials are damaged, so nothing that needs proof will run", "error", err)
 		e := entry{Time: s.now().UTC(), Version: version, Action: "start", Result: "damaged", Details: details{"problem": err.Error()}}
-		if _, err := audit.add(e); err != nil {
+		if _, err := s.audit.add(e); err != nil {
 			slog.Error("this is missing in the audit log", "error", err)
 		}
 	}
-	return s, nil
+	return s
 }
+
+// ServerOptions limit what a taken-over acasad can use up, and say who calls.
+func ServerOptions() []grpc.ServerOption {
+	return []grpc.ServerOption{
+		grpc.Creds(SocketCredentials()),
+		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds one password
+		grpc.MaxConcurrentStreams(32), // for each connection
+	}
+}
+
+// Close ends every WatchAdmins. Otherwise a clean stop would wait for acasad.
+func (s *Server) Close() { s.stopOnce.Do(func() { close(s.stopping) }) }
 
 // refuse returns an error with a reason that acasad can turn into a sentence in
 // the user's language.
@@ -126,7 +141,7 @@ func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1
 		damaged: hostdv1.SetupState_SETUP_STATE_DAMAGED,
 		waiting: hostdv1.SetupState_SETUP_STATE_WAITING,
 		done:    hostdv1.SetupState_SETUP_STATE_DONE,
-	}[s.vault.state]}, nil
+	}[s.vault.state], AuditLogBroken: s.audit.open() != nil}, nil
 }
 
 // WatchAdmins implements the contract.
@@ -141,6 +156,8 @@ func (s *Server) WatchAdmins(_ *hostdv1.WatchAdminsRequest, stream grpc.ServerSt
 		}
 		select {
 		case <-changed:
+		case <-s.stopping:
+			return status.Error(codes.Unavailable, "acasa-hostd is stopping")
 		case <-stream.Context().Done():
 			return stream.Context().Err()
 		}
@@ -193,9 +210,12 @@ func hashNew(text string) (string, error) {
 }
 
 // ClaimServer implements the contract.
-func (s *Server) ClaimServer(_ context.Context, req *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error) {
+func (s *Server) ClaimServer(ctx context.Context, req *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ctx.Err() != nil { // the caller went away while this waited
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
 	switch s.vault.state {
 	case damaged:
 		return nil, errDamaged()
@@ -207,7 +227,11 @@ func (s *Server) ClaimServer(_ context.Context, req *hostdv1.ClaimServerRequest)
 	// anybody on the network could keep the owner out. It comes before the hash,
 	// which takes a lot of memory, and before any answer that tells more.
 	if !s.vault.checkCode(req.GetSetupCode()) {
-		s.recordRefusal(strangers, actionClaim, details{detailAccount: account})
+		about := details{}
+		if accountID.MatchString(account) { // anything else may be megabytes long
+			about[detailAccount] = account
+		}
+		s.recordRefusal(strangers, actionClaim, about)
 		return nil, errWrongProof()
 	}
 	if !accountID.MatchString(account) {
@@ -217,13 +241,13 @@ func (s *Server) ClaimServer(_ context.Context, req *hostdv1.ClaimServerRequest)
 	if err != nil {
 		return nil, err
 	}
-	err = s.record(actionClaim, "setup-code", details{detailAccount: account}, func() error {
+	complete, err := s.record(actionClaim, "setup-code", details{detailAccount: account}, func() error {
 		return s.vault.setPassword(account, hash)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &hostdv1.ClaimServerResponse{}, nil
+	return &hostdv1.ClaimServerResponse{AuditIncomplete: !complete}, nil
 }
 
 // ResetAdmins implements the contract.
@@ -233,8 +257,11 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	if !callerIsUs(ctx) {
 		return nil, refuse(codes.PermissionDenied, "NOT_ROOT", "only root on the server may do this")
 	}
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
 	var code string
-	err := s.record("reset-admins", "root", nil, func() (err error) {
+	complete, err := s.record("reset-admins", "root", nil, func() (err error) {
 		code, err = s.vault.reset()
 		return err
 	})
@@ -243,7 +270,7 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	}
 	clear(s.plans)
 	clear(s.wrongs)
-	return &hostdv1.ResetAdminsResponse{SetupCode: code}, nil
+	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete}, nil
 }
 
 // MakePlan implements the contract.
@@ -339,9 +366,12 @@ func (s *Server) isNotLastAdmin(account string) error {
 }
 
 // ConfirmPlan implements the contract.
-func (s *Server) ConfirmPlan(_ context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
+func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
 	if err := s.wantAdmins(); err != nil {
 		return nil, err
 	}
@@ -357,12 +387,17 @@ func (s *Server) ConfirmPlan(_ context.Context, req *hostdv1.ConfirmPlanRequest)
 		return nil, err
 	}
 	if err := p.allowed(p.account); err != nil { // another plan may have run since
+		e := entry{Time: s.now().UTC(), Version: s.version, Action: p.action, ProvenBy: provenBy, Details: about, Result: resultRefused}
+		if _, err := s.audit.add(e); err != nil {
+			slog.Error("a refused plan is missing in the audit log", "error", err)
+		}
 		return nil, err
 	}
-	if err := s.record(p.action, provenBy, about, p.run); err != nil {
+	complete, err := s.record(p.action, provenBy, about, p.run)
+	if err != nil {
 		return nil, err
 	}
-	return &hostdv1.ConfirmPlanResponse{}, nil
+	return &hostdv1.ConfirmPlanResponse{AuditIncomplete: !complete}, nil
 }
 
 // prove returns the account whose proof is right.
@@ -395,12 +430,12 @@ func (s *Server) prove(req *hostdv1.ConfirmPlanRequest, action string, about det
 }
 
 // record runs a change between two entries in the audit log. Nothing runs
-// without the first one.
-func (s *Server) record(action, provenBy string, about details, run func() error) error {
+// without the first one. It reports whether the second one is there too.
+func (s *Server) record(action, provenBy string, about details, run func() error) (complete bool, err error) {
 	e := entry{Time: s.now().UTC(), Version: s.version, Action: action, ProvenBy: provenBy, Details: about, Result: resultStarted}
 	number, err := s.audit.add(e)
 	if err != nil {
-		return internal(err)
+		return false, internal(err)
 	}
 	runErr := run()
 	close(s.watch) // look again, also after an error
@@ -409,13 +444,14 @@ func (s *Server) record(action, provenBy string, about details, run func() error
 	if runErr != nil {
 		e.Result = resultFailed
 	}
-	if _, err := s.audit.add(e); err != nil {
+	_, err = s.audit.add(e)
+	if err != nil {
 		slog.Error("the result of a change is missing in the audit log", "action", action, "result", e.Result, "error", err)
 	}
 	if runErr != nil {
-		return internal(runErr)
+		return false, internal(runErr)
 	}
-	return nil
+	return err == nil, nil
 }
 
 // recordRefusal counts a wrong proof for an admin or for all strangers. The
