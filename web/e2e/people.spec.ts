@@ -102,6 +102,12 @@ test("acasa was updated while a page was open", async ({ page, server, texts }) 
   await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
 });
 
+test("without any texts, the page still says something", async ({ page, server }) => {
+  await page.route(/\/assets\/(en|ro)-.*\.js/, (route) => route.fulfill({ status: 404 }));
+  await page.goto(server.url);
+  await expect(page.getByRole("heading", { name: "This page stopped working." })).toBeVisible();
+});
+
 test("a member can't open the people", async ({ page, server, texts }) => {
   await server.claim(page);
   await server.addMember();
@@ -173,9 +179,11 @@ test("finding with the keyboard only", async ({ page, server, texts }) => {
   await expect(field).toBeHidden();
 
   await page.keyboard.press("Control+k");
+  await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(field).toBeHidden();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+K"); // with Caps Lock
+  await expect(field).toBeFocused();
   await page.keyboard.type(texts.signOut);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();

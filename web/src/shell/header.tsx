@@ -24,13 +24,20 @@ export function Header() {
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
-      if (key !== "k" || shiftKey || altKey || !(isMac ? metaKey : ctrlKey)) return;
+      if (key.toLowerCase() !== "k" || shiftKey || altKey || !(isMac ? metaKey : ctrlKey)) return;
       event.preventDefault();
       // One thing at a time: the dialog that is open may show something only once.
       if (!document.querySelector("[role=dialog]")) setFinding(true);
     };
     addEventListener("keydown", open);
     return () => removeEventListener("keydown", open);
+  }, []);
+
+  // Soon after the page itself. Then the search opens at once, and also works
+  // while the server is away.
+  useEffect(() => {
+    const soon = setTimeout(() => void loadFind().catch(() => {}), 1500);
+    return () => clearTimeout(soon);
   }, []);
 
   return (
