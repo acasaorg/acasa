@@ -58,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-VM scenarios for updates and for changing disks, most speed limits, and example data in the fake host.
+VM scenarios for updates and for changing disks, the speed of a large folder, and example data in the fake host.

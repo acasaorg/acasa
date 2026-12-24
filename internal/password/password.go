@@ -9,7 +9,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -69,6 +72,47 @@ func isCommon(password string) bool {
 	return len(different) < minDifferent || strings.Contains("\n"+common, "\n"+strings.ToLower(password)+"\n")
 }
 
+// Argon2id allocates 64 MB of scratch memory per call. To avoid keeping that
+// heap mapped while idle (without thrashing GC/madvise during bursts), we
+// return free heap memory to the OS once no Argon2id calls have run for a
+// short settle window.
+const releaseAfter = 500 * time.Millisecond
+
+var release struct {
+	mu     sync.Mutex
+	active int
+	timer  *time.Timer
+}
+
+func deriveKey(password, salt []byte, passes, mem uint32, lanes uint8) []byte {
+	release.mu.Lock()
+	release.active++
+	if release.timer != nil {
+		release.timer.Stop()
+		release.timer = nil
+	}
+	release.mu.Unlock()
+
+	defer func() {
+		release.mu.Lock()
+		release.active--
+		if release.active == 0 {
+			release.timer = time.AfterFunc(releaseAfter, func() {
+				release.mu.Lock()
+				idle := release.active == 0
+				release.timer = nil
+				release.mu.Unlock()
+				if idle {
+					debug.FreeOSMemory()
+				}
+			})
+		}
+		release.mu.Unlock()
+	}()
+
+	return argon2.IDKey(password, salt, passes, mem, lanes, keyLen)
+}
+
 // Hash returns the text to store for a new password.
 func Hash(password string) (string, error) {
 	password = SameLetters(password)
@@ -83,10 +127,25 @@ func Hash(password string) (string, error) {
 	}
 	salt := make([]byte, saltLen)
 	_, _ = rand.Read(salt) // never fails, see its documentation
-	key := argon2.IDKey([]byte(password), salt, passes, memory, lanes, keyLen)
+	key := deriveKey([]byte(password), salt, passes, memory, lanes)
+	return formatHash(salt, key), nil
+}
+
+// Dummy returns a well-formed hash with a random salt and key so checking an
+// unknown account spends the same work as a real one without running Argon2id
+// at startup.
+func Dummy() string {
+	salt := make([]byte, saltLen)
+	key := make([]byte, keyLen)
+	_, _ = rand.Read(salt)
+	_, _ = rand.Read(key)
+	return formatHash(salt, key)
+}
+
+func formatHash(salt, key []byte) string {
 	b64 := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, memory, passes, lanes, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
+		argon2.Version, memory, passes, lanes, b64.EncodeToString(salt), b64.EncodeToString(key))
 }
 
 // Check reports whether the password belongs to the stored text. An error means
@@ -100,7 +159,7 @@ func Check(password, stored string) (bool, error) {
 	if len(password) > maxBytes {
 		return false, nil
 	}
-	got := argon2.IDKey([]byte(password), h.salt, h.passes, h.memory, h.lanes, keyLen)
+	got := deriveKey([]byte(password), h.salt, h.passes, h.memory, h.lanes)
 	return subtle.ConstantTimeCompare(got, h.key) == 1, nil
 }
 

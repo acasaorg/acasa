@@ -102,3 +102,15 @@ func TestCommonPasswords(t *testing.T) {
 		t.Error("common.txt isn't in the form that isCommon expects")
 	}
 }
+
+func TestDummy(t *testing.T) {
+	first := Dummy()
+	second := Dummy()
+	if err := CheckFormat(first); err != nil {
+		t.Fatalf("CheckFormat(Dummy()): %v", err)
+	}
+	if first == second {
+		t.Error("Dummy returned the same hash twice")
+	}
+	check(t, "casă cu grădină", first, false)
+}
