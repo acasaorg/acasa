@@ -3,13 +3,14 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Outlet,
 } from "@tanstack/react-router";
 
 import { Home } from "./features/home/home";
+import { Broken } from "./shell/broken";
+import { Layout } from "./shell/layout";
 import { NotHere } from "./shell/not-here";
 
-const root = createRootRoute({ component: Outlet, notFoundComponent: NotHere });
+const root = createRootRoute({ component: Layout, notFoundComponent: NotHere });
 
 // Only the code of the open page is downloaded. The router fetches the next one
 // when the pointer or finger reaches its link.
@@ -30,6 +31,7 @@ const routes = [
 export const router = createRouter({
   routeTree: root.addChildren(routes),
   defaultPreload: "intent",
+  defaultErrorComponent: Broken,
 });
 
 declare module "@tanstack/react-router" {

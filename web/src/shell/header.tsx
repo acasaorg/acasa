@@ -23,9 +23,11 @@ export function Header() {
 
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "k" || !(isMac ? event.metaKey : event.ctrlKey)) return;
+      const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
+      if (key !== "k" || shiftKey || altKey || !(isMac ? metaKey : ctrlKey)) return;
       event.preventDefault();
-      setFinding(true);
+      // One thing at a time: the dialog that is open may show something only once.
+      if (!document.querySelector("[role=dialog]")) setFinding(true);
     };
     addEventListener("keydown", open);
     return () => removeEventListener("keydown", open);

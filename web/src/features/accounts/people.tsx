@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import {
@@ -19,6 +19,7 @@ import { Button } from "../../ui/button";
 import { Cancel, Dialog } from "../../ui/dialog";
 import { Field } from "../../ui/field";
 import { ABOUT_NAME, Problem, useForm } from "../../ui/form";
+import { focusTitle } from "../../ui/title";
 import { makeFirstPassword } from "./first-password";
 
 const people = queryOptions({ queryKey: ["people"], queryFn: () => ask(listAccounts()) });
@@ -49,21 +50,35 @@ function List() {
               className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line py-4"
             >
               <div className="min-w-0 flex-1 basis-48">
-                <p className="text-lg font-semibold wrap-break-word">{person.name}</p>
+                <p id={person.id} className="text-lg font-semibold wrap-break-word">
+                  {person.name}
+                </p>
                 <p className="text-sm text-soft">
                   <Role person={person} isSelf={person.id === self.id} />
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button look="quiet" onClick={() => setOpen({ what: "rename", person })}>
+                <Button
+                  look="quiet"
+                  aria-describedby={person.id}
+                  onClick={() => setOpen({ what: "rename", person })}
+                >
                   <FormattedMessage id="rename" />
                 </Button>
                 {person.role !== "admin" && (
                   <>
-                    <Button look="quiet" onClick={() => setOpen({ what: "reset", person })}>
+                    <Button
+                      look="quiet"
+                      aria-describedby={person.id}
+                      onClick={() => setOpen({ what: "reset", person })}
+                    >
                       <FormattedMessage id="resetPerson" />
                     </Button>
-                    <Button look="quiet" onClick={() => setOpen({ what: "remove", person })}>
+                    <Button
+                      look="quiet"
+                      aria-describedby={person.id}
+                      onClick={() => setOpen({ what: "remove", person })}
+                    >
                       <FormattedMessage id="remove" />
                     </Button>
                   </>
@@ -119,6 +134,7 @@ function Window({ open, setOpen }: { open: Open; setOpen: (open: Open | undefine
           title={<FormattedMessage id="passwordGive" values={{ name: open.name }} />}
           text={<FormattedMessage id="passwordGiveText" />}
           onClose={close}
+          isOnlyNow
         >
           <code className="rounded-field bg-card p-4 text-center text-xl select-all">
             {open.password}
@@ -203,6 +219,7 @@ function useStep(send: () => Promise<unknown>, onDone: () => void) {
   const say = useProblemText();
   const { mutate, error, isPending } = useMutation({
     mutationFn: send,
+    gcTime: 0, // it can hold a password
     onSuccess: onDone,
     onSettled: () => queries.invalidateQueries({ queryKey: people.queryKey }),
   });
@@ -236,12 +253,20 @@ function Reset({ person, onClose, onDone }: Given & { person: Account }) {
 }
 
 function Remove({ person, onClose }: { person: Account; onClose: () => void }) {
-  const step = useStep(() => ask(deleteMember({ path: { id: person.id } })), onClose);
+  const isGone = useRef(false); // and with it the button that opened this
+  const step = useStep(
+    () => ask(deleteMember({ path: { id: person.id } })),
+    () => {
+      isGone.current = true;
+      onClose();
+    },
+  );
   return (
     <Dialog
       title={<FormattedMessage id="removeTitle" values={{ name: person.name }} />}
       text={<FormattedMessage id="removeText" />}
       onClose={onClose}
+      focusAfter={() => (isGone.current ? focusTitle() : null)}
     >
       {step.problem}
       <Buttons>

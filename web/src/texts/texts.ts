@@ -29,13 +29,21 @@ export function chooseLanguage(wanted: readonly string[]): Language {
   return "en";
 }
 
+let newest: { language: Language; texts: Record<string, string> } = { language: "en", texts: {} };
+
+/** What was on the screen last. For a page that failed, perhaps because of its texts. */
+export const newestTexts = () => newest;
+
 const loaded = new Map<Language, Promise<Record<string, string>>>();
 
 /** Always the same promise for a language, as React's use() needs. */
 export function loadTexts(language: Language): Promise<Record<string, string>> {
   let texts = loaded.get(language);
   if (!texts) {
-    texts = languages[language]().then((file) => file.default);
+    texts = languages[language]().then((file) => {
+      newest = { language, texts: file.default };
+      return file.default;
+    });
     loaded.set(language, texts);
   }
   return texts;

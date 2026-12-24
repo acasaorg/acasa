@@ -25,6 +25,10 @@ test("an admin adds, renames, helps and removes somebody", async ({
   await expect(dialog.getByText(texts.passwordGiveText)).toBeVisible();
   const first = await dialog.locator("code").innerText();
   await check(page);
+  // It is shown only once, so nothing closes it by accident.
+  await page.mouse.click(5, 5);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toBeHidden();
   await dialog.getByRole("button", { name: texts.done }).click();
 
   // Ion signs in with it, somewhere else, and gets a password of their own.
@@ -56,6 +60,46 @@ test("an admin adds, renames, helps and removes somebody", async ({
   await check(page);
   await dialog.getByRole("button", { name: texts.remove }).click();
   await expect(ionel).toBeHidden();
+  await expect(page.getByRole("heading", { name: texts.navPeople })).toBeFocused();
+});
+
+test("the keyboard and the title follow to the next page", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await expect(page).toHaveTitle(`${texts.navHome} · acasa`);
+  await page.getByRole("link", { name: texts.navPeople }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: texts.navPeople })).toBeFocused();
+  await expect(page).toHaveTitle(`${texts.navPeople} · acasa`);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toBeFocused();
+  await page.keyboard.type(texts.navAccount);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: texts.navAccount })).toBeFocused();
+});
+
+// Every build gives its files new names, and the old ones are gone.
+test("acasa was updated while a page was open", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.context().clearCookies();
+  await page.goto("/");
+  let isGone = true;
+  await page.route("**/assets/signed-in-*.js", (route) =>
+    isGone ? route.fulfill({ status: 404 }) : route.continue(),
+  );
+  page.once("load", () => (isGone = false)); // the new page knows the new names
+  await page.getByLabel(texts.nameLabel).fill(server.owner.name);
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(server.owner.password);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+
+  isGone = true; // and loading again doesn't help
+  await page.reload();
+  await expect(page.getByRole("heading", { name: texts.brokenTitle })).toBeVisible();
+  await check(page);
+  isGone = false;
+  await page.getByRole("button", { name: texts.loadAgain }).click();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
 });
 
 test("a member can't open the people", async ({ page, server, texts }) => {

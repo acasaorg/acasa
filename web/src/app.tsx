@@ -6,6 +6,7 @@ import { FirstPassword, Outside } from "./features/accounts/door";
 import type { Live } from "./features/live/live";
 import { me } from "./server";
 import { useChoice } from "./settings";
+import { Waiting } from "./shell/waiting";
 import { chooseLanguage, loadTexts } from "./texts/texts";
 import { House } from "./ui/house";
 
@@ -54,9 +55,6 @@ function Door({ live }: { live: Live }) {
     </Suspense>
   );
 }
-
-/** The wall alone. The answer is usually here before anybody notices. */
-export const Waiting = () => <div className="min-h-dvh bg-wall" aria-busy />;
 
 function NoServer() {
   return (

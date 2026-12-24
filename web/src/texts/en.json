@@ -100,5 +100,8 @@
   "themeDark": "Dark",
   "languageLabel": "Language",
   "languageAuto": "Like this browser",
-  "errorNotFound": "It is no longer here. Somebody else may have removed it."
+  "errorNotFound": "It is no longer here. Somebody else may have removed it.",
+  "brokenTitle": "This page stopped working.",
+  "brokenText": "Perhaps acasa was updated in the meantime. Loading the page again usually helps.",
+  "loadAgain": "Load again"
 }

@@ -1,12 +1,14 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { useNavigate } from "@tanstack/react-router";
+import { useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useInside } from "../../shell/inside";
 import { pagesFor } from "../../shell/pages";
 import { useSignOut } from "../../shell/sign-out";
 import type { TextId } from "../../texts/texts";
+import { focusTitle } from "../../ui/title";
 
 type Hit = { value: string; label: string; go: () => void };
 
@@ -16,6 +18,7 @@ export default function Find({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const { person } = useInside();
+  const hasChosen = useRef(false);
   const say = (id: TextId) => intl.formatMessage({ id });
 
   const groups: { value: TextId; items: Hit[] }[] = [
@@ -36,6 +39,7 @@ export default function Find({ onClose }: { onClose: () => void }) {
         <Dialog.Backdrop className="fixed inset-0 bg-shade" />
         <Dialog.Popup
           aria-label={say("find")}
+          finalFocus={() => (hasChosen.current ? focusTitle() : true)}
           className="fixed inset-x-4 top-[12dvh] mx-auto max-w-lg overflow-hidden rounded-panel bg-page text-ink"
         >
           <Autocomplete.Root items={groups} inline open autoHighlight="always" keepHighlight>
@@ -61,6 +65,7 @@ export default function Find({ onClose }: { onClose: () => void }) {
                         key={hit.value}
                         value={hit}
                         onClick={() => {
+                          hasChosen.current = true;
                           onClose();
                           hit.go();
                         }}

@@ -100,5 +100,8 @@
   "themeDark": "Întunecate",
   "languageLabel": "Limbă",
   "languageAuto": "Ca în acest browser",
-  "errorNotFound": "Nu mai există. Poate a fost eliminat de altcineva."
+  "errorNotFound": "Nu mai există. Poate a fost eliminat de altcineva.",
+  "brokenTitle": "Pagina aceasta nu mai merge.",
+  "brokenText": "Poate că acasa a fost actualizată între timp. De obicei ajută să reîncarci pagina.",
+  "loadAgain": "Reîncarcă"
 }

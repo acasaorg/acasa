@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { Field, PasswordField } from "../../ui/field";
 import { ABOUT_NAME, ABOUT_PASSWORD, useForm } from "../../ui/form";
 import { House } from "../../ui/house";
+import { Title } from "../../ui/title";
 
 function Door({ title, intro, children }: { title: TextId; intro?: TextId; children: ReactNode }) {
   return (
@@ -23,9 +24,7 @@ function Door({ title, intro, children }: { title: TextId; intro?: TextId; child
       </div>
       <main className="mx-auto grid w-full max-w-md content-center gap-6 px-6 py-10">
         <div className="grid gap-3">
-          <h1>
-            <FormattedMessage id={title} />
-          </h1>
+          <Title id={title} />
           {intro && (
             <p className="text-soft">
               <FormattedMessage id={intro} />

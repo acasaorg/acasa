@@ -4,12 +4,12 @@ import { FormattedMessage, useIntl } from "react-intl";
 import type { Metrics } from "../../api";
 import { useLost } from "../live/live";
 import { metrics } from "../../server";
-import { Header } from "../../shell/header";
 import { useInside } from "../../shell/inside";
 import { size } from "../../texts/format";
 import type { TextId } from "../../texts/texts";
 import { Numbers } from "../metrics/numbers";
 import { House } from "../../ui/house";
+import { Title } from "../../ui/title";
 
 /** Little enough that somebody has to do something: under 5% or under 1 GB. */
 const almostFull = (m: Metrics | null | undefined): boolean => {
@@ -38,12 +38,9 @@ export function Home() {
       <div
         className={`overflow-hidden text-on-wall transition-colors duration-300 ${wrong ? "bg-warn" : "bg-wall"}`}
       >
-        <Header />
         <div className="mx-auto grid max-w-6xl items-end gap-6 px-6 pt-6 wide:grid-cols-2 wide:pt-10">
           <div className="grid gap-3.5 self-center wide:pb-14" aria-live="polite">
-            <h1>
-              <FormattedMessage id={title} />
-            </h1>
+            <Title id={title} tab="navHome" />
             <p className="max-w-[40ch] text-[1.0625rem]">
               <FormattedMessage id={text} values={{ free: size(intl, free) }} />
             </p>
