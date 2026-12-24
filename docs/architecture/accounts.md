@@ -1,13 +1,16 @@
 # Accounts
 
-Status: Planned · Step 1 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 1 · Risk: Red · Code: internal/accounts
 
 Who can sign in to acasa, how they prove who they are, and what they may see.
 
 ## Rules
 
 - Passwords are hashed with Argon2id. Authenticator codes are optional. Passkeys work where HTTPS is valid.
-- Sessions are random tokens stored as hashes. No JWTs.
+- Sessions are random tokens stored as hashes. No JWTs. A session ends after 30 days without use, and after a year in any case.
+- A new session is saved only if the password is still the one that was checked.
+- After 5 wrong passwords, an address waits for that name. Nobody can lock out somebody else.
+- A member's first password works for 7 days, and only for choosing a new one.
 - Two roles: admin and member. Members see only the apps and folders they were given.
 - An admin credential changes only with proof of an existing one, checked by `acasa-hostd`. See [root-boundary.md](root-boundary.md).
 - The setup code works once, and is compared with constant-time equality.
@@ -15,7 +18,9 @@ Who can sign in to acasa, how they prove who they are, and what they may see.
 
 ## How it works
 
-**Tables:** `accounts`, `identities (provider, subject)`, `sessions`, `devices`, `api_tokens`. Password, passkey, network identity and later OpenID Connect are all rows in `identities`. That is how the account model supports single sign-on for apps from the first migration. The `devices` table arrives in step 6, with [device pairing](device-pairing.md).
+The decisions and their reasons are in the [design note](../design/2026-12-24-accounts-and-sign-in.md).
+
+**Tables:** `accounts`, `identities (provider, subject)` and `sessions`, later also `devices` and `api_tokens`. Password, passkey, network identity and later OpenID Connect are all rows in `identities`. That is how the account model supports single sign-on for apps from the first migration. The `devices` table arrives in step 6, with [device pairing](device-pairing.md).
 
 **Linux users.** An account with file access gets a matching Linux user with no login shell in a reserved ID range, and `acasa-hostd` enables `acasa-filed@<user>.socket`. See [files.md](files.md).
 
@@ -41,9 +46,11 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 ## Tests
 
+- The tests in `internal/accounts` run against a real `acasa-hostd` with files of its own. They stop the setup in the middle, reset the server, and let strangers try at the same time.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
 - Changes here are red. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
-Everything. There are no accounts today.
+- The requests of the API and the screens. The code exists, but `acasad` doesn't use it yet.
+- Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.

@@ -47,12 +47,13 @@ generate: $(WEB_READY)
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
 	buf generate
+	sqlc generate
 
 # ---- Checks ----
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-links check-workflows check-secrets check-agent-block
+	check-generated check-queries check-links check-workflows check-secrets check-agent-block
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -91,6 +92,10 @@ check-generated:
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
+
+# Compares the committed queries with what sqlc would write.
+check-queries:
+	sqlc diff
 
 check-links:
 	lychee --offline --include-fragments --no-progress --exclude-path node_modules '**/*.md'
