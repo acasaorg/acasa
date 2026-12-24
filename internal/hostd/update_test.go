@@ -23,7 +23,7 @@ func TestDuringAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := start(t, dir)
-	open := release.Journal{ID: rand.Text(), Step: release.Switch}
+	open := release.Journal{ID: rand.Text(), From: "v1.0.0", To: "v1.1.0", Step: release.Switch}
 	if err := open.Save(updater); err != nil {
 		t.Fatal(err)
 	}

@@ -84,48 +84,33 @@ var (
 const versionFile = "version"
 
 var (
-	programName = regexp.MustCompile(`^acasa[a-z-]*$`)
-	unitName    = regexp.MustCompile(`^acasa[a-z-]*\.(service|socket|timer)$`)
+	programName = regexp.MustCompile(`^acasa[a-z0-9-]*$`)
+	unitName    = regexp.MustCompile(`^acasa[a-z0-9-]*@?\.(service|socket|timer)$`) // with @, a template
 	// It is the name of a folder, too.
 	versionText = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]*)?$`)
 )
 
-// Units returns the units that a release runs: the port last, so that nobody
-// visits before the rest is there. A release that is gone has none.
-func Units(release string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(release, "units"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil // deleted already
-	}
-	if err != nil {
-		return nil, err
-	}
-	var services, sockets []string
-	for _, e := range entries {
-		switch name := e.Name(); {
-		case !unitName.MatchString(name) || name == UpdateUnit || name == RecoverUnit:
-		case strings.HasSuffix(name, ".socket"):
-			sockets = append(sockets, name)
-		default:
-			services = append(services, name)
+// Whole checks that a folder has everything that each release needs.
+func Whole(release string) error {
+	for folder, names := range map[string][]string{"bin": programs, "units": units} {
+		for _, name := range names {
+			info, err := os.Lstat(filepath.Join(release, folder, name))
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("%s is not a file", name)
+			}
 		}
 	}
-	return append(services, sockets...), nil
+	return nil
 }
 
 // Version checks that a folder has a whole release for this processor, and
 // returns its version.
 func Version(release string) (string, error) {
-	for folder, names := range map[string][]string{"bin": programs, "units": units} {
-		for _, name := range names {
-			info, err := os.Lstat(filepath.Join(release, folder, name))
-			if err != nil {
-				return "", err
-			}
-			if !info.Mode().IsRegular() {
-				return "", fmt.Errorf("%s is not a file", name)
-			}
-		}
+	if err := Whole(release); err != nil {
+		return "", err
 	}
 	text, err := os.ReadFile(filepath.Join(release, versionFile)) //nolint:gosec // our own path
 	if err != nil {

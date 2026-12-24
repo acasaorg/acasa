@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // supported are the systems on which every version is tested.
@@ -115,7 +116,11 @@ func run(ctx context.Context, program string, args ...string) error {
 	return output(exec.CommandContext(ctx, program, args...)) //nolint:gosec // only the programs above, and never a shell
 }
 
+// A child that a program left behind can hold its output open for ever.
+var waitForChildren = 10 * time.Second
+
 func output(cmd *exec.Cmd) error {
+	cmd.WaitDelay = waitForChildren
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		program, args := cmd.Args[0], cmd.Args[1:]

@@ -38,12 +38,12 @@ It holds a random ID, the old and the new version, and one of these steps:
 
 **An interrupted update always goes back,** unless the new version has already proved itself. Finishing it instead would need a second way through all steps, and nobody is there to see it.
 
-A damaged journal, an unknown step, or a copy that is missing in `switch` changes nothing and stops with an error. In `keep`, the new updater can find the journal of the old one after a power cut, so later versions must still be able to read this format.
+A damaged journal, one without two versions, an unknown step, or a copy that is missing in `switch` changes nothing and stops with an error. In `keep`, the new updater can find the journal of the old one after a power cut, so later versions must still be able to read this format.
 
 ## Forward
 
 1. **Look, and change nothing:** root, a finished installation, no open update, and enough free space: 500 MB for the new release, and twice `acasa.db`.
-2. **Unpack** into `releases/<version>.partial`, up to 500 MB, and check that it is a whole release for this processor and newer than the installed one. Flush, and rename to `releases/<version>`.
+2. **Unpack** into `releases/<version>.partial`, up to 500 MB on the disk, compare the checksum at the end of the archive, and check that it is a whole release for this processor and newer than the installed one. Flush, and rename to `releases/<version>`.
 3. **Open the journal** with `asked`. From now on, `acasa-hostd` refuses every change of an admin. Start `acasa-update.service`.
 4. Check that `core`, `hostd` and `updater` are on the same disk and Btrfs subvolume, so that the copies can be moved back. **Write `copy`.**
 5. **Stop** every unit of the old release: `acasad.socket`, `acasad`, `acasa-hostd`, and whatever comes later.
@@ -56,7 +56,14 @@ A damaged journal, an unknown step, or a copy that is missing in `switch` change
 12. **Open the port** to everybody, with one more restart.
 13. **Clean up:** delete the copies, the reserve and every other release, replace the updater and its two units by those of the new release, and delete the journal last.
 
-**A release can have programs and units that the old version doesn't know.** So the old version doesn't compare with a list. In an archive it accepts `version`, `bin/acasa…`, and `units/acasa….service`, `.socket` or `.timer`, only as normal files, and refuses the whole archive if there is anything else. The files that every release needs must be there.
+**A release can have programs and units that the old version doesn't know.** So the old version doesn't compare with a list. In an archive it accepts `version`, `bin/acasa…`, and `units/acasa….service`, `.socket` or `.timer`, also templates with `@`, only as normal files, and refuses the whole archive if there is anything else. The files that every release needs must be there.
+
+**The old version also decides what it starts.** Later that can't be corrected any more on servers that have it, so these rules must fit future releases:
+
+- It copies every unit, but enables and starts only those with an `[Install]` section that aren't templates.
+- It watches those, except for `Type=oneshot`. A job that a timer starts has no `[Install]` section.
+- Before it switches, it also stops everything that was made from a template. Whoever starts those, such as `acasa-hostd`, does it again after its own start.
+- Every unit that starts with the server needs `Requires=` and `After=acasa-recover.service`, or it would start beside the repair after a power cut. A test checks this.
 
 ## Does it work?
 
@@ -72,7 +79,7 @@ This makes an update some seconds longer. acasa and its apps can't be reached fo
 
 ## Back
 
-1. **Stop** every unit of both releases. First of all, because the new version could be what fills the disk.
+1. **Check that the old release is whole.** If it isn't, change nothing and stop with an error. Then **stop** every unit of both releases, before anything else, because the new version could be what fills the disk.
 2. **Check that both copies are there,** delete the reserve, flush, and **write `undo`** and the reason.
 3. **Bring the data back.** While the copy of `acasa.db` exists: delete `acasa.db-wal`, flush, delete `-shm` and `acasa.db`, and move the copy there. While the copy of `state` exists: delete `hostd/state`, and move the copy there. Flush.
 4. **Switch back** the units, the link and `installation.json`. Open the port again, and let systemd read everything.
@@ -96,7 +103,9 @@ So a root program must not trust anything in `core`, neither when `acasad` is ta
 
 - **The copy of `acasa.db` is made by the old `acasad` itself,** running as the user `acasa`, without other groups or new rights, and inside the limits of the updater's unit: `acasad --copy-database`. It uses `VACUUM INTO`. That is why the updater needs no SQLite.
 - **Then the copy moves to `updater`,** where only root can reach it. It must be a normal file with one name. The new version can't damage or delete it.
-- In `core`, the updater only deletes and moves names. It never follows a link or reads a file there. Whatever is in the place of `acasa.db` is deleted, also a folder.
+- In `core`, the updater only deletes and moves names. It never follows a link or reads a file there. Whatever is in the place of `acasa.db` is deleted.
+- **A folder there gets another name first,** `.acasa-old-…`. It can be so deep or so full that deleting it fails or takes hours, and nothing may wait for that. If it stays, the journal says so.
+- The copy has 10 minutes. After that, the old version starts again.
 
 ## Who may start it
 
@@ -108,14 +117,14 @@ Only root on the server for now, with a file that they downloaded or built thems
 
 | Failure | What happens |
 | --- | --- |
-| The new `acasad` or `acasa-hostd` exits, hangs, or answers wrongly | Back after at most about 2 minutes |
+| The new `acasad` or `acasa-hostd` exits, hangs, or answers wrongly | Back after a few seconds. If both hang, each has 2 minutes, so after at most about 4 |
 | It fails after its migration | The same. The database comes back from the copy |
 | `acasa.db` can't be copied, for example because it is damaged | The old version starts again, unchanged |
 | Power cut, at any moment | See the table of steps |
 | Somebody visits during the update | The browser can't connect. An open page says so and tries again |
 | The disk is full | The update doesn't start. If it fills up later, it goes back |
 | The updater itself crashes | systemd starts it again after a second, up to 5 times, and it goes back. After that, acasa can't be reached until a restart of the server |
-| `recover` fails | acasa doesn't start, and systemd may close the port after many visitors. `acasa doctor` and the journal of the unit say why |
+| `recover` fails | acasa doesn't start, and its port stays closed. `acasa doctor` and the journal of the unit say why |
 | Another program takes the port in these seconds | The new version works, but can't be reached. The command says so |
 | Two commands at once | The second is refused. A lock in `/run` covers the time before the journal exists |
 | The command is killed after `asked`, before the updater runs | Changes of admins are refused until the next `acasa update`, which cleans up and starts anew, or until a restart of the server |

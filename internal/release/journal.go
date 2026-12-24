@@ -3,6 +3,7 @@ package release
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,9 +49,17 @@ const (
 )
 
 // OpenUpdate returns the journal in the updater's folder, or nil. A damaged one
-// is an error, because nobody may start another update over it.
+// is an error, because nobody may start another update over it. The versions are
+// names of folders that get deleted, so they must be there.
 func OpenUpdate(updater string) (*Journal, error) {
-	return readJSON[Journal](filepath.Join(updater, journalFile))
+	j, err := readJSON[Journal](filepath.Join(updater, journalFile))
+	if err != nil || j == nil {
+		return nil, err
+	}
+	if !versionText.MatchString(j.From) || !versionText.MatchString(j.To) || j.From == j.To {
+		return nil, fmt.Errorf("the journal of the update has the versions %q and %q", j.From, j.To)
+	}
+	return j, nil
 }
 
 // LastUpdate returns how the last update ended, or nil.

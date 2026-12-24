@@ -65,8 +65,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 type linux struct{}
 
 const (
-	startTime = 5 * time.Minute // systemd gives up earlier, see TimeoutStartSec in the units
-	watchTime = 5 * time.Second // after it has answered
+	startTime = 5 * time.Minute  // systemd gives up earlier, see TimeoutStartSec in the units
+	copyTime  = 10 * time.Minute // acasa.db is small, and acasa is stopped meanwhile
+	watchTime = 5 * time.Second  // after it has answered
 )
 
 func systemctl(ctx context.Context, action string, units []string) error {
@@ -95,6 +96,8 @@ func (linux) Disable(ctx context.Context, units ...string) error {
 func (linux) Reload(ctx context.Context) error { return platform.Systemctl(ctx, "daemon-reload") }
 
 func (linux) CopyDatabase(ctx context.Context, acasad, database, to string) error {
+	ctx, stop := context.WithTimeout(ctx, copyTime)
+	defer stop()
 	return platform.RunAs(ctx, release.Account, acasad, "--database", database, "--copy-database", to)
 }
 

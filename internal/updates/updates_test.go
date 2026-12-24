@@ -35,19 +35,21 @@ func newServer(t *testing.T, broken bool) *server {
 	}
 	for version, units := range map[string]string{
 		oldVersion: "acasad.service acasad.socket acasa-hostd.service acasa-gone.service",
-		newVersion: "acasad.service acasad.socket acasa-hostd.service acasa-fresh.socket",
+		newVersion: "acasad.service acasad.socket acasa-hostd.service acasa-fresh.socket acasa-filed@.service acasa-filed@.socket acasa-job.service acasa-job.timer",
 	} {
 		for _, unit := range append(strings.Fields(units), release.UpdateUnit, release.RecoverUnit) {
-			s.write(s.p.Release(version)+"/units/"+unit, version)
+			s.write(s.p.Release(version)+"/units/"+unit, unitText(unit, version))
 		}
-		s.write(s.p.Release(version)+"/bin/acasa-updater", version)
+		for _, program := range []string{"acasa", "acasa-filed", "acasa-hostd", "acasa-updater", "acasad"} {
+			s.write(s.p.Release(version)+"/bin/"+program, version)
+		}
 	}
 	s.must(os.Symlink(oldVersion, s.p.Current))
 	s.must(s.p.SaveState(release.State{Version: oldVersion, Finished: true}))
-	units, err := release.Units(s.p.Release(oldVersion))
+	units, err := release.UnitsOf(s.p.Release(oldVersion))
 	s.must(err)
-	for _, unit := range append(units, release.UpdateUnit, release.RecoverUnit) {
-		s.write(s.p.Units+"/"+unit, oldVersion)
+	for _, unit := range append(units.All(), release.UpdateUnit, release.RecoverUnit) {
+		s.write(s.p.Units+"/"+unit, unitText(unit, oldVersion))
 	}
 	s.write(s.p.Updater+"/acasa-updater", oldVersion)
 	s.write(s.p.Core+"/acasa.db", oldVersion)
@@ -55,8 +57,19 @@ func newServer(t *testing.T, broken bool) *server {
 	s.write(s.p.Hostd+"/state/admins", oldVersion)
 	s.write(s.p.Hostd+"/audit.jsonl", "start")
 	s.must(release.Journal{ID: "one", From: oldVersion, To: newVersion, Step: release.Asked}.Save(s.p.Updater))
-	s.running = units
+	s.running = units.All()
 	return s
+}
+
+// unitText makes a unit that starts with the server, except for templates and jobs.
+func unitText(name, version string) string {
+	switch {
+	case strings.Contains(name, "@"):
+		return version + "\n[Install]\nDefaultInstance=x\n"
+	case name == "acasa-job.service":
+		return version + "\n[Service]\nType=oneshot\n"
+	}
+	return version + "\n[Install]\n"
 }
 
 func (s *server) must(err error) {
@@ -82,7 +95,13 @@ func (s *server) read(path string) string {
 // Stop is what systemd does.
 func (s *server) Stop(_ context.Context, units ...string) error {
 	release.Changed()
-	s.running = slices.DeleteFunc(s.running, func(unit string) bool { return slices.Contains(units, unit) })
+	s.running = slices.DeleteFunc(s.running, func(unit string) bool {
+		return slices.ContainsFunc(units, func(pattern string) bool {
+			ok, err := filepath.Match(pattern, unit)
+			s.must(err)
+			return ok
+		})
+	})
 	return nil
 }
 
@@ -97,12 +116,13 @@ func (s *server) Start(_ context.Context, units ...string) error {
 		s.t.Errorf("%s starts, and only this server reaches it: %v", version, private)
 	}
 	for _, unit := range units {
-		if s.read(s.p.Units+"/"+unit) != version {
-			s.t.Errorf("%s starts from another version", unit)
+		if s.read(s.p.Units+"/"+unit) != unitText(unit, version) || strings.Contains(unit, "@") || unit == "acasa-job.service" {
+			s.t.Errorf("%s starts from another version, or never should", unit)
 		}
 	}
 	s.running = append(s.running, units...)
 	if version == newVersion {
+		s.running = append(s.running, "acasa-filed@ana.service") // acasa-hostd starts it
 		s.write(s.p.Core+"/acasa.db-wal", newVersion)
 		s.write(s.p.Core+"/acasa.db", newVersion)
 		s.write(s.p.Hostd+"/state/admins", newVersion)
@@ -133,7 +153,12 @@ func (s *server) CopyDatabase(_ context.Context, acasad, database, to string) er
 	return nil
 }
 
-func (s *server) Works(context.Context, string, int, []string) error { return nil }
+func (s *server) Works(_ context.Context, _ string, _ int, units []string) error {
+	if want := []string{"acasa-hostd.service", "acasad.service", "acasa-fresh.socket", "acasa-job.timer", "acasad.socket"}; !slices.Equal(units, want) {
+		s.t.Errorf("watches %v", units)
+	}
+	return nil
+}
 
 func (s *server) version() string {
 	version, err := os.Readlink(s.p.Current)
@@ -160,14 +185,14 @@ func (s *server) whole(version string) {
 func (s *server) done(version string) {
 	s.t.Helper()
 	s.whole(version)
-	units, err := release.Units(s.p.Release(version))
+	units, err := release.UnitsOf(s.p.Release(version))
 	s.must(err)
 	var installed []string
 	entries, err := os.ReadDir(s.p.Units)
 	s.must(err)
 	for _, e := range entries {
 		installed = append(installed, e.Name())
-		if got := s.read(s.p.Units + "/" + e.Name()); got != version {
+		if got := s.read(s.p.Units + "/" + e.Name()); got != unitText(e.Name(), version) {
 			s.t.Errorf("%s is from %s", e.Name(), got)
 		}
 	}
@@ -183,9 +208,7 @@ func (s *server) done(version string) {
 		entries, err := os.ReadDir(folder)
 		s.must(err)
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), ".new-") { // a file that a power cut left behind
-				got = append(got, e.Name())
-			}
+			got = append(got, e.Name())
 		}
 		if !slices.Equal(got, want) {
 			s.t.Errorf("%s has %v", folder, got)
@@ -218,6 +241,9 @@ func TestUpdate(t *testing.T) {
 		s.done(map[bool]string{false: newVersion, true: oldVersion}[broken])
 		if len(s.running) == 0 {
 			t.Error("nothing runs")
+		}
+		if broken && slices.Contains(s.running, "acasa-filed@ana.service") {
+			t.Error("a program of the new version still runs")
 		}
 	}
 }
@@ -307,9 +333,15 @@ func TestPowerCutsEverywhere(t *testing.T) {
 // When something is missing or unknown, the safest is to touch nothing.
 func TestWhatTheUpdaterCantKnow(t *testing.T) {
 	for name, damage := range map[string]func(s *server){
-		"a lost copy":     func(s *server) { s.must(os.Remove(s.p.Updater + "/acasa.db")) },
-		"an unknown step": func(s *server) { s.write(s.p.Updater+"/journal.json", `{"id": "one", "step": "later"}`) },
-		"half a journal":  func(s *server) { s.write(s.p.Updater+"/journal.json", `{"id": "on`) },
+		"a lost release": func(s *server) { s.must(os.RemoveAll(s.p.Release(oldVersion))) },
+		"no version": func(s *server) {
+			s.write(s.p.Updater+"/journal.json", `{"id": "one", "from": "v1.0.0", "step": "keep"}`)
+		},
+		"a lost copy": func(s *server) { s.must(os.Remove(s.p.Updater + "/acasa.db")) },
+		"an unknown step": func(s *server) {
+			s.write(s.p.Updater+"/journal.json", `{"id": "one", "from": "v1.0.0", "to": "v1.1.0", "step": "later"}`)
+		},
+		"half a journal": func(s *server) { s.write(s.p.Updater+"/journal.json", `{"id": "on`) },
 	} {
 		var s *server
 		for n := 0; s == nil || s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
@@ -325,6 +357,44 @@ func TestWhatTheUpdaterCantKnow(t *testing.T) {
 			t.Errorf("%s: something has changed", name)
 		}
 	}
+}
+
+// Whoever has taken over acasad can put anything into its folder.
+func TestWhatNobodyCanDelete(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can delete it")
+	}
+	// Nobody can look into these folders, like into one that is far too deep.
+	block := func(s *server, names ...string) {
+		for _, name := range names {
+			path := s.p.Core + "/" + name
+			s.must(os.RemoveAll(path))
+			s.write(path+"/closed/x", "x")
+			s.must(os.Chmod(path+"/closed", 0o000)) //nolint:gosec // the damage
+		}
+		t.Cleanup(func() {
+			closed, err := filepath.Glob(s.p.Core + "/*/closed")
+			s.must(err)
+			hidden, err := filepath.Glob(s.p.Core + "/.*/closed")
+			s.must(err)
+			for _, path := range append(closed, hidden...) {
+				s.must(os.Chmod(path, 0o700)) //nolint:gosec // so that the test can clean up
+			}
+		})
+	}
+	s := newServer(t, false)
+	block(s, fresh)
+	s.must(s.updater().Run(t.Context()))
+	s.done(newVersion)
+
+	s = newServer(t, false)
+	for n := 0; s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
+		s = newServer(t, false)
+		cut(t, n, func() error { return s.updater().Run(t.Context()) })
+	}
+	block(s, "acasa.db", "acasa.db-wal", "acasa.db-shm", "acasa.db-journal", fresh)
+	s.must(s.updater().Recover(t.Context()))
+	s.done(oldVersion)
 }
 
 func TestOneUpdateAtATime(t *testing.T) {

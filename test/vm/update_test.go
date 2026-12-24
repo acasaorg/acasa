@@ -132,15 +132,20 @@ exit 1`), "acasa-hostd")},
 
 		// A good one, with one more program and unit.
 		archive := m.change("good", `cp bin/acasa bin/acasa-extra
-printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service`)
+printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service
+printf '[Service]\nExecStart=/usr/bin/sleep infinity\n' > units/acasa-each@.service
+printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > units/acasa-job.service
+printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/acasa-job.timer`)
 		start := time.Now()
 		m.run("acasa update " + archive)
 		t.Logf("a good update takes %v", time.Since(start).Round(time.Second))
 		m.is("v99.0.0")
 		m.want("systemctl is-active acasa-extra.service; systemctl is-enabled acasa-extra.service", "active\nenabled")
+		m.want("systemctl is-active acasa-job.timer; systemctl is-active acasa-job.service || true", "active\ninactive")
+		m.run("systemctl start acasa-each@ana.service")
 		m.run("acasa update /root/v99.1.0.tar.gz")
 		m.is("v99.1.0")
-		m.want("systemctl list-units --all --no-legend 'acasa-extra*'; ls /etc/systemd/system/*/acasa-extra* 2>/dev/null || true", "")
+		m.want("systemctl list-units --all --no-legend 'acasa-extra*' 'acasa-each*' 'acasa-job*'; ls /etc/systemd/system/acasa-e* /etc/systemd/system/*/acasa-[ej]* 2>/dev/null || true", "")
 		m.restart()
 		m.is("v99.1.0")
 		m.want(inLog("failed"), fmt.Sprint(wentBack))

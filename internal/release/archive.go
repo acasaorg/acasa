@@ -29,7 +29,10 @@ func Unpack(archive string, p Paths) (version, target string, err error) {
 	// The version is only known afterwards, so the first place has another name.
 	unnamed := p.Releases + "/new"
 	if err := fill(unnamed, func(add func(string, io.Reader) error) error {
-		return eachFile(tar.NewReader(io.LimitReader(packed, MaxSize)), add)
+		if err := eachFile(tar.NewReader(io.LimitReader(packed, MaxSize)), add); err != nil {
+			return err
+		}
+		return wholeStream(packed)
 	}); err != nil {
 		return "", "", fmt.Errorf("unpack %s: %w", archive, err)
 	}
@@ -44,8 +47,19 @@ func Unpack(archive string, p Paths) (version, target string, err error) {
 	return version, target, Replace(Staged(unnamed), Staged(target))
 }
 
+// wholeStream reads what is after the last file. Only then gzip compares its
+// checksum, and a damaged download shows.
+func wholeStream(packed io.Reader) error {
+	const most = 1 << 20 // tar only fills up its last block
+	n, err := io.Copy(io.Discard, io.LimitReader(packed, most))
+	if err == nil && n == most {
+		err = errors.New("there is something after the last file")
+	}
+	return err
+}
+
 func eachFile(in *tar.Reader, add func(string, io.Reader) error) error {
-	seen := map[string]bool{}
+	seen, left := map[string]bool{}, int64(MaxSize)
 	for {
 		h, err := in.Next()
 		if errors.Is(err, io.EOF) {
@@ -62,6 +76,10 @@ func eachFile(in *tar.Reader, add func(string, io.Reader) error) error {
 			return fmt.Errorf("%q doesn't belong to a release", h.Name)
 		}
 		seen[name] = true
+		// Not the size in the archive: a sparse file is small there, and large on the disk.
+		if left -= h.Size; h.Size < 0 || left < 0 {
+			return fmt.Errorf("a release has at most %d MB", MaxSize>>20)
+		}
 		if err := add(name, in); err != nil {
 			return err
 		}

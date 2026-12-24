@@ -108,11 +108,11 @@ func interrupted(j release.Journal) release.Journal {
 func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	p := u.Paths
 	from, to := p.Release(j.From), p.Release(j.To)
-	oldUnits, err := release.Units(from)
+	oldUnits, err := release.UnitsOf(from)
 	if err != nil {
 		return err
 	}
-	units, err := release.Units(to)
+	units, err := release.UnitsOf(to)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err := u.step(j, release.Copy); err != nil {
 		return err
 	}
-	if err := u.System.Stop(ctx, backwards(oldUnits)...); err != nil {
+	if err := u.System.Stop(ctx, release.ToStop(oldUnits.All())...); err != nil {
 		return err
 	}
 	if err := u.copyData(ctx, filepath.Join(from, "bin/acasad")); err != nil {
@@ -148,10 +148,10 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err := u.use(ctx, j.To, j.From); err != nil {
 		return err
 	}
-	if err := u.System.Start(ctx, units...); err != nil {
+	if err := u.System.Start(ctx, units.Starting()...); err != nil {
 		return err
 	}
-	if err := u.System.Works(ctx, j.To, port, units); err != nil {
+	if err := u.System.Works(ctx, j.To, port, units.Staying()); err != nil {
 		return err
 	}
 	return u.step(j, release.Keep)
@@ -163,7 +163,7 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 func (u Updater) copyData(ctx context.Context, acasad string) error {
 	p := u.Paths
 	made, safe := filepath.Join(p.Core, fresh), filepath.Join(p.Updater, database)
-	if err := release.RemoveAll(made); err != nil {
+	if err := release.Clear(made); err != nil {
 		return err
 	}
 	if err := u.System.CopyDatabase(ctx, acasad, filepath.Join(p.Core, database), made); err != nil {
@@ -258,12 +258,12 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 	}
 	var startErr error
 	if start {
-		units, err := release.Units(p.Release(j.From))
+		units, err := release.UnitsOf(p.Release(j.From))
 		if err != nil {
 			return err
 		}
 		// Its files are as before. So if it doesn't start, no updater can help.
-		startErr = u.System.Start(ctx, units...)
+		startErr = u.System.Start(ctx, units.Starting()...)
 	}
 	if err := u.removeCopies(); err != nil {
 		return errors.Join(startErr, err)
@@ -278,22 +278,30 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 
 func (u Updater) removeCopies() error {
 	p := u.Paths
+	// acasad could have put anything here.
+	for _, path := range []string{filepath.Join(p.Core, fresh), filepath.Join(p.Core, fresh+"-journal"), filepath.Join(p.Updater, database)} {
+		if err := release.Clear(path); err != nil {
+			return err
+		}
+	}
 	for _, path := range []string{
-		filepath.Join(p.Core, fresh), filepath.Join(p.Core, fresh+"-journal"),
-		filepath.Join(p.Updater, database), filepath.Join(p.Updater, state),
+		filepath.Join(p.Updater, state),
 		filepath.Join(p.Updater, reserve), filepath.Join(p.Units, reserve),
 	} {
 		if err := release.RemoveAll(path); err != nil {
 			return err
 		}
 	}
-	return nil
+	return p.RemoveNewFiles()
 }
 
 func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) error {
 	p := u.Paths
 	savedDatabase, savedState := filepath.Join(p.Updater, database), filepath.Join(p.Updater, state)
-	if running { // first of all, because the new version could be what fills the disk
+	if err := release.Whole(p.Release(j.From)); err != nil {
+		return fmt.Errorf("acasa %s isn't there any more, so nothing changes: %w", j.From, err)
+	}
+	if running { // before anything else, because the new version could be what fills the disk
 		if err := u.stopAll(ctx, j.From, j.To); err != nil {
 			return err
 		}
@@ -324,7 +332,7 @@ func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) e
 		// database, SQLite would write them into it. The others follow, because
 		// anything could be in their place.
 		for _, end := range []string{"-wal", "-shm", "-journal", ""} {
-			if err := release.RemoveAll(filepath.Join(p.Core, database+end)); err != nil {
+			if err := release.Clear(filepath.Join(p.Core, database+end)); err != nil {
 				return err
 			}
 			if err := release.Flush(p.Core); err != nil { // in this order, also on the disk
@@ -368,34 +376,27 @@ func exists(path string) (bool, error) {
 func (u Updater) stopAll(ctx context.Context, versions ...string) error {
 	var all []string
 	for _, version := range versions {
-		units, err := release.Units(u.Paths.Release(version))
+		units, err := release.UnitsOf(u.Paths.Release(version))
 		if err != nil {
 			return err
 		}
-		for _, unit := range units {
+		for _, unit := range units.All() {
 			if _, err := os.Lstat(filepath.Join(u.Paths.Units, unit)); err == nil && !slices.Contains(all, unit) {
 				all = append(all, unit)
 			}
 		}
 	}
-	return u.System.Stop(ctx, backwards(all)...)
-}
-
-// backwards puts the port first, or the next visitor would start acasad again.
-func backwards(units []string) []string {
-	units = slices.Clone(units)
-	slices.Reverse(units)
-	return units
+	return u.System.Stop(ctx, release.ToStop(all)...)
 }
 
 // use makes one version the one that runs, and removes what only the other has.
 func (u Updater) use(ctx context.Context, version, other string) error {
 	p := u.Paths
-	units, err := release.Units(p.Release(version))
+	units, err := release.UnitsOf(p.Release(version))
 	if err != nil {
 		return err
 	}
-	others, err := release.Units(p.Release(other))
+	others, err := release.UnitsOf(p.Release(other))
 	if err != nil {
 		return err
 	}
@@ -405,9 +406,9 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 	if err := release.Link(version, p.Current); err != nil {
 		return err
 	}
-	for _, unit := range others {
+	for _, unit := range others.All() {
 		path := filepath.Join(p.Units, unit)
-		if _, err := os.Lstat(path); slices.Contains(units, unit) || errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(path); slices.Contains(units.All(), unit) || errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err := u.System.Disable(ctx, unit); err != nil {
@@ -417,7 +418,7 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 			return err
 		}
 	}
-	for _, unit := range units {
+	for _, unit := range units.All() {
 		if err := release.CopyFile(filepath.Join(p.Release(version), "units", unit), filepath.Join(p.Units, unit), 0o644); err != nil {
 			return err
 		}
@@ -425,7 +426,7 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 	if err := u.System.Reload(ctx); err != nil {
 		return err
 	}
-	if err := u.System.Enable(ctx, units...); err != nil {
+	if err := u.System.Enable(ctx, units.Starting()...); err != nil {
 		return err
 	}
 	return release.Flush(p.Home, p.Units)
@@ -442,6 +443,8 @@ func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error 
 		if startErr = u.open(ctx, j.To); ctx.Err() != nil {
 			return startErr
 		}
+	} else if err := release.Remove(p.Private); err != nil { // it is there when no restart came before
+		return err
 	}
 	if err := u.removeCopies(); err != nil {
 		return err
@@ -467,11 +470,11 @@ func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error 
 
 // open lets everybody in again.
 func (u Updater) open(ctx context.Context, version string) error {
-	units, err := release.Units(u.Paths.Release(version))
+	units, err := release.UnitsOf(u.Paths.Release(version))
 	if err != nil {
 		return err
 	}
-	if err := u.System.Stop(ctx, backwards(units)...); err != nil {
+	if err := u.System.Stop(ctx, release.ToStop(units.All())...); err != nil {
 		return err
 	}
 	if err := release.Remove(u.Paths.Private); err != nil {
@@ -480,7 +483,7 @@ func (u Updater) open(ctx context.Context, version string) error {
 	if err := u.System.Reload(ctx); err != nil {
 		return err
 	}
-	return u.System.Start(ctx, units...)
+	return u.System.Start(ctx, units.Starting()...)
 }
 
 func (u Updater) end(j release.Journal, worked bool) error {

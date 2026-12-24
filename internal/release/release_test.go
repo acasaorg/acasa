@@ -2,10 +2,16 @@ package release
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -244,6 +250,139 @@ func TestUnpack(t *testing.T) {
 		}
 		if entries, err := os.ReadDir(p.Releases); err != nil || len(entries) != 1 {
 			t.Errorf("%s: left %v, %v", name, entries, err)
+		}
+	}
+}
+
+func TestDamagedArchive(t *testing.T) {
+	var whole bytes.Buffer
+	zip, err := gzip.NewWriterLevel(&whole, gzip.NoCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := tar.NewWriter(zip)
+	text := []byte("a program of acasa")
+	if err := out.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "acasa/bin/acasad", Size: int64(len(text))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(out.Close(), zip.Close()); err != nil {
+		t.Fatal(err)
+	}
+	read := func(archive []byte) error {
+		packed, err := gzip.NewReader(bytes.NewReader(archive))
+		if err != nil {
+			return err
+		}
+		if err := eachFile(tar.NewReader(packed), func(_ string, from io.Reader) error {
+			_, err := io.Copy(io.Discard, from)
+			return err
+		}); err != nil {
+			return err
+		}
+		return wholeStream(packed)
+	}
+	if err := read(whole.Bytes()); err != nil {
+		t.Error(err)
+	}
+	damaged := bytes.Replace(whole.Bytes(), text, []byte("a program of acasA"), 1)
+	if err := read(damaged); !errors.Is(err, gzip.ErrChecksum) {
+		t.Errorf("one other byte: %v", err)
+	}
+	if err := read(whole.Bytes()[:whole.Len()-8]); err == nil {
+		t.Error("the end is missing")
+	}
+}
+
+// Such a file is a few bytes in an archive, and 3 GB on the disk.
+func TestSparseFile(t *testing.T) {
+	const size = 3 << 30
+	var archive bytes.Buffer
+	out := tar.NewWriter(&archive)
+	where := fmt.Appendf(nil, "1\n%d\n1\n", size-1) // one piece, at the end
+	text := append(append(where, make([]byte, 512-len(where))...), 'x')
+	// Go doesn't write sparse files, so the names of the records change below.
+	if err := out.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "acasa/bin/acasad", Size: int64(len(text)), PAXRecords: map[string]string{
+		"ABC.sparse.major": "1", "ABC.sparse.minor": "0", "ABC.sparse.name": "acasa/bin/acasad", "ABC.sparse.realsize": strconv.Itoa(size),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sparse := bytes.NewReader(bytes.ReplaceAll(archive.Bytes(), []byte("ABC."), []byte("GNU.")))
+	added := false
+	err := eachFile(tar.NewReader(sparse), func(string, io.Reader) error { added = true; return nil })
+	if err == nil || !strings.Contains(err.Error(), "at most") || added {
+		t.Errorf("a sparse file: %v", err)
+	}
+}
+
+func TestUnits(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.Mkdir(filepath.Join(folder, "units"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"acasad.service": "[Install]", "acasad.socket": "[Install]", "acasa-filed@.service": "", "acasa-filed@.socket": "[Install]",
+		"acasa-job.service": "Type=oneshot", "acasa-job.timer": "[Install]", "acasa-once2.service": "Type=oneshot\n[Install]", RecoverUnit: "[Install]",
+	} {
+		if !mayHave("units/" + name) {
+			t.Errorf("%s isn't allowed", name)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "units", name), []byte(text+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	us, err := UnitsOf(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		got  []string
+		want string
+	}{
+		{us.Starting(), "acasa-once2.service acasad.service acasa-job.timer acasad.socket"},
+		{us.Staying(), "acasad.service acasa-job.timer acasad.socket"},
+		{ToStop(us.All()), "acasad.socket acasa-job.timer acasa-filed@*.socket acasad.service acasa-once2.service acasa-job.service acasa-filed@*.service"},
+	} {
+		if got := strings.Join(c.got, " "); got != c.want {
+			t.Errorf("got %s, want %s", got, c.want)
+		}
+	}
+	if us, err := UnitsOf(filepath.Join(folder, "gone")); err != nil || us != nil {
+		t.Error(us, err)
+	}
+}
+
+// After a power cut in the middle of an update, nothing may start before the
+// repair, also not a unit that only the newer version has.
+func TestOwnUnitsWaitForTheRepair(t *testing.T) {
+	const folder = "../../install/units"
+	entries, err := os.ReadDir(folder)
+	if err != nil || len(entries) < len(units) {
+		t.Fatal(entries, err)
+	}
+	for _, e := range entries {
+		text, err := os.ReadFile(filepath.Join(folder, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Name() == RecoverUnit || !strings.Contains(string(text), "\n[Install]\n") {
+			continue
+		}
+		for _, key := range []string{"Requires=", "After="} {
+			if !slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool {
+				value, ok := strings.CutPrefix(line, key)
+				return ok && slices.Contains(strings.Fields(value), RecoverUnit)
+			}) {
+				t.Errorf("%s needs %s%s", e.Name(), key, RecoverUnit)
+			}
 		}
 	}
 }

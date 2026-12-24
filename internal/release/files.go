@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -181,6 +183,40 @@ func RemoveAll(path string) error {
 		return err
 	}
 	Changed()
+	return nil
+}
+
+// clearTime is far more than a few files need.
+const clearTime = 10 * time.Second
+
+// Clear takes away whatever has this name, in a folder that a program without
+// root rights can write to. A folder there can be so deep or so full that nobody
+// can delete it. Then it stays under another name, and nothing waits for it.
+func Clear(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return Remove(path)
+	}
+	away := filepath.Join(filepath.Dir(path), ".acasa-old-"+rand.Text())
+	if err := Replace(path, away); err != nil {
+		return err
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- os.RemoveAll(away) }()
+	select {
+	case err = <-deleted:
+	case <-time.After(clearTime):
+		err = errors.New("it takes too long")
+	}
+	if err != nil {
+		slog.Warn("a folder that doesn't belong here can't be deleted", "path", away, "error", err)
+	}
 	return nil
 }
 

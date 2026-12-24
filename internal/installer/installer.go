@@ -110,11 +110,11 @@ func Install(ctx context.Context, o Options) error {
 	if err := release.Link(at.Program(), at.Command); err != nil {
 		return err
 	}
-	units, err := release.Units(target)
+	units, err := release.UnitsOf(target)
 	if err != nil {
 		return err
 	}
-	for _, unit := range units {
+	for _, unit := range units.All() {
 		if err := release.CopyFile(filepath.Join(target, "units", unit), filepath.Join(at.Units, unit), 0o644); err != nil {
 			return err
 		}
@@ -140,7 +140,7 @@ func Install(ctx context.Context, o Options) error {
 	if err := platform.Systemctl(ctx, "enable", release.RecoverUnit); err != nil {
 		return err
 	}
-	if err := platform.Systemctl(ctx, append([]string{"enable", "--now"}, units...)...); err != nil {
+	if err := platform.Systemctl(ctx, append([]string{"enable", "--now"}, units.Starting()...)...); err != nil {
 		return err
 	}
 	if err := waitForAnswer(ctx, o.Port); err != nil {
@@ -355,32 +355,19 @@ func address(ctx context.Context, port int) string {
 // eachUnit asks systemd to do something with every unit that is there. The port
 // goes first, or the next visitor would start acasad again.
 func eachUnit(ctx context.Context, action ...string) error {
-	units, err := installedUnits()
+	units, err := at.InstalledUnits()
 	if err != nil {
 		return err
 	}
 	for _, unit := range units {
+		if action[0] == "stop" {
+			unit = release.ToStop([]string{unit})[0]
+		}
 		if err := platform.Systemctl(ctx, append(action, unit)...); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func installedUnits() ([]string, error) {
-	sockets, err := filepath.Glob(filepath.Join(at.Units, "acasa*.socket"))
-	if err != nil {
-		return nil, err
-	}
-	others, err := filepath.Glob(filepath.Join(at.Units, "acasa*.service"))
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, path := range append(sockets, others...) {
-		names = append(names, filepath.Base(path))
-	}
-	return names, nil
 }
 
 // Uninstall removes the programs and keeps every piece of data. The command
@@ -400,10 +387,10 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if err := noOpenUpdate(); err != nil {
 		return err
 	}
-	if err := eachUnit(ctx, "disable", "--now"); err != nil {
+	if err := errors.Join(eachUnit(ctx, "stop"), eachUnit(ctx, "disable")); err != nil {
 		return err
 	}
-	units, err := installedUnits()
+	units, err := at.InstalledUnits()
 	if err != nil {
 		return err
 	}
