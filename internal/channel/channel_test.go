@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ func TestEveryWrongFile(t *testing.T) {
 		"an endless archive": {with(func(l *channel.List) {
 			l.Releases[0].Archives = map[string]channel.Archive{"amd64": {Size: 1 << 40, SHA256: archive.SHA256}}
 		}), channel.ErrUntrusted},
+		"a version twice":           {with(func(l *channel.List) { l.Releases = append(l.Releases, l.Releases[0]) }), channel.ErrUntrusted},
 		"nothing about what is new": {with(func(l *channel.List) { l.Releases[0].News = nil }), channel.ErrUntrusted},
 		"an older list":             {with(func(l *channel.List) { l.Number = 6 }), channel.ErrOld},
 		"past its end":              {with(func(l *channel.List) { l.Ends = now }), channel.ErrEnded},
@@ -158,6 +160,40 @@ func TestNext(t *testing.T) {
 	l.Withdrawn = []string{"v2.2.0"}
 	if got := next("v2.1.0", "amd64", place(0)); got != "" {
 		t.Errorf("a withdrawn version is offered: %q", got)
+	}
+}
+
+// A list that was good stays readable, so that its numbers aren't forgotten.
+func TestReadAnOldList(t *testing.T) {
+	ended := list(7)
+	ended.Ends = now.Add(-time.Hour)
+	l, err := channel.Read(testsign.File(2, ended), offline, "stable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Seen() != (channel.Seen{Key: 2, List: 7}) || !errors.Is(l.Current(now), channel.ErrEnded) {
+		t.Errorf("%v, %v", l.Seen(), l.Current(now))
+	}
+}
+
+func TestSeen(t *testing.T) {
+	path := t.TempDir() + "/releases.json"
+	if s, err := channel.LoadSeen(path); err != nil || s != (channel.Seen{}) {
+		t.Errorf("without a file: %v, %v", s, err)
+	}
+	want := channel.Seen{Key: 3, List: 1<<64 - 1}
+	if err := want.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := channel.LoadSeen(path); err != nil || s != want {
+		t.Errorf("got %v, %v", s, err)
+	}
+	// Forgetting it would let somebody show an old list again.
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := channel.LoadSeen(path); err == nil {
+		t.Error("a damaged file counts as none")
 	}
 }
 

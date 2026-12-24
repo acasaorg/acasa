@@ -1,8 +1,10 @@
 # Releases
 
-Status: Planned · Step 1 · Risk: Red · Code: none
+Status: Partial · Step 1 · Risk: Red · Code: internal/channel
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
+
+Working today: the format of the signed list and its check, with a test key. There is no real key, no website and no release.
 
 ## Rules
 
@@ -24,6 +26,22 @@ How a version of acasa gets from `main` to a server, and why a server can trust 
 
 GoReleaser builds the files. How a server installs them is in [self-update.md](self-update.md). Each release also opens a pull request in both phone repositories with the new `openapi.json`.
 
+**`release.json`** is the signed list of a channel. It has two parts, `key` and `list`. Each has a `content`, the exact bytes that were signed, and a `signature` (Ed25519). The offline key signs the first, which names the release key. The release key signs the second. In front of the content, the signature covers a text that says what it is for, so it counts for nothing else.
+
+| Part | Fields |
+| --- | --- |
+| Release key | `number`, `key`, `channels`, `ends` |
+| List | `number`, `channel`, `made`, `ends`, `secure_from`, `withdrawn`, `releases` |
+| Each release | `version`, `from`, `date`, `share`, `archives` (size and SHA-256 by processor), `news` (by language) |
+
+- **The number of the key counts before the number of the list.** A new release key therefore also ends a stolen one, even when the thief signed the highest number there is. A server that has seen the new key refuses all others, so there is no separate list of keys that no longer count.
+- `secure_from` is the oldest version without a known hole. An older one doesn't wait for its turn.
+- `share` is how many servers of a hundred may know about the version already.
+- The file has at most 48 KB, so that it fits into one request to `acasa-hostd`.
+- **The version says the channel:** `v1.2.0` is `stable`, `v1.2.0-beta.1` is `beta`. One that somebody built belongs to none, and never looks. The stable version that ends a beta is offered to `beta` too, and the server is in `stable` from then on.
+
+`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it.
+
 ## When it fails
 
 - **A bad version is out:** it is withdrawn the same day.
@@ -37,8 +55,8 @@ The first plan built releases with GitHub Actions. The owner decided on 24 Decem
 
 ## Tests
 
-None yet.
+`internal/channel/channel_test.go`: every wrong file, such as another key, a changed byte, an old number, one past its end, and another channel. Also a stolen key, a withdrawn version, and that this build doesn't trust the test key.
 
 ## Not yet
 
-Everything: channels, keys, and the build.
+The real keys, the website, and the build.
