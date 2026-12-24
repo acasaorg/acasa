@@ -173,8 +173,8 @@ verify:
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
-SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand database doctor files gateway hostd \
-	installer jobs live metrics network notifications password platform release service storage updates)
+SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand channel database doctor files gateway hostd \
+	installer jobs live metrics network notifications password platform release selfupdate service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e
