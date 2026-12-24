@@ -21,23 +21,25 @@ Replaces acasa with a newer version, and brings back the old one with its data w
 
 ## How it works
 
-`acasa-updater` is a small one-time systemd service.
+The parts, the journal and every step with its reason are in the [design note](../design/2026-12-24-self-update.md). In short:
 
-1. Verify the release signature and unpack it into `/var/lib/acasa/releases/<version>`.
-2. Stop `acasad` and `acasa-hostd`, so nothing is written after the copy.
-3. Copy `acasa.db` with `VACUUM INTO` to a new file name, and the state of `acasa-hostd` with it.
-4. Record the step in the update journal, switch the `current` symlink, replace the units and the version in `installation.json`, and start `acasa-hostd` and `acasad`.
-5. Check health. On failure: stop both, delete `acasa.db`, `acasa.db-wal` and `acasa.db-shm`, restore the whole set, switch the symlink, the units and `installation.json` back, and start the old version.
+1. The old version checks the new release and unpacks it into `/var/lib/acasa/releases/<version>`.
+2. `acasa-updater` stops `acasad` and `acasa-hostd`, so nothing is written after the copy.
+3. It copies `acasa.db` with `VACUUM INTO` to a new file name, and the state of `acasa-hostd` with it.
+4. It switches the `current` symlink, the units and `installation.json`, and starts the new programs.
+5. It checks whether they work, while nobody else can reach them. If not, it stops them, brings the whole set back, and starts the old version.
 
-The gateway is part of `acasad`, so apps are unreachable for a few seconds during an update. The target is under 5 seconds. New connections wait in `acasad.socket` instead of failing. See [overview.md](overview.md).
+The journal says after every power cut whether to go back or to clean up.
+
+The gateway is part of `acasad`, so apps are unreachable during an update, for about 10 to 15 seconds. The new version is closed to visitors until it has proved itself, so nobody loses a change when it goes back.
 
 ## When it fails
 
 | Failure | What happens |
 | --- | --- |
 | The new version doesn't start, hangs, or fails after its database migration | The old version comes back with its data |
-| Power cut during the update | At boot, `acasa-updater` reads the journal before anything else starts, and finishes or undoes the update |
-| The signature doesn't match | Nothing changes |
+| Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
+| The signature of a downloaded release doesn't match | Nothing changes |
 
 ## Why this way
 
