@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/live"
@@ -201,7 +202,11 @@ func TestAWrongClock(t *testing.T) {
 	for i := range 30 {
 		s.remember(t.Context(), flat(now.Add(time.Duration(i-30)*time.Minute), 1), true)
 	}
-	s.remember(t.Context(), flat(now.AddDate(1, 0, 0), 1), false) // what Run says after a jump
+	s.remember(t.Context(), flat(now.AddDate(1, 0, 0), 1000), false) // what Run says after a jump
+	s.remember(t.Context(), flat(now.Add(-2*time.Minute), 1), false)
+	if _, quarters, err := s.Past(t.Context(), 3*24*time.Hour); err != nil || len(quarters) != 2 || quarters[1].Values[CPU] != 1 {
+		t.Errorf("the wrong minute is in %v, %v", quarters, err)
+	}
 	if _, list, err := s.Past(t.Context(), time.Hour); err != nil || len(list) != 30 {
 		t.Errorf("%d minutes, %v", len(list), err)
 	}
@@ -232,6 +237,46 @@ func TestTheClockIsTrustedLater(t *testing.T) {
 		if c.see(step.shown, step.ran); c.isSteady() != step.steady {
 			t.Errorf("after %v at %v: %v", step.ran, step.shown, c.isSteady())
 		}
+	}
+}
+
+// Run itself must wait too, before it deletes anything.
+func TestRunTrustsTheClockAfterAnHour(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metrics.db")
+	synctest.Test(t, func(t *testing.T) {
+		s := open(t, path)
+		s.source = source{proc: "/missing", sys: "/missing", folder: "/missing"}
+		old := time.Now().Add(-keptLong - time.Hour).Truncate(long * time.Second)
+		s.remember(t.Context(), flat(old, 1), false)
+		is := func(want int) {
+			t.Helper()
+			var n int
+			err := s.db.Read().QueryRowContext(t.Context(), "SELECT count(*) FROM samples WHERE at <= ?", old.Unix()).Scan(&n)
+			if err != nil || n != want {
+				t.Errorf("%d old samples, want %d, %v", n, want, err)
+			}
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { s.Run(ctx); close(done) }()
+		time.Sleep(trustClock - 2*time.Minute)
+		synctest.Wait()
+		is(2) // the minute and its quarter
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		is(0)
+		stop()
+		<-done
+	})
+}
+
+func TestTheRealFileOpensAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metrics.db")
+	s := open(t, path)
+	s.remember(t.Context(), flat(time.Now().Truncate(time.Minute), 1), true)
+	_ = s.Close()
+	if _, list, err := open(t, path).Past(t.Context(), time.Hour); err != nil || len(list) != 1 {
+		t.Errorf("got %v, %v", list, err)
 	}
 }
 
