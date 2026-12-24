@@ -49,6 +49,15 @@ generate: $(WEB_READY)
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
 
+# ---- Virtual machines ----
+
+# One scenario on one system: make vm-test T=TestMachine VM=debian-13
+VM := debian-13 ubuntu-24.04 ubuntu-26.04
+T := .
+.PHONY: vm-test
+vm-test:
+	ACASA_VM="$(VM)" go test ./test/vm -count=1 -timeout 60m -v -run '$(T)'
+
 # ---- Checks ----
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
