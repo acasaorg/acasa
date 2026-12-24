@@ -9,7 +9,7 @@ What acasa is for, what the first version contains and what waits. Read it befor
 acasa is different in four ways. **If a feature supports none of these four, it waits.**
 
 1. **Every app update is tested before users get it**, and rolls back cleanly (code and data together) if it still goes wrong.
-2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale integration in v1 and expanding to NetBird, Pangolin and WireGuard on the same contract.
+2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale integration in v1. Headscale, WireGuard, Pangolin and NetBird follow on the same contract.
 3. **It installs on a server you already have**: Debian or Ubuntu, amd64 or arm64, and still boots when Docker or a data disk is down.
 4. **Built for modern operability and extension**: AI-assisted diagnostics (MCP and a troubleshooting skill), clean versioned contracts, and a fast daily companion app.
 
@@ -43,7 +43,7 @@ The decisions, taken on 23 December 2026:
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
-| Remote access | Provider-agnostic contract. Deep Tailscale integration ships in v1, with NetBird, Pangolin and WireGuard added later on the same contract. We run no relay |
+| Remote access | Provider-agnostic contract. Deep Tailscale integration ships in v1. Headscale, WireGuard, Pangolin and NetBird are built in the same step, and the release doesn't wait for them. We run no relay |
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
 | Single sign-on for apps | After the first release. The account model supports it from the first migration |
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
