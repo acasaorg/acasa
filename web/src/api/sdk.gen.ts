@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -87,6 +87,11 @@ export const listJobs = <ThrowOnError extends boolean = false>(options?: Options
  * The present comes every two seconds from the event stream, as an event of the type metrics.
  */
 export const getPastMetrics = <ThrowOnError extends boolean = false>(options?: Options<GetPastMetricsData, ThrowOnError>): RequestResult<GetPastMetricsResponses, GetPastMetricsErrors, ThrowOnError> => (options?.client ?? client).get<GetPastMetricsResponses, GetPastMetricsErrors, ThrowOnError>({ url: '/api/v1/metrics', ...options });
+
+/**
+ * See how the server is connected to the network
+ */
+export const getHostNetwork = <ThrowOnError extends boolean = false>(options?: Options<GetHostNetworkData, ThrowOnError>): RequestResult<GetHostNetworkResponses, GetHostNetworkErrors, ThrowOnError> => (options?.client ?? client).get<GetHostNetworkResponses, GetHostNetworkErrors, ThrowOnError>({ url: '/api/v1/network', ...options });
 
 /**
  * Change my password, and sign out everywhere else
