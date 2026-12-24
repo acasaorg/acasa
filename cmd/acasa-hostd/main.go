@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"time"
@@ -14,41 +17,65 @@ import (
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
+	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/hostd"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
 func main() {
 	socket := flag.String("socket", "", "Unix socket to listen on")
 	fake := flag.Bool("fake", false, "development mode: needs no root and never touches this computer")
+	dir := flag.String("dir", "", "folder for credentials and the audit log")
+	newCode := flag.Bool("new-setup-code", false, "print the code that claims a fresh server, and stop")
 	flag.Parse()
 
 	ctx, stop := service.Context()
 	defer stop()
-	if err := run(ctx, *socket, *fake, os.Geteuid()); err != nil {
+	var err error
+	if *newCode {
+		err = printSetupCode(os.Stdout, *dir)
+	} else {
+		err = run(ctx, options{socket: *socket, dir: *dir, fake: *fake, uid: os.Geteuid()})
+	}
+	if err != nil {
 		slog.Error("acasa-hostd stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, socket string, fake bool, uid int) error {
-	if socket == "" {
-		return errors.New("--socket is required")
+type options struct {
+	socket, dir string
+	fake        bool
+	uid         int
+}
+
+func run(ctx context.Context, o options) error {
+	if o.socket == "" || o.dir == "" {
+		return errors.New("--socket and --dir are required")
 	}
-	if !fake && uid != 0 {
+	if !o.fake && o.uid != 0 {
 		return errors.New("acasa-hostd needs root. For development, use --fake")
 	}
-	ln, err := service.ListenUnix(ctx, socket)
+	if o.fake {
+		if err := prepareFake(o.dir); err != nil {
+			return err
+		}
+	}
+	host := hostd.New(o.dir, brand.Version())
+	ln, err := service.ListenUnix(ctx, o.socket)
 	if err != nil {
 		return err
 	}
 
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(hostd.ServerOptions()...)
+	hostdv1.RegisterHostServiceServer(srv, host)
 	checks := health.NewServer()
 	grpc_health_v1.RegisterHealthServer(srv, checks)
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
-	slog.Info("acasa-hostd is ready", "socket", socket, "fake", fake)
+	slog.Info("acasa-hostd is ready", "socket", o.socket, "fake", o.fake)
 
 	select {
 	case err := <-failed:
@@ -56,8 +83,33 @@ func run(ctx context.Context, socket string, fake bool, uid int) error {
 	case <-ctx.Done():
 	}
 	checks.Shutdown()
+	host.Close()
 	force := time.AfterFunc(service.StopTimeout, srv.Stop)
 	defer force.Stop()
 	srv.GracefulStop()
 	return nil
+}
+
+// printSetupCode is for the installer, which has made the folder.
+func printSetupCode(w io.Writer, dir string) error {
+	if dir == "" {
+		return errors.New("--dir is required")
+	}
+	code, err := hostd.CreateSetupCode(dir)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(w, code)
+	return err
+}
+
+// prepareFake does what the installer does on a real server.
+func prepareFake(dir string) error {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return printSetupCode(os.Stderr, dir)
 }

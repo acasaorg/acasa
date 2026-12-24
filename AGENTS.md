@@ -93,7 +93,7 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 - `make build`: the web interface and all programs, into `bin/`
 - `make race`: Go tests with the race detector. Slower, also runs on GitHub
 - `make vm-test T=<name>`: one scenario in a VM. Arrives in step 1
-- `make generate`: OpenAPI and web client. Protobuf and sqlc join when they are first used
+- `make generate`: OpenAPI, web client and Protobuf. sqlc joins when it is first used
 
 ## How to work
 
