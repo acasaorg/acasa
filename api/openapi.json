@@ -88,6 +88,53 @@
         ],
         "type": "object"
       },
+      "HostNetwork": {
+        "properties": {
+          "dns": {
+            "description": "DNS server addresses",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "gateways": {
+            "description": "Default routes with a next-hop address for IPv4 and IPv6",
+            "items": {
+              "$ref": "#/components/schemas/NetworkGateway"
+            },
+            "type": "array"
+          },
+          "hostname": {
+            "description": "The server's host name",
+            "type": "string"
+          },
+          "interfaces": {
+            "description": "Network cards and tunnels on the server",
+            "items": {
+              "$ref": "#/components/schemas/NetworkInterface"
+            },
+            "type": "array"
+          },
+          "mdns_hostname": {
+            "description": "Address on the local network, such as acasa.local",
+            "type": "string"
+          },
+          "search_domains": {
+            "description": "DNS search domains",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "interfaces",
+          "gateways",
+          "dns",
+          "search_domains"
+        ],
+        "type": "object"
+      },
       "Job": {
         "properties": {
           "created_at": {
@@ -216,6 +263,88 @@
         },
         "required": [
           "at"
+        ],
+        "type": "object"
+      },
+      "NetworkGateway": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "family": {
+            "description": "ipv4 or ipv6. Show unknown values as given",
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "metric": {
+            "description": "Lower metric is preferred",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "address",
+          "interface",
+          "metric"
+        ],
+        "type": "object"
+      },
+      "NetworkInterface": {
+        "properties": {
+          "ipv4": {
+            "description": "IPv4 addresses in CIDR notation",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ipv6": {
+            "description": "IPv6 addresses in CIDR notation",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "ethernet, wifi, bridge, bond, vlan, wireguard, tunnel, cellular, virtual or other. Treat unknown values as other",
+            "type": "string"
+          },
+          "link_up": {
+            "description": "True when a link is active",
+            "type": "boolean"
+          },
+          "mac": {
+            "description": "Hardware address, omitted when the interface has none",
+            "type": "string"
+          },
+          "mtu": {
+            "description": "Maximum packet size in bytes, omitted when unknown",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "speed_mbps": {
+            "description": "Link speed in megabits per second, omitted when unknown",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "up, down, dormant, lowerlayerdown or unknown. Treat unknown values as unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "state",
+          "link_up",
+          "ipv4",
+          "ipv6"
         ],
         "type": "object"
       },
@@ -734,6 +863,35 @@
           }
         },
         "summary": "See how busy the server was",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/network": {
+      "get": {
+        "operationId": "get-host-network",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostNetwork"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See how the server is connected to the network",
         "x-audience": "admins"
       }
     },
