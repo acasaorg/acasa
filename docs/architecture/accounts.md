@@ -1,6 +1,6 @@
 # Accounts
 
-Status: Partial · Step 1 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 1 · Risk: Red · Code: internal/accounts, internal/password, web/src/features/accounts
 
 Who can sign in to acasa, how they prove who they are, and what they may see.
 

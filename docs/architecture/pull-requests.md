@@ -39,7 +39,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 | Step | Command | About |
 | --- | --- | --- |
-| Before opening it | `../.github/tools/checks.sh` | `make verify`, known vulnerabilities, and that every doc is listed and has a status line |
+| Before opening it | `../.github/tools/checks.sh` | `make verify`, known vulnerabilities, and that every doc is listed, has a status line, and covers every feature folder (`docs/feature_docs_test.go`) |
 | Check | `tools/pull-request.sh check acasa <number>` | Labels, and the same checks on the change merged with the newest `main` |
 | Review | `tools/pull-request.sh review acasa <number> <commit> approved <file>` | Posts the review of an AI run that did not write the change |
 | Merge | `tools/pull-request.sh merge acasa <number>` | Only the commit that passed both, and only while `main` is still the one it was tested with |
@@ -66,11 +66,10 @@ The second plan routed every solo-owner and agent change through pull requests a
 
 ## Tests
 
-None of its own. Every pull request goes through it.
+`docs/feature_docs_test.go` checks in `make check` that every doc is listed in `docs/README.md`, every architecture doc has a valid status line, and every folder in `internal/` and `web/src/features/` is covered by an architecture doc.
 
 ## Not yet
 
 - A check that nothing in the API or `proto/` was removed or renamed without a new version.
-- A check that every feature folder has a doc.
 - A way to test code from forks in a virtual machine.
 - Renovate doesn't merge by itself.

@@ -1,6 +1,6 @@
 # Design system
 
-Status: Partial · Step 1 · Risk: Green · Code: web, design/tokens.json
+Status: Partial · Step 1 · Risk: Green · Code: web, web/src/features/home, web/src/features/find, design/tokens.json
 
 The one idea behind every screen, and the rules that follow from it. For everyone who builds a part of the interface.
 
