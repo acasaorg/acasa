@@ -1,6 +1,6 @@
 # Accounts
 
-Status: Partial · Step 1 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 1 · Risk: Red · Code: internal/accounts, internal/accounts/passkey
 
 Who can sign in to acasa, how they prove who they are, and what they may see.
 
@@ -49,6 +49,7 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Tests
 
 - The tests in `internal/accounts` run against a real `acasa-hostd` with files of its own. They stop the setup in the middle, reset the server, and let strangers try at the same time.
+- `internal/accounts/passkey/passkey_test.go` verifies HTTPS-only canonical RP-ID/origin rules, canonical Ed25519/P-256 public key validation (rejecting all 8 small-order Ed25519 torsion points), per-address passkey availability reporting, isolated sign-in vs step-up challenge pools, typed `VerifySignIn`/`VerifyStepUpPlan` cross-ceremony/cross-plan protection, strict `clientDataJSON` and `authenticatorData` (`UP`/`UV`/`AT`/`ED`/`BE`/`BS`) checks, `signCount` rollback detection across restarts, last-auth-method protection, and `-race` concurrency.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
 - Changes here are red. See [pull-requests.md](pull-requests.md).
 
@@ -56,4 +57,4 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 - The screens. The requests work, and `api/openapi.json` lists them.
 - The rules for apps on the same address, which come with the gateway.
-- Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.
+- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.
