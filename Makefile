@@ -44,10 +44,10 @@ dev-web:
 
 .PHONY: generate
 generate: $(WEB_READY)
+	sqlc generate
+	buf generate
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
-	buf generate
-	sqlc generate
 
 # ---- Checks ----
 
