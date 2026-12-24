@@ -338,12 +338,12 @@ func (s *Server) install(a *approval) error {
 	}
 	s.approved = nil // one attempt
 	_, err := s.record(actionStart, a.provenBy, a.about(), func() error {
-		if err := release.Replace(s.partFile(a), release.Downloaded(s.dir)); err != nil {
+		if err := release.Replace(s.partFile(a), release.Archive(s.dir, a.version)); err != nil {
 			return err
 		}
 		// It must not end because acasad goes away.
 		if err := s.startUpdate(context.Background()); err != nil {
-			return errors.Join(err, removeFile(release.Downloaded(s.dir)))
+			return errors.Join(err, removeFile(release.Archive(s.dir, a.version)))
 		}
 		s.installing = s.now()
 		return nil

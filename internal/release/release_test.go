@@ -357,7 +357,7 @@ func TestUnits(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"acasad.service": "[Install]", "acasad.socket": "[Install]", "acasa-filed@.service": "", "acasa-filed@.socket": "[Install]",
-		"acasa-job.service": "Type=oneshot", "acasa-job.timer": "[Install]", "acasa-once2.service": "Type = oneshot\n [Install] ", "acasa.slice": "", RecoverUnit: "[Install]",
+		"acasa-job.service": "Type=oneshot", "acasa-job.timer": "[Install]", "acasa-once2.service": "Type = oneshot\n [Install] ", "acasa.slice": "", DownloadUnit: "", RecoverUnit: "[Install]",
 	} {
 		if !mayHave("units/" + name) {
 			t.Errorf("%s isn't allowed", name)
@@ -395,6 +395,22 @@ func TestNamesInShare(t *testing.T) {
 		if mayHave(name) != want {
 			t.Errorf("%q: allowed is %v, want %v", name, !want, want)
 		}
+	}
+}
+
+// acasa-hostd writes the file that the unit waits for.
+func TestAskForDownloadUnit(t *testing.T) {
+	folder := t.TempDir()
+	if err := AskForDownloadUnit(folder); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	text, err := os.ReadFile("../../install/units/acasa-get-update.path")
+	if err != nil || !strings.Contains(string(text), "\nPathChanged=/var/lib/acasa/hostd/"+entries[0].Name()+"\n") {
+		t.Errorf("the unit waits for something else: %v", err)
 	}
 }
 

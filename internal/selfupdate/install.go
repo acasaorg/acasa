@@ -198,7 +198,8 @@ func (s *Service) run(ctx context.Context, w *jobs.Work) (err error) {
 			// After GetUpdate, so that an update that has just ended is in it.
 			var history went
 			if history, err = s.history.read(ctx, s.Host); err == nil {
-				if r := history.last; r != nil && r.Number > in.After && r.To == in.Version {
+				// Also one that somebody started in the terminal meanwhile.
+				if r := history.last; r != nil && r.Number > in.After {
 					if !r.Worked {
 						return errWentBack
 					}
