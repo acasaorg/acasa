@@ -172,6 +172,15 @@ test("typing right after opening the search loses nothing", async ({ page, serve
   await page.keyboard.press("Control+k");
   await page.keyboard.type("people");
   await expect(page.getByPlaceholder(texts.findPlaceholder)).toHaveValue("people");
+
+  // The keyboard goes back to where it was.
+  await page.keyboard.press("Escape");
+  const link = page.getByRole("link", { name: texts.navPeople });
+  await link.focus();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(link).toBeFocused();
 });
 
 test("a page that opens late doesn't take the search away", async ({ page, server, texts }) => {
