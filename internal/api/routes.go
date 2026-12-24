@@ -123,13 +123,6 @@ func address(remote string) string {
 	return ap.Addr().Unmap().WithZone("").String()
 }
 
-func cookieName(secure bool) string {
-	if secure {
-		return accounts.SecureCookie
-	}
-	return accounts.PlainCookie
-}
-
 func tokenOf(req *http.Request) string {
 	if header := req.Header.Get("Authorization"); header != "" {
 		scheme, token, _ := strings.Cut(header, " ")
@@ -138,7 +131,7 @@ func tokenOf(req *http.Request) string {
 		}
 		return ""
 	}
-	if c, err := req.Cookie(cookieName(req.TLS != nil)); err == nil {
+	if c, err := req.Cookie(accounts.CookieName(req.TLS != nil)); err == nil {
 		return c.Value
 	}
 	return ""
@@ -147,7 +140,7 @@ func tokenOf(req *http.Request) string {
 // sessionCookie keeps a browser signed in. An empty token removes it.
 func sessionCookie(token string, secure bool) http.Cookie {
 	c := http.Cookie{ //nolint:gosec // Secure would make browsers drop it on plain HTTP
-		Name: cookieName(secure), Value: token, Path: "/",
+		Name: accounts.CookieName(secure), Value: token, Path: "/",
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
 		// The server ends a session earlier when nobody uses it.
 		MaxAge: int(accounts.LongestSession.Seconds()),

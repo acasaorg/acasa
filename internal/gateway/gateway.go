@@ -72,11 +72,18 @@ func New(o Options) *Gateway {
 	return &Gateway{Options: o, checkEvery: checkEvery, answerWithin: answerWithin, doors: map[string]*door{}}
 }
 
+func reachable(app string, target netip.AddrPort) error {
+	if app == "" || target.Port() == 0 || !target.Addr().IsLoopback() {
+		return fmt.Errorf("the app %q can't be at %s: only this server itself may reach an app", app, target)
+	}
+	return nil
+}
+
 // Set says where an app listens. The door of a new app is closed, and that of a
 // known one stays as it is.
 func (g *Gateway) Set(app string, target netip.AddrPort) error {
-	if app == "" || target.Port() == 0 || !target.Addr().IsLoopback() {
-		return fmt.Errorf("the app %q can't be at %s: only this server itself may reach an app", app, target)
+	if err := reachable(app, target); err != nil {
+		return err
 	}
 	transport := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
@@ -270,6 +277,8 @@ func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, app string, err
 	switch {
 	case errors.Is(err, ErrNotAllowed):
 		answer(w, http.StatusForbidden, "app_not_allowed")
+	case r.Context().Err() != nil: // the visitor went away, and nobody reads this
+		answer(w, http.StatusServiceUnavailable, "canceled")
 	case !errors.Is(err, ErrSignedOut):
 		slog.Error("checking who opens an app", "app", app, "error", err)
 		answer(w, http.StatusInternalServerError, "internal_error")
@@ -330,7 +339,7 @@ func (g *Gateway) proxy(app string, target netip.AddrPort, transport http.RoundT
 			if r.Context().Err() != nil {
 				w.Header().Set("Connection", "close") // a part of the request may be missing
 				if cause := context.Cause(r.Context()); errors.Is(cause, ErrSignedOut) || errors.Is(cause, ErrNotAllowed) {
-					g.refuse(w, r, app, cause)
+					g.refuse(w, r.WithContext(context.WithoutCancel(r.Context())), app, cause)
 					return
 				}
 				answer(w, http.StatusServiceUnavailable, "app_closed")
