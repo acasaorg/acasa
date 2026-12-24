@@ -108,7 +108,7 @@ jobs:
       - run: make vm-test VM=${{ matrix.system }}
         if: steps.changes.outputs.needed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && steps.changes.outputs.needed
+        if: (failure() || cancelled()) && steps.changes.outputs.needed
         with:
           name: consoles-${{ matrix.system }}
           path: .dev/vm/*.log

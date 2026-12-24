@@ -122,8 +122,7 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 	m.order("qmp_capabilities", nil)
 	m.order("block_resize", map[string]any{"device": "system", "size": int64(systemDisk)})
 	m.order("cont", nil)
-	m.connect("")
-	m.run("cloud-init status --wait >/dev/null || test $? = 2") // 2 is done, with a warning
+	m.settle()
 	return m
 }
 
@@ -324,6 +323,22 @@ func (m *machine) order(name string, arguments map[string]any) {
 	m.t.Fatalf("QEMU stopped before %s", name)
 }
 
+// settle waits for the first start to end. The system may set up its network
+// again meanwhile, and then the connection hangs forever.
+func (m *machine) settle() {
+	m.t.Helper()
+	var last error
+	for end := time.Now().Add(bootTimeout); time.Now().Before(end); _ = m.client.Close() {
+		m.connect("")
+		_, last = m.within(30*time.Second, "cloud-init status --wait >/dev/null || test $? = 2", nil) // 2 is done, with a warning
+		if last == nil {
+			return
+		}
+		m.t.Log("connecting again: ", last)
+	}
+	m.t.Fatalf("cloud-init didn't end: %v", last)
+}
+
 // connect signs in, as soon as the machine runs with another boot ID than old.
 func (m *machine) connect(old string) {
 	m.t.Helper()
@@ -335,7 +350,8 @@ func (m *machine) connect(old string) {
 		}
 		m.client = client
 		var id string
-		if id, last = m.try("cat /proc/sys/kernel/random/boot_id"); last == nil && id != old {
+		id, last = m.within(dialTimeout, "cat /proc/sys/kernel/random/boot_id", nil)
+		if last == nil && id != old {
 			return
 		}
 		_ = client.Close()
@@ -363,17 +379,18 @@ func (m *machine) dial() (*ssh.Client, error) {
 
 // try runs a script as root and returns what it printed.
 func (m *machine) try(script string) (string, error) {
-	return m.with(script, nil)
+	return m.within(commandTimeout, script, nil)
 }
 
-func (m *machine) with(script string, input io.Reader) (string, error) {
-	session, err := m.client.NewSession()
+func (m *machine) within(limit time.Duration, script string, input io.Reader) (string, error) {
+	client := m.client
+	tooLong := time.AfterFunc(limit, func() { _ = client.Close() })
+	defer tooLong.Stop()
+	session, err := client.NewSession()
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = session.Close() }()
-	tooLong := time.AfterFunc(commandTimeout, func() { _ = m.client.Close() })
-	defer tooLong.Stop()
 	session.Stdin = input
 	out, err := session.CombinedOutput("sudo bash -euo pipefail -c " + quote(script))
 	text := strings.TrimSpace(string(out))
@@ -406,7 +423,7 @@ func (m *machine) put(from, to string) {
 	f, err := os.Open(from)
 	must(m.t, err)
 	defer func() { _ = f.Close() }()
-	_, err = m.with("cat > "+quote(to), f)
+	_, err = m.within(commandTimeout, "cat > "+quote(to), f)
 	must(m.t, err)
 }
 
