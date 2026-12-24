@@ -24,6 +24,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -71,7 +72,9 @@ func newServer(t *testing.T) *server {
 	hub := &live.Hub{}
 	work := jobs.New(d, hub, testJob)
 	t.Cleanup(work.Close)
-	services := Services{Accounts: people, Jobs: work, Live: hub}
+	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
+	t.Cleanup(func() { _ = numbers.Close() })
+	services := Services{Accounts: people, Jobs: work, Live: hub, Metrics: numbers}
 	Register(mux, services)
 	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
 }
@@ -336,7 +339,7 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
-		end-session:signed-in get-health:everybody get-me:first-password get-setup:everybody
+		end-session:signed-in get-health:everybody get-me:first-password get-past-metrics:admins get-setup:everybody
 		list-accounts:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
 		sign-in:everybody sign-out:first-password watch-events:signed-in`)
 	var got []string

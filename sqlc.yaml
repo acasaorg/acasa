@@ -17,3 +17,11 @@ sql:
         package: store
         out: internal/jobs/store
         omit_unused_structs: true
+  - engine: sqlite
+    schema: db/metrics
+    queries: db/queries/metrics.sql
+    gen:
+      go:
+        package: store
+        out: internal/metrics/store
+        omit_unused_structs: true

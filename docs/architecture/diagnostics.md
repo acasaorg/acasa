@@ -1,6 +1,6 @@
 # Diagnostics
 
-Status: Planned · Step 1 · Risk: Yellow · Code: internal/doctor, internal/network, internal/metrics, cmd/acasa
+Status: Partial · Step 1 · Risk: Yellow · Code: internal/doctor, internal/network, internal/metrics, cmd/acasa
 
 Finds out what is wrong with a server, and collects what somebody else needs to help.
 
@@ -9,6 +9,8 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 - The diagnostic bundle is redacted, so it is safe to share. No secrets, tokens or sign-in links.
 - Host networking is read-only in v1. acasa never changes the server's IP address or firewall.
 - "Usage statistics" are CPU, memory, disk and network per app and for the server. They never leave the server.
+- Only admins see the measurements of the whole server.
+- What a server can't measure is missing, never 0. A virtual machine often has no temperature.
 
 ## How it works
 
@@ -18,11 +20,16 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 **Host networking** is a status view: interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname.
 
-**Metrics** come from procfs and cgroup v2, and are stored in `metrics.db`. See [database.md](database.md).
+**Metrics** come from procfs and cgroup v2, and are stored in `metrics.db`. See [database.md](database.md). `acasad` measures every 2 seconds and sends the numbers to open pages of admins. The average of each minute is kept for 48 hours, and of each 15 minutes for 90 days. `GET /api/v1/metrics` returns the past in at most about 400 steps.
+
+Old lines are deleted only after the clock has run for an hour without a jump, or one wrong hour could delete everything.
+
+Only real disks and network cards count. Where acasa finds none, as in some containers, the value is missing. Containers, bridges, partitions and RAID would count the same bytes twice. "Disk used" is about the disk with acasa's own data, until [storage](storage.md) knows the others.
 
 ## When it fails
 
 - **Docker, a disk or the internet is down:** the check says so. The command itself still works.
+- **`metrics.db` is damaged:** acasa sets it aside and starts a new one. Without any file, the live numbers still work.
 - **`acasad` doesn't start:** `acasa doctor` should still run from the command line. Confirm this when it is built.
 
 ## Why this way
@@ -31,8 +38,10 @@ One set of checks serves the command line, the interface and AI assistants, so a
 
 ## Tests
 
+`internal/metrics` reads recorded `/proc` and `/sys` files, also with some of them missing, and a damaged database. One measurement takes about half a millisecond on a laptop.
+
 Step 1 is done when `acasa doctor` reports green on fresh Debian and Ubuntu VMs.
 
 ## Not yet
 
-Everything. `cmd/acasa` only checks that it starts.
+`acasa doctor`, `acasa diag`, host networking, and metrics per app, which come with the first app. `cmd/acasa` only checks that it starts.
