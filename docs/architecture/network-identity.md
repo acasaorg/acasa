@@ -4,19 +4,23 @@ Status: Planned · Step 5 · Risk: Red · Code: internal/accounts, internal/gate
 
 "Continue as Maria": people who reach acasa through a [remote access](remote-access.md) provider sign in with the identity that the provider already knows. The design follows Silo's.
 
-For example, you share the server with a friend in Tailscale. They open the address, press "Continue as Maria", and need no password for acasa.
+For example, you share acasa, or one app in it, with a friend in Tailscale. They open its address, press "Continue as Maria", and need no password for acasa.
 
 ## Rules
 
 - **It is off until an admin turns it on,** for each provider on its own. The setting for new people is separate, see below.
-- **Such a person needs no password.** They can add a password or a passkey later, for example to sign in at home without the provider.
-- **A session that began this way works only through that provider, and only for that person.** `acasad` asks again who is there, so whoever loses the share in Tailscale also loses acasa. The session can't be carried to another address.
-- **An admin keeps their password.** They can link their identity too, but whatever needs proof still asks for the password. See [root-boundary.md](root-boundary.md).
+- **Such a person needs no password.** Only an admin can allow them to add one, or a passkey, for example to sign in at home without the provider.
+- **A session that began this way works only through that provider, and only for that person.** `acasad` asks again who is there at least every minute, and live connections end with the session. So whoever loses the share in Tailscale loses acasa too, unless an admin has allowed another way in. The interface says so before the admin allows it.
+- **Linking an identity to an account that has a password needs that password.** Otherwise somebody with a stolen session could link themselves and stay. An admin account is linked only by that admin. Everybody sees the identities of their account and can remove them.
+- **Whoever is refused or removed stays out.** `acasad` remembers their ID until an admin allows them again, also when new people are let in. At most 20 requests wait at a time.
+- **A name from outside is only a suggestion.** It never matches an existing account, and a later change at the provider never changes the name for signing in. If the name is taken, acasa adds a number.
+- **Whoever holds the unlocked device is that person** for acasa. An admin who links their identity is told so.
+- **An admin keeps their password.** Whatever needs proof still asks for it. See [root-boundary.md](root-boundary.md).
 - `acasad` strips the secret-token header from every request that doesn't come from a provider.
-- Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity.
+- Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity. The same holds for a caller behind a device that forwards the traffic of others (subnet router).
 - People are matched by the provider's permanent user ID, never by email address.
 - A device without a known person, as with NetBird and WireGuard, is linked to a person by an admin, once. An email address or a name that can change is only shown, and never signs anybody in, not even after linking.
-- New people are always members, never admins. They see nothing until an admin gives them an app or a folder, except the app that was shared with them.
+- New people are always members, never admins. They see nothing until an admin gives them an app or a folder. That somebody can reach the address of a shared app doesn't open it either.
 
 ## How it works
 
@@ -28,13 +32,13 @@ For example, you share the server with a friend in Tailscale. They open the addr
 
 | Setting | What happens |
 | --- | --- |
-| Refuse (default) | An admin links people to accounts by hand |
+| Refuse (default) | An admin links people to accounts by hand, and sees the address from the provider, not only the name |
 | Ask me | The person sees that they have to wait. An admin gets a request with the name and address from the provider, and accepts or refuses it |
 | Let them in | The account is created at the first visit. For households where everybody in the network may come in |
 
-**What stays in step with the provider:** whether the person may still come in, and the name and picture, until the person changes them in acasa. acasa doesn't copy the provider's list of people, because Tailscale would need a key to the whole network for that. An account whose person no longer comes stays, with its files, until an admin deletes it.
+**What stays in step with the provider:** whether the person may still come in. acasa doesn't copy the provider's list of people, because Tailscale would need a key to the whole network for that. An account whose person no longer comes stays, with its files, until an admin deletes it.
 
-**Tailscale** tells acasa who is calling also for people from outside who [accepted a share](https://tailscale.com/kb/1084/sharing) of the machine. It gives no identity for tagged devices and for visitors from the public internet (Funnel). They sign in with a password.
+**Tailscale** tells acasa who is calling also for people from outside who [accepted a share](https://tailscale.com/kb/1084/sharing) of the machine. It gives no identity for tagged devices and for visitors from the public internet (Funnel). They sign in with a password. One link for sharing can be made for up to 1,000 people, which is why new people are refused unless an admin decides otherwise.
 
 The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md).
 
@@ -52,7 +56,7 @@ The network already knows who owns the device, so a second password adds little.
 
 ## Tests
 
-Spike 3 verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, is signed in automatically and can't reach anything else.
+Spike 3 verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
 
 ## Not yet
 
