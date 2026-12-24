@@ -64,7 +64,7 @@ All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `bt
 
 **Review effort goes where damage is possible:** in `internal/storage`, `internal/backup`, `internal/accounts`, `internal/updates`, `cmd/acasa-hostd`, `cmd/acasa-filed`, `cmd/acasa-updater` and `db/migrations`. An agent session with no memory of the work reviews every line there. The owner can add `hold` to read it too. Elsewhere, passing tests and a quick look are enough.
 
-**What reviewers look for:** data loss, the root boundary, missing rollback, outdated library use and unused code. `REVIEW.md` will hold this list.
+**What reviewers look for:** data loss, the root boundary, missing rollback, outdated library use and unused code. [REVIEW.md](../../REVIEW.md) holds the full checklist.
 
 How a review leads to a merge is in [pull-requests.md](pull-requests.md).
 
@@ -90,6 +90,6 @@ Silo works in the same way: short designs before the code, and lasting decisions
 
 ## Not yet
 
-- Skills for developing acasa, and `REVIEW.md`.
+- Skills for developing acasa.
 - The review starts by hand. Nothing starts it when a pull request opens.
 - Wiring `internal/hostd.AllowDestructive` into destructive disk RPCs (arrives with storage in step 2) and baking `/etc/acasa-test-vm` into the test VM images.
