@@ -20,7 +20,8 @@ export function Title({ id, tab = id }: { id: TextId; tab?: TextId }) {
   useEffect(() => {
     // The browser itself decides where the first page begins. And when somebody
     // has opened the search meanwhile, they are typing there.
-    if (!isFirst && !document.querySelector("[role=dialog]")) heading.current?.focus({ preventScroll: true });
+    if (!isFirst && !document.querySelector("[role=dialog]"))
+      heading.current?.focus({ preventScroll: true });
     isFirst = false;
   }, []);
 
