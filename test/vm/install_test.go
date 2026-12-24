@@ -61,7 +61,7 @@ func TestInstall(t *testing.T) {
 		}
 		m.run("userdel --remove acasa 2>/dev/null")
 		m.run("groupadd acasa && gpasswd --add tester acasa")
-		if out, err := m.try(install); err == nil || !strings.Contains(out, "a group acasa") {
+		if out, err := m.try(install); err == nil || !strings.Contains(out, "out of it: tester") {
 			t.Errorf("a group is called acasa: %v", err)
 		}
 		m.run("groupdel acasa && touch /usr/local/bin/acasa")

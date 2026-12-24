@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -84,14 +85,15 @@ func TestIsOurs(t *testing.T) {
 }
 
 func TestGroupMembers(t *testing.T) {
-	const groups = "root:x:0:\nacasa-old:x:7:eve\nacasa:x:8:bob,dan\nempty:x:9:\n"
-	for name, want := range map[string]string{"acasa": "bob,dan", "empty": "", "old": "-"} {
-		members, found := groupMembers(groups, name)
+	const groups = "root:x:0:\nacasa-old:x:7:eve\nacasa:x:8:dan,acasa,bob\nempty:x:9:\n"
+	const users = "root:x:0:0::/:/bin/sh\nacasa:x:5:8::/:/bin/false\ncarl:x:6:8::/:/bin/sh\nbob:x:7:8::/:/bin/sh\n"
+	for name, want := range map[string]string{"acasa": "bob carl dan", "empty": "", "old": "-"} {
+		others, found := groupMembers(groups, users, name)
 		if !found {
-			members = "-"
+			others = []string{"-"}
 		}
-		if members != want {
-			t.Errorf("%s has %q", name, members)
+		if got := strings.Join(others, " "); got != want {
+			t.Errorf("%s has %q", name, got)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -191,10 +192,14 @@ func look(ctx context.Context, o *Options) error {
 	if err == nil && u.HomeDir != core {
 		problem("somebody on this server is called %s, and acasa needs that name for itself", account)
 	}
-	if groups, readErr := os.ReadFile("/etc/group"); readErr != nil {
+	groups, groupErr := os.ReadFile("/etc/group")
+	users, userErr := os.ReadFile("/etc/passwd")
+	if readErr := errors.Join(groupErr, userErr); readErr != nil {
 		problem("can't read the groups of this server: %w", readErr)
-	} else if members, found := groupMembers(string(groups), account); members != "" || found && err != nil {
-		// Its members could talk to acasa-hostd, which runs as root.
+	} else if others, found := groupMembers(string(groups), string(users), account); len(others) > 0 {
+		// They could talk to acasa-hostd, which runs as root.
+		problem("the group %s must be for acasa alone. Take these out of it: %s", account, strings.Join(others, ", "))
+	} else if found && err != nil {
 		problem("this server has a group %s already, and acasa needs that name for itself", account)
 	}
 	if ours, err := isOurs(command); err != nil {
@@ -268,14 +273,24 @@ func complete(release string) error {
 	return nil
 }
 
-// groupMembers reads /etc/group: name, password, number, members.
-func groupMembers(groups, name string) (members string, found bool) {
+// groupMembers reads /etc/group (name, password, number, members), and
+// /etc/passwd (name, password, number, number of the main group). It leaves out
+// the user with the same name.
+func groupMembers(groups, users, name string) (others []string, found bool) {
+	number := ""
 	for line := range strings.Lines(groups) {
 		if parts := strings.Split(strings.TrimSpace(line), ":"); len(parts) == 4 && parts[0] == name {
-			return parts[3], true
+			number, found = parts[2], true
+			others = strings.FieldsFunc(parts[3], func(r rune) bool { return r == ',' })
 		}
 	}
-	return "", false
+	for line := range strings.Lines(users) {
+		if parts := strings.Split(line, ":"); found && len(parts) > 3 && parts[3] == number {
+			others = append(others, parts[0])
+		}
+	}
+	slices.Sort(others)
+	return slices.DeleteFunc(slices.Compact(others), func(other string) bool { return other == name }), found
 }
 
 func addUser(ctx context.Context) (uid, gid int, err error) {
