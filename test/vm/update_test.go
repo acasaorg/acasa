@@ -134,6 +134,7 @@ exit 1`), "acasa-hostd")},
 		archive := m.change("good", `cp bin/acasa bin/acasa-extra
 printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service
 printf '[Service]\nExecStart=/usr/bin/sleep infinity\n' > units/acasa-each@.service
+printf '[Slice]\nMemoryLow=1M\n' > units/acasa-apps.slice
 printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > units/acasa-job.service
 printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/acasa-job.timer`)
 		start := time.Now()
@@ -142,9 +143,13 @@ printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/
 		m.is("v99.0.0")
 		m.want("systemctl is-active acasa-extra.service; systemctl is-enabled acasa-extra.service", "active\nenabled")
 		m.want("systemctl is-active acasa-job.timer; systemctl is-active acasa-job.service || true", "active\ninactive")
+		m.run("systemd-run --quiet --unit=an-app --slice=acasa-apps.slice sleep infinity")
+		m.run("/root/good/acasa/bin/acasa install") // the same version again
 		m.run("systemctl start acasa-each@ana.service")
+		m.want("systemctl is-active an-app", "active")
 		m.run("acasa update /root/v99.1.0.tar.gz")
 		m.is("v99.1.0")
+		m.want("systemctl is-active an-app", "active")
 		m.want("systemctl list-units --all --no-legend 'acasa-extra*' 'acasa-each*' 'acasa-job*'; ls /etc/systemd/system/acasa-e* /etc/systemd/system/*/acasa-[ej]* 2>/dev/null || true", "")
 		m.restart()
 		m.is("v99.1.0")

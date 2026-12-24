@@ -386,6 +386,18 @@ func TestUnits(t *testing.T) {
 	}
 }
 
+// Later versions may add names, but these rules can't change for old ones.
+func TestNamesInShare(t *testing.T) {
+	for name, want := range map[string]bool{
+		"share/a": true, "share/_app/@a+b.js": true,
+		"share": false, "share/": false, "share/.a": false, "share/-a": false, "share/a b": false, "share/a/../b": false, "shared/a": false,
+	} {
+		if mayHave(name) != want {
+			t.Errorf("%q: allowed is %v, want %v", name, !want, want)
+		}
+	}
+}
+
 // After a power cut in the middle of an update, nothing may start before the
 // repair, also not a unit that only the newer version has.
 func TestOwnUnitsWaitForTheRepair(t *testing.T) {

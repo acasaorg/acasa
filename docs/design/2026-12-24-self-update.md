@@ -63,7 +63,7 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 - It copies every unit, but enables and starts only those with an `[Install]` section that aren't templates.
 - `acasad.service`, `acasad.socket` and `acasa-hostd.service` must keep running. Any other unit may have nothing to do and end, but must not fail or crash again and again.
 - A job that a timer starts has no `[Install]` section.
-- Before it switches, it also stops everything that was made from a template, but never a slice, because that would kill all programs inside. Whoever starts those, such as `acasa-hostd`, does it again after its own start.
+- Before it switches, it also stops everything that was made from a template, but never a slice, because that would kill all programs inside. Installing again and uninstalling do the same. Whoever starts those, such as `acasa-hostd`, does it again after its own start.
 - Every unit that starts with the server needs `Requires=` and `After=acasa-recover.service`, or it would start beside the repair after a power cut. A test checks this.
 - Another public port, for example for HTTPS, belongs into `acasad.socket`. `private.conf` closes only that one, so visitors would reach any other during the trial.
 - `/api/v1/health` with the version, and `/api/v1/setup`, always answer over plain HTTP on `127.0.0.1`.

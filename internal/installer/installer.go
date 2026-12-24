@@ -372,10 +372,11 @@ func eachUnit(ctx context.Context, action ...string) error {
 	if err != nil {
 		return err
 	}
+	if action[0] == "stop" {
+		slices.Reverse(units) // ToStop turns them around again
+		units = release.ToStop(units)
+	}
 	for _, unit := range units {
-		if action[0] == "stop" {
-			unit = release.ToStop([]string{unit})[0]
-		}
 		if err := platform.Systemctl(ctx, append(action, unit)...); err != nil {
 			return err
 		}
