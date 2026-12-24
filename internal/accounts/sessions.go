@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -151,11 +152,15 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	session := sessionFromStore(row.Session)
 	session.Account = fromStore(row.Account)
 	if now.Sub(session.LastUsedAt) >= touchEvery {
+		// A full disk must not keep people out, least of all the admin.
+		ctx, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
 		err := s.write(ctx, func(q *store.Queries) error {
 			return q.TouchSession(ctx, store.TouchSessionParams{LastUsedAt: now.UnixMilli(), ID: session.ID})
 		})
 		if err != nil {
-			return Session{}, err
+			slog.Warn("the last use of a session can't be saved", "error", err)
+			return session, nil
 		}
 		session.LastUsedAt = now
 	}

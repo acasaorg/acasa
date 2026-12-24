@@ -84,7 +84,7 @@ func cleanName(name string) (shown, key string, err error) {
 			return "", "", ErrBadName
 		}
 	}
-	return shown, strings.ToLower(shown), nil
+	return shown, strings.ToLower(password.SameLetters(shown)), nil
 }
 
 // List returns everybody, by name.
