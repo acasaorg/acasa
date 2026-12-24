@@ -24,9 +24,10 @@ The first migration of `acasa.db`:
 
 1. The person enters the setup code, a name and a password.
 2. `acasad` asks whether the server waits for its owner, and stops otherwise. Only one setup runs at a time.
-3. `acasad` saves the account as an admin **without a password**. It can't sign in yet.
-4. `acasad` sends the code, the ID and the password to `ClaimServer`.
-5. It fetches the hash with `WatchAdmins`, saves it, and signs the person in.
+3. `acasad` lets `acasa-hostd` check the code alone. With a wrong one, it stops here and has written nothing.
+4. `acasad` saves the account as an admin **without a password**. It can't sign in yet.
+5. `acasad` sends the code, the ID and the password to `ClaimServer`.
+6. It fetches the hash with `WatchAdmins`, saves it, and signs the person in.
 
 **When `acasa-hostd` clearly refuses, the attempt removes the account that it created itself,** and never one that existed before. After a timeout or a lost connection the account stays, because the claim may have worked. A wrong code gets the same answer whether the name exists or not.
 
@@ -42,6 +43,8 @@ When the setup runs again with the name of an admin who has no password, that ac
 | Doesn't have them | An admin with a password | Removes the password and ends the sessions. The account stays |
 | Doesn't have them | An admin without a password | Nothing. The setup can use it again |
 | Damaged, or not reachable | Anything | Nothing |
+
+**Known limit:** when the owner takes another name after a reset, the old admin's account stays, can't sign in, and can't be deleted yet. That comes with removing admins.
 
 **`acasad` never makes somebody an admin because of this comparison,** and never deletes an account.
 
@@ -84,7 +87,7 @@ Browsers send a cookie to every port of an address. Without these rules, an app 
 - The counters are in memory, and their number is limited. A restart clears them.
 - The address is that of the connection. A forwarding header is never believed, unless it comes from a remote access provider that acasa runs itself.
 
-This doesn't stop somebody with many addresses, and with IPv6 every device can have many. Such a device can also make others wait in line. The 12 characters and the list of common passwords do, and acasa isn't open to the internet unless the owner makes it so.
+This doesn't stop somebody with many addresses, and with IPv6 every device can have many. Against guessing, the 12 characters and the list of common passwords help. But such a device can also make others wait in line, and nothing here prevents that. It has to be in the network, because acasa isn't open to the internet unless the owner makes it so.
 
 ## Requests
 

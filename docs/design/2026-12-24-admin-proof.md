@@ -53,7 +53,8 @@ The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and 
 - It gets one attempt. A wrong proof ends it, and so does an attempt while the password is locked.
 - At most 16 are open. More are refused until one expires, before anything is hashed. `acasad` passes plans on only for signed-in admins.
 - A new password is hashed when the plan is made. The plan keeps only the hash.
-- Changes run one after the other. `WatchAdmins` stays open beside them, and each of its messages carries the whole list. A plan that has started runs to its end, also when the caller goes away.
+- Changes run one after the other. `WatchAdmins` stays open beside them, and each of its messages carries the whole list. A plan that has started runs to its end, also when the caller goes away. One whose caller left before that doesn't start.
+- A request has at most 64 KB, so a taken-over `acasad` can't fill the memory.
 
 ## Passwords
 
@@ -84,11 +85,11 @@ What `setup.json` and `admin-credentials.json` mean together:
 | Any or none | Can't be read, has no admin, or has a newer format | **Damaged** |
 | Missing or can't be read | Doesn't exist | **Damaged** |
 
-**Damaged means that every plan and every claim is refused.** It never means "not set up yet", or deleting one file would hand the server to whoever comes first. `acasa-hostd` still starts, says what is wrong, and shows the audit log. The way out is a backup or `sudo acasa admin reset`.
+**Damaged means that every plan and every claim is refused.** It never means "not set up yet", or deleting one file would hand the server to whoever comes first. `acasa-hostd` still starts, says what is wrong, and shows the audit log. The same goes for an audit log that can't be written: every change is refused until it can. The way out is a backup or `sudo acasa admin reset`.
 
 The installer's command refuses to make a code when credentials exist, in any condition.
 
-A file is replaced as a whole: write a new one, flush it, move it over the old one, flush the folder. So after a power cut, either the old or the new password works, never none.
+A file is replaced as a whole: write a new one, flush it, move it over the old one, flush the folder. So after a power cut, either the old or the new password works, never none. If only the last flush fails, the change counts as made, because the new file is already the one that everybody reads.
 
 ## Audit log
 

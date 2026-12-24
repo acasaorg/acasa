@@ -13,6 +13,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
@@ -38,10 +39,7 @@ type host struct {
 
 func start(t *testing.T, dir string) *host {
 	t.Helper()
-	server, err := New(dir, "1.0.0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := New(dir, "1.0.0")
 	h := &host{t: t, dir: dir, server: server, clock: time.Now()}
 	server.now = func() time.Time { return h.clock }
 
@@ -50,14 +48,14 @@ func start(t *testing.T, dir string) *host {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer(grpc.Creds(SocketCredentials()))
+	srv := grpc.NewServer(ServerOptions()...)
 	hostdv1.RegisterHostServiceServer(srv, server)
 	go func() { _ = srv.Serve(ln) }()
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close(); srv.Stop(); _ = server.audit.file.Close() })
+	t.Cleanup(func() { _ = conn.Close(); srv.Stop(); server.Close() })
 	h.client = hostdv1.NewHostServiceClient(conn)
 	return h
 }
@@ -302,6 +300,9 @@ func TestConditionsAreCheckedAgainWhenAPlanRuns(t *testing.T) {
 	change, first, second := h.plan(changePassword(ana, rand.Text())), h.plan(removeAdmin(ana)), h.plan(removeAdmin(ion))
 	h.want("", h.confirm(first, withPassword(ion, ionPassword)))
 	h.want("LAST_ADMIN", h.confirm(second, withPassword(ion, ionPassword)))
+	if log := h.log(); log[len(log)-1] != "remove-admin ion refused ion" {
+		t.Errorf("last entry: %s", log[len(log)-1])
+	}
 	h.want("NOT_AN_ADMIN", h.confirm(change, withPassword(ion, ionPassword))) // must not bring ana back
 	if h.works(ana, anaPassword) {
 		t.Error("the removed admin's password still works")
@@ -644,4 +645,128 @@ func TestSetupCodes(t *testing.T) {
 		}
 		seen[code] = true
 	}
+}
+
+func TestAWrongClaimSaysNothingAboutTheID(t *testing.T) {
+	h, code := fresh(t)
+	h.want("WRONG_PROOF", h.claim("AAAA-AAAA-AAAA", strings.Repeat("x", 40_000), anaPassword))
+	if info, err := os.Stat(filepath.Join(h.dir, auditFile)); err != nil || info.Size() > 1000 {
+		t.Errorf("a stranger filled the audit log: %v %v", info.Size(), err)
+	}
+	h.want("BAD_ACCOUNT", h.claim(code, "x", anaPassword))
+	if err := h.claim(code, ana, strings.Repeat("x", 1<<20)); status.Code(err) != codes.ResourceExhausted {
+		t.Errorf("a huge request: %v", err)
+	}
+}
+
+func TestAMissingResultIsReported(t *testing.T) {
+	h := claimed(t)
+	for _, broken := range []bool{false, true} {
+		complete, err := h.server.record("test", ana, nil, func() error {
+			if broken {
+				_ = h.server.audit.file.Close()
+			}
+			return nil
+		})
+		if err != nil || complete == broken {
+			t.Errorf("got %v, %v", complete, err)
+		}
+	}
+}
+
+func TestAnAuditLogThatCannotBeOpened(t *testing.T) {
+	h := claimed(t)
+	path := filepath.Join(h.dir, auditFile)
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	again := h.again()
+	broken := func() bool {
+		res, err := again.client.GetStatus(t.Context(), &hostdv1.GetStatusRequest{})
+		again.want("", err)
+		return res.GetAuditLogBroken()
+	}
+	if !broken() {
+		t.Error("the status doesn't say it")
+	}
+	again.want("FAILED", again.confirm(again.plan(addAdmin(ion, ionPassword)), withPassword(ana, anaPassword)))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if broken() || !again.works(ana, anaPassword) {
+		t.Error("it doesn't recover")
+	}
+}
+
+// The new file is there, so the answer must not say that nothing changed.
+func TestAFolderThatCannotBeFlushed(t *testing.T) {
+	h := claimed(t)
+	works := syncFolder
+	t.Cleanup(func() { syncFolder = works })
+	syncFolder = func(string) error { return errors.New("input/output error") }
+	h.want("", h.confirm(h.plan(changePassword(ana, evePassword)), withPassword(ana, anaPassword)))
+	res, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("", err)
+	h.want("", h.claim(res.GetSetupCode(), ion, ionPassword))
+	syncFolder = works
+	for _, server := range []*host{h, h.again()} {
+		if !server.works(ion, ionPassword) || server.works(ana, evePassword) {
+			t.Error("the answer was wrong about who is an admin")
+		}
+	}
+}
+
+func TestAResetThatFailsKeepsTheAdmins(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	h := claimed(t)
+	if err := os.Chmod(h.dir, 0o500); err != nil { // no place for the new code, but the credentials could be deleted
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(h.dir, 0o700) })
+	_, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("FAILED", err)
+	for _, server := range []*host{h, h.again()} {
+		if !server.works(ana, anaPassword) {
+			t.Error("the admins are gone, and there is no code")
+		}
+	}
+}
+
+func TestWhatClearsWrongPasswords(t *testing.T) {
+	h := claimed(t)
+	wrong := func(n int) {
+		for range n {
+			h.want("WRONG_PROOF", h.confirm(h.plan(addAdmin(ion, ionPassword)), withPassword(ana, evePassword)))
+		}
+	}
+	wrong(maxWrong - 1)
+	if !h.works(ana, anaPassword) {
+		t.Error("locked too early")
+	}
+	wrong(maxWrong - 1) // counts from the beginning
+	if !h.works(ana, anaPassword) {
+		t.Error("a right password doesn't clear the count")
+	}
+	wrong(maxWrong)
+	res, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("", err)
+	h.want("", h.claim(res.GetSetupCode(), ana, anaPassword))
+	if !h.works(ana, anaPassword) {
+		t.Error("still locked after a reset")
+	}
+}
+
+func TestACallerWhoWentAway(t *testing.T) {
+	h := claimed(t)
+	id := h.plan(addAdmin(ion, ionPassword))
+	gone, stop := context.WithCancel(t.Context())
+	stop()
+	req := withPassword(ana, anaPassword)
+	req.PlanId = id
+	if _, err := h.server.ConfirmPlan(gone, req); status.Code(err) != codes.Canceled {
+		t.Errorf("got %v", err)
+	}
+	h.want("", h.confirm(id, withPassword(ana, anaPassword))) // the attempt is still there
 }

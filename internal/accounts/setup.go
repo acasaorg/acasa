@@ -57,14 +57,21 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 	if err != nil {
 		return "", err
 	}
+	// Without an account, acasa-hostd only checks the code. So a stranger writes
+	// nothing here and can't find out names.
+	_, err = s.host.ClaimServer(ctx, &hostdv1.ClaimServerRequest{SetupCode: code})
+	switch {
+	case hostSays(err, "WRONG_PROOF"):
+		return "", ErrWrongCode
+	case !hostSays(err, "BAD_ACCOUNT"):
+		return "", errors.Join(errors.New("acasa-hostd didn't check the setup code"), fromHost(err))
+	}
 	// The account comes first, so that acasa-hostd never knows an admin that
 	// acasad doesn't.
 	id, created, err := s.ownerAccount(ctx, shown, key)
-	if err != nil && !errors.Is(err, ErrNameTaken) {
+	if err != nil {
 		return "", err
 	}
-	// Without an ID, acasa-hostd only checks the code. So nobody can find out
-	// names without it.
 	_, err = s.host.ClaimServer(ctx, &hostdv1.ClaimServerRequest{SetupCode: code, AccountId: id, Password: newPassword})
 	if err != nil {
 		// Only when acasa-hostd has surely refused. After a lost connection, the
@@ -77,12 +84,6 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 			if err != nil {
 				return "", err
 			}
-		}
-		switch {
-		case hostSays(err, "WRONG_PROOF"):
-			return "", ErrWrongCode
-		case id == "" && hostSays(err, "BAD_ACCOUNT"):
-			return "", ErrNameTaken
 		}
 		return "", fromHost(err)
 	}
