@@ -21,6 +21,8 @@ import (
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
@@ -40,7 +42,10 @@ func main() {
 	}
 }
 
-type options struct{ listen, database, hostSocket string }
+type options struct {
+	listen, database, hostSocket string
+	ready                        func() // for a test
+}
 
 func run(ctx context.Context, o options) (err error) {
 	if o.database == "" || o.hostSocket == "" {
@@ -63,7 +68,12 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 	defer func() { _ = host.Close() }()
-	people := accounts.New(store, hostdv1.NewHostServiceClient(host))
+	hub := &live.Hub{}
+	features := api.Services{
+		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
+		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
+		Live:     hub,
+	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", o.listen)
@@ -75,15 +85,21 @@ func run(ctx context.Context, o options) (err error) {
 	var background sync.WaitGroup
 	defer background.Wait() // before the database closes
 	defer stop()
-	background.Go(func() { people.FollowAdmins(ctx) })
+	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
+	defer features.Jobs.Close()
+	features.Jobs.Resume(ctx)
+	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
-	return service.ServeHTTP(ctx, ln, routes(people))
+	if o.ready != nil {
+		o.ready()
+	}
+	return service.ServeHTTP(ctx, ln, routes(features))
 }
 
-func routes(people *accounts.Service) http.Handler {
+func routes(features api.Services) http.Handler {
 	mux := http.NewServeMux()
-	api.Register(mux, people)
+	api.Register(mux, features)
 	mux.Handle("/", web.Handler())
 	return api.Protect(mux)
 }

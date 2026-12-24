@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -19,6 +22,8 @@ import (
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -29,6 +34,9 @@ type server struct {
 	t       *testing.T
 	handler http.Handler
 	routes  *routes
+	jobs    *jobs.Service
+	hub     *live.Hub
+	db      *database.DB
 	code    string
 }
 
@@ -60,8 +68,12 @@ func newServer(t *testing.T) *server {
 
 	mux := http.NewServeMux()
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
-	Register(mux, people)
-	return &server{t: t, handler: Protect(mux), routes: &routes{accounts: people}, code: code}
+	hub := &live.Hub{}
+	work := jobs.New(d, hub, testJob)
+	t.Cleanup(work.Close)
+	services := Services{Accounts: people, Jobs: work, Live: hub}
+	Register(mux, services)
+	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
 }
 
 // request is one call. What isn't set stays out of it.
@@ -156,12 +168,12 @@ func TestWhoMayUseWhichRoute(t *testing.T) {
 		{"an admin", ana, map[string]bool{"everybody": true, "first-password": true, "signed-in": true, "admins": true}, ""},
 	}
 	n := 0
-	for path, item := range Register(http.NewServeMux(), nil).Paths {
+	for path, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for method, op := range map[string]any{"GET": item.Get, "POST": item.Post, "PUT": item.Put, "PATCH": item.Patch, "DELETE": item.Delete} {
 			raw, _ := json.Marshal(op)
 			var o map[string]any
 			_ = json.Unmarshal(raw, &o)
-			if o == nil || o["operationId"] == "sign-out" { // it would end the sessions of this test
+			if o == nil || o["operationId"] == "sign-out" || o["operationId"] == "watch-events" { // one ends the sessions of this test, the other never ends
 				continue
 			}
 			n++
@@ -317,5 +329,36 @@ func TestNoAnswerIsKept(t *testing.T) {
 	a := s.send(request{method: "GET", path: "/api/v1/accounts", token: ana})
 	if a.Header().Get("Cache-Control") != "no-store" || !bytes.Contains(a.Body.Bytes(), []byte(`"Ion"`)) {
 		t.Errorf("got %v %s", a.Header(), a.Body)
+	}
+}
+
+// Who may use what, written down a second time. A change here is a decision.
+func TestTheAudienceOfEveryRoute(t *testing.T) {
+	want := strings.Fields(`
+		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
+		end-session:signed-in get-health:everybody get-me:first-password get-setup:everybody
+		list-accounts:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
+		sign-in:everybody sign-out:first-password watch-events:signed-in`)
+	var got []string
+	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
+			if op != nil {
+				got = append(got, fmt.Sprintf("%s:%v", op.OperationID, op.Extensions["x-audience"]))
+			}
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+}
+
+func TestErrorsRepeatNothing(t *testing.T) {
+	s := newServer(t)
+	for _, body := range []string{`{"name":"a","password":8675309867e999}`, `{"name":"a","password":"b","8675309":1}`, `{"name":"a","password":"8675309`, `8675309`} {
+		a := s.send(request{method: "POST", path: "/api/v1/session", body: body})
+		if a.Code < 400 || strings.Contains(a.Body.String(), "8675309") {
+			t.Errorf("%s: %d %s", body, a.Code, a.Body)
+		}
 	}
 }

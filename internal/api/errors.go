@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/acasaorg/acasa/internal/accounts"
 )
@@ -60,8 +61,15 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 	for _, err := range errs {
 		var d huma.ErrorDetailer
 		if errors.As(err, &d) {
-			detail := d.ErrorDetail()
-			p.Details = append(p.Details, detail.Location+": "+detail.Message)
+			// These two would repeat a part of the request.
+			switch detail := d.ErrorDetail(); {
+			case status == http.StatusBadRequest:
+				p.Details = append(p.Details, "the request isn't valid JSON")
+			case detail.Message == validation.MsgUnexpectedProperty:
+				p.Details = append(p.Details, detail.Message)
+			default:
+				p.Details = append(p.Details, detail.Location+": "+detail.Message)
+			}
 		}
 	}
 	if len(p.Details) == 0 && message != "" {

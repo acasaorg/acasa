@@ -63,6 +63,7 @@ An admin can set a new first password for a member who forgot theirs. That ends 
 - Browsers get a cookie: `HttpOnly`, `SameSite=Lax`, and `Secure` when the connection is HTTPS. The cookie has another name on HTTPS, because browsers refuse to replace a `Secure` cookie from plain HTTP. Phone apps send the same token in `Authorization: Bearer`.
 - Go's `http.CrossOriginProtection` refuses changes that another website starts in the browser. It lets WebSockets through, so every WebSocket checks `Origin` itself.
 - `frame-ancestors 'none'` keeps other pages from showing acasa in a frame.
+- **Known limit:** acasa answers to every host name, because people choose their own. A website that points its name at the server's address counts as the same site. It gets no cookie, so it can't use a session, but it could guess passwords through a visitor's browser, and make that device wait.
 - After `acasa.db` was restored from a backup, all sessions end.
 - A person sees their sessions and can end each one. A new password ends all others.
 

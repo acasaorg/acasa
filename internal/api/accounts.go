@@ -99,7 +99,7 @@ func toAccount(a accounts.Account) Account {
 }
 
 func addAccounts(r *routes) {
-	s := r.accounts
+	s := r.Accounts
 
 	add(r, everybody, huma.Operation{
 		OperationID: "get-setup", Method: http.MethodGet, Path: "/api/v1/setup",
@@ -218,7 +218,7 @@ func (r *routes) signedIn(ctx context.Context, token string, wantToken bool, err
 	if err != nil {
 		return nil, err
 	}
-	session, err := r.accounts.Authenticate(ctx, token)
+	session, err := r.Accounts.Authenticate(ctx, token)
 	if err != nil {
 		return nil, err
 	}

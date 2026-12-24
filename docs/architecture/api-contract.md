@@ -34,7 +34,7 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 
 **Outside Huma:** `tus` file uploads, `Range` file downloads, thumbnails, the terminal and app proxying are plain Go `net/http` handlers, because they are binary streams rather than JSON. They are still documented in the OpenAPI file where expressible.
 
-**Live data** arrives through server-sent events. WebSocket is only for the terminal.
+**Live data** arrives through server-sent events, all on one connection: `GET /api/v1/events`. [activity.md](activity.md) explains it. WebSocket is only for the terminal.
 
 **Guides for app and plugin developers** are `docs/<area>-api.md` files, one per API area. They are written with the feature, never in advance. They explain use, while `openapi.json` holds the exact shapes.
 
@@ -60,4 +60,4 @@ OpenAPI is a standard format with generators for all three platforms. The altern
 
 ## Not yet
 
-Versioning, streams, server-sent events, the Android and iOS clients, and the `Contracts` check.
+Versioning, other streams than the live events, the Android and iOS clients, and the `Contracts` check.

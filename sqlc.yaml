@@ -1,4 +1,5 @@
 version: "2"
+# One entry for each feature, so that no feature can use the queries of another.
 sql:
   - engine: sqlite
     schema: db/migrations
@@ -7,3 +8,12 @@ sql:
       go:
         package: store
         out: internal/accounts/store
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/jobs.sql
+    gen:
+      go:
+        package: store
+        out: internal/jobs/store
+        omit_unused_structs: true
