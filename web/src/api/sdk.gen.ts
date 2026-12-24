@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, GiveAppData, GiveAppErrors, GiveAppResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListAppPeopleData, ListAppPeopleErrors, ListAppPeopleResponses, ListAppsData, ListAppsErrors, ListAppsResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, TakeAppData, TakeAppErrors, TakeAppResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, GetUpdatesData, GetUpdatesErrors, GetUpdatesResponses, GiveAppData, GiveAppErrors, GiveAppResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListAppPeopleData, ListAppPeopleErrors, ListAppPeopleResponses, ListAppsData, ListAppsErrors, ListAppsResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, LookForUpdatesData, LookForUpdatesErrors, LookForUpdatesResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SetUpdateSettingsData, SetUpdateSettingsErrors, SetUpdateSettingsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, TakeAppData, TakeAppErrors, TakeAppResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -255,6 +255,30 @@ export const getSetup = <ThrowOnError extends boolean = false>(options?: Options
  */
 export const claimServer = <ThrowOnError extends boolean = false>(options: Options<ClaimServerData, ThrowOnError>): RequestResult<ClaimServerResponses, ClaimServerErrors, ThrowOnError> => (options.client ?? client).post<ClaimServerResponses, ClaimServerErrors, ThrowOnError>({
     url: '/api/v1/setup',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * See whether there is a new version of acasa
+ */
+export const getUpdates = <ThrowOnError extends boolean = false>(options?: Options<GetUpdatesData, ThrowOnError>): RequestResult<GetUpdatesResponses, GetUpdatesErrors, ThrowOnError> => (options?.client ?? client).get<GetUpdatesResponses, GetUpdatesErrors, ThrowOnError>({ url: '/api/v1/updates', ...options });
+
+/**
+ * Look for a new version now
+ *
+ * It can take half a minute. When it doesn't work, the answer has a problem.
+ */
+export const lookForUpdates = <ThrowOnError extends boolean = false>(options?: Options<LookForUpdatesData, ThrowOnError>): RequestResult<LookForUpdatesResponses, LookForUpdatesErrors, ThrowOnError> => (options?.client ?? client).post<LookForUpdatesResponses, LookForUpdatesErrors, ThrowOnError>({ url: '/api/v1/updates/look', ...options });
+
+/**
+ * Choose whether the server looks for new versions once a day
+ */
+export const setUpdateSettings = <ThrowOnError extends boolean = false>(options: Options<SetUpdateSettingsData, ThrowOnError>): RequestResult<SetUpdateSettingsResponses, SetUpdateSettingsErrors, ThrowOnError> => (options.client ?? client).put<SetUpdateSettingsResponses, SetUpdateSettingsErrors, ThrowOnError>({
+    url: '/api/v1/updates/settings',
     ...options,
     headers: {
         'Content-Type': 'application/json',

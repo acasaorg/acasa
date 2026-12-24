@@ -22,6 +22,8 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -31,6 +33,7 @@ import (
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
 	"github.com/acasaorg/acasa/web"
@@ -41,6 +44,7 @@ func main() {
 	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
+	flag.StringVar(&o.releases, "releases", "", "website to look for new versions, instead of the one that this version knows. For tests")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
 	flag.Parse()
@@ -58,9 +62,9 @@ func main() {
 }
 
 type options struct {
-	listen, database, hostSocket string
-	fake                         bool
-	ready                        func() // for a test
+	listen, database, hostSocket, releases string
+	fake                                   bool
+	ready                                  func() // for a test
 }
 
 func run(ctx context.Context, o options) (err error) {
@@ -118,6 +122,11 @@ func run(ctx context.Context, o options) (err error) {
 		features.Disks = storage.Example
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
+	source := channel.Built()
+	if o.releases != "" {
+		source.Site = o.releases
+	}
+	features.Updates = selfupdate.New(store, hub, source, brand.Version(), filepath.Dir(o.database))
 
 	ln, err := service.Inherited()
 	if ln == nil && err == nil {
@@ -141,6 +150,7 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
+	background.Go(func() { features.Updates.Run(ctx) })
 	defer features.Apps.Stop()
 	features.Apps.Start(ctx) // before the jobs, which may update an app
 	defer features.Jobs.Close()
