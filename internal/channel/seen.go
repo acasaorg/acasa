@@ -10,6 +10,10 @@ import (
 	"github.com/acasaorg/acasa/internal/release"
 )
 
+// SeenFile is the file in the folder of acasa-hostd. It isn't a part of what an
+// update brings back, so going back doesn't make an old list good again.
+const SeenFile = "releases.json"
+
 // LoadSeen reads the numbers that Save wrote. A damaged file is an error, because
 // forgetting them would let somebody show an old list again.
 func LoadSeen(path string) (Seen, error) {
