@@ -50,4 +50,9 @@ func TestNeedsItsFiles(t *testing.T) {
 	if err := run(t.Context(), options{listen: "127.0.0.1:0"}); err == nil {
 		t.Error("started without a database")
 	}
+	dir := t.TempDir()
+	o := options{listen: "127.0.0.1:0", database: filepath.Join(dir, "metrics.db"), hostSocket: filepath.Join(dir, "none.sock")}
+	if err := run(t.Context(), o); err == nil {
+		t.Error("accounts and measurements would share a file")
+	}
 }

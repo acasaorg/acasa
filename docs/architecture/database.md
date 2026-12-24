@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: internal/database
 
 How `acasad` stores its data: two SQLite files on the server, with nothing else to install.
 
-Working today: opening a file safely, updating its tables, and copying it. No program stores anything yet.
+Working today: opening a file safely, updating its tables, and copying it. `acasad` keeps accounts, jobs and measurements in the two files.
 
 ## Rules
 
@@ -17,6 +17,7 @@ Working today: opening a file safely, updating its tables, and copying it. No pr
 - Enable Linux OFD locking (`OFDLocking()`). Without it, any code in the program that opens and closes the file removes SQLite's locks.
 - Only the user `acasa` can read the files.
 - A file that disappeared, for example with its disk, is an error. SQLite would start an empty one.
+- A damaged `metrics.db`, or one from a newer version, becomes `metrics.db.old`, and a new one starts. Never do this with `acasa.db`.
 - Migrations only go forward. Never change one that has been released.
 - **All pending migrations run in one transaction.** Either all of them succeed, or the file stays as it was. A migration never contains `COMMIT`, `ROLLBACK` or `BEGIN`. acasa refuses to go on after one, but can't undo it. So a test runs every real migration.
 - An older acasa refuses a file that a newer one has changed.
@@ -25,7 +26,7 @@ Working today: opening a file safely, updating its tables, and copying it. No pr
 
 ## How it works
 
-`internal/database` opens the files. Migrations and SQL queries live in `db/`, as plain SQL, and sqlc writes the Go code for the queries. Migrations are called `0001_name.sql`, `0002_name.sql` and so on, without a gap, and `PRAGMA user_version` counts how many a file has. After the last one, SQLite checks that every row still points to a row that exists. The driver is `modernc.org/sqlite`: pure Go, so builds are static and cross-compile to arm64.
+`internal/database` opens the files. Migrations and SQL queries live in `db/`, as plain SQL (`db/migrations` for `acasa.db`, `db/metrics` for `metrics.db`), and sqlc writes the Go code for the queries. Migrations are called `0001_name.sql`, `0002_name.sql` and so on, without a gap, and `PRAGMA user_version` counts how many a file has. After the last one, SQLite checks that every row still points to a row that exists. The driver is `modernc.org/sqlite`: pure Go, so builds are static and cross-compile to arm64.
 
 Copies are made in two places: before a [self-update](self-update.md), and for every [backup](backups.md).
 
@@ -54,5 +55,4 @@ The core must start on a broken system, without Docker or other services. That r
 
 ## Not yet
 
-- `metrics.db`.
 - A test that cuts the power. It needs a VM.

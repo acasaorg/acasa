@@ -9,6 +9,7 @@ ignore (
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/prometheus/procfs v0.23.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459

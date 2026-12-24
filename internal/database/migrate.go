@@ -17,12 +17,12 @@ var ErrNewer = errors.New("the database belongs to a newer version of acasa")
 // transaction. PRAGMA user_version counts how many it has.
 //
 // It uses a connection of its own, so that no setting stays behind.
-func migrate(ctx context.Context, path string, migrations fs.FS) error {
+func migrate(ctx context.Context, path, flush string, migrations fs.FS) error {
 	files, err := migrationFiles(migrations)
 	if err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", dsn(path, "_txlock", "immediate"))
+	db, err := sql.Open("sqlite", dsn(path, flush, "_txlock", "immediate"))
 	if err != nil {
 		return err
 	}
