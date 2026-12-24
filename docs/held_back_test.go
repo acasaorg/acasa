@@ -10,27 +10,40 @@ import (
 
 const maxHeldBackAgeDays = 60
 
-// checkHeldBack parses every Markdown table in content that has a "Last reviewed"
-// column and ensures each row carries a valid YYYY-MM-DD date within maxDays of now.
+// checkHeldBack parses every Markdown table in content, requires each table to
+// carry a "Last reviewed" column, and verifies every row has a valid YYYY-MM-DD
+// date within maxDays of now (UTC).
 func checkHeldBack(content string, now time.Time, maxDays int) error {
 	lines := strings.Split(content, "\n")
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	utc := now.UTC()
+	today := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 
 	var (
-		errs         []string
-		reviewCol    = -1
-		inTable      bool
-		checkedRows  int
-		expectBanner bool
+		errs              []string
+		reviewCol         = -1
+		inTable           bool
+		inFence           bool
+		expectSeparator   bool
+		foundReviewTables int
 	)
 
 	for i, raw := range lines {
 		lineNum := i + 1
 		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "```") {
+			inFence = !inFence
+			inTable = false
+			reviewCol = -1
+			expectSeparator = false
+			continue
+		}
+		if inFence {
+			continue
+		}
 		if !strings.HasPrefix(line, "|") || !strings.HasSuffix(line, "|") {
 			inTable = false
 			reviewCol = -1
-			expectBanner = false
+			expectSeparator = false
 			continue
 		}
 
@@ -44,21 +57,25 @@ func checkHeldBack(content string, now time.Time, maxDays int) error {
 					break
 				}
 			}
-			expectBanner = reviewCol >= 0
+			if reviewCol < 0 {
+				errs = append(errs, fmt.Sprintf("line %d: table is missing a 'Last reviewed' column", lineNum))
+				continue
+			}
+			foundReviewTables++
+			expectSeparator = true
 			continue
 		}
 
 		if reviewCol < 0 {
 			continue
 		}
-		if expectBanner {
-			expectBanner = false
+		if expectSeparator {
+			expectSeparator = false
 			if isSeparatorRow(cells) {
 				continue
 			}
 		}
 
-		checkedRows++
 		if reviewCol >= len(cells) {
 			errs = append(errs, fmt.Sprintf("line %d: missing Last reviewed column", lineNum))
 			continue
@@ -84,8 +101,8 @@ func checkHeldBack(content string, now time.Time, maxDays int) error {
 		}
 	}
 
-	if checkedRows == 0 {
-		errs = append(errs, "no table rows with a 'Last reviewed' column found")
+	if foundReviewTables == 0 {
+		errs = append(errs, "no table with a 'Last reviewed' column found")
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("held-back.md review check failed:\n- %s", strings.Join(errs, "\n- "))
@@ -93,13 +110,38 @@ func checkHeldBack(content string, now time.Time, maxDays int) error {
 	return nil
 }
 
+// splitMarkdownRow splits a pipe-delimited Markdown table row while respecting
+// escaped pipes (\|) and inline code spans (`a | b`).
 func splitMarkdownRow(line string) []string {
 	trimmed := strings.TrimPrefix(strings.TrimSuffix(line, "|"), "|")
-	parts := strings.Split(trimmed, "|")
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
+	var (
+		cells   []string
+		cur     strings.Builder
+		escaped bool
+		inCode  bool
+	)
+	for _, r := range trimmed {
+		switch {
+		case escaped:
+			cur.WriteRune(r)
+			escaped = false
+		case r == '\\' && !inCode:
+			escaped = true
+		case r == '`':
+			inCode = !inCode
+			cur.WriteRune(r)
+		case r == '|' && !inCode:
+			cells = append(cells, strings.TrimSpace(cur.String()))
+			cur.Reset()
+		default:
+			cur.WriteRune(r)
+		}
 	}
-	return parts
+	if escaped {
+		cur.WriteByte('\\')
+	}
+	cells = append(cells, strings.TrimSpace(cur.String()))
+	return cells
 }
 
 func isSeparatorRow(cells []string) bool {
@@ -107,8 +149,7 @@ func isSeparatorRow(cells []string) bool {
 		return false
 	}
 	for _, c := range cells {
-		c = strings.Trim(c, ":- ")
-		if c != "" {
+		if !strings.Contains(c, "-") || strings.Trim(c, ":- ") != "" {
 			return false
 		}
 	}
@@ -134,12 +175,19 @@ func TestCheckHeldBack(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "fresh entries pass",
+			name: "fresh entries pass including inline code pipe",
 			content: `
 | What | Reason | Ends when | Last reviewed |
 | --- | --- | --- | --- |
-| foo | bar | baz | 2026-12-23 |
+| foo | uses ` + "`a | b`" + ` and x\|y | baz | 2026-12-23 |
 | qux | old | fix | 2026-10-25 |
+`,
+		},
+		{
+			name: "empty review table passes when all items resolved",
+			content: `
+| What | Reason | Ends when | Last reviewed |
+| --- | --- | --- | --- |
 `,
 		},
 		{
@@ -170,13 +218,26 @@ func TestCheckHeldBack(t *testing.T) {
 			wantErr: "invalid Last reviewed date",
 		},
 		{
+			name: "second table with misspelled Last reviewed header fails",
+			content: `
+| What | Last reviewed |
+| --- | --- |
+| foo | 2026-12-23 |
+
+| What | Last review |
+| --- | --- |
+| stale | 2020-01-01 |
+`,
+			wantErr: "missing a 'Last reviewed' column",
+		},
+		{
 			name: "no review table fails",
 			content: `
 | What | Note |
 | --- | --- |
 | foo | bar |
 `,
-			wantErr: "no table rows",
+			wantErr: "missing a 'Last reviewed' column",
 		},
 	}
 
