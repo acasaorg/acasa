@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -63,6 +63,13 @@ export const resetMember = <ThrowOnError extends boolean = false>(options: Optio
         ...options.headers
     }
 });
+
+/**
+ * See the disks of the server, and what each is used for
+ *
+ * It only looks. No answer here means that a disk may be erased.
+ */
+export const listDisks = <ThrowOnError extends boolean = false>(options?: Options<ListDisksData, ThrowOnError>): RequestResult<ListDisksResponses, ListDisksErrors, ThrowOnError> => (options?.client ?? client).get<ListDisksResponses, ListDisksErrors, ThrowOnError>({ url: '/api/v1/disks', ...options });
 
 /**
  * Hear about every change
