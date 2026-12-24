@@ -16,7 +16,7 @@ Connects a phone to the server by scanning a QR code, for people who use the com
 2. Scanning it pairs the phone as a named entry in `devices`.
 3. It configures both the server's home network address (mDNS or local IP) and its remote address automatically.
 
-Because the app knows the certificate, phone traffic on the home network is encrypted from the first minute, without a domain or a warning. The installer creates that certificate. See [https.md](https.md).
+Because the app knows the certificate, phone traffic on the home network is encrypted from the first minute, without a domain or a warning. The server creates that certificate. See [https.md](https.md).
 
 This and the `devices` table arrive in step 6, with the first app that uses them.
 
