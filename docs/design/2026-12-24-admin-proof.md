@@ -54,7 +54,7 @@ The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and 
 - At most 16 are open. More are refused until one expires, before anything is hashed. `acasad` passes plans on only for signed-in admins.
 - A new password is hashed when the plan is made. The plan keeps only the hash.
 - Changes run one after the other. `WatchAdmins` stays open beside them, and each of its messages carries the whole list. A plan that has started runs to its end, also when the caller goes away. One whose caller left before that doesn't start.
-- A request has at most 64 KB, so a taken-over `acasad` can't fill the memory.
+- A request has at most 64 KB, and a connection at most 32 at a time. The number of connections isn't limited, because a full list would also keep `sudo acasa admin reset` out.
 
 ## Passwords
 
