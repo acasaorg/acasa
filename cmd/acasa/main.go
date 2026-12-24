@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/brand"
@@ -21,7 +22,8 @@ import (
 
 const usage = `usage:
   sudo acasa install [--port 8080]   put acasa on this server
-  sudo acasa update <archive>        replace acasa with a newer version
+  sudo acasa update                  find the newest version, and replace acasa with it
+  sudo acasa update <archive>        the same with a version that you have downloaded
   sudo acasa uninstall               remove acasa and keep all data
   sudo acasa admin reset             reset all admin credentials and print a setup code
   acasa doctor [--json]              check server health
@@ -54,11 +56,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "install":
 		err = install(ctx, args[1:], stdout, stderr)
 	case "update":
-		if len(args) != 2 {
+		switch {
+		case len(args) == 1:
+			err = installer.UpdateNewest(ctx, stdout)
+		case len(args) == 2 && args[1] == "--downloaded": // for acasa-get-update.service
+			err = installer.UpdateDownloaded(ctx, stdout)
+		case len(args) == 2 && !strings.HasPrefix(args[1], "-"):
+			err = installer.Update(ctx, args[1], stdout)
+		default:
 			err = errUsage
-			break
 		}
-		err = installer.Update(ctx, args[1], stdout)
 	case "uninstall":
 		if len(args) != 1 {
 			err = errUsage
