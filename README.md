@@ -7,7 +7,7 @@ acasa turns a Linux server into a home cloud: apps, files, backups and remote ac
 ## What works today
 
 - The five programs build, start and stop cleanly. The three that keep running answer a health check. `acasa-hostd` keeps the admin passwords and an audit log.
-- `acasad` serves the web interface: setting a server up, signing in, and a home screen that shows how it is doing.
+- `acasad` serves the web interface: setting a server up, signing in, a home screen that shows how it is doing, and pages for people and one's own account.
 - The API holds setup, signing in, sessions, accounts, jobs, live events and metrics. The TypeScript client for it is generated from the Go code.
 
 Everything else is planned. The [build order](docs/architecture/build-order.md) lists the steps, and each doc says how much of it exists.

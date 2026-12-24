@@ -19,6 +19,7 @@ const sentences = new Map<string, TextId>([
   ["first_password_expired", "errorFirstPasswordExpired"],
   ["too_many_attempts", "errorTooManyAttempts"],
   ["busy", "errorBusy"],
+  ["not_found", "errorNotFound"],
   ["host_unavailable", "errorHostUnavailable"],
   ["credentials_damaged", "damagedTitle"],
 ]);

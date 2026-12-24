@@ -1,15 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { FormattedMessage, useIntl } from "react-intl";
 
-import brand from "../../../../internal/brand/brand.json";
-import { type Metrics, signOut } from "../../api";
-import { type Live, useLost } from "../live/live";
-import { ask, me, metrics } from "../../server";
+import type { Metrics } from "../../api";
+import { useLost } from "../live/live";
+import { metrics } from "../../server";
+import { useInside } from "../../shell/inside";
 import { size } from "../../texts/format";
-import { useProblemText } from "../../texts/problems";
 import type { TextId } from "../../texts/texts";
 import { Numbers } from "../metrics/numbers";
 import { House } from "../../ui/house";
+import { Title } from "../../ui/title";
 
 /** Little enough that somebody has to do something: under 5% or under 1 GB. */
 const almostFull = (m: Metrics | null | undefined): boolean => {
@@ -17,19 +17,11 @@ const almostFull = (m: Metrics | null | undefined): boolean => {
   return total !== undefined && used !== undefined && total - used < Math.max(total / 20, 1e9);
 };
 
-export function Home({ live }: { live: Live }) {
+export function Home() {
+  const { live } = useInside();
   const lost = useLost(live);
   const intl = useIntl();
-  const say = useProblemText();
-  const queries = useQueryClient();
   const { data: now } = useQuery(metrics);
-  const leave = useMutation({
-    mutationFn: () => ask(signOut()),
-    onSuccess: () => {
-      live.stop();
-      queries.setQueryData(me.queryKey, null);
-    },
-  });
 
   const state = lost ? "offline" : almostFull(now) ? "full" : "fine";
   const wrong = state === "full";
@@ -46,27 +38,9 @@ export function Home({ live }: { live: Live }) {
       <div
         className={`overflow-hidden text-on-wall transition-colors duration-300 ${wrong ? "bg-warn" : "bg-wall"}`}
       >
-        <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-2">
-          <p className="text-xl font-bold">{brand.name}</p>
-          <button
-            type="button"
-            className="-mr-4 min-h-11 rounded-full px-4 font-medium hover:bg-on-wall/15"
-            onClick={() => leave.mutate()}
-          >
-            <FormattedMessage id="signOut" />
-          </button>
-        </header>
-        {/* Somebody could walk away from a shared computer and still be signed in. */}
-        {leave.error && (
-          <p role="alert" className="mx-auto max-w-6xl px-6 pb-2 text-end font-medium">
-            {say(leave.error)}
-          </p>
-        )}
         <div className="mx-auto grid max-w-6xl items-end gap-6 px-6 pt-6 wide:grid-cols-2 wide:pt-10">
           <div className="grid gap-3.5 self-center wide:pb-14" aria-live="polite">
-            <h1>
-              <FormattedMessage id={title} />
-            </h1>
+            <Title id={title} tab="navHome" />
             <p className="max-w-[40ch] text-[1.0625rem]">
               <FormattedMessage id={text} values={{ free: size(intl, free) }} />
             </p>
@@ -76,7 +50,7 @@ export function Home({ live }: { live: Live }) {
           </div>
         </div>
       </div>
-      <main className="mx-auto grid max-w-6xl gap-9 px-6 py-9">
+      <main className="mx-auto grid max-w-6xl gap-9 px-6 pt-9 pb-28 wide:pb-9">
         <section className="grid gap-3">
           <h2>
             <FormattedMessage id="appsTitle" />

@@ -55,4 +55,4 @@ A desktop with windows was rejected in favour of a home screen with apps and wid
 
 ## Not yet
 
-The command palette, apps, files, settings, and choosing a theme or language by hand. The "disk is almost full" message has no test in a browser. Its rule moves to the server with `acasa doctor`.
+Apps, files and settings. The command palette finds pages and signing out so far. The "disk is almost full" message has no test in a browser. Its rule moves to the server with `acasa doctor`.
