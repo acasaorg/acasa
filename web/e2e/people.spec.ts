@@ -174,6 +174,23 @@ test("typing right after opening the search loses nothing", async ({ page, serve
   await expect(page.getByPlaceholder(texts.findPlaceholder)).toHaveValue("people");
 });
 
+test("a page that opens late doesn't take the search away", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await page.route(/\/people-[^/]*\.js$/, async (route) => {
+    await new Promise((later) => setTimeout(later, 1000));
+    await route.continue();
+  });
+  await page.getByRole("link", { name: texts.navPeople }).click();
+  await page.keyboard.press("Control+k");
+  const field = page.getByPlaceholder(texts.findPlaceholder);
+  await expect(field).toBeFocused();
+  await expect(page.locator("h1", { hasText: texts.navPeople })).toBeAttached();
+  await page.waitForTimeout(200);
+  await expect(field).toBeFocused();
+});
+
 test("finding with the keyboard only", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/");
