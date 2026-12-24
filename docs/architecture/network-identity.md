@@ -10,9 +10,9 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 
 - **It is off until an admin turns it on,** for each provider on its own. The setting for new people is separate, see below.
 - **Such a person needs no password.** Only an admin can allow them to add one, or a passkey, for example to sign in at home without the provider.
-- **A session that began this way works only through that provider, and only for that person.** `acasad` asks again who is there at least every minute, and live connections end with the session. So whoever loses the share in Tailscale loses acasa too, unless an admin has allowed another way in. The interface says so before the admin allows it.
-- **Linking an identity to an account that has a password needs that password.** Otherwise somebody with a stolen session could link themselves and stay. An admin account is linked only by that admin. Everybody sees the identities of their account and can remove them.
-- **Whoever is refused or removed stays out.** `acasad` remembers their ID until an admin allows them again, also when new people are let in. At most 20 requests wait at a time.
+- **A session that began this way works only through that provider, and only for that person.** `acasad` asks again who is there at least every minute, and live connections end with the session. So whoever loses the share in Tailscale loses acasa too, unless an admin has allowed another way in, such as a password or a phone app with its own token. The interface says so before the admin allows it.
+- **Linking an identity to an account that has a password needs that password.** Otherwise somebody with a stolen session could link themselves and stay. An admin can link a new person or a device to an account without a password. If the account has one, its owner confirms the link with it. An admin account is linked only by that admin. Everybody sees the identities of their account and can remove them, but not the last way in.
+- **Whoever an admin refuses or removes stays out.** `acasad` remembers their ID until an admin allows them again, also when new people are let in. At most 20 requests wait at a time.
 - **A name from outside is only a suggestion.** It never matches an existing account, and a later change at the provider never changes the name for signing in. If the name is taken, acasa adds a number.
 - **Whoever holds the unlocked device is that person** for acasa. An admin who links their identity is told so.
 - **An admin keeps their password.** Whatever needs proof still asks for it. See [root-boundary.md](root-boundary.md).
@@ -56,7 +56,7 @@ The network already knows who owns the device, so a second password adds little.
 
 ## Tests
 
-Spike 3 verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
+Spike 3 verifies that a caller behind a subnet router gets no identity. It also verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
 
 ## Not yet
 
