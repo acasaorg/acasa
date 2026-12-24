@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/brand"
@@ -71,10 +72,17 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return 1
 		}
 	} else {
+		needSudo := false
 		for _, c := range report.Checks {
 			_, _ = fmt.Fprintf(stdout, "[%-7s] %-14s %s\n", c.Status, c.Name, c.Summary)
+			if c.Code == "permission_denied" {
+				needSudo = true
+			}
 		}
 		_, _ = fmt.Fprintf(stdout, "overall: %s\n", report.Status)
+		if needSudo && os.Geteuid() != 0 {
+			_, _ = fmt.Fprintln(stdout, "run with sudo to inspect root-only paths and acasa-hostd")
+		}
 	}
 
 	if report.Status == doctor.StatusFail || report.Status == doctor.StatusUnknown {
@@ -88,10 +96,8 @@ func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var cfg doctor.Config
 	var output string
-	var logs multiFlag
 	addCommonFlags(fs, &cfg)
 	fs.StringVar(&output, "output", "", "file to write the redacted .tar.gz bundle to, or - for stdout")
-	fs.Var(&logs, "log", "extra log file to include (redacted); may be repeated")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -99,10 +105,9 @@ func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "acasa diag takes no positional arguments")
 		return 2
 	}
-	cfg.LogFiles = logs
 
 	if output == "-" {
-		if err := doctor.WriteBundle(ctx, cfg, stdout); err != nil {
+		if _, err := doctor.WriteBundle(ctx, cfg, stdout); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -111,19 +116,24 @@ func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if output == "" {
 		output = fmt.Sprintf("acasa-diag-%s.tar.gz", time.Now().UTC().Format("20060102-150405"))
 	}
-	if err := writeBundleFile(ctx, cfg, output); err != nil {
+	files, err := writeBundleFile(ctx, cfg, output)
+	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "wrote redacted diagnostic bundle: %s\n", output)
+	_, _ = fmt.Fprintf(stdout, "wrote diagnostic bundle: %s\n", output)
+	for _, f := range files {
+		_, _ = fmt.Fprintf(stdout, "  %s\n", f)
+	}
+	_, _ = fmt.Fprintln(stdout, "look at the files in the bundle before you publish it")
 	return 0
 }
 
-func writeBundleFile(ctx context.Context, cfg doctor.Config, path string) (err error) {
+func writeBundleFile(ctx context.Context, cfg doctor.Config, path string) (files []string, err error) {
 	// O_CREATE|O_EXCL refuses to overwrite an existing file silently.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // user-selected output path
 	if err != nil {
-		return err
+		return nil, err
 	}
 	closed := false
 	defer func() {
@@ -134,18 +144,34 @@ func writeBundleFile(ctx context.Context, cfg doctor.Config, path string) (err e
 			}
 		}
 	}()
-	if err = doctor.WriteBundle(ctx, cfg, f); err != nil {
-		return err
+	files, err = doctor.WriteBundle(ctx, cfg, f)
+	if err != nil {
+		return nil, err
 	}
+	chownToSudoUser(f)
 	if err = f.Sync(); err != nil {
-		return err
+		return nil, err
 	}
 	closed = true
 	if err = f.Close(); err != nil {
 		_ = os.Remove(path)
-		return err
+		return nil, err
 	}
-	return syncDir(filepath.Dir(path))
+	return files, syncDir(filepath.Dir(path))
+}
+
+// chownToSudoUser hands ownership of a root-written bundle back to the user who
+// ran sudo so they can inspect and attach it without root rights.
+func chownToSudoUser(f *os.File) {
+	if os.Geteuid() != 0 {
+		return
+	}
+	uid, err1 := strconv.Atoi(os.Getenv("SUDO_UID"))
+	gid, err2 := strconv.Atoi(os.Getenv("SUDO_GID"))
+	if err1 != nil || err2 != nil || uid <= 0 || gid < 0 {
+		return
+	}
+	_ = f.Chown(uid, gid)
 }
 
 func syncDir(dir string) error {
@@ -160,13 +186,5 @@ func addCommonFlags(fs *flag.FlagSet, cfg *doctor.Config) {
 	fs.StringVar(&cfg.DataDir, "data-dir", "", "acasa data folder (default /var/lib/acasa)")
 	fs.StringVar(&cfg.ConfigDir, "config-dir", "", "acasa config folder (default /etc/acasa)")
 	fs.StringVar(&cfg.HostSocket, "host-socket", "", "acasa-hostd Unix socket (default /run/acasa/hostd.sock)")
-	fs.StringVar(&cfg.APIURL, "api", "", "acasad base URL (default http://127.0.0.1:8080)")
-}
-
-type multiFlag []string
-
-func (m *multiFlag) String() string { return fmt.Sprint([]string(*m)) }
-func (m *multiFlag) Set(v string) error {
-	*m = append(*m, v)
-	return nil
+	fs.StringVar(&cfg.APIURL, "api", "", "acasad base URL (default from systemd socket or http://127.0.0.1:80)")
 }

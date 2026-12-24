@@ -60,6 +60,9 @@ func TestDiagWritesBundleWithoutOverwriting(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("diag code = %d, want 0", code)
 	}
+	if !strings.Contains(out.String(), "acasa-diag/summary.json") || !strings.Contains(out.String(), "look at the files in the bundle before you publish it") {
+		t.Errorf("diag stdout should list bundle files and warn before publishing, got:\n%s", out.String())
+	}
 	info, err := os.Stat(bundle)
 	if err != nil || info.Size() == 0 || info.Mode().Perm() != 0o600 {
 		t.Fatalf("bundle stat = %v, %v", info, err)

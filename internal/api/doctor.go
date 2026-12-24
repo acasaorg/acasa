@@ -68,7 +68,7 @@ func addDoctor(r *routes) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/diag",
 		Summary:     "Download a redacted diagnostic bundle",
-		Description: "Returns a gzip-compressed tar archive safe to share in bug reports. Secrets, tokens, passwords and databases are never included.",
+		Description: "Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.",
 		Responses: map[string]*huma.Response{"200": {
 			Description: "Redacted diagnostic archive",
 			Content: map[string]*huma.MediaType{
@@ -77,7 +77,7 @@ func addDoctor(r *routes) {
 		}},
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
 		var buf bytes.Buffer
-		if err := doctor.WriteBundle(ctx, cfg, &buf); err != nil {
+		if _, err := doctor.WriteBundle(ctx, cfg, &buf); err != nil {
 			return nil, err
 		}
 		data := buf.Bytes()

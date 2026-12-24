@@ -6,7 +6,7 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 ## Rules
 
-- The diagnostic bundle is redacted, so it is safe to share. No secrets, tokens or sign-in links.
+- The diagnostic bundle uses an allow-list of non-identifying fields and passes every file through redaction as a second net. Databases, credentials, setup codes, raw IP/MAC addresses, DNS servers, gateways and hostnames are omitted. `acasa diag` lists every included file and reminds the user to inspect it before publishing.
 - Host networking is read-only in v1. acasa never changes the server's IP address or firewall.
 - "Usage statistics" are CPU, memory, disk and network per app and for the server. They never leave the server.
 - Only admins see the measurements of the whole server.
@@ -14,9 +14,9 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 ## How it works
 
-**`acasa doctor`** runs built-in health checks in `internal/doctor` through `acasa doctor` and `GET /api/v1/doctor` (admins only). Today it checks `acasad`, `acasa-hostd` (socket, setup state, audit log, version match), installation paths and permissions, data filesystem mount options and free space, database file privacy and header integrity, host networking, and system clock and memory. Checks for disks/SMART, Btrfs, systemd units, Docker, remote reachability and pending updates join with those features.
+**`acasa doctor`** runs built-in health checks in `internal/doctor` through `acasa doctor` and `GET /api/v1/doctor` (admins only). It resolves the installed port from `acasad.socket.d/port.conf` (defaulting to port 80) and checks `acasad`, `acasa-hostd` (socket, setup state, audit log, version match), installation paths/owners/modes and `releases/current` against the layout in [installation](../design/2026-12-24-installation.md), `core` read-write status and `DataDir` `noexec` plus capped disk thresholds, database file type (`O_NOFOLLOW|O_NONBLOCK`), privacy and SQLite header integrity, host networking, and system clock and memory. Checks for disks/SMART, Btrfs, systemd units, Docker, remote reachability and pending updates join with those features.
 
-**`acasa diag`** builds a redacted `.tar.gz` diagnostic bundle through `acasa diag` and `GET /api/v1/diag` (admins only). Every section passes through `internal/doctor.Redact` before being written, and databases, credentials and setup codes are never included.
+**`acasa diag`** builds a `.tar.gz` diagnostic bundle through `acasa diag` and `GET /api/v1/diag` (admins only) containing `doctor.json`, an allow-listed `network.json` summary (interface kind, state, speed, address counts by type, and whether gateway, DNS and mDNS are present), `installation.json`, recent `audit.jsonl` entries (`action`, `result`, `version` only) and `summary.json`. Every file passes through `internal/doctor.Redact` as a second net; databases, credentials and setup codes are never included. When run with `sudo`, `acasa diag` gives the output file to `SUDO_UID`.
 
 **Host networking** is a read-only status view in `internal/network` (`GET /api/v1/network`, admins only): interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname. Missing files or sensors leave their fields out instead of failing the rest.
 
