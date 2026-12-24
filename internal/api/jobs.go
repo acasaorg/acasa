@@ -13,6 +13,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/metrics"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
 // Job is long work, such as an update or a backup.
@@ -31,10 +32,11 @@ type Job struct {
 
 // Event is one message of the live stream.
 type Event struct {
-	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value"`
+	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. Ignore an unknown value"`
 	Account string   `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
 	Job     *Job     `json:"job,omitempty"`
 	Metrics *Metrics `json:"metrics,omitempty"`
+	Updates *Updates `json:"updates,omitempty"`
 }
 
 func toJob(j jobs.Job) Job {
@@ -149,6 +151,9 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 			case metrics.Sample:
 				m := toMetrics(data)
 				out = Event{Type: "metrics", Metrics: &m}
+			case selfupdate.Status:
+				u := toUpdates(data)
+				out = Event{Type: "updates", Updates: &u}
 			default:
 				continue
 			}

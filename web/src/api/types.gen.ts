@@ -32,9 +32,10 @@ export type Event = {
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. Ignore an unknown value
      */
     type: string;
+    updates?: Updates;
 };
 
 export type FirstPasswordInputBody = {
@@ -298,6 +299,75 @@ export type SignedIn = {
      * Only when the request asked for it. Send it as Authorization: Bearer
      */
     token?: string;
+};
+
+export type UpdateOffer = {
+    date: string;
+    /**
+     * How much space must become free first, or 0
+     */
+    missing_bytes: number;
+    /**
+     * What is new, as plain text by language. en is always there. Never show it as HTML
+     */
+    news: {
+        [key: string]: string;
+    };
+    /**
+     * It closes a hole that the installed version has
+     */
+    security: boolean;
+    /**
+     * Of the download
+     */
+    size_bytes: number;
+    version: string;
+};
+
+export type UpdateSettingsInputBody = {
+    /**
+     * Whether to look once a day
+     */
+    daily: boolean;
+};
+
+export type Updates = {
+    /**
+     * The version that is running
+     */
+    installed: string;
+    /**
+     * Missing before the first time
+     */
+    looked_at?: string;
+    /**
+     * daily: once a day. only_now: when an admin asks. not_yet: this version doesn't look for new ones. own_build: somebody built this version, and there are no new ones for it. Treat an unknown value like only_now
+     */
+    looks: string;
+    /**
+     * The clock of the server. A wrong one makes a good list of versions look too old
+     */
+    now: string;
+    /**
+     * The version that this server can get now
+     */
+    offer?: UpdateOffer;
+    /**
+     * Looking hasn't worked for so long that an admin should know without asking
+     */
+    overdue: boolean;
+    /**
+     * Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind
+     */
+    problem?: string;
+    /**
+     * The installed version has a serious mistake, and nobody should use it any more
+     */
+    withdrawn: boolean;
+    /**
+     * When looking worked for the last time
+     */
+    worked_at?: string;
 };
 
 export type ListAccountsData = {
@@ -762,3 +832,78 @@ export type ClaimServerResponses = {
 };
 
 export type ClaimServerResponse = ClaimServerResponses[keyof ClaimServerResponses];
+
+export type GetUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates';
+};
+
+export type GetUpdatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetUpdatesError = GetUpdatesErrors[keyof GetUpdatesErrors];
+
+export type GetUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type GetUpdatesResponse = GetUpdatesResponses[keyof GetUpdatesResponses];
+
+export type LookForUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/look';
+};
+
+export type LookForUpdatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type LookForUpdatesError = LookForUpdatesErrors[keyof LookForUpdatesErrors];
+
+export type LookForUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type LookForUpdatesResponse = LookForUpdatesResponses[keyof LookForUpdatesResponses];
+
+export type SetUpdateSettingsData = {
+    body: UpdateSettingsInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/settings';
+};
+
+export type SetUpdateSettingsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetUpdateSettingsError = SetUpdateSettingsErrors[keyof SetUpdateSettingsErrors];
+
+export type SetUpdateSettingsResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type SetUpdateSettingsResponse = SetUpdateSettingsResponses[keyof SetUpdateSettingsResponses];

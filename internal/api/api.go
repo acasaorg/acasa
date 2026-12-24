@@ -14,6 +14,7 @@ import (
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
 // Health says that the program is running.
@@ -45,6 +46,7 @@ type Services struct {
 	Live     *live.Hub
 	Metrics  *metrics.Service
 	Network  func(context.Context) (network.Status, error)
+	Updates  *selfupdate.Service
 }
 
 // Register adds every API route to mux and returns the description of them. For
@@ -64,6 +66,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addJobs(r)
 	addMetrics(r)
 	addNetwork(r)
+	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		description, err := Description(r.huma.OpenAPI())

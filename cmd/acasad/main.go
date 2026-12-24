@@ -19,12 +19,15 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
@@ -34,6 +37,7 @@ func main() {
 	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
+	flag.StringVar(&o.releases, "releases", "", "website to look for new versions, instead of the one that this version knows. For tests")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
 	flag.Parse()
 
@@ -50,8 +54,8 @@ func main() {
 }
 
 type options struct {
-	listen, database, hostSocket string
-	ready                        func() // for a test
+	listen, database, hostSocket, releases string
+	ready                                  func() // for a test
 }
 
 func run(ctx context.Context, o options) (err error) {
@@ -88,6 +92,11 @@ func run(ctx context.Context, o options) (err error) {
 		Network:  network.Inspect,
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
+	source := channel.Built()
+	if o.releases != "" {
+		source.Site = o.releases
+	}
+	features.Updates = selfupdate.New(store, hub, source, brand.Version(), filepath.Dir(o.database))
 
 	ln, err := service.Inherited()
 	if ln == nil && err == nil {
@@ -104,6 +113,7 @@ func run(ctx context.Context, o options) (err error) {
 	defer stop()
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
+	background.Go(func() { features.Updates.Run(ctx) })
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop

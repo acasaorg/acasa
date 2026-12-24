@@ -19,12 +19,14 @@ import (
 
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -74,7 +76,8 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
 	t.Cleanup(func() { _ = numbers.Close() })
-	services := Services{Accounts: people, Jobs: work, Live: hub, Metrics: numbers}
+	news := selfupdate.New(d, hub, channel.Source{}, "1.0.0", t.TempDir())
+	services := Services{Accounts: people, Jobs: work, Live: hub, Metrics: numbers, Updates: news}
 	Register(mux, services)
 	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
 }
@@ -339,9 +342,9 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
-		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
-		list-accounts:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password watch-events:signed-in`)
+		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins
+		list-accounts:admins list-jobs:signed-in list-sessions:signed-in look-for-updates:admins rename-account:admins reset-member:admins
+		set-update-settings:admins sign-in:everybody sign-out:first-password watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

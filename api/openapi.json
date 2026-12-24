@@ -46,8 +46,11 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. Ignore an unknown value",
             "type": "string"
+          },
+          "updates": {
+            "$ref": "#/components/schemas/Updates"
           }
         },
         "required": [
@@ -528,6 +531,110 @@
         },
         "required": [
           "account"
+        ],
+        "type": "object"
+      },
+      "UpdateOffer": {
+        "properties": {
+          "date": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "missing_bytes": {
+            "description": "How much space must become free first, or 0",
+            "format": "int64",
+            "type": "integer"
+          },
+          "news": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What is new, as plain text by language. en is always there. Never show it as HTML",
+            "type": "object"
+          },
+          "security": {
+            "description": "It closes a hole that the installed version has",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "description": "Of the download",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "date",
+          "size_bytes",
+          "security",
+          "news",
+          "missing_bytes"
+        ],
+        "type": "object"
+      },
+      "UpdateSettingsInputBody": {
+        "properties": {
+          "daily": {
+            "description": "Whether to look once a day",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "daily"
+        ],
+        "type": "object"
+      },
+      "Updates": {
+        "properties": {
+          "installed": {
+            "description": "The version that is running",
+            "type": "string"
+          },
+          "looked_at": {
+            "description": "Missing before the first time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "looks": {
+            "description": "daily: once a day. only_now: when an admin asks. not_yet: this version doesn't look for new ones. own_build: somebody built this version, and there are no new ones for it. Treat an unknown value like only_now",
+            "type": "string"
+          },
+          "now": {
+            "description": "The clock of the server. A wrong one makes a good list of versions look too old",
+            "format": "date-time",
+            "type": "string"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/UpdateOffer",
+            "description": "The version that this server can get now"
+          },
+          "overdue": {
+            "description": "Looking hasn't worked for so long that an admin should know without asking",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind",
+            "type": "string"
+          },
+          "withdrawn": {
+            "description": "The installed version has a serious mistake, and nobody should use it any more",
+            "type": "boolean"
+          },
+          "worked_at": {
+            "description": "When looking worked for the last time",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installed",
+          "looks",
+          "now",
+          "overdue",
+          "withdrawn"
         ],
         "type": "object"
       }
@@ -1163,6 +1270,104 @@
         },
         "summary": "Create the first admin with the setup code, and sign in",
         "x-audience": "everybody"
+      }
+    },
+    "/api/v1/updates": {
+      "get": {
+        "operationId": "get-updates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See whether there is a new version of acasa",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/look": {
+      "post": {
+        "description": "It can take half a minute. When it doesn't work, the answer has a problem.",
+        "operationId": "look-for-updates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Look for a new version now",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/settings": {
+      "put": {
+        "operationId": "set-update-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose whether the server looks for new versions once a day",
+        "x-audience": "admins"
       }
     }
   }
