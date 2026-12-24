@@ -67,7 +67,7 @@ export const resetMember = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Download a redacted diagnostic bundle
  *
- * Returns a gzip-compressed tar archive safe to share in bug reports. Secrets, tokens, passwords and databases are never included.
+ * Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.
  */
 export const getDiag = <ThrowOnError extends boolean = false>(options?: Options<GetDiagData, ThrowOnError>): RequestResult<GetDiagResponses, GetDiagErrors, ThrowOnError> => (options?.client ?? client).get<GetDiagResponses, GetDiagErrors, ThrowOnError>({ url: '/api/v1/diag', ...options });
 

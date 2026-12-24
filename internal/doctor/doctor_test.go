@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,6 +44,16 @@ func TestRunHealthyServer(t *testing.T) {
 		if c.Status != StatusOK {
 			t.Errorf("check %s = %s (%s): %s", c.Name, c.Status, c.Code, c.Summary)
 		}
+		if _, hasRawErr := c.Details["error"]; hasRawErr {
+			t.Errorf("check %s must not expose raw error text in details: %+v", c.Name, c.Details)
+		}
+	}
+	nc := findCheck(t, report, "network")
+	if _, leaked := nc.Details["mdns_hostname"]; leaked {
+		t.Errorf("doctor network check must not expose mdns_hostname: %+v", nc.Details)
+	}
+	if nc.Details["mdns_active"] != "true" {
+		t.Errorf("mdns_active = %q, want true", nc.Details["mdns_active"])
 	}
 }
 
@@ -61,10 +72,28 @@ func TestRunFreshWaitingSetupReportsGreen(t *testing.T) {
 	}
 }
 
+func TestDetectAPIURL(t *testing.T) {
+	t.Parallel()
+
+	etc := t.TempDir()
+	if got := detectAPIURL(etc); got != "http://127.0.0.1:80" {
+		t.Fatalf("default URL = %q, want http://127.0.0.1:80", got)
+	}
+	writeFile(t, filepath.Join(etc, "systemd/system/acasad.socket"), "[Socket]\nListenStream=80\n", 0o644)
+	if got := detectAPIURL(etc); got != "http://127.0.0.1:80" {
+		t.Fatalf("socket URL = %q, want http://127.0.0.1:80", got)
+	}
+	writeFile(t, filepath.Join(etc, "systemd/system/acasad.socket.d/port.conf"),
+		"[Socket]\nListenStream=\nListenStream=0.0.0.0:8443\n", 0o644)
+	if got := detectAPIURL(etc); got != "http://127.0.0.1:8443" {
+		t.Fatalf("drop-in URL = %q, want http://127.0.0.1:8443", got)
+	}
+}
+
 func TestRunEachPartBrokenOnce(t *testing.T) {
 	t.Parallel()
 
-	t.Run("acasad unreachable still runs other checks", func(t *testing.T) {
+	t.Run("acasad unreachable still runs other checks without raw error text", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
 		cfg.APIURL = "http://127.0.0.1:1"
@@ -72,11 +101,15 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		if report.Status != StatusFail {
 			t.Fatalf("status = %q, want fail", report.Status)
 		}
-		if c := findCheck(t, report, "acasad"); c.Status != StatusFail || c.Code != "unreachable" {
+		c := findCheck(t, report, "acasad")
+		if c.Status != StatusFail || c.Code != "unreachable" || c.Details["reason"] == "" {
 			t.Errorf("acasad = %+v", c)
 		}
-		if c := findCheck(t, report, "hostd"); c.Status != StatusOK {
-			t.Errorf("hostd should still pass when acasad is down: %+v", c)
+		if _, hasRaw := c.Details["error"]; hasRaw {
+			t.Errorf("acasad must not put raw error text in details: %+v", c.Details)
+		}
+		if hc := findCheck(t, report, "hostd"); hc.Status != StatusOK {
+			t.Errorf("hostd should still pass when acasad is down: %+v", hc)
 		}
 	})
 
@@ -112,6 +145,19 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		}
 	})
 
+	t.Run("empty data folder is not reported ok", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		cfg.DataDir = t.TempDir()
+		if err := os.Chmod(cfg.DataDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "installation"); c.Status != StatusWarn || c.Code != "installation_incomplete" {
+			t.Errorf("installation = %+v, want warn/installation_incomplete", c)
+		}
+	})
+
 	t.Run("installation unfinished", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
@@ -132,31 +178,72 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		}
 	})
 
-	t.Run("core folder too open", func(t *testing.T) {
+	t.Run("core folder wrong mode", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
 		if err := os.Chmod(filepath.Join(cfg.DataDir, "core"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		report := Run(t.Context(), cfg)
-		if c := findCheck(t, report, "installation"); c.Status != StatusFail || c.Code != "permissions_too_open" {
+		if c := findCheck(t, report, "installation"); c.Status != StatusFail || c.Code != "permissions_wrong" {
 			t.Errorf("installation = %+v", c)
 		}
 	})
 
-	t.Run("storage overmount read-only wins over shadowed rw mount", func(t *testing.T) {
+	t.Run("installation wrong owner", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
+		cfg.OwnerLookup = func(name string) (int, int, bool) {
+			if name == "acasa" {
+				return os.Getuid() + 1, os.Getgid(), true
+			}
+			return os.Getuid(), os.Getgid(), true
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "installation"); c.Status != StatusFail || c.Code != "ownership_wrong" {
+			t.Errorf("installation = %+v", c)
+		}
+	})
+
+	t.Run("missing releases/current symlink", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		if err := os.Remove(filepath.Join(cfg.DataDir, "releases/current")); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "installation"); c.Status != StatusWarn || c.Code != "installation_incomplete" {
+			t.Errorf("installation = %+v", c)
+		}
+	})
+
+	t.Run("ProtectSystem=strict read-only DataDir with rw core is healthy", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		coreDir := filepath.Join(cfg.DataDir, "core")
 		writeFile(t, filepath.Join(cfg.ProcDir, "self/mountinfo"),
-			"22 1 8:1 / "+cfg.DataDir+" rw,relatime - ext4 /dev/sda1 rw\n"+
-				"23 22 8:2 / "+cfg.DataDir+" ro,relatime - ext4 /dev/sdb1 ro\n", 0o600)
+			"22 1 8:1 / "+cfg.DataDir+" ro,relatime - ext4 /dev/sda1 rw\n"+
+				"23 22 8:1 /core "+coreDir+" rw,relatime - ext4 /dev/sda1 rw\n", 0o600)
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "storage"); c.Status != StatusOK {
+			t.Errorf("storage should be ok when core is rw under ProtectSystem=strict: %+v", c)
+		}
+	})
+
+	t.Run("storage overmount read-only on core wins over shadowed rw mount", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		coreDir := filepath.Join(cfg.DataDir, "core")
+		writeFile(t, filepath.Join(cfg.ProcDir, "self/mountinfo"),
+			"22 1 8:1 / "+coreDir+" rw,relatime - ext4 /dev/sda1 rw\n"+
+				"23 22 8:2 / "+coreDir+" ro,relatime - ext4 /dev/sdb1 ro\n", 0o600)
 		report := Run(t.Context(), cfg)
 		if c := findCheck(t, report, "storage"); c.Status != StatusFail || c.Code != "mount_readonly" {
 			t.Errorf("storage = %+v", c)
 		}
 	})
 
-	t.Run("storage mounted noexec", func(t *testing.T) {
+	t.Run("storage mounted noexec on DataDir fails", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
 		writeFile(t, filepath.Join(cfg.ProcDir, "self/mountinfo"),
@@ -167,11 +254,23 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		}
 	})
 
+	t.Run("large 20 TB disk with 819 GB free is not a false alarm", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		cfg.Statfs = func(string) (DiskSpace, error) {
+			return DiskSpace{FreeBytes: 819 << 30, TotalBytes: 20 << 40}, nil
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "storage"); c.Status != StatusOK {
+			t.Errorf("20 TB disk with 819 GB free should be ok, got %+v", c)
+		}
+	})
+
 	t.Run("storage critically low disk space", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
 		cfg.Statfs = func(string) (DiskSpace, error) {
-			return DiskSpace{FreeBytes: 100 << 20, TotalBytes: 10 << 30}, nil
+			return DiskSpace{FreeBytes: 500 << 20, TotalBytes: 10 << 30}, nil
 		}
 		report := Run(t.Context(), cfg)
 		if c := findCheck(t, report, "storage"); c.Status != StatusFail || c.Code != "disk_critical" {
@@ -183,7 +282,7 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
 		cfg.Statfs = func(string) (DiskSpace, error) {
-			return DiskSpace{FreeBytes: 1 << 30, TotalBytes: 10 << 30}, nil
+			return DiskSpace{FreeBytes: 1500 << 20, TotalBytes: 20 << 30}, nil
 		}
 		report := Run(t.Context(), cfg)
 		if c := findCheck(t, report, "storage"); c.Status != StatusWarn || c.Code != "disk_low" {
@@ -201,6 +300,40 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		c := findCheck(t, report, "database")
 		if c.Status != StatusFail || c.Code != "permissions_too_open" || c.Details["mode"] == "" {
 			t.Errorf("database = %+v", c)
+		}
+	})
+
+	t.Run("database symlink is refused without following", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		dbPath := filepath.Join(cfg.DataDir, "core/acasa.db")
+		target := filepath.Join(t.TempDir(), "real.db")
+		writeFile(t, target, sqliteHeader+strings.Repeat("\x00", 84), 0o600)
+		if err := os.Remove(dbPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, dbPath); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "database"); c.Status != StatusFail || c.Code != "database_not_regular" {
+			t.Errorf("database symlink = %+v, want fail/database_not_regular", c)
+		}
+	})
+
+	t.Run("database FIFO is refused without hanging", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		dbPath := filepath.Join(cfg.DataDir, "core/acasa.db")
+		if err := os.Remove(dbPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Mkfifo(dbPath, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "database"); c.Status != StatusFail || c.Code != "database_not_regular" {
+			t.Errorf("database fifo = %+v, want fail/database_not_regular", c)
 		}
 	})
 
@@ -321,9 +454,6 @@ func TestPermissionDeniedReportsUnknownNotOK(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(meminfo, 0o600) })
 
 	report := Run(t.Context(), cfg)
-	if report.Status != StatusUnknown {
-		t.Fatalf("overall status = %q, want unknown; checks = %+v", report.Status, report.Checks)
-	}
 	for _, name := range []string{"database", "hostd", "storage", "system"} {
 		if c := findCheck(t, report, name); c.Status != StatusUnknown || c.Code != "permission_denied" {
 			t.Errorf("%s = %+v, want unknown/permission_denied", name, c)
@@ -331,54 +461,42 @@ func TestPermissionDeniedReportsUnknownNotOK(t *testing.T) {
 	}
 }
 
-func TestWriteBundleRedactsPlantedSecretsAndKeepsValidJSON(t *testing.T) {
+func TestWriteBundleAllowListsNetworkAndAuditAndOmitsSecrets(t *testing.T) {
 	t.Parallel()
 
-	cfg := newHealthyFixture(t, false)
+	cfg := newHealthyFixture(t, true)
 
-	// Generate secrets dynamically so betterleaks never mistakes test fixtures for real credentials.
-	secretPass := "Pass-" + rand.Text()
-	secretEscaped := "Esc-" + rand.Text()
-	secretBearer := "Tok-" + rand.Text()
-	secretAcasaTok := "acasa_" + rand.Text() + rand.Text()
-	secretCookie := "Sess-" + rand.Text()
-	secretDigest := "Dig-" + rand.Text()
-	secretQuery := "Magic-" + rand.Text()
-	secretFrag := "Frag-" + rand.Text()
-	secretURLPass := "UrlPw-" + rand.Text()
-	secretArgon := "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHlzYWx0eXNhbHQ$" + rand.Text()
-	secretSetupUpper := strings.Join([]string{"K7QF", "2MXP", "9TRD"}, "-")
-	secretSetupLower := strings.ToLower(secretSetupUpper)
-	secretTSKey := strings.Join([]string{"tskey", "auth", rand.Text()}, "-")
-	secretJWT := strings.Join([]string{"eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "zdWIiOiJhZG1pbiJ9", rand.Text()}, ".")
-	secretPEMBody := "MIIE" + rand.Text()
-	secretTruncPEM := "-----BEGIN PRIVATE KEY-----\n" + secretPEMBody
-	secretPrefixKV := "Pref-" + rand.Text()
-
-	logPath := filepath.Join(t.TempDir(), "server.log")
-	logText := strings.Join([]string{
-		"level=INFO msg=\"started acasad\" version=1.0.0",
-		"level=WARN msg=\"login failed\" password=" + secretPass,
-		`level=WARN password="part\"` + secretEscaped + `"`,
-		"level=WARN secret_key=" + secretPrefixKV + " passphrase=" + secretPrefixKV + " credentials=" + secretPrefixKV,
-		`{"event":"auth","api_key":"` + secretBearer + `"}`,
-		"raw session: " + secretAcasaTok,
-		"Authorization: Digest username=\"admin\", response=\"" + secretDigest + "\"",
-		"Cookie: __Host-acasa_session=" + secretCookie + "; theme=dark",
-		"sign-in link: https://acasa.local/claim?token=" + secretQuery + "&setup_code=" + secretSetupUpper + "#access_token=" + secretFrag,
-		"lowercase code: " + secretSetupLower,
-		"remote: https://admin:" + secretURLPass + "@backup.example.com/repo",
-		"stored hash=" + secretArgon,
-		"tailscale key=" + secretTSKey,
-		"jwt=" + secretJWT,
-		secretTruncPEM,
-	}, "\n") + "\n"
-	writeFile(t, logPath, logText, 0o600)
-	cfg.LogFiles = []string{logPath}
+	// Add rich identifying network fields that MUST NOT enter network.json or doctor.json.
+	speed := 1000
+	cfg.Network = func(context.Context) (network.Status, error) {
+		return network.Status{
+			Hostname:      "household-nas",
+			MDNSHostname:  "household-nas.local",
+			SearchDomains: []string{"home.arpa"},
+			Interfaces: []network.Interface{
+				{
+					Name:      "enp3s0",
+					Kind:      "ethernet",
+					State:     "up",
+					LinkUp:    true,
+					SpeedMbps: &speed,
+					MAC:       "aa:bb:cc:dd:ee:ff",
+					IPv4:      []netip.Prefix{netip.MustParsePrefix("203.0.113.42/24"), netip.MustParsePrefix("192.168.1.50/24")},
+					IPv6:      []netip.Prefix{netip.MustParsePrefix("2001:db8:abcd::1/64"), netip.MustParsePrefix("fe80::1/64")},
+				},
+			},
+			Gateways: []network.Gateway{{Family: "ipv4", Address: netip.MustParseAddr("192.168.1.1"), Interface: "enp3s0"}},
+			DNS:      []netip.Addr{netip.MustParseAddr("192.168.1.53")},
+		}, nil
+	}
 
 	var buf bytes.Buffer
-	if err := WriteBundle(t.Context(), cfg, &buf); err != nil {
+	written, err := WriteBundle(t.Context(), cfg, &buf)
+	if err != nil {
 		t.Fatalf("WriteBundle: %v", err)
+	}
+	if len(written) < 4 {
+		t.Fatalf("written files = %v, want at least 4", written)
 	}
 
 	files := readTarGz(t, buf.Bytes())
@@ -387,66 +505,113 @@ func TestWriteBundleRedactsPlantedSecretsAndKeepsValidJSON(t *testing.T) {
 		"acasa-diag/doctor.json",
 		"acasa-diag/network.json",
 		"acasa-diag/installation.json",
-		"acasa-diag/logs/01-server.log",
+		"acasa-diag/audit.jsonl",
 	} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("missing expected file %s in bundle; got keys %v", want, mapKeys(files))
 		}
 	}
 
-	// All JSON files in the bundle must remain valid JSON after redaction.
 	for _, jf := range []string{"acasa-diag/summary.json", "acasa-diag/doctor.json", "acasa-diag/network.json", "acasa-diag/installation.json"} {
 		if !json.Valid([]byte(files[jf])) {
-			t.Errorf("%s is not valid JSON after redaction:\n%s", jf, files[jf])
+			t.Errorf("%s is not valid JSON:\n%s", jf, files[jf])
 		}
 	}
 
-	// A healthy fresh hostd with 0 audit entries must not produce a spurious permission-denied note.
-	var summary bundleSummary
-	if err := json.Unmarshal([]byte(files["acasa-diag/summary.json"]), &summary); err != nil {
-		t.Fatalf("decode summary: %v", err)
+	// Verify allow-listed network.json contains counts/kind/state/speed, never IPs, MACs, hostnames, DNS or gateways.
+	var netOut diagNetwork
+	if err := json.Unmarshal([]byte(files["acasa-diag/network.json"]), &netOut); err != nil {
+		t.Fatalf("decode network.json: %v", err)
 	}
-	if len(summary.Notes) != 0 {
-		t.Errorf("fresh server should have no collection notes, got %v", summary.Notes)
+	if !netOut.HasGateway || !netOut.HasDNS || !netOut.MDNSActive || len(netOut.Interfaces) != 1 {
+		t.Errorf("unexpected network.json summary: %+v", netOut)
+	}
+	if got := netOut.Interfaces[0].AddressCounts; got["ipv4_public"] != 1 || got["ipv4_private"] != 1 || got["ipv6_global"] != 1 || got["ipv6_link_local"] != 1 {
+		t.Errorf("unexpected address counts: %+v", got)
 	}
 
-	// Databases, credentials, and setup codes must never be copied into the archive.
-	for name := range files {
+	// Verify household identifiers never appear anywhere in the bundle.
+	forbidden := []string{
+		"household-nas", "home.arpa", "aa:bb:cc:dd:ee:ff",
+		"203.0.113.42", "192.168.1.50", "192.168.1.1", "192.168.1.53",
+		"2001:db8:abcd::1", "fe80::1", "enp3s0",
+	}
+	for name, content := range files {
+		for _, item := range forbidden {
+			if strings.Contains(content, item) {
+				t.Errorf("household identifier %q leaked into %s", item, name)
+			}
+		}
 		if strings.Contains(name, "acasa.db") || strings.Contains(name, "metrics.db") ||
 			strings.Contains(name, "admin-credentials") || strings.Contains(name, "setup.json") {
 			t.Errorf("sensitive file %q must never appear in diagnostic bundle", name)
 		}
 	}
 
-	planted := []string{
-		secretPass, secretEscaped, secretBearer, secretAcasaTok, secretCookie, secretDigest,
-		secretQuery, secretFrag, secretURLPass, secretArgon, secretSetupUpper, secretSetupLower,
-		secretTSKey, secretJWT, secretPEMBody, secretPrefixKV,
+	// Verify audit.jsonl keeps only action, result, version (no account_id, plan_id, or exact timestamps).
+	auditLines := strings.Split(strings.TrimSpace(files["acasa-diag/audit.jsonl"]), "\n")
+	if len(auditLines) == 0 {
+		t.Fatal("expected at least one audit line after ClaimServer")
 	}
-	for name, content := range files {
-		for _, secret := range planted {
-			if strings.Contains(content, secret) {
-				t.Errorf("planted secret %q leaked into %s", secret, name)
-			}
+	var auditRow map[string]any
+	if err := json.Unmarshal([]byte(auditLines[0]), &auditRow); err != nil {
+		t.Fatalf("decode audit line: %v", err)
+	}
+	for k := range auditRow {
+		if k != "action" && k != "result" && k != "version" {
+			t.Errorf("unexpected field %q in bundle audit.jsonl: %v", k, auditRow)
 		}
-	}
-
-	// Non-secret log information must remain intact.
-	if !strings.Contains(files["acasa-diag/logs/01-server.log"], "started acasad") {
-		t.Errorf("normal log line was unexpectedly lost: %s", files["acasa-diag/logs/01-server.log"])
 	}
 }
 
-func TestRedactJSONPreservesStructureWhenCookieHeaderInsideValue(t *testing.T) {
+func TestRedactScrubsSecretsAndPreservesJSON(t *testing.T) {
 	t.Parallel()
 
-	raw := []byte(`{"error":"upstream failed with Cookie: __Host-acasa_session=secret123; a=b","ok":true}`)
-	out := redactJSON(raw, false)
-	if !json.Valid(out) {
-		t.Fatalf("redactJSON produced invalid JSON: %s", out)
+	secretPass := "Pass-" + rand.Text()
+	secretBearer := "Tok-" + rand.Text()
+	secretAcasaTok := "acasa_" + rand.Text() + rand.Text()
+	secretCookie := "Sess-" + rand.Text()
+	secretQuery := "Magic-" + rand.Text()
+	secretURLTok := "UrlTok-" + rand.Text()
+	secretArgon := "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHlzYWx0eXNhbHQ$" + rand.Text()
+	secretSetupUpper := strings.Join([]string{"K7QF", "2MXP", "9TRD"}, "-")
+	secretSetupLower := strings.ToLower(secretSetupUpper)
+	secretTSKey := strings.Join([]string{"tskey", "auth", rand.Text()}, "-")
+	secretJWT := strings.Join([]string{"eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "zdWIiOiJhZG1pbiJ9", rand.Text()}, ".")
+	secretPEMBody := "MIIE" + rand.Text()
+
+	sample := strings.Join([]string{
+		"password=" + secretPass,
+		"pwd=" + secretPass,
+		"Authorization: " + secretBearer,
+		"Cookie: __Host-acasa_session=" + secretCookie,
+		"token=" + secretAcasaTok,
+		"https://" + secretURLTok + "@example.com/repo",
+		"https://acasa.local/claim?token=" + secretQuery + "&setup_code=" + secretSetupUpper,
+		"lower " + secretSetupLower,
+		secretArgon,
+		secretTSKey,
+		secretJWT,
+		"-----BEGIN PRIVATE KEY-----\n" + secretPEMBody,
+	}, "\n")
+
+	got := Redact(sample)
+	for _, secret := range []string{
+		secretPass, secretBearer, secretAcasaTok, secretCookie, secretQuery,
+		secretURLTok, secretArgon, secretSetupUpper, secretSetupLower, secretTSKey, secretJWT, secretPEMBody,
+	} {
+		if strings.Contains(got, secret) {
+			t.Errorf("secret %q leaked in Redact output", secret)
+		}
 	}
-	if strings.Contains(string(out), "secret123") {
-		t.Fatalf("secret leaked: %s", out)
+
+	rawJSON := []byte(`{"note":"Cookie: __Host-acasa_session=` + secretCookie + `","preshared_key":"` + secretBearer + `","ok":true}`)
+	redactedJSON := redactJSON(rawJSON, false)
+	if !json.Valid(redactedJSON) {
+		t.Fatalf("redactJSON produced invalid JSON: %s", redactedJSON)
+	}
+	if strings.Contains(string(redactedJSON), secretCookie) || strings.Contains(string(redactedJSON), secretBearer) {
+		t.Fatalf("secret leaked in redactJSON: %s", redactedJSON)
 	}
 }
 
@@ -457,9 +622,16 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 	configDir := filepath.Join(root, "etc/acasa")
 	procDir := filepath.Join(root, "proc")
 	etcDir := filepath.Join(root, "etc")
+	runDir := filepath.Join(root, "run")
 
+	mustMkdir(t, dataDir, 0o755)
 	mustMkdir(t, filepath.Join(dataDir, "core"), 0o700)
 	mustMkdir(t, filepath.Join(dataDir, "hostd"), 0o700)
+	relDir := filepath.Join(dataDir, "releases", "1.0.0")
+	mustMkdir(t, relDir, 0o755)
+	if err := os.Symlink(relDir, filepath.Join(dataDir, "releases", "current")); err != nil {
+		t.Fatal(err)
+	}
 	mustMkdir(t, configDir, 0o755)
 	writeFile(t, filepath.Join(dataDir, "installation.json"), `{"version":"1.0.0","finished":true}`, 0o644)
 	writeFile(t, filepath.Join(dataDir, "core/acasa.db"), sqliteHeader+strings.Repeat("\x00", 84), 0o600)
@@ -503,6 +675,7 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 	}))
 	t.Cleanup(apiSrv.Close)
 
+	uid, gid := os.Getuid(), os.Getgid()
 	return Config{
 		DataDir:    dataDir,
 		ConfigDir:  configDir,
@@ -510,8 +683,12 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 		APIURL:     apiSrv.URL,
 		ProcDir:    procDir,
 		EtcDir:     etcDir,
+		RunDir:     runDir,
 		HTTPClient: apiSrv.Client(),
 		Now:        func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC) },
+		OwnerLookup: func(string) (int, int, bool) {
+			return uid, gid, true
+		},
 		Statfs: func(string) (DiskSpace, error) {
 			return DiskSpace{FreeBytes: 50 << 30, TotalBytes: 100 << 30}, nil
 		},

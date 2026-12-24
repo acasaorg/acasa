@@ -2,11 +2,13 @@ package doctor
 
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,13 +20,15 @@ import (
 
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/network"
 )
 
 const (
 	bundlePrefix  = "acasa-diag/"
-	maxLogBytes   = 1 << 20 // 1 MiB per log file
+	maxAuditBytes = 1 << 20 // 1 MiB tail when reading audit.jsonl directly
+	maxAuditKeep  = 500
 	maxAuditFetch = 500
-	maxAuditPages = 50
+	maxAuditPages = 200
 )
 
 type bundleSummary struct {
@@ -38,9 +42,35 @@ type bundleSummary struct {
 	Notes         []string  `json:"notes"`
 }
 
-// WriteBundle collects diagnostics, redacts every section, and writes a .tar.gz
-// archive to w. It never includes databases, credentials, or setup codes.
-func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (err error) {
+// diagNetwork is an explicit allow-listed network summary that omits IPs, MACs,
+// interface names, hostnames, search domains, gateways and DNS server addresses.
+type diagNetwork struct {
+	Interfaces []diagInterface `json:"interfaces"`
+	HasGateway bool            `json:"has_gateway"`
+	HasDNS     bool            `json:"has_dns"`
+	MDNSActive bool            `json:"mdns_active"`
+}
+
+type diagInterface struct {
+	Kind          string         `json:"kind"`
+	State         string         `json:"state"`
+	LinkUp        bool           `json:"link_up"`
+	SpeedMbps     *int           `json:"speed_mbps,omitempty"`
+	AddressCounts map[string]int `json:"address_counts"`
+}
+
+// diagAuditEntry keeps only non-identifying fields from hostd's audit log.
+type diagAuditEntry struct {
+	Action  string `json:"action"`
+	Result  string `json:"result"`
+	Version string `json:"version,omitempty"`
+}
+
+// WriteBundle collects diagnostics from an allow-listed set of fields, redacts
+// every section as a second net, and writes a .tar.gz archive to w. It returns
+// the list of archive entries written. Databases, credentials, setup codes and
+// identifying network addresses are never included.
+func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (files []string, err error) {
 	cfg = cfg.withDefaults()
 	now := cfg.Now().UTC()
 
@@ -51,8 +81,9 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (err error) {
 
 	var notes []string
 	writeRaw := func(name string, safe []byte) error {
+		full := bundlePrefix + name
 		hdr := &tar.Header{
-			Name:    bundlePrefix + name,
+			Name:    full,
 			Mode:    0o644,
 			Size:    int64(len(safe)),
 			ModTime: now,
@@ -60,68 +91,55 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (err error) {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		_, err := tw.Write(safe)
-		return err
+		if _, err := tw.Write(safe); err != nil {
+			return err
+		}
+		files = append(files, full)
+		return nil
 	}
 	writeJSON := func(name string, raw []byte) error {
 		return writeRaw(name, redactJSON(raw, true))
-	}
-	writeText := func(name string, raw []byte) error {
-		return writeRaw(name, RedactBytes(raw))
 	}
 
 	// 1. Doctor report.
 	report := Run(ctx, cfg)
 	if data, err := json.Marshal(report); err == nil {
 		if err := writeJSON("doctor.json", data); err != nil {
-			return err
+			return files, err
 		}
 	}
 
-	// 2. Host network status.
+	// 2. Allow-listed host network summary (no IPs, MACs, DNS, gateways or names).
 	if netStatus, err := cfg.Network(ctx); err == nil {
-		if data, err := json.Marshal(netStatus); err == nil {
+		if data, err := json.Marshal(summarizeNetwork(netStatus)); err == nil {
 			if err := writeJSON("network.json", data); err != nil {
-				return err
+				return files, err
 			}
 		}
 	} else {
-		notes = append(notes, "network: "+err.Error())
+		notes = append(notes, "network: "+errReason(err))
 	}
 
 	// 3. Installation metadata (never credentials or setup.json).
 	instPath := filepath.Join(cfg.DataDir, "installation.json")
-	if raw, err := readBounded(instPath); err == nil {
+	if raw, err := readRegularBounded(instPath); err == nil {
 		if err := writeJSON("installation.json", raw); err != nil {
-			return err
+			return files, err
 		}
 	} else if !os.IsNotExist(err) {
-		notes = append(notes, "installation.json: "+err.Error())
+		notes = append(notes, "installation.json: "+errReason(err))
 	}
 
-	// 4. Audit log (via hostd gRPC first, falling back to reading audit.jsonl directly).
+	// 4. Recent audit log (only action, result and version).
 	if auditBytes, note := collectAudit(ctx, cfg); len(auditBytes) > 0 {
 		if err := writeRaw("audit.jsonl", redactJSONL(auditBytes)); err != nil {
-			return err
+			return files, err
 		}
 	} else if note != "" {
 		notes = append(notes, note)
 	}
 
-	// 5. Optional caller-supplied log files (each bounded and redacted).
-	for i, logPath := range cfg.LogFiles {
-		raw, err := readTailBounded(logPath, maxLogBytes)
-		if err != nil {
-			notes = append(notes, fmt.Sprintf("log %s: %v", filepath.Base(logPath), err))
-			continue
-		}
-		entryName := fmt.Sprintf("logs/%02d-%s", i+1, sanitizeFilename(filepath.Base(logPath)))
-		if err := writeText(entryName, raw); err != nil {
-			return err
-		}
-	}
-
-	// 6. Summary metadata.
+	// 5. Summary metadata.
 	if notes == nil {
 		notes = []string{}
 	}
@@ -137,22 +155,104 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (err error) {
 	}
 	summaryJSON, err := json.Marshal(summary)
 	if err != nil {
-		return err
+		return files, err
 	}
-	return writeJSON("summary.json", summaryJSON)
+	if err := writeJSON("summary.json", summaryJSON); err != nil {
+		return files, err
+	}
+	return files, nil
+}
+
+func summarizeNetwork(status network.Status) diagNetwork {
+	out := diagNetwork{
+		Interfaces: make([]diagInterface, 0, len(status.Interfaces)),
+		HasGateway: len(status.Gateways) > 0,
+		HasDNS:     len(status.DNS) > 0,
+		MDNSActive: status.MDNSHostname != "",
+	}
+	for _, iface := range status.Interfaces {
+		counts := map[string]int{}
+		for _, p := range iface.IPv4 {
+			counts[classifyAddr(p.Addr().Unmap())]++
+		}
+		for _, p := range iface.IPv6 {
+			counts[classifyAddr(p.Addr().Unmap())]++
+		}
+		out.Interfaces = append(out.Interfaces, diagInterface{
+			Kind:          iface.Kind,
+			State:         iface.State,
+			LinkUp:        iface.LinkUp,
+			SpeedMbps:     iface.SpeedMbps,
+			AddressCounts: counts,
+		})
+	}
+	return out
+}
+
+func classifyAddr(addr netip.Addr) string {
+	if !addr.IsValid() {
+		return "other"
+	}
+	if addr.Is4() {
+		switch {
+		case addr.IsLoopback():
+			return "ipv4_loopback"
+		case addr.IsLinkLocalUnicast():
+			return "ipv4_link_local"
+		case addr.IsPrivate():
+			return "ipv4_private"
+		default:
+			return "ipv4_public"
+		}
+	}
+	switch {
+	case addr.IsLoopback():
+		return "ipv6_loopback"
+	case addr.IsLinkLocalUnicast():
+		return "ipv6_link_local"
+	case addr.IsPrivate():
+		return "ipv6_ula"
+	default:
+		return "ipv6_global"
+	}
 }
 
 func collectAudit(ctx context.Context, cfg Config) ([]byte, string) {
-	if data, err := fetchAuditFromHostd(ctx, cfg.HostSocket); err == nil {
-		// hostd answered cleanly; an empty log on a fresh server is normal.
-		return data, ""
-	}
+	// Prefer tailing audit.jsonl directly when readable (root) so even logs with
+	// >100,000 entries always yield the newest ones without scanning from 0.
 	auditPath := filepath.Join(cfg.DataDir, "hostd", "audit.jsonl")
-	raw, err := readTailBounded(auditPath, maxLogBytes)
-	if err != nil {
-		return nil, "audit log unavailable: " + err.Error()
+	if raw, err := readRegularTailBounded(auditPath, maxAuditBytes); err == nil {
+		return filterAuditJSONL(raw), ""
 	}
-	return raw, ""
+	data, err := fetchAuditFromHostd(ctx, cfg.HostSocket)
+	if err != nil {
+		return nil, "audit log unavailable: " + errReason(err)
+	}
+	return data, ""
+}
+
+func filterAuditJSONL(raw []byte) []byte {
+	var entries []diagAuditEntry
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	sc.Buffer(make([]byte, 0, 64*1024), maxAuditBytes)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var parsed diagAuditEntry
+		if err := json.Unmarshal(line, &parsed); err != nil {
+			continue
+		}
+		if parsed.Action == "" && parsed.Result == "" {
+			continue
+		}
+		entries = append(entries, parsed)
+		if len(entries) > maxAuditKeep {
+			entries = entries[len(entries)-maxAuditKeep:]
+		}
+	}
+	return encodeAuditEntries(entries)
 }
 
 func fetchAuditFromHostd(ctx context.Context, socket string) ([]byte, error) {
@@ -174,7 +274,7 @@ func fetchAuditFromHostd(ctx context.Context, socket string) ([]byte, error) {
 	defer cancel()
 	var (
 		after  int64
-		recent []*hostdv1.AuditEntry
+		recent []diagAuditEntry
 	)
 	for range maxAuditPages {
 		resp, err := client.ListAuditEntries(callCtx, &hostdv1.ListAuditEntriesRequest{
@@ -188,62 +288,46 @@ func fetchAuditFromHostd(ctx context.Context, socket string) ([]byte, error) {
 		if len(entries) == 0 {
 			break
 		}
-		recent = append(recent, entries...)
-		if len(recent) > maxAuditFetch {
-			recent = recent[len(recent)-maxAuditFetch:]
+		for _, e := range entries {
+			recent = append(recent, diagAuditEntry{
+				Action:  e.GetAction(),
+				Result:  e.GetResult(),
+				Version: e.GetVersion(),
+			})
+		}
+		if len(recent) > maxAuditKeep {
+			recent = recent[len(recent)-maxAuditKeep:]
 		}
 		nextAfter := entries[len(entries)-1].GetNumber()
-		if nextAfter <= after {
+		if nextAfter <= after || len(entries) < maxAuditFetch {
 			break
 		}
 		after = nextAfter
-		if len(entries) < maxAuditFetch {
-			break
-		}
 	}
+	return encodeAuditEntries(recent), nil
+}
 
-	var out strings.Builder
-	for _, e := range recent {
-		line, err := json.Marshal(struct {
-			Number    int64             `json:"number"`
-			Time      time.Time         `json:"time"`
-			Version   string            `json:"version"`
-			StartedAs int64             `json:"started_as,omitempty"`
-			Action    string            `json:"action"`
-			Result    string            `json:"result"`
-			ProvenBy  string            `json:"proven_by,omitempty"`
-			Details   map[string]string `json:"details,omitempty"`
-		}{
-			Number:    e.GetNumber(),
-			Time:      e.GetTime().AsTime().UTC(),
-			Version:   e.GetVersion(),
-			StartedAs: e.GetStartedAs(),
-			Action:    e.GetAction(),
-			Result:    e.GetResult(),
-			ProvenBy:  e.GetProvenBy(),
-			Details:   e.GetDetails(),
-		})
+func encodeAuditEntries(entries []diagAuditEntry) []byte {
+	var out bytes.Buffer
+	for _, e := range entries {
+		line, err := json.Marshal(e)
 		if err != nil {
 			continue
 		}
 		out.Write(line)
 		out.WriteByte('\n')
 	}
-	return []byte(out.String()), nil
+	return out.Bytes()
 }
 
-// readTailBounded reads up to limit bytes from the end of path, dropping any
-// partial leading line when truncated.
-func readTailBounded(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // caller-specified diagnostic log path
+// readRegularTailBounded reads up to limit bytes from the end of a regular file,
+// refusing symlinks and FIFOs, and drops any partial leading line when truncated.
+func readRegularTailBounded(path string, limit int64) ([]byte, error) {
+	f, info, err := openRegularNoFollow(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
 	if info.Size() <= limit {
 		return io.ReadAll(io.LimitReader(f, limit))
 	}
@@ -254,7 +338,7 @@ func readTailBounded(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if i := strings.IndexByte(string(data), '\n'); i >= 0 && i+1 < len(data) {
+	if i := bytes.IndexByte(data, '\n'); i >= 0 && i+1 < len(data) {
 		data = data[i+1:]
 	}
 	return data, nil
@@ -280,23 +364,6 @@ func readOSPrettyName(path string) string {
 		}
 	}
 	return ""
-}
-
-func sanitizeFilename(name string) string {
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	s := strings.Trim(b.String(), ".")
-	if s == "" {
-		return "log.txt"
-	}
-	return s
 }
 
 func joinErr(a, b error) error {
