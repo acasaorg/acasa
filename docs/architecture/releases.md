@@ -1,8 +1,10 @@
 # Releases
 
-Status: Planned · Step 1 · Risk: Red · Code: none
+Status: Partial · Step 1 · Risk: Red · Code: internal/release
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
+
+Working today: `internal/release` implements the offline-root-key to short-lived release-key Ed25519 delegation chain, fail-closed offline-signed key revocation and bad-version withdrawal lists, strict ASCII-key duplicate-free JSON verification, monotonic sequence and SemVer anti-downgrade checks, mandatory channel scoping, `edge`/`beta`/`stable` 7-day promotion policy (with security-fix bypass), non-zero 40-character Git commit provenance checks, and streaming constant-time release archive verification for `amd64` and `arm64` (see [design note](../design/2026-12-24-release-trust.md)).
 
 ## Rules
 
@@ -37,8 +39,8 @@ The first plan built releases with GitHub Actions. The owner decided on 24 Decem
 
 ## Tests
 
-None yet.
+- `internal/release/release_test.go` verifies offline root delegation chains, 90-day delegation caps, channel-scope and mandatory `ExpectedChannel` enforcement, fail-closed revocation lists (revoked release keys, withdrawn versions including `+build` variants, stale cached manifests rejected on updated/expired revocations), cross-domain signature replay rejection, anti-rollback sequence enforcement and SemVer anti-downgrade, 7-day `beta`-to-`stable` promotion and security-fix bypass, prerelease-on-stable and zero-commit rejection, strict JSON validation (non-lowercase/case-folded/duplicate/unknown keys, trailing data, non-object root), and streaming release archive verification (valid, tampered, truncated, oversized, nil reader) using ephemeral test keys.
 
 ## Not yet
 
-Everything: channels, keys, and the build.
+Real offline hardware signing key ceremony, GoReleaser build pipeline on the owner's computer, wiring `internal/release` into the pre-unpack download check in `acasad`/`acasa` (before step 2 of [self-update](../design/2026-12-24-self-update.md), keeping `acasa-updater` tiny), and automated phone-client OpenAPI pull requests.

@@ -117,5 +117,6 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Self-update](design/2026-12-24-self-update.md) | The journal, the order of the steps forwards and back, and what happens after a power cut in each |
 | [Three clients from one file](design/2026-12-24-three-clients-one-file.md) | How answers are written so that an installed app keeps working with a newer server |
 | [One binary and Compose](design/2026-12-24-one-binary-and-compose.md) | Static builds, the Compose binary instead of its SDK, and how a checked file stays the same |
+| [Release signing trust chain](design/2026-12-24-release-trust.md) | Offline root key delegation, short-lived release keys, revocations, 7-day stable promotion and artifact verification |
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
 | [More remote access providers](design/2026-12-24-more-remote-access-providers.md) | Tailscale Services, Headscale, WireGuard, Pangolin and NetBird: what each can publish, who it says is calling, and six dangers |
