@@ -1,10 +1,10 @@
 # Files
 
-Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files, internal/files/sharelinks
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files, internal/files/sharelinks, internal/thumbs
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, renames and moves within one disk or subvolume, copies or moves across disks/subvolumes (`POST /files/transfer`) with SHA-256 verification and manifest-safe source cleanup, moves items to/from per-subvolume 30-day trash (`.acasa-trash/<uid>`), and accepts resumable `tus` 1.0.0 uploads staged per person in verified `.acasa-uploads/<uid>` folders. `internal/files.Client` talks to a worker over its Unix socket, and `internal/files/sharelinks` manages expiring, revocable share links with redacted tokens and escalating lockout. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
+Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, renames and moves within one disk or subvolume, copies or moves across disks/subvolumes (`POST /files/transfer`) with SHA-256 verification and manifest-safe source cleanup, moves items to/from per-subvolume 30-day trash (`.acasa-trash/<uid>`), and accepts resumable `tus` 1.0.0 uploads staged per person in verified `.acasa-uploads/<uid>` folders. `internal/files.Client` talks to a worker over its Unix socket, `internal/files/sharelinks` manages expiring, revocable share links with redacted tokens and escalating lockout, and `internal/thumbs` implements the on-demand and background thumbnail cache keyed by `(path, mtime, size, quantized width, quality)` with `O_NOFOLLOW` traversal, verified `0700` cache directories outside the source root, singleflight deduplication, weighted concurrency (2 normal or 1 exclusive >12 MP / video job), 50 MP / 256 MiB icon fallback, box downscaling with alpha compositing, JPEG EXIF orientation correction, and a bounded background worker pool. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
 
 ## Rules
 
@@ -74,4 +74,4 @@ Planned, with uploads:
 
 ## Not yet
 
-Thumbnails, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
+Wiring `internal/thumbs` to `acasa-filed` (`GET /files/thumb`), `gen2brain/h265` HEIC decoding, `gen2brain/vpx` WebP encoding/decoding, embedded EXIF preview extraction, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, systemd unit files for `acasa-filed@`, the requests in `acasad`, and the web screens.
