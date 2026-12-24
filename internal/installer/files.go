@@ -53,6 +53,12 @@ func stageRelease(from, target string) error {
 			}
 		}
 	}
+	// A strict umask of the caller would lock acasad out of its own program.
+	for _, folder := range []string{partial, filepath.Join(partial, "bin"), filepath.Join(partial, "units")} {
+		if err := os.Chmod(folder, 0o755); err != nil { //nolint:gosec // everybody may read programs
+			return err
+		}
+	}
 	return flush(partial)
 }
 
@@ -67,12 +73,26 @@ func placeRelease(target string) error {
 	return replace(partial, target)
 }
 
+// sameRelease says whether b has everything of a, and the rights that it needs.
 func sameRelease(a, b string) (bool, error) {
 	if err := complete(b); err != nil {
 		return false, nil //nolint:nilerr // then it isn't
 	}
+	if ok, err := hasMode(b, 0o755); err != nil || !ok {
+		return false, err
+	}
 	for folder, names := range map[string][]string{"bin": programs, "units": units} {
+		if ok, err := hasMode(filepath.Join(b, folder), 0o755); err != nil || !ok {
+			return false, err
+		}
+		mode := os.FileMode(0o644)
+		if folder == "bin" {
+			mode = 0o755
+		}
 		for _, name := range names {
+			if ok, err := hasMode(filepath.Join(b, folder, name), mode); err != nil || !ok {
+				return false, err
+			}
 			same, err := sameFile(filepath.Join(a, folder, name), filepath.Join(b, folder, name))
 			if err != nil || !same {
 				return false, err
@@ -80,6 +100,11 @@ func sameRelease(a, b string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func hasMode(path string, mode os.FileMode) (bool, error) {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().Perm() == mode, err
 }
 
 func sameFile(a, b string) (bool, error) {
@@ -123,9 +148,28 @@ func writeFile(path string, text []byte, mode os.FileMode) error {
 	return write(path, bytes.NewReader(text), mode)
 }
 
+// newFiles is the start of the name of a file that isn't in its place yet.
+const newFiles = ".acasa-new-"
+
+// removeNewFiles removes what a power cut left behind.
+func removeNewFiles() error {
+	for _, folder := range []string{home, unitsDir, filepath.Dir(portFile), filepath.Dir(usersFile)} {
+		left, err := filepath.Glob(filepath.Join(folder, newFiles+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range left {
+			if err := remove(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // write replaces a file as a whole: after a power cut, it is the old or the new one.
 func write(path string, from io.Reader, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".new-*")
+	f, err := os.CreateTemp(filepath.Dir(path), newFiles+"*")
 	if err != nil {
 		return err
 	}
@@ -134,6 +178,19 @@ func write(path string, from io.Reader, mode os.FileMode) error {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
 	return replace(f.Name(), path)
+}
+
+// isOurs says whether the command is acasa's own link, or isn't there at all.
+func isOurs(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		return false, err
+	}
+	to, err := os.Readlink(path)
+	return to == program, err
 }
 
 func link(to, path string) error {
@@ -205,6 +262,9 @@ func removeReleases() error {
 // removeOthers empties a folder except for some names.
 func removeOthers(folder string, keep ...string) error {
 	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // a power cut left only a part of the release
+	}
 	if err != nil {
 		return err
 	}

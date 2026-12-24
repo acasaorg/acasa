@@ -60,13 +60,25 @@ func TestInstall(t *testing.T) {
 			t.Errorf("somebody is called acasa: %v", err)
 		}
 		m.run("userdel --remove acasa 2>/dev/null")
+		m.run("groupadd acasa && gpasswd --add tester acasa")
+		if out, err := m.try(install); err == nil || !strings.Contains(out, "a group acasa") {
+			t.Errorf("a group is called acasa: %v", err)
+		}
+		m.run("groupdel acasa && touch /usr/local/bin/acasa")
+		if out, err := m.try(install); err == nil || !strings.Contains(out, "another program") {
+			t.Errorf("another program is called acasa: %v", err)
+		}
+		m.run("rm /usr/local/bin/acasa")
+		if out, err := m.try("/root/acasa/bin/acasa uninstall"); err == nil || !strings.Contains(out, "isn't installed") {
+			t.Errorf("uninstall without acasa: %v", err)
+		}
 		if out, err := m.try("sudo -u tester /bin/true; cp -r /root/acasa /tmp/ && sudo -u tester /tmp/acasa/bin/acasa install"); err == nil || !strings.Contains(out, "sudo") {
 			t.Errorf("without root: %v", err)
 		}
 		m.want("ls -d /var/lib/acasa /etc/acasa /etc/systemd/system/acasa* /etc/sysusers.d/acasa.conf 2>/dev/null || true", "")
 
-		first := codeIn(t, m.run(install))
-		out := m.run(install) // again
+		first := codeIn(t, m.run("umask 077; "+install)) // as on a hardened server
+		out := m.run(install)                            // again
 		code := codeIn(t, out)
 		if code == first || !strings.Contains(out, "http://10.0.2.15\n") {
 			t.Errorf("the second run printed:\n%s", out)
@@ -154,6 +166,8 @@ func TestPowerCuts(t *testing.T) {
 				}
 				owned = true
 			}
+			m.powerCut() // right after "acasa is running"
+			m.run("systemctl is-system-running --wait >/dev/null || true")
 			m.signsIn(name, phrase)
 
 			cut("/usr/local/bin/acasa uninstall", after)
@@ -164,6 +178,11 @@ func TestPowerCuts(t *testing.T) {
 		}
 		m.run(install)
 		m.signsIn(name, phrase)
+
+		// The power went away while a release was put in place, or taken away.
+		m.run("rm -r " + home + "/releases/v*")
+		m.run("/root/acasa/bin/acasa uninstall")
+		m.want("ls "+home+"/releases /usr/local/bin/acasa 2>/dev/null || true", "")
 	})
 }
 

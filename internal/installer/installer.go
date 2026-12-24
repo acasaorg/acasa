@@ -14,6 +14,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -36,6 +37,7 @@ const (
 	portFile  = unitsDir + "/acasad.socket.d/port.conf"
 	usersFile = "/etc/sysusers.d/acasa.conf"
 	command   = "/usr/local/bin/acasa"
+	program   = current + "/bin/acasa" // where the command leads
 
 	account     = "acasa" // the Linux user of acasad
 	defaultPort = 80
@@ -60,6 +62,7 @@ type Options struct {
 // Install looks first and changes nothing until everything fits. Every step can
 // run again, so after a power cut the same command finishes the work.
 func Install(ctx context.Context, o Options) error {
+	unix.Umask(0o022) // acasad reads most of these files, whatever the caller's umask is
 	if err := look(ctx, &o); err != nil {
 		return err
 	}
@@ -69,6 +72,9 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	} else if s.Version != "" && s.Version != o.Version {
 		say(fmt.Sprintf("This server has data of acasa %s. After this, only %s or newer can read it", s.Version, o.Version))
+	}
+	if err := removeNewFiles(); err != nil {
+		return err
 	}
 	say("Creating the user and the folders")
 	uid, gid, err := addUser(ctx)
@@ -110,7 +116,7 @@ func Install(ctx context.Context, o Options) error {
 	if err := link(o.Version, current); err != nil {
 		return err
 	}
-	if err := link(current+"/bin/acasa", command); err != nil {
+	if err := link(program, command); err != nil {
 		return err
 	}
 	for _, unit := range units {
@@ -137,6 +143,10 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	}
 	if err := waitForAnswer(ctx, o.Port); err != nil {
+		return err
+	}
+	// "Finished" must not be there before the links that start acasa at boot.
+	if err := flush("/etc"); err != nil {
 		return err
 	}
 	if err := saveState(state{Version: o.Version, Finished: true}); err != nil {
@@ -177,8 +187,20 @@ func look(ctx context.Context, o *Options) error {
 	if err := noOpenUpdate(); err != nil {
 		problems = append(problems, err)
 	}
-	if u, err := user.Lookup(account); err == nil && u.HomeDir != core {
+	u, err := user.Lookup(account)
+	if err == nil && u.HomeDir != core {
 		problem("somebody on this server is called %s, and acasa needs that name for itself", account)
+	}
+	if groups, readErr := os.ReadFile("/etc/group"); readErr != nil {
+		problem("can't read the groups of this server: %w", readErr)
+	} else if members, found := groupMembers(string(groups), account); members != "" || found && err != nil {
+		// Its members could talk to acasa-hostd, which runs as root.
+		problem("this server has a group %s already, and acasa needs that name for itself", account)
+	}
+	if ours, err := isOurs(command); err != nil {
+		problem("can't read %s: %w", command, err)
+	} else if !ours {
+		problem("%s belongs to another program. Move it away first", command)
 	}
 	var disk unix.Statfs_t
 	if err := unix.Statfs(filepath.Dir(home), &disk); err != nil {
@@ -189,13 +211,12 @@ func look(ctx context.Context, o *Options) error {
 		problem("no program may run from %s, because it is mounted with noexec", filepath.Dir(home))
 	}
 	before, err := readPort()
-	if err != nil {
-		problem("can't read the port of before: %w", err)
-	}
 	if o.Port == 0 {
 		o.Port = before
 	}
-	if o.Port < 1 || o.Port > 65535 {
+	if o.Port == 0 && err != nil {
+		problem("can't read the port of before. Choose one, for example: --port 80. %w", err)
+	} else if o.Port < 1 || o.Port > 65535 {
 		problem("%d is not a port", o.Port)
 	} else if o.Port != before || platform.Systemctl(ctx, "is-active", "--quiet", "acasad.socket") != nil {
 		var lc net.ListenConfig
@@ -245,6 +266,16 @@ func complete(release string) error {
 		}
 	}
 	return nil
+}
+
+// groupMembers reads /etc/group: name, password, number, members.
+func groupMembers(groups, name string) (members string, found bool) {
+	for line := range strings.Lines(groups) {
+		if parts := strings.Split(strings.TrimSpace(line), ":"); len(parts) == 4 && parts[0] == name {
+			return parts[3], true
+		}
+	}
+	return "", false
 }
 
 func addUser(ctx context.Context) (uid, gid int, err error) {
@@ -333,6 +364,9 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("this needs root. Use: sudo acasa uninstall")
 	}
+	if _, err := os.Lstat(home); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("acasa isn't installed on this server")
+	}
 	if err := noOpenUpdate(); err != nil {
 		return err
 	}
@@ -362,7 +396,14 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if err := removeReleases(); err != nil {
 		return err
 	}
-	if err := remove(command); err != nil {
+	if ours, err := isOurs(command); err != nil {
+		return err
+	} else if ours {
+		if err := errors.Join(remove(command+".new"), remove(command)); err != nil {
+			return err
+		}
+	}
+	if err := removeNewFiles(); err != nil {
 		return err
 	}
 	if err := flush(home, "/etc", filepath.Dir(command)); err != nil {

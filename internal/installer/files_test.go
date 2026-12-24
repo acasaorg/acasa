@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func newRelease(t *testing.T, text string) string {
@@ -24,6 +26,7 @@ func newRelease(t *testing.T, text string) string {
 }
 
 func TestCopyRelease(t *testing.T) {
+	defer unix.Umask(unix.Umask(0o077)) // a hardened server
 	from, target := newRelease(t, "new"), filepath.Join(t.TempDir(), "1.0.0")
 	program := filepath.Join(target, "bin/acasad")
 	for _, c := range []struct {
@@ -35,6 +38,8 @@ func TestCopyRelease(t *testing.T) {
 		{"half a copy is there", func() error { return os.MkdirAll(filepath.Join(target+".partial", "bin/acasad"), 0o700) }},
 		{"a program is damaged", func() error { return os.WriteFile(program, []byte("nex"), 0o600) }},
 		{"a program is longer", func() error { return os.WriteFile(program, []byte("newacasad+"), 0o600) }},
+		{"a program can't run", func() error { return os.Chmod(program, 0o600) }},                    //nolint:gosec // the damage
+		{"acasad can't look inside", func() error { return os.Chmod(filepath.Dir(program), 0o700) }}, //nolint:gosec // the damage
 		{"a unit has another name", func() error { return os.Symlink("x", filepath.Join(target, "units/new")) }},
 	} {
 		if err := c.damage(); err != nil {
@@ -49,6 +54,51 @@ func TestCopyRelease(t *testing.T) {
 		if info, err := os.Stat(program); err != nil || info.Mode().Perm() != 0o755 {
 			t.Errorf("%s: %v, %v", c.name, info, err)
 		}
+		for _, folder := range []string{".", "bin", "units"} {
+			if ok, err := hasMode(filepath.Join(target, folder), 0o755); err != nil || !ok {
+				t.Errorf("%s: acasad can't read %s, %v", c.name, folder, err)
+			}
+		}
+	}
+}
+
+func TestIsOurs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acasa")
+	for _, c := range []struct {
+		name string
+		make func() error
+		want bool
+	}{
+		{"nothing", func() error { return nil }, true},
+		{"our link", func() error { return os.Symlink(program, path) }, true},
+		{"another link", func() error { return os.Symlink("/opt/acasa", path) }, false},
+		{"a program", func() error { return os.WriteFile(path, nil, 0o600) }, false},
+	} {
+		if err := errors.Join(os.RemoveAll(path), c.make()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := isOurs(path); err != nil || got != c.want {
+			t.Errorf("%s: %v, %v", c.name, got, err)
+		}
+	}
+}
+
+func TestGroupMembers(t *testing.T) {
+	const groups = "root:x:0:\nacasa-old:x:7:eve\nacasa:x:8:bob,dan\nempty:x:9:\n"
+	for name, want := range map[string]string{"acasa": "bob,dan", "empty": "", "old": "-"} {
+		members, found := groupMembers(groups, name)
+		if !found {
+			members = "-"
+		}
+		if members != want {
+			t.Errorf("%s has %q", name, members)
+		}
+	}
+}
+
+func TestRemoveOthers(t *testing.T) {
+	if err := removeOthers(filepath.Join(t.TempDir(), "gone")); err != nil {
+		t.Error(err) // an uninstall would never finish
 	}
 }
 
