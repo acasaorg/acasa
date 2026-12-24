@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-q
 import { useRouter } from "@tanstack/react-router";
 
 import { signOut } from "../api";
-import { ask, me } from "../server";
+import { ask, me, Refused } from "../server";
 import { useInside } from "./inside";
 
 const KEY = ["sign-out"];
@@ -18,7 +18,11 @@ export function useSignOut() {
   const router = useRouter();
   const { mutate } = useMutation({
     mutationKey: KEY,
-    mutationFn: () => ask(signOut()),
+    mutationFn: () =>
+      ask(signOut()).catch((error: unknown) => {
+        // The session ended somewhere else already.
+        if (!(error instanceof Refused && error.code === "signed_out")) throw error;
+      }),
     onSuccess: () => {
       live.stop();
       void router.navigate({ to: "/", replace: true }); // the next person begins at home

@@ -166,6 +166,16 @@ test("the next person sees nothing of the one before", async ({ page, context, s
   });
 });
 
+test("signing out of a session that has ended already", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/account");
+  await expect(page.getByText(texts.deviceThis, { exact: true })).toBeVisible();
+  await server.endBrowsers();
+  await signOut(page, texts);
+  // At once, and not when the live connection notices it.
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+});
+
 test("signing out without the server says that it didn't work", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/");

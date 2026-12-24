@@ -46,11 +46,11 @@ function Door({ live }: { live: Live }) {
       </Suspense>
     );
   }
-  // The keys: what a page remembers belongs to one person too.
+  // The keys: what a page remembers belongs to one person and their role too.
   if (!inside) return <FirstPassword key={person.id} name={person.name} />;
   return (
     <Suspense fallback={<Waiting />}>
-      <SignedIn key={person.id} person={person} live={live} />
+      <SignedIn key={`${person.id} ${person.role}`} person={person} live={live} />
     </Suspense>
   );
 }
