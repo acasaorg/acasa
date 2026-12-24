@@ -70,7 +70,7 @@ func fresh(t *testing.T) *server {
 
 func (s *server) startHost() {
 	s.t.Helper()
-	h := hostd.New(s.hostDir, "1.0.0", nil)
+	h := hostd.New(s.hostDir, "1.0.0", nil, nil)
 	socket := filepath.Join(s.t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(s.t.Context(), socket)
 	s.ok(err)

@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/platform"
@@ -73,7 +74,7 @@ func run(ctx context.Context, o options) error {
 			return nil
 		}
 	}
-	host := hostd.New(o.dir, brand.Version(), startUpdate)
+	host := hostd.New(o.dir, brand.Version(), channel.OfflineKey(), startUpdate)
 	ln, err := service.ListenUnix(ctx, o.socket)
 	if err != nil {
 		return err

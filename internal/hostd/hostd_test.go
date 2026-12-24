@@ -45,12 +45,11 @@ type host struct {
 func start(t *testing.T, dir string) *host {
 	t.Helper()
 	h := &host{t: t, dir: dir, clock: time.Now()}
-	server := New(dir, "v1.0.0", func(context.Context) error {
+	server := New(dir, "v1.0.0", testsign.Offline().Public().(ed25519.PublicKey), func(context.Context) error {
 		h.updates++
 		return h.startFails
 	})
 	h.server = server
-	server.releaseKey = testsign.Offline().Public().(ed25519.PublicKey)
 	server.now = func() time.Time { return h.clock }
 
 	socket := filepath.Join(t.TempDir(), "s.sock")
