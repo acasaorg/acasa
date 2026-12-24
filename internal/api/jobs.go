@@ -111,18 +111,23 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 	if !event(Event{Type: "ready"}) {
 		return
 	}
+	check := time.Now().Add(r.checkEvery)
 	for {
-		waiting, stop := context.WithTimeout(ctx, r.checkEvery)
+		// Also when events never stop, or a busy server would never check.
+		if !time.Now().Before(check) {
+			now, err := r.Accounts.Authenticate(ctx, tokenOf(req))
+			if err != nil || (now.Account.Role == accounts.Admin) != admin || !send(": still here\n\n") {
+				return
+			}
+			check = time.Now().Add(r.checkEvery)
+		}
+		waiting, stop := context.WithDeadline(ctx, check)
 		events, missed, err := reader.Next(waiting)
 		stop()
 		switch {
 		case ctx.Err() != nil:
 			return
 		case errors.Is(err, context.DeadlineExceeded):
-			now, err := r.Accounts.Authenticate(ctx, tokenOf(req))
-			if err != nil || (now.Account.Role == accounts.Admin) != admin || !send(": still here\n\n") {
-				return
-			}
 			continue
 		case err != nil:
 			return

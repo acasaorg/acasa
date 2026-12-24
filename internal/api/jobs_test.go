@@ -143,3 +143,32 @@ func TestTheStreamEnds(t *testing.T) {
 		t.Errorf("got %v", e)
 	}
 }
+
+// A job that always has news must not keep somebody signed in.
+func TestABusyStreamEndsToo(t *testing.T) {
+	s, _, ion, _ := family(t)
+	mux := http.NewServeMux()
+	addJobs(&routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond})
+	x, account := s.open(mux, ion), s.idOf(ion)
+	x.want("ready")
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			s.hub.Publish(live.Event{Key: "x", Data: jobs.Job{ID: "x"}, Account: account})
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	x.want("job")
+	s.want(s.send(request{method: "DELETE", path: "/api/v1/session", token: ion}), 204, "")
+	for range 5 {
+		if x.next() == nil {
+			return
+		}
+	}
+	t.Error("somebody who signed out still hears everything")
+}
