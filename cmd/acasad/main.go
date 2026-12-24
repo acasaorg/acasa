@@ -84,19 +84,25 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
-	features := api.Services{
-		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
-		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
-		Live:     hub,
-		Metrics:  metrics.New(ctx, measurements, hub),
-		Network:  network.Inspect,
-	}
-	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 	source := channel.Built()
 	if o.releases != "" {
 		source.Site = o.releases
 	}
-	features.Updates = selfupdate.New(store, hub, source, brand.Version(), filepath.Dir(o.database))
+	people := accounts.New(store, hostdv1.NewHostServiceClient(host))
+	news := selfupdate.New(selfupdate.Options{
+		DB: store, Hub: hub, Host: hostdv1.NewHostServiceClient(host), Accounts: people,
+		Source: source, Installed: brand.Version(), Folder: filepath.Dir(o.database),
+	})
+	features := api.Services{
+		Accounts: people,
+		Jobs:     jobs.New(store, hub, news.Kind()),
+		Live:     hub,
+		Metrics:  metrics.New(ctx, measurements, hub),
+		Network:  network.Inspect,
+		Updates:  news,
+	}
+	news.UseJobs(features.Jobs)
+	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
 	ln, err := service.Inherited()
 	if ln == nil && err == nil {

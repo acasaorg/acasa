@@ -32,10 +32,14 @@ export type Event = {
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value
      */
     type: string;
     updates?: Updates;
+    /**
+     * updating: the new version. Empty when it doesn't happen after all
+     */
+    updating_to?: string;
 };
 
 export type FirstPasswordInputBody = {
@@ -244,6 +248,10 @@ export type RenameInputBody = {
     name: string;
 };
 
+export type SeenInputBody = {
+    number: number;
+};
+
 export type Session = {
     /**
      * What the browser or app calls itself
@@ -301,6 +309,17 @@ export type SignedIn = {
     token?: string;
 };
 
+export type StartUpdateInputBody = {
+    /**
+     * Of the admin who asks
+     */
+    password: string;
+    /**
+     * The one that the person has seen. It is refused when another one is offered by now
+     */
+    version: string;
+};
+
 export type UpdateOffer = {
     date: string;
     /**
@@ -322,6 +341,28 @@ export type UpdateOffer = {
      */
     size_bytes: number;
     version: string;
+    /**
+     * This server had it already, and it didn't work. An app offers to try again, but doesn't announce it
+     */
+    went_back: boolean;
+};
+
+export type UpdateResult = {
+    at: string;
+    from: string;
+    /**
+     * For saying that an admin has seen it
+     */
+    number: number;
+    /**
+     * Why it didn't work, in English, for people who know servers
+     */
+    reason?: string;
+    to: string;
+    /**
+     * If not, the version from before is running, with all its data
+     */
+    worked: boolean;
 };
 
 export type UpdateSettingsInputBody = {
@@ -336,6 +377,10 @@ export type Updates = {
      * The version that is running
      */
     installed: string;
+    /**
+     * The update that runs, or one that failed in the last day. Its steps are downloading and installing. Its error codes are stopped, went_back, proof_gone: the download took longer than an hour, so it needs the password again and goes on where it was, update_untrusted, no_space, and host_unavailable
+     */
+    job?: Job;
     /**
      * Missing before the first time
      */
@@ -360,6 +405,10 @@ export type Updates = {
      * Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind
      */
     problem?: string;
+    /**
+     * How the last update ended, until an admin has seen it
+     */
+    result?: UpdateResult;
     /**
      * The installed version has a serious mistake, and nobody should use it any more
      */
@@ -883,6 +932,31 @@ export type LookForUpdatesResponses = {
 
 export type LookForUpdatesResponse = LookForUpdatesResponses[keyof LookForUpdatesResponses];
 
+export type SawUpdateResultData = {
+    body: SeenInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/seen';
+};
+
+export type SawUpdateResultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SawUpdateResultError = SawUpdateResultErrors[keyof SawUpdateResultErrors];
+
+export type SawUpdateResultResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type SawUpdateResultResponse = SawUpdateResultResponses[keyof SawUpdateResultResponses];
+
 export type SetUpdateSettingsData = {
     body: UpdateSettingsInputBody;
     path?: never;
@@ -907,3 +981,53 @@ export type SetUpdateSettingsResponses = {
 };
 
 export type SetUpdateSettingsResponse = SetUpdateSettingsResponses[keyof SetUpdateSettingsResponses];
+
+export type StartUpdateData = {
+    body: StartUpdateInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/start';
+};
+
+export type StartUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartUpdateError = StartUpdateErrors[keyof StartUpdateErrors];
+
+export type StartUpdateResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type StartUpdateResponse = StartUpdateResponses[keyof StartUpdateResponses];
+
+export type StopUpdateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/stop';
+};
+
+export type StopUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopUpdateError = StopUpdateErrors[keyof StopUpdateErrors];
+
+export type StopUpdateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type StopUpdateResponse = StopUpdateResponses[keyof StopUpdateResponses];

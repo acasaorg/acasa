@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
 // Problem is the body of every answer that isn't a success. The apps turn the
@@ -94,6 +95,9 @@ var statuses = map[string]int{
 	accounts.ErrDamaged.Code:         http.StatusServiceUnavailable,
 	accounts.ErrHostDown.Code:        http.StatusServiceUnavailable,
 	accounts.ErrUpdating.Code:        http.StatusServiceUnavailable,
+	selfupdate.ErrChanged.Code:       http.StatusConflict,
+	selfupdate.ErrNoSpace.Code:       http.StatusConflict,
+	selfupdate.ErrUntrusted.Code:     http.StatusConflict,
 }
 
 // problem translates the error of a feature.

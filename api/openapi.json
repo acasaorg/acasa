@@ -46,11 +46,15 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value",
             "type": "string"
           },
           "updates": {
             "$ref": "#/components/schemas/Updates"
+          },
+          "updating_to": {
+            "description": "updating: the new version. Empty when it doesn't happen after all",
+            "type": "string"
           }
         },
         "required": [
@@ -426,6 +430,19 @@
         ],
         "type": "object"
       },
+      "SeenInputBody": {
+        "properties": {
+          "number": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "type": "object"
+      },
       "Session": {
         "properties": {
           "client": {
@@ -534,6 +551,25 @@
         ],
         "type": "object"
       },
+      "StartUpdateInputBody": {
+        "properties": {
+          "password": {
+            "description": "Of the admin who asks",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "version": {
+            "description": "The one that the person has seen. It is refused when another one is offered by now",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "password"
+        ],
+        "type": "object"
+      },
       "UpdateOffer": {
         "properties": {
           "date": {
@@ -563,6 +599,10 @@
           },
           "version": {
             "type": "string"
+          },
+          "went_back": {
+            "description": "This server had it already, and it didn't work. An app offers to try again, but doesn't announce it",
+            "type": "boolean"
           }
         },
         "required": [
@@ -571,7 +611,43 @@
           "size_bytes",
           "security",
           "news",
-          "missing_bytes"
+          "missing_bytes",
+          "went_back"
+        ],
+        "type": "object"
+      },
+      "UpdateResult": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "number": {
+            "description": "For saying that an admin has seen it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why it didn't work, in English, for people who know servers",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "worked": {
+            "description": "If not, the version from before is running, with all its data",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "number",
+          "from",
+          "to",
+          "worked",
+          "at"
         ],
         "type": "object"
       },
@@ -592,6 +668,10 @@
           "installed": {
             "description": "The version that is running",
             "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The update that runs, or one that failed in the last day. Its steps are downloading and installing. Its error codes are stopped, went_back, proof_gone: the download took longer than an hour, so it needs the password again and goes on where it was, update_untrusted, no_space, and host_unavailable"
           },
           "looked_at": {
             "description": "Missing before the first time",
@@ -618,6 +698,10 @@
           "problem": {
             "description": "Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind",
             "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/UpdateResult",
+            "description": "How the last update ended, until an admin has seen it"
           },
           "withdrawn": {
             "description": "The installed version has a serious mistake, and nobody should use it any more",
@@ -1331,6 +1415,45 @@
         "x-audience": "admins"
       }
     },
+    "/api/v1/updates/seen": {
+      "post": {
+        "operationId": "saw-update-result",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say that an admin has seen how the last update ended",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/updates/settings": {
       "put": {
         "operationId": "set-update-settings",
@@ -1367,6 +1490,67 @@
           }
         },
         "summary": "Choose whether the server looks for new versions once a day",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/start": {
+      "post": {
+        "operationId": "start-update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartUpdateInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download the new version and install it, with the password of the admin",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/stop": {
+      "post": {
+        "operationId": "stop-update",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the download. Once it installs, it is too late",
         "x-audience": "admins"
       }
     }
