@@ -11,7 +11,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -30,6 +32,18 @@ const (
 	maxAuditFetch = 500
 	maxAuditPages = 200
 )
+
+var reHomeDir = regexp.MustCompile(`(/(?:home|Users)/)[^/\s,;'"}\]]+`)
+
+type diagInstallation struct {
+	Version  string `json:"version,omitempty"`
+	Finished *bool  `json:"finished,omitempty"`
+}
+
+type pathReplacement struct {
+	old string
+	new string
+}
 
 type bundleSummary struct {
 	GeneratedAt   time.Time `json:"generated_at"`
@@ -101,8 +115,8 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (files []string, 
 		return writeRaw(name, redactJSON(raw, true))
 	}
 
-	// 1. Doctor report.
-	report := Run(ctx, cfg)
+	// 1. Doctor report (scrub non-standard paths and home usernames).
+	report := sanitizeReport(Run(ctx, cfg), cfg)
 	if data, err := json.Marshal(report); err == nil {
 		if err := writeJSON("doctor.json", data); err != nil {
 			return files, err
@@ -120,11 +134,16 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (files []string, 
 		notes = append(notes, "network: "+errReason(err))
 	}
 
-	// 3. Installation metadata (never credentials or setup.json).
+	// 3. Installation metadata (allow-listed fields only; never credentials or setup.json).
 	instPath := filepath.Join(cfg.DataDir, "installation.json")
 	if raw, err := readRegularBounded(instPath); err == nil {
-		if err := writeJSON("installation.json", raw); err != nil {
-			return files, err
+		var inst diagInstallation
+		if err := json.Unmarshal(raw, &inst); err != nil {
+			notes = append(notes, "installation.json: unparseable")
+		} else if data, err := json.Marshal(inst); err == nil {
+			if err := writeJSON("installation.json", data); err != nil {
+				return files, err
+			}
 		}
 	} else if !os.IsNotExist(err) {
 		notes = append(notes, "installation.json: "+errReason(err))
@@ -371,4 +390,68 @@ func joinErr(a, b error) error {
 		return b
 	}
 	return a
+}
+
+// sanitizeReport deep-copies report and scrubs non-default configured paths and
+// user home directory names so doctor.json does not leak local usernames.
+func sanitizeReport(report Report, cfg Config) Report {
+	repls := buildPathReplacements(cfg)
+	out := report
+	out.Checks = make([]Check, len(report.Checks))
+	for i, c := range report.Checks {
+		c.Summary = scrubPaths(c.Summary, repls)
+		if c.Details != nil {
+			d := make(map[string]string, len(c.Details))
+			for k, v := range c.Details {
+				d[k] = scrubPaths(v, repls)
+			}
+			c.Details = d
+		}
+		out.Checks[i] = c
+	}
+	return out
+}
+
+func buildPathReplacements(cfg Config) []pathReplacement {
+	candidates := []struct {
+		val string
+		def string
+		tag string
+	}{
+		{cfg.DatabasePath, filepath.Join(defaultDataDir, "core", "acasa.db"), "<database>"},
+		{cfg.DataDir, defaultDataDir, "<data_dir>"},
+		{cfg.ConfigDir, defaultConfigDir, "<config_dir>"},
+		{cfg.HostSocket, defaultHostSocket, "<host_socket>"},
+	}
+	seen := map[string]bool{}
+	var out []pathReplacement
+	add := func(old, tag string) {
+		old = filepath.Clean(old)
+		if old == "" || old == "." || old == "/" || seen[old] {
+			return
+		}
+		seen[old] = true
+		out = append(out, pathReplacement{old: old, new: tag})
+	}
+	for _, c := range candidates {
+		cleaned := filepath.Clean(c.val)
+		if cleaned == "" || cleaned == c.def {
+			continue
+		}
+		add(cleaned, c.tag)
+		if realPath, err := filepath.EvalSymlinks(cleaned); err == nil && realPath != cleaned {
+			add(realPath, c.tag)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return len(out[i].old) > len(out[j].old)
+	})
+	return out
+}
+
+func scrubPaths(s string, repls []pathReplacement) string {
+	for _, r := range repls {
+		s = strings.ReplaceAll(s, r.old, r.new)
+	}
+	return reHomeDir.ReplaceAllString(s, "${1}[REDACTED]")
 }

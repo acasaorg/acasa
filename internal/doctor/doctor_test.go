@@ -205,6 +205,28 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		}
 	})
 
+	t.Run("acasad redirect is refused", func(t *testing.T) {
+		t.Parallel()
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": brand.Version()})
+		}))
+		t.Cleanup(target.Close)
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+"/api/v1/health", http.StatusFound)
+		}))
+		t.Cleanup(redirector.Close)
+
+		cfg := newHealthyFixture(t, false)
+		cfg.APIURL = redirector.URL
+		cfg.HTTPClient = redirector.Client()
+		report := Run(t.Context(), cfg)
+		c := findCheck(t, report, "acasad")
+		if c.Status != StatusFail || c.Code != "unhealthy" || c.Details["http_status"] != "302" {
+			t.Errorf("acasad = %+v, want fail/unhealthy with http_status=302", c)
+		}
+	})
+
 	t.Run("missing releases/current symlink", func(t *testing.T) {
 		t.Parallel()
 		cfg := newHealthyFixture(t, false)
@@ -212,8 +234,21 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		report := Run(t.Context(), cfg)
+		if c := findCheck(t, report, "installation"); c.Status != StatusFail || c.Code != "installation_incomplete" {
+			t.Errorf("installation = %+v, want fail/installation_incomplete", c)
+		}
+	})
+
+	t.Run("unfinished installation missing releases/current warns", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		writeFile(t, filepath.Join(cfg.DataDir, "installation.json"), `{"version":"1.0.0","finished":false}`, 0o644)
+		if err := os.Remove(filepath.Join(cfg.DataDir, "releases/current")); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
 		if c := findCheck(t, report, "installation"); c.Status != StatusWarn || c.Code != "installation_incomplete" {
-			t.Errorf("installation = %+v", c)
+			t.Errorf("installation = %+v, want warn/installation_incomplete", c)
 		}
 	})
 
@@ -465,6 +500,8 @@ func TestWriteBundleAllowListsNetworkAndAuditAndOmitsSecrets(t *testing.T) {
 	t.Parallel()
 
 	cfg := newHealthyFixture(t, true)
+	writeFile(t, filepath.Join(cfg.DataDir, "installation.json"),
+		`{"version":"1.0.0","finished":true,"owner":"Maria","email":"maria@example.com","lan_ip":"192.168.1.99"}`, 0o644)
 
 	// Add rich identifying network fields that MUST NOT enter network.json or doctor.json.
 	speed := 1000
@@ -530,11 +567,26 @@ func TestWriteBundleAllowListsNetworkAndAuditAndOmitsSecrets(t *testing.T) {
 		t.Errorf("unexpected address counts: %+v", got)
 	}
 
+	// Verify installation.json keeps only allow-listed fields (version, finished).
+	var instOut map[string]any
+	if err := json.Unmarshal([]byte(files["acasa-diag/installation.json"]), &instOut); err != nil {
+		t.Fatalf("decode installation.json: %v", err)
+	}
+	for k := range instOut {
+		if k != "version" && k != "finished" {
+			t.Errorf("unexpected field %q in bundle installation.json: %v", k, instOut)
+		}
+	}
+	if strings.Contains(files["acasa-diag/doctor.json"], cfg.DataDir) || strings.Contains(files["acasa-diag/doctor.json"], cfg.ConfigDir) {
+		t.Errorf("non-standard paths leaked into doctor.json:\n%s", files["acasa-diag/doctor.json"])
+	}
+
 	// Verify household identifiers never appear anywhere in the bundle.
 	forbidden := []string{
 		"household-nas", "home.arpa", "aa:bb:cc:dd:ee:ff",
 		"203.0.113.42", "192.168.1.50", "192.168.1.1", "192.168.1.53",
 		"2001:db8:abcd::1", "fe80::1", "enp3s0",
+		"Maria", "maria@example.com", "192.168.1.99",
 	}
 	for name, content := range files {
 		for _, item := range forbidden {
@@ -561,6 +613,40 @@ func TestWriteBundleAllowListsNetworkAndAuditAndOmitsSecrets(t *testing.T) {
 		if k != "action" && k != "result" && k != "version" {
 			t.Errorf("unexpected field %q in bundle audit.jsonl: %v", k, auditRow)
 		}
+	}
+}
+
+func TestWriteBundleUnparseableInstallationJSON(t *testing.T) {
+	t.Parallel()
+
+	cfg := newHealthyFixture(t, false)
+	writeFile(t, filepath.Join(cfg.DataDir, "installation.json"), `{not json maria@example.com`, 0o644)
+
+	var buf bytes.Buffer
+	if _, err := WriteBundle(t.Context(), cfg, &buf); err != nil {
+		t.Fatalf("WriteBundle: %v", err)
+	}
+	files := readTarGz(t, buf.Bytes())
+	if _, ok := files["acasa-diag/installation.json"]; ok {
+		t.Errorf("unparseable installation.json must not be included in bundle")
+	}
+	for name, content := range files {
+		if strings.Contains(content, "maria@example.com") {
+			t.Errorf("planted string from unparseable installation.json leaked into %s", name)
+		}
+	}
+	var summary bundleSummary
+	if err := json.Unmarshal([]byte(files["acasa-diag/summary.json"]), &summary); err != nil {
+		t.Fatalf("decode summary.json: %v", err)
+	}
+	foundNote := false
+	for _, note := range summary.Notes {
+		if strings.Contains(note, "installation.json: unparseable") {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Errorf("summary notes = %v, want installation.json: unparseable", summary.Notes)
 	}
 }
 

@@ -122,7 +122,7 @@ func (c Config) withDefaults() Config {
 		c.Now = time.Now
 	}
 	if c.HTTPClient == nil {
-		c.HTTPClient = &http.Client{Timeout: probeTimeout}
+		c.HTTPClient = &http.Client{Timeout: probeTimeout, CheckRedirect: refuseRedirect}
 	}
 	if c.Statfs == nil {
 		c.Statfs = statfsDiskSpace
@@ -244,6 +244,10 @@ func extractPort(listenStream string) string {
 	return ""
 }
 
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
 func checkAPI(ctx context.Context, cfg Config) (Check, string) {
 	if cfg.SelfHealthy {
 		v := brand.Version()
@@ -257,7 +261,11 @@ func checkAPI(ctx context.Context, cfg Config) (Check, string) {
 	if err != nil {
 		return result("acasad", StatusFail, "unreachable", "invalid acasad address", map[string]string{"reason": "invalid_url"}), ""
 	}
-	resp, err := cfg.HTTPClient.Do(req)
+	client := *cfg.HTTPClient
+	if client.CheckRedirect == nil {
+		client.CheckRedirect = refuseRedirect
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return result("acasad", StatusFail, "unreachable", "acasad is not answering", map[string]string{"reason": errReason(err)}), ""
 	}
@@ -425,6 +433,8 @@ func checkInstallation(cfg Config) Check {
 	}
 
 	instPath := filepath.Join(cfg.DataDir, "installation.json")
+	finished := false
+	unfinished := false
 	if raw, err := readRegularBounded(instPath); err == nil {
 		var meta struct {
 			Version  string `json:"version"`
@@ -436,8 +446,12 @@ func checkInstallation(cfg Config) Check {
 		if meta.Version != "" {
 			details["installed_version"] = meta.Version
 		}
-		if meta.Finished != nil && !*meta.Finished {
-			return result("installation", StatusWarn, "installation_unfinished", "installation did not finish; run the installer again", details)
+		if meta.Finished != nil {
+			if *meta.Finished {
+				finished = true
+			} else {
+				unfinished = true
+			}
 		}
 	} else if isPermErr(err) {
 		permDenied = append(permDenied, instPath)
@@ -447,7 +461,13 @@ func checkInstallation(cfg Config) Check {
 
 	if len(missing) > 0 {
 		details["missing"] = strings.Join(missing, ", ")
+		if finished {
+			return result("installation", StatusFail, "installation_incomplete", "installed server is missing required paths", details)
+		}
 		return result("installation", StatusWarn, "installation_incomplete", "some installation paths are missing", details)
+	}
+	if unfinished {
+		return result("installation", StatusWarn, "installation_unfinished", "installation did not finish; run the installer again", details)
 	}
 	if len(permDenied) > 0 {
 		details["unreadable"] = strings.Join(permDenied, ", ")
