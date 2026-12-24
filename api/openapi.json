@@ -38,8 +38,11 @@
           "job": {
             "$ref": "#/components/schemas/Job"
           },
+          "metrics": {
+            "$ref": "#/components/schemas/Metrics"
+          },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value",
             "type": "string"
           }
         },
@@ -154,6 +157,64 @@
         ],
         "type": "object"
       },
+      "Metrics": {
+        "properties": {
+          "at": {
+            "description": "When it was measured, or when the stretch began",
+            "format": "date-time",
+            "type": "string"
+          },
+          "cpu_percent": {
+            "description": "0 to 100, for all cores together. Every value is missing when the server can't measure it",
+            "format": "double",
+            "type": "number"
+          },
+          "disk_read_bytes_per_second": {
+            "description": "Of all disks",
+            "format": "double",
+            "type": "number"
+          },
+          "disk_total_bytes": {
+            "format": "double",
+            "type": "number"
+          },
+          "disk_used_bytes": {
+            "description": "Of the disk with acasa's own data",
+            "format": "double",
+            "type": "number"
+          },
+          "disk_written_bytes_per_second": {
+            "format": "double",
+            "type": "number"
+          },
+          "memory_total_bytes": {
+            "format": "double",
+            "type": "number"
+          },
+          "memory_used_bytes": {
+            "format": "double",
+            "type": "number"
+          },
+          "network_received_bytes_per_second": {
+            "description": "Of all network cards",
+            "format": "double",
+            "type": "number"
+          },
+          "network_sent_bytes_per_second": {
+            "format": "double",
+            "type": "number"
+          },
+          "temperature_celsius": {
+            "description": "Of the processor",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
       "PasswordInputBody": {
         "properties": {
           "new_password": {
@@ -169,6 +230,27 @@
         "required": [
           "old_password",
           "new_password"
+        ],
+        "type": "object"
+      },
+      "PastMetrics": {
+        "properties": {
+          "samples": {
+            "description": "Oldest first. A gap means that the server was off",
+            "items": {
+              "$ref": "#/components/schemas/Metrics"
+            },
+            "type": "array"
+          },
+          "step_seconds": {
+            "description": "How long the stretch of each sample is",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step_seconds",
+          "samples"
         ],
         "type": "object"
       },
@@ -603,6 +685,52 @@
         },
         "summary": "List the newest jobs: all of them for an admin, their own for a member",
         "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/metrics": {
+      "get": {
+        "description": "The present comes every two seconds from the event stream, as an event of the type metrics.",
+        "operationId": "get-past-metrics",
+        "parameters": [
+          {
+            "description": "How far back. The server keeps 90 days",
+            "explode": false,
+            "in": "query",
+            "name": "hours",
+            "schema": {
+              "default": 1,
+              "description": "How far back. The server keeps 90 days",
+              "format": "int64",
+              "maximum": 2160,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastMetrics"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See how busy the server was",
+        "x-audience": "admins"
       }
     },
     "/api/v1/password/change": {

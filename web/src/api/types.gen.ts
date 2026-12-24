@@ -26,8 +26,9 @@ export type Account = {
 
 export type Event = {
     job?: Job;
+    metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value
      */
     type: string;
 };
@@ -92,12 +93,55 @@ export type MemberInputBody = {
     password: string;
 };
 
+export type Metrics = {
+    /**
+     * When it was measured, or when the stretch began
+     */
+    at: string;
+    /**
+     * 0 to 100, for all cores together. Every value is missing when the server can't measure it
+     */
+    cpu_percent?: number;
+    /**
+     * Of all disks
+     */
+    disk_read_bytes_per_second?: number;
+    disk_total_bytes?: number;
+    /**
+     * Of the disk with acasa's own data
+     */
+    disk_used_bytes?: number;
+    disk_written_bytes_per_second?: number;
+    memory_total_bytes?: number;
+    memory_used_bytes?: number;
+    /**
+     * Of all network cards
+     */
+    network_received_bytes_per_second?: number;
+    network_sent_bytes_per_second?: number;
+    /**
+     * Of the processor
+     */
+    temperature_celsius?: number;
+};
+
 export type PasswordInputBody = {
     /**
      * At least 12 characters
      */
     new_password: string;
     old_password: string;
+};
+
+export type PastMetrics = {
+    /**
+     * Oldest first. A gap means that the server was off
+     */
+    samples: Array<Metrics>;
+    /**
+     * How long the stretch of each sample is
+     */
+    step_seconds: number;
 };
 
 export type Problem = {
@@ -381,6 +425,36 @@ export type ListJobsResponses = {
 };
 
 export type ListJobsResponse = ListJobsResponses[keyof ListJobsResponses];
+
+export type GetPastMetricsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * How far back. The server keeps 90 days
+         */
+        hours?: number;
+    };
+    url: '/api/v1/metrics';
+};
+
+export type GetPastMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPastMetricsError = GetPastMetricsErrors[keyof GetPastMetricsErrors];
+
+export type GetPastMetricsResponses = {
+    /**
+     * OK
+     */
+    200: PastMetrics;
+};
+
+export type GetPastMetricsResponse = GetPastMetricsResponses[keyof GetPastMetricsResponses];
 
 export type ChangePasswordData = {
     body: PasswordInputBody;
