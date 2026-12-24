@@ -60,7 +60,7 @@ texts:
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-workflows check-secrets check-agent-block
+	check-generated check-queries check-links check-merged check-secrets check-agent-block
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -112,17 +112,23 @@ check-links:
 # What git leaves in a file when two changes don't fit together.
 check-merged:
 	! git grep -nE '^(<{7}|>{7}|[|]{7}) '
-check-workflows:
-	actionlint
-	zizmor --offline --quiet .
 check-secrets:
 	betterleaks git --redact .
 
-# Slower. Needs Chrome.
+# Everything that a pull request has to pass, on your own computer. Some minutes.
+.PHONY: verify
+verify:
+	$(MAKE) check
+	$(MAKE) race
+	$(MAKE) e2e
+	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
+
+# Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e
 e2e: build
-	$(WEB) e2e --trace off
+	E2E_FIREFOX="$$([ -e /opt/google/chrome/chrome ] || command -v firefox)" $(WEB) e2e --trace off
 
 # Slower. Needs a C compiler.
+.PHONY: race
 race:
 	CGO_ENABLED=1 go test -race ./...

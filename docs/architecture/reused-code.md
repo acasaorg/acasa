@@ -37,7 +37,7 @@ Both projects solved many of the same problems, so ignoring them would waste yea
 
 ## Tests
 
-The `Security` check will look at the licences of new dependencies. Copied code is checked in review.
+A check of the licences of new dependencies is planned. Copied code is checked in review.
 
 ## Not yet
 
