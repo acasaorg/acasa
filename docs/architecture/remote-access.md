@@ -1,6 +1,6 @@
 # Remote access
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/network, providers, sdk
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/network, providers, sdk
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
 
@@ -68,8 +68,9 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 ## Tests
 
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
+- `providers/wireguard/tunnel` runs both ends of a WireGuard tunnel in one process. Its tests try to reach an app, a device or a port of the server that isn't allowed, to pose as another device, to disturb its connections, and to go on after being removed.
 - Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
-Everything.
+Everything, except the WireGuard tunnel itself in `providers/wireguard/tunnel`. No program uses it yet. It ran only between two ends on one computer, never with a phone or on a Raspberry Pi.

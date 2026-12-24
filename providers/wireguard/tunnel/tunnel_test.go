@@ -118,6 +118,46 @@ func ask(c net.Conn) (string, error) {
 	return strings.TrimSpace(line), err
 }
 
+// timedOut also knows the errors of the network stack.
+func timedOut(err error) bool {
+	var known net.Error
+	return errors.As(err, &known) && known.Timeout()
+}
+
+// meet connects a phone and returns both ends.
+func meet(t *testing.T, tunnel *Tunnel, ln net.Listener, from *netstack.Net, app uint8) (here *Conn, there net.Conn) {
+	t.Helper()
+	got := make(chan net.Conn, 1)
+	go func() {
+		c, _ := ln.Accept()
+		got <- c
+	}()
+	there, err := dial(tunnel, from, app, 10*time.Second)
+	ok(t, err)
+	c := <-got
+	if c == nil {
+		t.Fatal("nothing was accepted")
+	}
+	return c.(*Conn), there
+}
+
+func listen(t *testing.T, tunnel *Tunnel, app uint8) net.Listener {
+	t.Helper()
+	ln, err := tunnel.Listen(app, 80)
+	ok(t, err)
+	return ln
+}
+
+// fill writes until the connection ends.
+func fill(c net.Conn) {
+	block := make([]byte, 1<<16)
+	for {
+		if _, err := c.Write(block); err != nil {
+			return
+		}
+	}
+}
+
 func whoAmI(tunnel *Tunnel, from *netstack.Net, app uint8) (string, error) {
 	c, err := dial(tunnel, from, app, 10*time.Second)
 	if err != nil {
@@ -239,7 +279,7 @@ func TestDevicesReachNothingElse(t *testing.T) {
 	tunnel := open(t)
 	maria, mariaKey := newKey(t)
 	ion, ionKey := newKey(t)
-	ok(t, tunnel.SetDevices([]Device{{Key: mariaKey, Number: 1, Apps: []uint8{photos}}, {Key: ionKey, Number: 2}}))
+	ok(t, tunnel.SetDevices([]Device{{Key: mariaKey, Number: 1, Apps: []uint8{photos}}, {Key: ionKey, Number: 2, Apps: []uint8{photos}}}))
 	serve(t, tunnel, photos)
 	from, other := tunnel.phone(t, maria, 1), tunnel.phone(t, ion, 2)
 	if _, err := whoAmI(tunnel, from, photos); err != nil {
@@ -248,17 +288,30 @@ func TestDevicesReachNothingElse(t *testing.T) {
 	theirs, err := other.ListenTCPAddrPort(netip.AddrPortFrom(tunnel.address(1, 2), 80))
 	ok(t, err)
 	defer func() { _ = theirs.Close() }()
+	reached := make(chan struct{}, 1)
+	go func() {
+		if c, err := theirs.Accept(); err == nil {
+			_ = c.Close()
+			reached <- struct{}{}
+		}
+	}()
+	// Now the server knows where Ion is, so it could pass something on.
+	if _, err := whoAmI(tunnel, other, photos); err != nil {
+		t.Fatal(err)
+	}
 
 	// This phone sends everything into the tunnel, unlike the QR code says.
 	settings, err := tunnel.DeviceSettings(maria, 1, "127.0.0.1", tunnel.Port())
 	ok(t, err)
 	greedy := phone(t, strings.Replace(settings, "10.87.12.0/24", "0.0.0.0/0", 1), tunnel.address(1, 1))
-	local, err := net.Listen("tcp", "127.0.0.1:0") //nolint:noctx // a test
+	local, err := net.Listen("tcp4", "0.0.0.0:0") //nolint:noctx // a test
 	ok(t, err)
 	defer func() { _ = local.Close() }()
+	port := local.Addr().(*net.TCPAddr).AddrPort().Port()
 	for name, target := range map[string]netip.AddrPort{
 		"another device":       netip.AddrPortFrom(tunnel.address(1, 2), 80),
-		"a port of the server": local.Addr().(*net.TCPAddr).AddrPort(),
+		"a port of the server": netip.AddrPortFrom(hostAddress(t), port),
+		"it at an app address": netip.AddrPortFrom(tunnel.AppAddress(photos), port),
 	} {
 		ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
 		if c, err := greedy.DialContextTCPAddrPort(ctx, target); err == nil {
@@ -267,6 +320,25 @@ func TestDevicesReachNothingElse(t *testing.T) {
 		}
 		stop()
 	}
+	select {
+	case <-reached:
+		t.Error("something arrived at the other device")
+	default:
+	}
+}
+
+// hostAddress is an address of this computer that isn't only for itself.
+func hostAddress(t *testing.T) netip.Addr {
+	t.Helper()
+	all, err := net.InterfaceAddrs()
+	ok(t, err)
+	for _, a := range all {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Is4() && !p.Addr().IsLoopback() {
+			return p.Addr()
+		}
+	}
+	t.Skip("this computer has no network")
+	return netip.Addr{}
 }
 
 func TestWrongInputIsRefused(t *testing.T) {
@@ -322,11 +394,11 @@ func TestCloseEndsEverything(t *testing.T) {
 	ok(t, err)
 	tunnel.Close()
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := io.ReadAll(c); errors.Is(err, context.DeadlineExceeded) {
+	if _, err := io.ReadAll(c); timedOut(err) {
 		t.Error("the connection goes on")
 	}
-	if _, err := ln.Accept(); err == nil {
-		t.Error("the listener goes on")
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("got %v from the listener, want %v", err, net.ErrClosed)
 	}
 }
 

@@ -9,15 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // mtu also fits through mobile networks and tunnels of the internet provider.
@@ -62,7 +61,8 @@ type Tunnel struct {
 	key     PublicKey
 	port    uint16
 	wg      *device.Device
-	net     *netstack.Net
+	link    *link
+	quiet   time.Duration // quietTime, except in tests
 
 	mu        sync.Mutex
 	closed    bool
@@ -82,7 +82,7 @@ func Open(cfg Config) (*Tunnel, error) {
 		return nil, err
 	}
 	t := &Tunnel{
-		network: cfg.Network, key: key,
+		network: cfg.Network, key: key, quiet: quietTime,
 		devices: map[netip.Addr]Device{}, owners: map[netip.Addr]PublicKey{},
 		conns: map[*Conn]struct{}{}, listeners: map[*listener]struct{}{},
 	}
@@ -91,12 +91,10 @@ func Open(cfg Config) (*Tunnel, error) {
 	for i := 1; i <= 254; i++ {
 		apps = append(apps, t.address(0, uint8(i)))
 	}
-	tun, stack, err := netstack.CreateNetTUN(apps, nil, mtu)
-	if err != nil {
+	if t.link, err = newLink(apps, t.address(1, 0)); err != nil {
 		return nil, fmt.Errorf("starting the network of the tunnel: %w", err)
 	}
-	t.net = stack
-	t.wg = device.NewDevice(tun, conn.NewDefaultBind(), &device.Logger{
+	t.wg = device.NewDevice(t.link, conn.NewDefaultBind(), &device.Logger{
 		Verbosef: device.DiscardLogf,
 		Errorf:   func(format string, args ...any) { slog.Warn("wireguard: " + fmt.Sprintf(format, args...)) },
 	})
@@ -143,7 +141,8 @@ func (t *Tunnel) Port() uint16 { return t.port }
 func (t *Tunnel) AppAddress(app uint8) netip.Addr { return t.address(0, app) }
 
 // SetDevices replaces the list of devices. Whoever is no longer in it, or lost
-// an app, is cut off before it returns.
+// an app, is cut off before it returns: their connections are reset, and only
+// packets that are being encrypted at that moment may still go out.
 //
 // A number can't go to another device until the tunnel is opened again.
 // Otherwise a connection of the old device could count as one of the new.
@@ -170,6 +169,8 @@ func (t *Tunnel) SetDevices(devices []Device) error {
 		next[a], keys[d.Key] = d, true
 	}
 
+	// From here on, no packet passes that the new list doesn't allow.
+	t.link.rules.Store(t.rulesFor(next))
 	var set strings.Builder
 	for _, d := range t.devices {
 		if !keys[d.Key] {
@@ -198,6 +199,16 @@ func (t *Tunnel) SetDevices(devices []Device) error {
 	return nil
 }
 
+func (t *Tunnel) rulesFor(devices map[netip.Addr]Device) *rules {
+	r := &rules{}
+	for _, d := range devices {
+		for _, app := range d.Apps {
+			r[d.Number][app] = true
+		}
+	}
+	return r
+}
+
 // Close ends every connection.
 func (t *Tunnel) Close() {
 	t.mu.Lock()
@@ -215,91 +226,7 @@ func (t *Tunnel) closeLocked() {
 	}
 	clear(t.conns)
 	for l := range t.listeners {
-		_ = l.Listener.Close()
+		l.stop()
 	}
 	t.wg.Close()
 }
-
-// Listen waits for devices at the address of an app. It returns only
-// connections, of type *Conn, from devices that may reach this app.
-func (t *Tunnel) Listen(app uint8, port uint16) (net.Listener, error) {
-	if app < 1 || app > 254 {
-		return nil, ErrBadApp
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		return nil, ErrClosed
-	}
-	inner, err := t.net.ListenTCPAddrPort(netip.AddrPortFrom(t.address(0, app), port))
-	if err != nil {
-		return nil, err
-	}
-	l := &listener{Listener: inner, tunnel: t, app: app}
-	t.listeners[l] = struct{}{}
-	return l, nil
-}
-
-type listener struct {
-	net.Listener
-	tunnel *Tunnel
-	app    uint8
-}
-
-func (l *listener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		if known, ok := l.tunnel.admit(c, l.app); ok {
-			return known, nil
-		}
-		_ = c.Close()
-	}
-}
-
-func (l *listener) Close() error {
-	l.tunnel.mu.Lock()
-	delete(l.tunnel.listeners, l)
-	l.tunnel.mu.Unlock()
-	return l.Listener.Close()
-}
-
-func (t *Tunnel) admit(c net.Conn, app uint8) (*Conn, bool) {
-	from, err := netip.ParseAddrPort(c.RemoteAddr().String())
-	if err != nil {
-		return nil, false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	d, ok := t.devices[from.Addr()]
-	if !ok || t.closed || !d.mayReach(app) {
-		return nil, false
-	}
-	known := &Conn{Conn: c, Device: d.Key, tunnel: t, from: from.Addr(), app: app}
-	t.conns[known] = struct{}{}
-	return known, true
-}
-
-// Conn is a connection from a known device.
-type Conn struct {
-	net.Conn
-	// Device is who is calling. It proves the device, never the person.
-	Device PublicKey
-
-	tunnel *Tunnel
-	from   netip.Addr
-	app    uint8
-}
-
-// Close ends the connection.
-func (c *Conn) Close() error {
-	c.tunnel.mu.Lock()
-	delete(c.tunnel.conns, c)
-	c.tunnel.mu.Unlock()
-	return c.Conn.Close()
-}
-
-// cut ends the connection without the lock, which the caller holds.
-func (c *Conn) cut() { _ = c.Conn.Close() }
