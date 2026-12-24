@@ -19,7 +19,8 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 - `acasad` strips the secret-token header from every request that doesn't come from a provider.
 - Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity. The same holds for a caller behind a device that forwards the traffic of others (subnet router).
 - People are matched by the provider's permanent user ID, never by email address.
-- A device without a known person, as with NetBird and WireGuard, is linked to a person by an admin, once. An email address or a name that can change is only shown, and never signs anybody in, not even after linking.
+- **An identity is valid only in the network it came from,** its realm. After a change to another network, or a rebuilt one, nobody is signed in until an admin confirms that it is the same. Otherwise user 1 of a new Headscale server would be user 1 of the old one.
+- A device without a known person, as with WireGuard, or NetBird without an API token, is linked to a person by an admin, once. An email address or a name that can change is only shown, and never signs anybody in, not even after linking.
 - New people are always members, never admins. They see nothing until an admin gives them an app or a folder. That somebody can reach the address of a shared app doesn't open it either.
 
 ## How it works
@@ -39,6 +40,17 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 **What stays in step with the provider:** whether the person may still come in. acasa doesn't copy the provider's list of people, because Tailscale would need a key to the whole network for that. An account whose person no longer comes stays, with its files, until an admin deletes it.
 
 **Tailscale** tells acasa who is calling also for people from outside who [accepted a share](https://tailscale.com/kb/1084/sharing) of the machine. It gives no identity for tagged devices and for visitors from the public internet (Funnel). They sign in with a password. One link for sharing can be made for up to 1,000 people, which is why new people are refused unless an admin decides otherwise.
+
+**The other providers:**
+
+| Provider | Without a password? |
+| --- | --- |
+| Headscale | Yes, like Tailscale. Devices under one shared Headscale user are one person for acasa |
+| NetBird | Yes, if the admin gives acasa an API token that may only read. Otherwise after an admin links the device |
+| Pangolin | Yes, through a private resource. **Never through a public one:** there, a visitor with a shared link has the identity of whoever the link belongs to |
+| WireGuard | Yes, with a device that an admin added for this person. It proves the device, never the person |
+
+Why, and the dangers of each, is in the [design note](../design/2026-12-24-more-remote-access-providers.md).
 
 The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md).
 
