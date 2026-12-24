@@ -1,8 +1,10 @@
 # Remote access
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/network, providers, sdk
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/network, providers, sdk
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
+
+Working today: `providers/wireguard` implements the rootless userspace WireGuard provider core: canonical Curve25519 keygen and RFC 7748 low-order point validation (rejecting MSB-set and `>= p` aliases), stateless `MakeDevice` QR/config rendering with redacted secrets, RFC 1918 tunnel prefix validation and monotonic non-reused per-app tunnel IPv4 addressing, causally serialized fail-closed `SetDevices` allowlists with synchronous connection cutoff (carrying old device IPs), `Unpublish` cutoff, lateral-movement blocking, TCP non-identity enforcement, and external UDP port probing.
 
 ## Rules
 
@@ -67,9 +69,10 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 
 ## Tests
 
+- `providers/wireguard/wireguard_test.go` verifies stateless `MakeDevice` keygen and secret redaction, RFC 1918 prefix and routing-loop checks, canonical RFC 7748 Curve25519 low-order/MSB/`>= p` rejection, fail-closed pre-`SetDevices` refusal, duplicate key/number rejection, per-app tunnel isolation and lateral-movement denial, non-reused publication IPs with synchronous `Unpublish`/`SetDevices` cutoff, TCP non-identity enforcement, strict endpoint validation, external UDP port probing, and concurrent reader+writer `-race` safety.
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
 - Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
-Everything.
+`wireguard-go` netstack/UDP socket wiring and gRPC server binary for `providers/wireguard`, plus the Tailscale, Headscale, Pangolin, and NetBird provider plugins.
