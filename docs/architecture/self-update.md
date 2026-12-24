@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/rele
 
 Replaces acasa with a newer version, and brings back the old one with its data when the new one doesn't work.
 
-Working today: `sudo acasa update <archive>` replaces acasa with a newer version from a file, and goes back by itself. acasa doesn't look for new versions yet.
+Working today: `sudo acasa update <archive>` replaces acasa with a newer version from a file, and goes back by itself. acasa doesn't look for new versions yet: how it will, and how an admin starts an update in the web interface, is in a [proposed design](../design/2026-12-25-finding-updates.md).
 
 ## Rules
 
@@ -59,6 +59,5 @@ Step 1 is done when a deliberately broken update with a schema migration rolls b
 
 ## Not yet
 
-- Finding, downloading and verifying a new version. It needs the signing keys and the first release, see [releases.md](releases.md).
-- A button in the web interface, with proof from an admin.
+- Finding, downloading and verifying a new version, the page "Updates" with proof from an admin, and updates at night. The [design](../design/2026-12-25-finding-updates.md) says in which order. The real signing keys and the first release need the owner, see [releases.md](releases.md).
 - `acasa-hostd` doesn't compare its state with the real system yet, because it has no actions for disks and apps.
