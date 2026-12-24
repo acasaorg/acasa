@@ -1,15 +1,15 @@
 // The pages before somebody is inside: setup, signing in and the first password.
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { ReactNode, SubmitEvent } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
 import brand from "../../../../internal/brand/brand.json";
 import { changePassword, claimServer, signIn } from "../../api";
-import { ask, me, Refused, setup } from "../../server";
-import { useProblemText } from "../../texts/problems";
+import { ask, me, setup } from "../../server";
 import type { TextId } from "../../texts/texts";
 import { Button } from "../../ui/button";
 import { Field, PasswordField } from "../../ui/field";
+import { ABOUT_NAME, ABOUT_PASSWORD, useForm } from "../../ui/form";
 import { House } from "../../ui/house";
 
 function Door({ title, intro, children }: { title: TextId; intro?: TextId; children: ReactNode }) {
@@ -38,60 +38,16 @@ function Door({ title, intro, children }: { title: TextId; intro?: TextId; child
   );
 }
 
-/** Sends a form. Problems appear below the field that they are about. */
-function useForm(send: (values: Record<string, string>) => Promise<unknown>) {
-  const queries = useQueryClient();
-  const say = useProblemText();
-  const { mutate, error, isPending } = useMutation({
-    mutationFn: send,
-    gcTime: 0, // it holds the password
-    // Whoever was faster in another tab or on another device, this shows what is true now.
-    onSettled: () =>
-      Promise.all([
-        queries.invalidateQueries({ queryKey: me.queryKey }),
-        queries.invalidateQueries({ queryKey: setup.queryKey }),
-      ]),
-  });
-  const code = error instanceof Refused ? error.code : "";
-  return {
-    isPending,
-    submit: (event: SubmitEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      if (isPending) return;
-      const values: Record<string, string> = {};
-      for (const [name, value] of new FormData(event.currentTarget)) {
-        if (typeof value === "string") values[name] = value;
-      }
-      mutate(values);
-    },
-    /** What is wrong with a field, if one of these codes is the reason. */
-    about: (...codes: string[]) => (error && codes.includes(code) ? say(error) : undefined),
-    /** What is wrong, if it is about none of the fields. */
-    rest: (...codes: string[]) => error && !codes.includes(code) && <Notice>{say(error)}</Notice>,
-  };
-}
-
-function Notice({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="text-problem">
-      {children}
-    </p>
-  );
-}
-
 const ABOUT_CODE = ["wrong_setup_code"];
-const ABOUT_NAME = ["bad_name", "name_taken"];
-const ABOUT_PASSWORD = [
-  "password_too_short",
-  "password_too_long",
-  "password_common",
-  "password_same",
-];
+const ABOUT_OLD = ["wrong_name_or_password"];
+const HERE = [me.queryKey, setup.queryKey];
 
 function Setup() {
-  const form = useForm(({ code = "", name = "", password = "" }) =>
-    ask(claimServer({ body: { code, name, password } })),
-  );
+  const form = useForm({
+    send: ({ code = "", name = "", password = "" }) =>
+      ask(claimServer({ body: { code, name, password } })),
+    changes: HERE,
+  });
   return (
     <Door title="setupTitle" intro="setupIntro">
       <form className="grid gap-5" onSubmit={form.submit}>
@@ -103,23 +59,23 @@ function Setup() {
           autoCapitalize="characters"
           spellCheck={false}
           className="uppercase"
-          problem={form.about(...ABOUT_CODE)}
+          problem={form.about(ABOUT_CODE)}
         />
         <Field
           name="name"
           label="nameLabel"
           help="setupNameHelp"
           autoComplete="username"
-          problem={form.about(...ABOUT_NAME)}
+          problem={form.about(ABOUT_NAME)}
         />
         <PasswordField
           name="password"
           label="passwordLabel"
           help="passwordHelp"
           autoComplete="new-password"
-          problem={form.about(...ABOUT_PASSWORD)}
+          problem={form.about(ABOUT_PASSWORD)}
         />
-        {form.rest(...ABOUT_CODE, ...ABOUT_NAME, ...ABOUT_PASSWORD)}
+        {form.rest(ABOUT_CODE, ABOUT_NAME, ABOUT_PASSWORD)}
         <Button busy={form.isPending}>
           <FormattedMessage id="setupButton" />
         </Button>
@@ -129,7 +85,10 @@ function Setup() {
 }
 
 function SignIn({ isDamaged = false }) {
-  const form = useForm(({ name = "", password = "" }) => ask(signIn({ body: { name, password } })));
+  const form = useForm({
+    send: ({ name = "", password = "" }) => ask(signIn({ body: { name, password } })),
+    changes: HERE,
+  });
   return (
     <Door title="signInTitle">
       {isDamaged && <Damaged />}
@@ -147,9 +106,11 @@ function SignIn({ isDamaged = false }) {
 
 /** For a member whose password was made by an admin. */
 export function FirstPassword({ name }: { name: string }) {
-  const form = useForm(({ old = "", next = "" }) =>
-    ask(changePassword({ body: { old_password: old, new_password: next } })),
-  );
+  const form = useForm({
+    send: ({ old = "", next = "" }) =>
+      ask(changePassword({ body: { old_password: old, new_password: next } })),
+    changes: HERE,
+  });
   return (
     <Door title="firstPasswordTitle" intro="firstPasswordIntro">
       <form className="grid gap-5" onSubmit={form.submit}>
@@ -159,16 +120,16 @@ export function FirstPassword({ name }: { name: string }) {
           name="old"
           label="oldPasswordLabel"
           autoComplete="current-password"
-          problem={form.about("wrong_name_or_password")}
+          problem={form.about(ABOUT_OLD)}
         />
         <PasswordField
           name="next"
           label="newPasswordLabel"
           help="passwordHelp"
           autoComplete="new-password"
-          problem={form.about(...ABOUT_PASSWORD)}
+          problem={form.about(ABOUT_PASSWORD)}
         />
-        {form.rest("wrong_name_or_password", ...ABOUT_PASSWORD)}
+        {form.rest(ABOUT_OLD, ABOUT_PASSWORD)}
         <Button busy={form.isPending}>
           <FormattedMessage id="passwordSave" />
         </Button>

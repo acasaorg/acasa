@@ -1,27 +1,33 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { type ReactNode, Suspense, useEffect } from "react";
+import { lazy, Suspense, use, useEffect } from "react";
 import { FormattedMessage, IntlProvider } from "react-intl";
 
-import type { Live } from "./features/live/live";
 import { FirstPassword, Outside } from "./features/accounts/door";
-import { Home } from "./features/home/home";
+import type { Live } from "./features/live/live";
 import { me } from "./server";
-import type { Language } from "./texts/texts";
+import { useChoice } from "./settings";
+import { chooseLanguage, loadTexts } from "./texts/texts";
 import { House } from "./ui/house";
 
-type Props = { language: Language; texts: Record<string, string>; live: Live };
+const SignedIn = lazy(() => import("./shell/signed-in"));
 
-export function App({ language, texts, live, children }: Props & { children?: ReactNode }) {
+export function App({ live }: { live: Live }) {
+  const chosen = useChoice("language");
+  const language = chooseLanguage([chosen, ...navigator.languages]);
+  const texts = use(loadTexts(language));
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   return (
     <IntlProvider locale={language} messages={texts}>
       <QueryClientProvider client={live.queries}>
-        {children ?? <Page live={live} />}
+        <Door live={live} />
       </QueryClientProvider>
     </IntlProvider>
   );
 }
 
-function Page({ live }: { live: Live }) {
+function Door({ live }: { live: Live }) {
   const { data: person, error } = useQuery({
     ...me,
     refetchInterval: (q) => (q.state.data === undefined && q.state.error ? 3000 : false),
@@ -40,16 +46,17 @@ function Page({ live }: { live: Live }) {
       </Suspense>
     );
   }
-  // The key: what a page remembers belongs to one person too.
-  return inside ? (
-    <Home key={inside} live={live} />
-  ) : (
-    <FirstPassword key={person.id} name={person.name} />
+  // The keys: what a page remembers belongs to one person too.
+  if (!inside) return <FirstPassword key={person.id} name={person.name} />;
+  return (
+    <Suspense fallback={<Waiting />}>
+      <SignedIn key={person.id} person={person} live={live} />
+    </Suspense>
   );
 }
 
 /** The wall alone. The answer is usually here before anybody notices. */
-const Waiting = () => <div className="min-h-dvh bg-wall" aria-busy />;
+export const Waiting = () => <div className="min-h-dvh bg-wall" aria-busy />;
 
 function NoServer() {
   return (

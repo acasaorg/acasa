@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
-import { FormattedMessage, FormattedRelativeTime, useIntl } from "react-intl";
+import type { ReactNode } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
 
 import type { Metrics } from "../../api";
 import { size } from "../../texts/format";
 import type { TextId } from "../../texts/texts";
+import { Ago } from "../../ui/ago";
 
 function Fact({
   title,
@@ -90,20 +91,5 @@ export function Numbers({ now, old }: { now: Metrics; old: boolean }) {
         )}
       </dl>
     </section>
-  );
-}
-
-/** "5 minutes ago", and it keeps counting. */
-function Ago({ since }: { since: string }) {
-  const [seconds] = useState(() =>
-    Math.min(0, Math.round((Date.parse(since) - Date.now()) / 1000)),
-  );
-  return (
-    <FormattedRelativeTime
-      value={seconds}
-      unit="second"
-      numeric="auto"
-      updateIntervalInSeconds={5}
-    />
   );
 }

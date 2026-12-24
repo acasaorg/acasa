@@ -17,6 +17,11 @@
     @apply bg-page text-ink;
   }
 
+  /* So that dialogs, which live outside of it, are always on top. */
+  #root {
+    isolation: isolate;
+  }
+
   h1 {
     @apply text-[clamp(2rem,6vw,3.25rem)] leading-[1.05] font-semibold tracking-tight text-balance;
   }

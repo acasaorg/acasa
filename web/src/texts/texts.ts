@@ -29,6 +29,14 @@ export function chooseLanguage(wanted: readonly string[]): Language {
   return "en";
 }
 
-export async function loadTexts(language: Language): Promise<Record<string, string>> {
-  return (await languages[language]()).default;
+const loaded = new Map<Language, Promise<Record<string, string>>>();
+
+/** Always the same promise for a language, as React's use() needs. */
+export function loadTexts(language: Language): Promise<Record<string, string>> {
+  let texts = loaded.get(language);
+  if (!texts) {
+    texts = languages[language]().then((file) => file.default);
+    loaded.set(language, texts);
+  }
+  return texts;
 }

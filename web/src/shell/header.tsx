@@ -1,0 +1,72 @@
+import { Link } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+
+import brand from "../../../internal/brand/brand.json";
+import { useProblemText } from "../texts/problems";
+import { useInside } from "./inside";
+import { pagesFor } from "./pages";
+import { useSignOutError } from "./sign-out";
+
+const loadFind = () => import("../features/find/find");
+const Find = lazy(loadFind);
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The top of every page. On a phone, the navigation is at the bottom, near the thumb. */
+export function Header() {
+  const intl = useIntl();
+  const { person } = useInside();
+  const say = useProblemText();
+  const signOutError = useSignOutError();
+  const [finding, setFinding] = useState(false);
+
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(isMac ? event.metaKey : event.ctrlKey)) return;
+      event.preventDefault();
+      setFinding(true);
+    };
+    addEventListener("keydown", open);
+    return () => removeEventListener("keydown", open);
+  }, []);
+
+  return (
+    <header className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
+      <p className="mr-auto text-xl font-bold">{brand.name}</p>
+      <nav
+        aria-label={intl.formatMessage({ id: "navLabel" })}
+        className="fixed inset-x-0 bottom-0 z-1 flex justify-around border-t border-line bg-page px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] text-ink wide:static wide:border-0 wide:bg-transparent wide:p-0 wide:text-on-wall"
+      >
+        {pagesFor(person).map(({ to, text }) => (
+          <Link
+            key={to}
+            to={to}
+            className="flex min-h-12 flex-1 items-center justify-center rounded-full px-4 text-center font-medium hover:underline aria-[current=page]:bg-card aria-[current=page]:text-act wide:min-h-11 wide:whitespace-nowrap"
+          >
+            <FormattedMessage id={text} />
+          </Link>
+        ))}
+      </nav>
+      <button
+        type="button"
+        className="flex min-h-11 items-center gap-2.5 rounded-full border border-on-wall/60 px-4 font-medium hover:underline"
+        onClick={() => setFinding(true)}
+        onPointerEnter={() => void loadFind()}
+      >
+        <FormattedMessage id="find" />
+        <kbd className="hidden font-sans text-sm wide:inline">{isMac ? "⌘ K" : "Ctrl K"}</kbd>
+      </button>
+      {finding && (
+        <Suspense>
+          <Find onClose={() => setFinding(false)} />
+        </Suspense>
+      )}
+      {signOutError && (
+        <p role="alert" className="basis-full text-end font-medium">
+          {say(signOutError)}
+        </p>
+      )}
+    </header>
+  );
+}
