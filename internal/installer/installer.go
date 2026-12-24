@@ -64,6 +64,14 @@ type Options struct {
 // run again, so after a power cut the same command finishes the work.
 func Install(ctx context.Context, o Options) error {
 	unix.Umask(0o022) // acasad reads most of these files, whatever the caller's umask is
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root. Use: sudo acasa install")
+	}
+	unlock, err := alone()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := look(ctx, &o); err != nil {
 		return err
 	}
@@ -163,9 +171,6 @@ func Install(ctx context.Context, o Options) error {
 
 // look finds every reason not to install, so that nobody fixes them one by one.
 func look(ctx context.Context, o *Options) error {
-	if os.Geteuid() != 0 {
-		return errors.New("this needs root. Use: sudo acasa install")
-	}
 	var problems []error
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
 
@@ -379,6 +384,11 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("this needs root. Use: sudo acasa uninstall")
 	}
+	unlock, err := alone()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if _, err := os.Lstat(home); errors.Is(err, fs.ErrNotExist) {
 		return errors.New("acasa isn't installed on this server")
 	}

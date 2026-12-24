@@ -73,6 +73,10 @@ Then it works in this order:
 
 It keeps `core`, `hostd`, `installation.json`, `/etc/acasa`, the Linux user with its file, and everything that belongs to apps, and prints where they are. Installing again continues with them. There is no option that deletes data. The command only prints how to do it by hand.
 
+## One command at a time
+
+`acasa install` and `acasa uninstall` hold a lock on `/run/acasa-command.lock` from the first check to the last step. A second one stops at once and says why. Linux lets go of the lock when the command ends, also after a crash.
+
 ## Who is trusted
 
 - **The first installation trusts the website that `install.sh` comes from,** over HTTPS. The script holds the checksum of the archive. A signature checked by the same download would add nothing, because whoever changes one can change the other. Checking the signature by hand helps only against a key from another place, so its fingerprint is also in the repository.
