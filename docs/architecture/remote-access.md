@@ -62,7 +62,7 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 ## Tests
 
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
-- Step 5 is done when someone outside the home opens one shared app over Tailscale, is signed in automatically and cannot reach anything else.
+- Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
