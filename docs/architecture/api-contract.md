@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: internal/api, api/openapi.jso
 
 How the web, Android and iOS apps talk to `acasad`, and how one file keeps all of them correct.
 
-Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, jobs, live events, metrics and host networking.
+Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, activity, jobs, live events, metrics and host networking.
 
 ## Rules
 

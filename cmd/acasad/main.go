@@ -18,6 +18,7 @@ import (
 
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -75,9 +76,12 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
+	hostClient := hostdv1.NewHostServiceClient(host)
+	work := jobs.New(store, hub) // the first kind of job comes with its feature
 	features := api.Services{
-		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
-		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
+		Accounts: accounts.New(store, hostClient),
+		Activity: activity.New(work, hostClient),
+		Jobs:     work,
 		Live:     hub,
 		Metrics:  metrics.New(ctx, measurements, hub),
 		Network:  network.Inspect,

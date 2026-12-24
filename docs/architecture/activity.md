@@ -1,6 +1,6 @@
 # Activity & Health
 
-Status: Partial · Step 1 · Risk: Yellow · Code: internal/jobs, internal/live, internal/api, web
+Status: Partial · Step 1 · Risk: Yellow · Code: internal/activity, internal/jobs, internal/live, internal/api, web
 
 One calm timeline that shows what the server did and how it is doing.
 
@@ -20,7 +20,7 @@ One calm timeline that shows what the server did and how it is doing.
 
 **Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. The stream ends at most 15 seconds after the person is signed out.
 
-**The timeline** combines the audit log with system events: app updates, snapshots, test restores of backups, scrubs and device pairings.
+**The timeline** (`internal/activity`, `GET /api/v1/activity`) combines `acasa-hostd`'s append-only audit log (admins only, read-only) with jobs into one reverse-chronological feed. Members see only their own jobs. When `acasa-hostd` is unreachable, jobs still appear and `audit_unavailable` tells admins. Future system events (app updates, snapshots, test restores of backups, scrubs and device pairings) join on the same feed.
 
 A rollback of acasa itself is a new entry in the audit log, because that log is never restored. So an older version must accept entries that a newer one wrote. See [root-boundary.md](root-boundary.md) and [self-update.md](self-update.md).
 
@@ -36,10 +36,12 @@ People want one place that answers "what happened?". Separate logs for updates, 
 
 ## Tests
 
+- `internal/activity`: combining audit entries and jobs, role isolation (members never see audit entries), graceful degradation when `acasa-hostd` is unreachable, unknown actions from newer versions, and damaged audit lines.
+- `internal/api/activity_test.go`: admin and member access on `GET /api/v1/activity` and limit bounds.
 - `internal/jobs`: stopping in the middle, the state after a power cut, a new version that no longer knows a kind of job, a job that crashes, and two jobs for the same app.
 - `internal/live`: somebody who doesn't read, and who sees what.
 - `internal/api/jobs_test.go`: two tabs show the same progress, a tab that connects again, and signing out.
 
 ## Not yet
 
-The timeline itself, and the first kind of job. Both come with the features that need them.
+The timeline screen in `web/`, and the first kind of job. Both come with the features that need them.

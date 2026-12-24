@@ -24,6 +24,59 @@ export type Account = {
     role: string;
 };
 
+export type ActivityEntry = {
+    at: string;
+    audit?: AuditEntry;
+    id: string;
+    job?: Job;
+    /**
+     * audit or job. Ignore unknown values
+     */
+    kind: string;
+};
+
+export type ActivityFeed = {
+    /**
+     * Number of unreadable lines in acasa-hostd's audit log
+     */
+    audit_damaged_lines?: number;
+    /**
+     * True for admins when acasa-hostd could not be reached for the audit log
+     */
+    audit_unavailable?: boolean;
+    /**
+     * Newest first
+     */
+    entries: Array<ActivityEntry>;
+};
+
+export type AuditEntry = {
+    /**
+     * What happened, such as claim-server or change-password. Newer versions may add actions; show unknown values as given
+     */
+    action: string;
+    /**
+     * Structured metadata about the entry
+     */
+    details?: {
+        [key: string]: string;
+    };
+    number: number;
+    /**
+     * Account ID whose proof was accepted, setup-code, or root. Show unknown values as given
+     */
+    proven_by?: string;
+    /**
+     * Outcome, such as started, done, failed, refused or locked. Show unknown values as given
+     */
+    result: string;
+    /**
+     * Entry number where this plan began, or omitted when no plan ran
+     */
+    started_as?: number;
+    version: string;
+};
+
 export type Event = {
     /**
      * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
@@ -430,6 +483,36 @@ export type ResetMemberResponses = {
 };
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
+
+export type ListActivityData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Maximum number of timeline entries to return
+         */
+        limit?: number;
+    };
+    url: '/api/v1/activity';
+};
+
+export type ListActivityErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListActivityError = ListActivityErrors[keyof ListActivityErrors];
+
+export type ListActivityResponses = {
+    /**
+     * OK
+     */
+    200: ActivityFeed;
+};
+
+export type ListActivityResponse = ListActivityResponses[keyof ListActivityResponses];
 
 export type WatchEventsData = {
     body?: never;

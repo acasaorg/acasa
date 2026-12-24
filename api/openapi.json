@@ -33,6 +33,99 @@
         ],
         "type": "object"
       },
+      "ActivityEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/AuditEntry"
+          },
+          "id": {
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "kind": {
+            "description": "audit or job. Ignore unknown values",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ActivityFeed": {
+        "properties": {
+          "audit_damaged_lines": {
+            "description": "Number of unreadable lines in acasa-hostd's audit log",
+            "format": "int64",
+            "type": "integer"
+          },
+          "audit_unavailable": {
+            "description": "True for admins when acasa-hostd could not be reached for the audit log",
+            "type": "boolean"
+          },
+          "entries": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "AuditEntry": {
+        "properties": {
+          "action": {
+            "description": "What happened, such as claim-server or change-password. Newer versions may add actions; show unknown values as given",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Structured metadata about the entry",
+            "type": "object"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "proven_by": {
+            "description": "Account ID whose proof was accepted, setup-code, or root. Show unknown values as given",
+            "type": "string"
+          },
+          "result": {
+            "description": "Outcome, such as started, done, failed, refused or locked. Show unknown values as given",
+            "type": "string"
+          },
+          "started_as": {
+            "description": "Entry number where this plan began, or omitted when no plan ran",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "version",
+          "action",
+          "result"
+        ],
+        "type": "object"
+      },
       "Event": {
         "properties": {
           "account_id": {
@@ -727,6 +820,52 @@
         },
         "summary": "Give a member a new first password, and sign them out",
         "x-audience": "admins"
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "description": "Combines acasa-hostd's append-only audit log (admins only) with jobs, newest first. Read-only.",
+        "operationId": "list-activity",
+        "parameters": [
+          {
+            "description": "Maximum number of timeline entries to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Maximum number of timeline entries to return",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityFeed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the Activity & Health timeline",
+        "x-audience": "signed-in"
       }
     },
     "/api/v1/events": {
