@@ -41,10 +41,20 @@ var (
 
 var errFormat = errors.New("this is not a password hash that acasa can read")
 
+// sameLetters makes one text of what looks the same. "ă" can be one character or
+// two, and old Romanian keyboards write "ş" and "ţ" with a cedilla instead of a
+// comma below.
+func sameLetters(password string) string {
+	return cedillas.Replace(norm.NFC.String(password))
+}
+
+var cedillas = strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț")
+
 // common holds one password on each line, in small letters. They are the ones
 // with 12 or more characters from two lists in SecLists: the 100,000 most used
 // passwords of the NCSC, and the first 5,000 such ones of xato.net.
-// Entries that our check for leaked secrets takes for a key are left out.
+// Left out are entries with an @, which may be parts of real addresses, and one
+// that our check for leaked secrets takes for a key.
 // https://github.com/danielmiessler/SecLists, MIT License, Copyright (c) 2018
 // Daniel Miessler
 //
@@ -61,7 +71,7 @@ func isCommon(password string) bool {
 
 // Hash returns the text to store for a new password.
 func Hash(password string) (string, error) {
-	password = norm.NFC.String(password)
+	password = sameLetters(password)
 	if utf8.RuneCountInString(password) < MinLength {
 		return "", ErrTooShort
 	}
@@ -92,7 +102,7 @@ func Check(password, stored string) (bool, error) {
 		return false, errFormat
 	}
 	// The limits keep a damaged text from taking all memory, or from panicking.
-	if parts[3] != fmt.Sprintf("m=%d,t=%d,p=%d", m, t, p) || m < 8*uint32(p) || m > 1024*1024 || t < 1 || t > 100 || p < 1 {
+	if parts[3] != fmt.Sprintf("m=%d,t=%d,p=%d", m, t, p) || m < 8*uint32(p) || m > 256*1024 || t < 1 || t > 100 || p < 1 {
 		return false, errFormat
 	}
 	b64 := base64.RawStdEncoding.Strict()
@@ -104,7 +114,7 @@ func Check(password, stored string) (bool, error) {
 	if err != nil || len(want) != keyLen {
 		return false, errFormat
 	}
-	password = norm.NFC.String(password)
+	password = sameLetters(password)
 	if len(password) > maxBytes {
 		return false, nil
 	}
