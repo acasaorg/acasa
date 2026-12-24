@@ -1,8 +1,10 @@
 # App updates
 
-Status: Planned · Step 3 · Risk: Red · Code: internal/updates, internal/apps
+Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/updates, internal/apps
 
 Updates an app and, when something goes wrong, brings back both its code and its data. For everyone who doesn't want to think about updates.
+
+Working today: `internal/catalogue` implements deterministic server-ID rollout bucketing (`canary_5` 5%, `early_30` 30%, `full_100` 100%) with immediate security-fix bypass and signed bad-version blocklist refusal.
 
 How an update is tested and released before a server sees it is in `acasa-apps`: [testing](https://github.com/acasaorg/acasa-apps/blob/main/docs/testing-an-update.md) and [rollout](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
 
@@ -55,4 +57,4 @@ Stopping the app before the snapshot costs a short interruption. A snapshot of a
 
 ## Not yet
 
-Everything.
+The quiesced update/rollback state machine, Btrfs/restic snapshot wiring, gateway maintenance screen, manual 7-day rollback UI, and VM power-cut tests.
