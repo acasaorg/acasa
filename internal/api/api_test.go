@@ -9,7 +9,7 @@ import (
 
 func TestHealth(t *testing.T) {
 	mux := http.NewServeMux()
-	Register(mux, nil)
+	Register(mux, Services{})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/health", nil))
 

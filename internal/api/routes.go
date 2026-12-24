@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -33,9 +34,10 @@ func (a audience) String() string {
 
 // routes is the only way to add a route, because it asks for the audience.
 type routes struct {
-	mux      *http.ServeMux
-	huma     huma.API
-	accounts *accounts.Service
+	mux  *http.ServeMux
+	huma huma.API
+	Services
+	checkEvery time.Duration // for the live stream
 }
 
 // add registers a route that takes and returns JSON.
@@ -43,7 +45,7 @@ func add[I, O any](r *routes, who audience, op huma.Operation, handler func(cont
 	r.check(who)
 	op.Extensions = map[string]any{"x-audience": who.String()}
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-		req, w := humago.Unwrap(ctx)
+		req, w := unwrap(ctx)
 		caller, err := r.caller(req, who)
 		if err != nil {
 			writeProblem(w, err)
@@ -70,6 +72,8 @@ func (r *routes) handle(who audience, pattern string, handler http.HandlerFunc) 
 	})
 }
 
+func unwrap(ctx huma.Context) (*http.Request, http.ResponseWriter) { return humago.Unwrap(ctx) }
+
 func (r *routes) check(who audience) {
 	if who < everybody || who > admins {
 		panic("api: a route without an audience")
@@ -93,7 +97,7 @@ func (r *routes) caller(req *http.Request, who audience) (caller, error) {
 	if who == everybody {
 		return c, nil
 	}
-	session, err := r.accounts.Authenticate(req.Context(), tokenOf(req))
+	session, err := r.Accounts.Authenticate(req.Context(), tokenOf(req))
 	if err != nil {
 		return c, problem(err)
 	}

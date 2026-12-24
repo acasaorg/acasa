@@ -10,6 +10,8 @@ import (
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/live"
 )
 
 // Health says that the program is running.
@@ -34,10 +36,17 @@ func newAPI(mux *http.ServeMux) huma.API {
 	return humago.New(mux, config)
 }
 
+// Services are the features behind the routes.
+type Services struct {
+	Accounts *accounts.Service
+	Jobs     *jobs.Service
+	Live     *live.Hub
+}
+
 // Register adds every API route to mux and returns the description of them. For
-// the description alone, the service can be nil.
-func Register(mux *http.ServeMux, service *accounts.Service) *huma.OpenAPI {
-	r := &routes{mux: mux, huma: newAPI(mux), accounts: service}
+// the description alone, the services can be empty.
+func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
+	r := &routes{mux: mux, huma: newAPI(mux), Services: services, checkEvery: checkEvery}
 
 	add(r, everybody, huma.Operation{
 		OperationID: "get-health",
@@ -48,6 +57,7 @@ func Register(mux *http.ServeMux, service *accounts.Service) *huma.OpenAPI {
 		return &healthOutput{Body: Health{Status: "ok", Version: brand.Version()}}, nil
 	})
 	addAccounts(r)
+	addJobs(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		description, err := Description(r.huma.OpenAPI())

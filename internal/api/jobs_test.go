@@ -1,0 +1,145 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/live"
+)
+
+// testJob tells its progress whenever the test says so.
+var testJob = jobs.Kind{Name: "test", Run: func(ctx context.Context, w *jobs.Work) error {
+	w.Progress("started", 1, 2)
+	<-ctx.Done()
+	return ctx.Err()
+}}
+
+// tab is a browser tab that listens.
+type tab struct {
+	t     *testing.T
+	lines *bufio.Scanner
+	close func()
+}
+
+func (s *server) open(h http.Handler, token string) *tab {
+	s.t.Helper()
+	srv := httptest.NewServer(h)
+	ctx, stop := context.WithTimeout(s.t.Context(), 10*time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/events", nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req) //nolint:bodyclose // close does it
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/event-stream" {
+		s.t.Fatalf("got %d %v", res.StatusCode, res.Header)
+	}
+	x := &tab{t: s.t, lines: bufio.NewScanner(res.Body), close: func() { stop(); _ = res.Body.Close(); srv.Close() }}
+	s.t.Cleanup(x.close)
+	return x
+}
+
+// next returns the next event, or nil after the end.
+func (x *tab) next() map[string]any {
+	x.t.Helper()
+	for x.lines.Scan() {
+		if data, ok := strings.CutPrefix(x.lines.Text(), "data: "); ok {
+			var e map[string]any
+			if err := json.Unmarshal([]byte(data), &e); err != nil {
+				x.t.Fatal(err)
+			}
+			return e
+		}
+	}
+	return nil
+}
+
+func (x *tab) want(kind string) map[string]any {
+	x.t.Helper()
+	e := x.next()
+	if e["type"] != kind {
+		x.t.Fatalf("got %v, want %s", e, kind)
+	}
+	job, _ := e["job"].(map[string]any)
+	return job
+}
+
+func TestTabsShowTheSameProgress(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	first, second, member := s.open(s.handler, ana), s.open(s.handler, ana), s.open(s.handler, ion)
+	first.want("ready")
+	second.want("ready")
+	member.want("ready")
+
+	started, err := s.jobs.Start(t.Context(), "test", "app/immich", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []*tab{first, second} {
+		job := x.want("job")
+		if job["done"] == 0.0 { // the start and the progress may arrive one by one
+			job = x.want("job")
+		}
+		when, _ := job["created_at"].(string)
+		if job["id"] != started.ID || job["done"] != 1.0 || job["step"] != "started" || len(when) != len(timeLayout) {
+			t.Errorf("got %v", job)
+		}
+	}
+	for token, want := range map[string]int{ana: 1, ion: 0} {
+		a := s.send(request{method: "GET", path: "/api/v1/jobs", token: token})
+		var list []Job
+		if err := json.Unmarshal(a.Body.Bytes(), &list); err != nil || len(list) != want {
+			t.Errorf("got %s, want %d jobs", a.Body, want)
+		}
+	}
+
+	// A new connection gets the state by asking, and hears about what comes next.
+	first.close()
+	again := s.open(s.handler, ana)
+	again.want("ready")
+	s.jobs.Close()
+	if job := again.want("job"); job["state"] != "interrupted" || job["finished_at"] == nil {
+		t.Errorf("got %v", job)
+	}
+
+	s.hub.Publish(live.Event{Key: "x", Data: jobs.Job{ID: "for ion"}, Account: s.idOf(ion)})
+	if job := member.want("job"); job["id"] != "for ion" { // and nothing about the job of the server
+		t.Errorf("the member sees %v", job)
+	}
+}
+
+func (s *server) idOf(token string) string {
+	id, _ := s.send(request{method: "GET", path: "/api/v1/session", token: token}).json["id"].(string)
+	return id
+}
+
+func TestTheStreamEnds(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	mux := http.NewServeMux()
+	r := &routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond}
+	addJobs(r)
+
+	signedOut, stays := s.open(mux, ion), s.open(mux, ana)
+	signedOut.want("ready")
+	stays.want("ready")
+	s.want(s.send(request{method: "DELETE", path: "/api/v1/session", token: ion}), 204, "")
+	if e := signedOut.next(); e != nil {
+		t.Errorf("somebody who signed out still hears %v", e)
+	}
+	s.hub.Publish(live.Event{Key: "x", Data: jobs.Job{ID: "x"}})
+	stays.want("job")
+	s.hub.Close() // the server stops
+	if e := stays.next(); e != nil {
+		t.Errorf("got %v", e)
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/acasaorg/acasa/internal/api"
 )
 
 func TestRoutes(t *testing.T) {
@@ -16,7 +18,7 @@ func TestRoutes(t *testing.T) {
 		"/api/v1/unknown": http.StatusNotFound,
 	} {
 		rec := httptest.NewRecorder()
-		routes(nil).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		routes(api.Services{}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: got %d, want %d", path, rec.Code, want)
 		}

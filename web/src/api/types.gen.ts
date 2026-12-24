@@ -24,6 +24,14 @@ export type Account = {
     role: string;
 };
 
+export type Event = {
+    job?: Job;
+    /**
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. Ignore an unknown value
+     */
+    type: string;
+};
+
 export type FirstPasswordInputBody = {
     /**
      * At least 12 characters. It works for 7 days, and only for choosing a new one
@@ -40,6 +48,40 @@ export type Health = {
      * Version of the running server
      */
     version: string;
+};
+
+export type Job = {
+    created_at: string;
+    /**
+     * How much of the total is done
+     */
+    done: number;
+    /**
+     * Why it failed
+     */
+    error_code?: string;
+    finished_at?: string;
+    id: string;
+    /**
+     * What it does. New ones appear over time: for an unknown one, an app shows a general name
+     */
+    kind: string;
+    /**
+     * running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running
+     */
+    state: string;
+    /**
+     * What it does right now, or did last
+     */
+    step?: string;
+    /**
+     * What it works on
+     */
+    subject: string;
+    /**
+     * 0 when nobody knows
+     */
+    total: number;
 };
 
 export type MemberInputBody = {
@@ -265,6 +307,31 @@ export type ResetMemberResponses = {
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
 
+export type WatchEventsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/events';
+};
+
+export type WatchEventsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type WatchEventsError = WatchEventsErrors[keyof WatchEventsErrors];
+
+export type WatchEventsResponses = {
+    /**
+     * OK
+     */
+    200: Event;
+};
+
+export type WatchEventsResponse = WatchEventsResponses[keyof WatchEventsResponses];
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -289,6 +356,31 @@ export type GetHealthResponses = {
 };
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
+
+export type ListJobsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/jobs';
+};
+
+export type ListJobsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListJobsError = ListJobsErrors[keyof ListJobsErrors];
+
+export type ListJobsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Job>;
+};
+
+export type ListJobsResponse = ListJobsResponses[keyof ListJobsResponses];
 
 export type ChangePasswordData = {
     body: PasswordInputBody;

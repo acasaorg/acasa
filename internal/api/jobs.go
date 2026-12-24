@@ -1,0 +1,146 @@
+package api
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"reflect"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/jobs"
+)
+
+// Job is long work, such as an update or a backup.
+type Job struct {
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind" doc:"What it does. New ones appear over time: for an unknown one, an app shows a general name"`
+	Subject    string     `json:"subject" doc:"What it works on"`
+	State      string     `json:"state" doc:"running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running"`
+	ErrorCode  string     `json:"error_code,omitempty" doc:"Why it failed"`
+	Step       string     `json:"step,omitempty" doc:"What it does right now, or did last"`
+	Done       int64      `json:"done" doc:"How much of the total is done"`
+	Total      int64      `json:"total" doc:"0 when nobody knows"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// Event is one message of the live stream.
+type Event struct {
+	Type string `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. Ignore an unknown value"`
+	Job  *Job   `json:"job,omitempty"`
+}
+
+func toJob(j jobs.Job) Job {
+	out := Job{
+		ID: j.ID, Kind: j.Kind, Subject: j.Subject, State: string(j.State), ErrorCode: j.ErrorCode, Step: j.Step,
+		Done: j.Done, Total: j.Total, CreatedAt: j.CreatedAt,
+	}
+	if !j.FinishedAt.IsZero() {
+		out.FinishedAt = &j.FinishedAt
+	}
+	return out
+}
+
+func addJobs(r *routes) {
+	add(r, signedIn, huma.Operation{
+		OperationID: "list-jobs", Method: http.MethodGet, Path: "/api/v1/jobs",
+		Summary: "List the newest jobs: all of them for an admin, their own for a member",
+	}, func(ctx context.Context, _ *none) (*struct{ Body []Job }, error) {
+		me := callerOf(ctx).session.Account
+		of := me.ID
+		if me.Role == accounts.Admin {
+			of = "" // all
+		}
+		list, err := r.Jobs.List(ctx, of)
+		out := make([]Job, len(list))
+		for i, j := range list {
+			out[i] = toJob(j)
+		}
+		return &struct{ Body []Job }{out}, err
+	})
+
+	add(r, signedIn, huma.Operation{
+		OperationID: "watch-events", Method: http.MethodGet, Path: "/api/v1/events",
+		Summary:     "Hear about every change",
+		Description: "Server-sent events, each with one Event as JSON in its data. The connection stays open. After it breaks, connect again.",
+		Responses: map[string]*huma.Response{"200": {
+			Description: "OK",
+			Content:     map[string]*huma.MediaType{"text/event-stream": {Schema: r.huma.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[Event](), true, "Event")}},
+		}},
+	}, func(ctx context.Context, _ *none) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(hc huma.Context) { r.stream(ctx, hc) }}, nil
+	})
+}
+
+const (
+	// checkEvery is how long somebody still hears something after they were
+	// signed out. It also keeps the connection open through routers.
+	checkEvery = 15 * time.Second
+	// restBetween collects quick changes. Nobody can see more than 5 a second.
+	restBetween  = 200 * time.Millisecond
+	writeTimeout = 10 * time.Second
+)
+
+// stream writes the events itself, because the helper of Huma writes times in
+// another form than the rest of the API.
+func (r *routes) stream(ctx context.Context, hc huma.Context) {
+	c := callerOf(ctx)
+	req, w := unwrap(hc)
+	admin := c.session.Account.Role == accounts.Admin
+	reader := r.Live.Read(c.session.Account.ID, admin)
+	defer reader.Close()
+
+	hc.SetHeader("Content-Type", "text/event-stream")
+	out := http.NewResponseController(w)
+	send := func(text string) bool {
+		_ = out.SetWriteDeadline(time.Now().Add(writeTimeout)) // somebody who doesn't read
+		_, err := w.Write([]byte(text))
+		return err == nil && out.Flush() == nil
+	}
+	event := func(e Event) bool {
+		raw, err := json.Marshal(e, wireOptions)
+		return err == nil && send("data: "+string(raw)+"\n\n")
+	}
+
+	// The reader exists already, so nothing gets lost between this and the
+	// answers that the app asks for now.
+	if !event(Event{Type: "ready"}) {
+		return
+	}
+	for {
+		waiting, stop := context.WithTimeout(ctx, r.checkEvery)
+		events, missed, err := reader.Next(waiting)
+		stop()
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, context.DeadlineExceeded):
+			now, err := r.Accounts.Authenticate(ctx, tokenOf(req))
+			if err != nil || (now.Account.Role == accounts.Admin) != admin || !send(": still here\n\n") {
+				return
+			}
+			continue
+		case err != nil:
+			return
+		case missed && !event(Event{Type: "ready"}):
+			return
+		}
+		for _, e := range events {
+			if job, ok := e.Data.(jobs.Job); ok {
+				out := toJob(job)
+				if !event(Event{Type: "job", Job: &out}) {
+					return
+				}
+			}
+		}
+		select {
+		case <-time.After(restBetween):
+		case <-ctx.Done():
+			return
+		}
+	}
+}

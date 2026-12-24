@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .agents/block-disk-commands.py || echo '{\"decision\": \"deny\", \"reason\": \"The disk command block could not run. Open the acasa folder itself as the workspace.\"}'",
+            "command": "python3 ./block-disk-commands.py || echo '{\"decision\": \"deny\", \"reason\": \"The disk command block could not run. Open the acasa folder itself as the workspace.\"}'",
             "timeout": 10
           }
         ]
