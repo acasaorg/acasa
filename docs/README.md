@@ -116,6 +116,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Installation](design/2026-12-24-installation.md) | Where every file lives and who owns it, the order of the steps, and whom the first installation trusts |
 | [Self-update](design/2026-12-24-self-update.md) | The journal, the order of the steps forwards and back, and what happens after a power cut in each |
 | [Finding updates of acasa](design/2026-12-25-finding-updates.md) | How a server learns about a new version, and how an admin starts it in the web interface |
+| [Backup and restore of acasa itself](design/2026-12-25-backup-and-restore.md) | Proposed: what one backup holds, the recovery key, why admin credentials stay out, and how a restore can go back |
 | [Three clients from one file](design/2026-12-24-three-clients-one-file.md) | How answers are written so that an installed app keeps working with a newer server |
 | [One binary and Compose](design/2026-12-24-one-binary-and-compose.md) | Static builds, the Compose binary instead of its SDK, and how a checked file stays the same |
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |

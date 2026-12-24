@@ -38,4 +38,6 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 
 **Open question for step 4:** what happens to the admin credentials in `acasa-hostd`. A restore that brings back credentials could be used to get around the [proof](root-boundary.md). So either `acasa-hostd` reads and checks the backup itself, or the owner claims the new server again.
 
+The [proposed design](../design/2026-12-25-backup-and-restore.md) for acasa's own data chooses the second way.
+
 Everything.
