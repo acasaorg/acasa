@@ -55,7 +55,7 @@ func (s *server) ends(id string, worked bool) {
 
 func (s *server) arrived() {
 	s.t.Helper()
-	if text, err := os.ReadFile(release.Downloaded(filepath.Join(s.root, "hostd"))); err != nil || !bytes.Equal(text, archive) || s.updates.Load() != 1 {
+	if text, err := os.ReadFile(release.Archive(filepath.Join(s.root, "hostd"), "v1.1.0")); err != nil || !bytes.Equal(text, archive) || s.updates.Load() != 1 {
 		s.t.Errorf("%d bytes arrived, %v, and %d updates started", len(text), err, s.updates.Load())
 	}
 }
