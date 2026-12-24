@@ -1,7 +1,7 @@
 // A real server for each test: acasad, and acasa-hostd in its fake mode.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -65,6 +65,14 @@ export class Server {
     this.folder = folder;
     this.port = port;
     this.url = `http://127.0.0.1:${port}`;
+  }
+
+  /** The file with the admin passwords breaks, for example with its disk. */
+  async damageAdmins() {
+    await stop(this.acasad);
+    await stop(this.hostd);
+    await writeFile(join(this.folder, "hostd/state/admin-credentials.json"), "damaged");
+    await this.start();
   }
 
   async start() {

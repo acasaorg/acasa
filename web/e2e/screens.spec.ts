@@ -103,6 +103,16 @@ test("the server goes away and comes back", async ({ page, server, texts }) => {
   });
 });
 
+test("damaged admin passwords", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await server.damageAdmins();
+  await page.context().clearCookies();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.damagedTitle })).toBeVisible();
+  await expect(page.getByLabel(texts.nameLabel)).toBeVisible(); // members can still sign in
+  await check(page);
+});
+
 test("signing out in one tab signs out all of them", async ({ page, context, server, texts }) => {
   await server.claim(page);
   await page.goto("/");
