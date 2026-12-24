@@ -17,6 +17,7 @@ import (
 
 const usage = `usage:
   sudo acasa install [--port 8080]   put acasa on this server
+  sudo acasa update <archive>        replace acasa with a newer version
   sudo acasa uninstall               remove acasa and keep all data
   acasa version
 `
@@ -37,6 +38,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
 	case len(args) > 0 && args[0] == "install":
 		err = install(ctx, args[1:], stdout, stderr)
+	case len(args) == 2 && args[0] == "update":
+		err = installer.Update(ctx, args[1], stdout)
 	case len(args) == 1 && args[0] == "uninstall":
 		err = installer.Uninstall(ctx, stdout)
 	default:

@@ -24,9 +24,16 @@ func mustName() string {
 	return b.Name
 }
 
+// version replaces the one that Go records. Only tests of the update use it:
+// make release VERSION=v99.0.0
+var version string
+
 // Version is the version Go recorded in the binary, or "devel" when it was
 // built outside a repository.
 func Version() string {
+	if version != "" {
+		return version
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
 		return "devel"

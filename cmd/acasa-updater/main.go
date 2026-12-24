@@ -1,25 +1,122 @@
-// Command acasa-updater will replace the other programs during an update and
-// roll back when the new version fails. It uses only the standard library and
-// internal/brand.
+// Command acasa-updater replaces the other programs during an update, and brings
+// them back when the new version fails. It is tiny on purpose: it uses only the
+// standard library, golang.org/x/sys and three small packages of acasa.
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/release"
+	"github.com/acasaorg/acasa/internal/updates"
 )
 
+const usage = `usage: acasa-updater run|recover|version
+
+systemd starts it. To update acasa, use: sudo acasa update <archive>
+`
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
-		_, _ = fmt.Fprintln(stdout, "acasa-updater", brand.Version())
-		return 0
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	u := updates.Updater{Paths: release.At("/"), System: linux{}, Now: time.Now, Reserve: updates.Reserve}
+	action := ""
+	if len(args) == 1 {
+		action = args[0]
 	}
-	_, _ = fmt.Fprintln(stderr, "usage: acasa-updater version")
-	return 2
+	var err error
+	switch action {
+	case "version":
+		_, _ = fmt.Fprintln(stdout, "acasa-updater", brand.Version())
+	case "run", "recover":
+		if os.Geteuid() != 0 {
+			err = errors.New("acasa-updater needs root")
+		} else if action == "run" {
+			err = u.Run(ctx)
+		} else {
+			err = u.Recover(ctx)
+		}
+	default:
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// linux is a real server.
+type linux struct{}
+
+const (
+	startTime = 5 * time.Minute // systemd gives up earlier, see TimeoutStartSec in the units
+	watchTime = 5 * time.Second // after it has answered
+)
+
+func systemctl(ctx context.Context, action string, units []string) error {
+	if len(units) == 0 {
+		return nil
+	}
+	return platform.Systemctl(ctx, append([]string{action}, units...)...)
+}
+
+func (linux) Stop(ctx context.Context, units ...string) error { return systemctl(ctx, "stop", units) }
+
+func (linux) Start(ctx context.Context, units ...string) error {
+	ctx, stop := context.WithTimeout(ctx, startTime)
+	defer stop()
+	return systemctl(ctx, "start", units)
+}
+
+func (linux) Enable(ctx context.Context, units ...string) error {
+	return systemctl(ctx, "enable", units)
+}
+
+func (linux) Disable(ctx context.Context, units ...string) error {
+	return systemctl(ctx, "disable", units)
+}
+
+func (linux) Reload(ctx context.Context) error { return platform.Systemctl(ctx, "daemon-reload") }
+
+func (linux) CopyDatabase(ctx context.Context, acasad, database, to string) error {
+	return platform.RunAs(ctx, release.Account, acasad, "--database", database, "--copy-database", to)
+}
+
+func (linux) Works(ctx context.Context, version string, port int, units []string) error {
+	return updates.Check{Get: get, Start: platform.Running, For: watchTime}.Works(ctx, version, port, units)
+}
+
+func get(ctx context.Context, url string, to any) error {
+	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // and no proxy
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return errors.New(res.Status)
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(to)
 }

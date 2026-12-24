@@ -1,0 +1,303 @@
+// Package release knows where acasa lives on a server, what belongs to one
+// release, and how to replace files so that a power cut leaves the old one or
+// the new one. The updater uses it, so it needs nothing but the standard
+// library and golang.org/x/sys.
+package release
+
+import (
+	"debug/elf"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// Paths says where everything is. docs/design/2026-12-24-installation.md has the
+// owners, the rights and the reasons.
+type Paths struct {
+	Home      string // everything that changes
+	Releases  string
+	Current   string // a link to the release that runs
+	Core      string // the only folder that acasad can write to
+	Hostd     string
+	Updater   string
+	State     string // which version the data belongs to
+	Config    string
+	Units     string
+	PortFile  string
+	UsersFile string
+	Command   string
+	Lock      string // held while an update runs
+	Alone     string // held while a command of "acasa" changes the installation
+	Private   string // while it exists, only this server reaches acasad
+}
+
+// At returns the paths below a folder. It is "/" on a server, and another one
+// in tests.
+func At(root string) Paths {
+	home, units := filepath.Join(root, "var/lib/acasa"), filepath.Join(root, "etc/systemd/system")
+	return Paths{
+		Home:      home,
+		Releases:  filepath.Join(home, "releases"),
+		Current:   filepath.Join(home, "releases/current"),
+		Core:      filepath.Join(home, "core"),
+		Hostd:     filepath.Join(home, "hostd"),
+		Updater:   filepath.Join(home, "updater"),
+		State:     filepath.Join(home, "installation.json"),
+		Config:    filepath.Join(root, "etc/acasa"),
+		Units:     units,
+		PortFile:  filepath.Join(units, "acasad.socket.d/port.conf"),
+		UsersFile: filepath.Join(root, "etc/sysusers.d/acasa.conf"),
+		Command:   filepath.Join(root, "usr/local/bin/acasa"),
+		Lock:      filepath.Join(root, "run/acasa-updater.lock"),
+		Alone:     filepath.Join(root, "run/acasa-command.lock"),
+		// In /run, so a power cut removes it.
+		// systemd sorts these by name, so this one comes after port.conf.
+		Private: filepath.Join(root, "run/systemd/system/acasad.socket.d/private.conf"),
+	}
+}
+
+// Account is the Linux user of acasad.
+const Account = "acasa"
+
+// The units that replace and repair the others. They change last, and only
+// after an update has worked.
+const (
+	UpdateUnit  = "acasa-update.service"
+	RecoverUnit = "acasa-recover.service"
+)
+
+// What every release has. A newer one may have more.
+var (
+	programs = []string{"acasa", "acasa-filed", "acasa-hostd", "acasa-updater", "acasad"}
+	units    = []string{"acasad.service", "acasad.socket", "acasa-hostd.service", UpdateUnit, RecoverUnit}
+	folders  = []string{"bin", "units"}
+)
+
+const versionFile = "version"
+
+var (
+	programName = regexp.MustCompile(`^acasa[a-z-]*$`)
+	unitName    = regexp.MustCompile(`^acasa[a-z-]*\.(service|socket|timer)$`)
+	// It is the name of a folder, too.
+	versionText = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]*)?$`)
+)
+
+// Units returns the units that a release runs: the port last, so that nobody
+// visits before the rest is there. A release that is gone has none.
+func Units(release string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(release, "units"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // deleted already
+	}
+	if err != nil {
+		return nil, err
+	}
+	var services, sockets []string
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case !unitName.MatchString(name) || name == UpdateUnit || name == RecoverUnit:
+		case strings.HasSuffix(name, ".socket"):
+			sockets = append(sockets, name)
+		default:
+			services = append(services, name)
+		}
+	}
+	return append(services, sockets...), nil
+}
+
+// Version checks that a folder has a whole release for this processor, and
+// returns its version.
+func Version(release string) (string, error) {
+	for folder, names := range map[string][]string{"bin": programs, "units": units} {
+		for _, name := range names {
+			info, err := os.Lstat(filepath.Join(release, folder, name))
+			if err != nil {
+				return "", err
+			}
+			if !info.Mode().IsRegular() {
+				return "", fmt.Errorf("%s is not a file", name)
+			}
+		}
+	}
+	text, err := os.ReadFile(filepath.Join(release, versionFile)) //nolint:gosec // our own path
+	if err != nil {
+		return "", err
+	}
+	version := strings.TrimSpace(string(text))
+	if !versionText.MatchString(version) {
+		return "", fmt.Errorf("%q is not a version", version)
+	}
+	return version, forThisProcessor(filepath.Join(release, "bin/acasa"))
+}
+
+func forThisProcessor(program string) error {
+	f, err := elf.Open(program)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if want := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[runtime.GOARCH]; f.Machine != want {
+		return fmt.Errorf("it is for another processor (%s)", f.Machine)
+	}
+	return nil
+}
+
+// mayHave says whether a release can have this file. Everything else in an
+// archive is a mistake or an attack.
+func mayHave(name string) bool {
+	folder, file := path.Split(name)
+	switch folder {
+	case "":
+		return file == versionFile
+	case "bin/":
+		return programName.MatchString(file)
+	case "units/":
+		return unitName.MatchString(file)
+	}
+	return false
+}
+
+func modeOf(name string) os.FileMode {
+	if strings.HasPrefix(name, "bin/") {
+		return 0o755
+	}
+	return 0o644
+}
+
+// files lists what a release has, such as bin/acasad.
+func files(release string) ([]string, error) {
+	names := []string{versionFile}
+	for _, folder := range folders {
+		entries, err := os.ReadDir(filepath.Join(release, folder))
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			name := folder + "/" + e.Name()
+			if !mayHave(name) || !e.Type().IsRegular() {
+				return nil, fmt.Errorf("%s doesn't belong to a release", name)
+			}
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// Staged is a release that waits next to its place.
+func Staged(target string) string { return target + ".partial" }
+
+// Stage copies a release next to its place, unless it is there already. Place
+// finishes the work. In between, acasa stops.
+func Stage(from, target string) error {
+	if err := RemoveAll(Staged(target)); err != nil {
+		return err
+	}
+	if same, err := sameRelease(from, target); err != nil || same {
+		return err
+	}
+	names, err := files(from)
+	if err != nil {
+		return err
+	}
+	return fill(target, func(add func(name string, from io.Reader) error) error {
+		for _, name := range names {
+			if err := func() error {
+				f, err := os.Open(filepath.Join(from, name)) //nolint:gosec // our own paths
+				if err != nil {
+					return err
+				}
+				defer func() { _ = f.Close() }()
+				return add(name, f)
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func fill(target string, each func(add func(name string, from io.Reader) error) error) error {
+	partial := Staged(target)
+	if err := RemoveAll(partial); err != nil {
+		return err
+	}
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(partial, folder), 0o755); err != nil { //nolint:gosec // everybody may read programs
+			return err
+		}
+	}
+	if err := each(func(name string, from io.Reader) error {
+		return write(filepath.Join(partial, name), from, modeOf(name))
+	}); err != nil {
+		return errors.Join(err, RemoveAll(partial))
+	}
+	// A strict umask of the caller would lock acasad out of its own program.
+	for _, folder := range append([]string{"."}, folders...) {
+		if err := os.Chmod(filepath.Join(partial, folder), 0o755); err != nil { //nolint:gosec // everybody may read programs
+			return err
+		}
+	}
+	return Flush(partial)
+}
+
+// Place puts a staged release in its place, if there is one.
+func Place(target string) error {
+	if _, err := os.Lstat(Staged(target)); errors.Is(err, fs.ErrNotExist) {
+		return nil // the right one is there
+	}
+	if err := RemoveAll(target); err != nil {
+		return err
+	}
+	return Replace(Staged(target), target)
+}
+
+func hasMode(path string, mode os.FileMode) (bool, error) {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().Perm() == mode, err
+}
+
+// sameRelease says whether b has everything of a, and the rights that it needs.
+func sameRelease(a, b string) (bool, error) {
+	names, err := files(a)
+	if err != nil {
+		return false, err
+	}
+	if others, err := files(b); err != nil || !slices.Equal(names, others) {
+		return false, nil //nolint:nilerr // then it isn't
+	}
+	for _, folder := range append([]string{"."}, folders...) {
+		if ok, err := hasMode(filepath.Join(b, folder), 0o755); err != nil || !ok {
+			return false, err
+		}
+	}
+	for _, name := range names {
+		if ok, err := hasMode(filepath.Join(b, name), modeOf(name)); err != nil || !ok {
+			return false, err
+		}
+		if same, err := SameFile(filepath.Join(a, name), filepath.Join(b, name)); err != nil || !same {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// PlaceUpdater replaces the updater and its two units by those of a release.
+func (p Paths) PlaceUpdater(release string) error {
+	if err := CopyFile(filepath.Join(release, "bin/acasa-updater"), filepath.Join(p.Updater, "acasa-updater"), 0o755); err != nil {
+		return err
+	}
+	for _, unit := range []string{UpdateUnit, RecoverUnit} {
+		if err := CopyFile(filepath.Join(release, "units", unit), filepath.Join(p.Units, unit), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}

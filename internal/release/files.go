@@ -1,0 +1,355 @@
+package release
+
+import (
+	"bytes"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+// Changed runs after every change on the disk. Tests use it to stop there, as a
+// power cut would.
+var Changed = func() {}
+
+// MakeFolder also repairs the owner and the rights of an existing folder. A
+// link in its place is refused, because it could lead anywhere.
+func MakeFolder(path string, mode os.FileMode, uid, gid int) error {
+	if err := os.Mkdir(path, mode); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0) //nolint:gosec // our own paths
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Chown(uid, gid), f.Chmod(mode), f.Close())
+}
+
+// SameFile compares the contents.
+func SameFile(a, b string) (bool, error) {
+	x, err := os.Open(a) //nolint:gosec // our own paths
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = x.Close() }()
+	y, err := os.Open(b) //nolint:gosec // our own paths
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = y.Close() }()
+	p, q := make([]byte, 1<<16), make([]byte, 1<<16)
+	for {
+		n, errX := io.ReadFull(x, p)
+		m, errY := io.ReadFull(y, q)
+		if !bytes.Equal(p[:n], q[:m]) {
+			return false, nil
+		}
+		if errX != nil || errY != nil {
+			end := func(err error) bool { return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) }
+			if end(errX) && end(errY) {
+				return true, nil
+			}
+			return false, errors.Join(errX, errY)
+		}
+	}
+}
+
+// CopyFile is WriteFile with the content of another file.
+func CopyFile(from, to string, mode os.FileMode) error {
+	in, err := os.Open(from) //nolint:gosec // our own paths
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	return write(to, in, mode)
+}
+
+// WriteFile replaces a file as a whole: after a power cut, it is the old or the
+// new one.
+func WriteFile(path string, text []byte, mode os.FileMode) error {
+	return write(path, bytes.NewReader(text), mode)
+}
+
+// newFiles is the start of the name of a file that isn't in its place yet.
+const newFiles = ".acasa-new-"
+
+// RemoveNewFiles removes what a power cut left behind.
+func (p Paths) RemoveNewFiles() error {
+	for _, folder := range []string{p.Home, p.Updater, p.Units, filepath.Dir(p.PortFile), filepath.Dir(p.UsersFile)} {
+		left, err := filepath.Glob(filepath.Join(folder, newFiles+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range left {
+			if err := Remove(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func write(path string, from io.Reader, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), newFiles+"*")
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, from)
+	if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return Replace(f.Name(), path)
+}
+
+// Program is where the command leads.
+func (p Paths) Program() string { return filepath.Join(p.Current, "bin/acasa") }
+
+// CommandIsOurs says whether the command is acasa's own link, or isn't there.
+func (p Paths) CommandIsOurs() (bool, error) {
+	info, err := os.Lstat(p.Command)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		return false, err
+	}
+	to, err := os.Readlink(p.Command)
+	return to == p.Program(), err
+}
+
+// Link replaces a link as a whole.
+func Link(to, path string) error {
+	part := path + ".new"
+	if err := Remove(part); err != nil {
+		return err
+	}
+	if err := os.Symlink(to, part); err != nil {
+		return err
+	}
+	return Replace(part, path)
+}
+
+// Replace is on the disk when it returns. So after a power cut, no later step is
+// there without the earlier ones.
+func Replace(from, to string) error {
+	if err := os.Rename(from, to); err != nil { //nolint:forbidigo // only acasa's own files, which the installer replaces on purpose
+		return err
+	}
+	Changed()
+	folder, err := os.Open(filepath.Dir(to))
+	if err != nil {
+		return err
+	}
+	return errors.Join(folder.Sync(), folder.Close())
+}
+
+// Remove succeeds when the file is gone already.
+func Remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	Changed()
+	return nil
+}
+
+// Reserve fills a new file, so that its space is there when it is deleted.
+func Reserve(path string, size int64) error {
+	if err := RemoveAll(path); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // our own path
+	if err != nil {
+		return err
+	}
+	// Random, because some disks keep zeros without any space.
+	_, err = io.CopyN(f, rand.Reader, size)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// RemoveAll removes a file, a link or a folder with everything in it. It never
+// follows a link.
+func RemoveAll(path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	Changed()
+	return nil
+}
+
+// CopyFolder copies a folder that has only files, for root alone.
+func CopyFolder(from, to string) error {
+	if err := RemoveAll(to); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := CopyFile(filepath.Join(from, e.Name()), filepath.Join(to, e.Name()), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Flush writes everything on the disks behind these folders.
+func Flush(folders ...string) error {
+	for _, path := range folders {
+		f, err := os.Open(path) //nolint:gosec // our own paths
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(unix.Syncfs(int(f.Fd())), f.Close()); err != nil { //nolint:gosec // a file number always fits
+			return fmt.Errorf("%s can't be saved: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// RemoveReleases keeps the program that is running until everything else is gone.
+func (p Paths) RemoveReleases() error {
+	version, err := os.Readlink(p.Current)
+	if errors.Is(err, fs.ErrNotExist) {
+		return RemoveAll(p.Releases)
+	}
+	if err != nil {
+		return err
+	}
+	if err := p.RemoveOtherReleases(version); err != nil {
+		return err
+	}
+	if err := removeOthers(p.Release(version), "bin"); err != nil {
+		return err
+	}
+	if err := removeOthers(filepath.Join(p.Release(version), "bin"), "acasa"); err != nil {
+		return err
+	}
+	return RemoveAll(p.Releases)
+}
+
+// RemoveOtherReleases keeps one release, and the link to it.
+func (p Paths) RemoveOtherReleases(version string) error {
+	return removeOthers(p.Releases, filepath.Base(p.Current), version)
+}
+
+// Release is the folder of a version.
+func (p Paths) Release(version string) string { return filepath.Join(p.Releases, version) }
+
+// removeOthers empties a folder except for some names.
+func removeOthers(folder string, keep ...string) error {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // a power cut left only a part of the release
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if slices.Contains(keep, e.Name()) {
+			continue
+		}
+		if err := RemoveAll(filepath.Join(folder, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// State is what stays known about an installation, also after an uninstall.
+type State struct {
+	Version  string `json:"version"`  // the version that the data belongs to
+	Finished bool   `json:"finished"` // it answered at least once, and wasn't removed
+}
+
+// LoadState knows nothing when the file is missing or damaged. That is safe:
+// acasad itself refuses a database of a newer version.
+func (p Paths) LoadState() (State, error) {
+	s, err := readJSON[State](p.State)
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return State{}, err
+	}
+	if s == nil {
+		return State{}, nil //nolint:nilerr // said above
+	}
+	return *s, nil
+}
+
+// SaveState replaces the file as a whole.
+func (p Paths) SaveState(s State) error { return writeJSON(p.State, s, 0o644) }
+
+// DefaultPort is the one of the unit itself.
+const DefaultPort = 80
+
+const portLine = "ListenStream="
+
+// SavePort writes a drop-in file next to the unit, unless it isn't needed.
+func (p Paths) SavePort(port int) error {
+	if port == DefaultPort {
+		return Remove(p.PortFile)
+	}
+	if err := os.MkdirAll(filepath.Dir(p.PortFile), 0o755); err != nil { //nolint:gosec // systemd's own rights for it
+		return err
+	}
+	// The empty line removes the port of the unit itself.
+	return WriteFile(p.PortFile, listenOn(strconv.Itoa(port)), 0o644)
+}
+
+func listenOn(address string) []byte {
+	return fmt.Appendf(nil, "[Socket]\n%s\n%s%s\n", portLine, portLine, address)
+}
+
+// OnlyHere lets nobody but this server reach acasad, until the file is removed
+// or the server starts again.
+func (p Paths) OnlyHere(port int) error {
+	if err := os.MkdirAll(filepath.Dir(p.Private), 0o755); err != nil { //nolint:gosec // systemd's own rights for it
+		return err
+	}
+	return WriteFile(p.Private, listenOn("127.0.0.1:"+strconv.Itoa(port)), 0o644)
+}
+
+// Port returns the port of the web interface.
+func (p Paths) Port() (int, error) {
+	text, err := os.ReadFile(p.PortFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return DefaultPort, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(text)) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), portLine); ok && value != "" {
+			return strconv.Atoi(value)
+		}
+	}
+	return 0, fmt.Errorf("%s has no port", p.PortFile)
+}
+
+// Lock makes sure that only one program does something. Linux lets go of the
+// lock when that program ends, however it ends.
+func Lock(path string) (unlock func(), free bool, err error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600) //nolint:gosec // our own path
+	if err != nil {
+		return nil, false, err
+	}
+	err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) //nolint:gosec // a file number always fits
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return nil, false, f.Close()
+	}
+	if err != nil {
+		return nil, false, errors.Join(err, f.Close())
+	}
+	return func() { _ = f.Close() }, true, nil
+}

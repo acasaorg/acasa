@@ -94,6 +94,7 @@ func TestInstall(t *testing.T) {
 
 		m.restart()
 		m.signsIn(name, phrase)
+		m.want("journalctl --boot _PID=1 --grep 'ordering cycle' --quiet || true", "")
 		if out := m.run("acasa install"); codePattern.MatchString(out) {
 			t.Error("a server with an owner gets a setup code")
 		}

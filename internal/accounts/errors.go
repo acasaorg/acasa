@@ -44,6 +44,7 @@ var (
 	ErrClaimed          = &Error{Code: "already_claimed"}
 	ErrDamaged          = &Error{Code: "credentials_damaged"}
 	ErrHostDown         = &Error{Code: "host_unavailable"}
+	ErrUpdating         = &Error{Code: "updating"}
 )
 
 // fromHost translates the reasons of acasa-hostd. Anything unknown stays as it
@@ -71,6 +72,8 @@ func fromHost(err error) error {
 			return ErrPasswordTooLong
 		case "PASSWORD_COMMON":
 			return ErrPasswordCommon
+		case "UPDATE_OPEN":
+			return ErrUpdating
 		case "LOCKED":
 			return &Error{Code: ErrWait.Code, Wait: time.Minute}
 		}

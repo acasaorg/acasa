@@ -2,13 +2,17 @@
 Description=acasa: web interface and API
 Documentation=https://github.com/acasaorg/acasa
 Requires=acasad.socket
+# After a power cut during an update, the files may be mixed until this has run.
+Requires=acasa-recover.service
 # Wants and not Requires: acasad also runs, and says so, when acasa-hostd doesn't.
 Wants=acasa-hostd.service
-After=acasad.socket acasa-hostd.service
+After=acasa-recover.service acasad.socket acasa-hostd.service
 StartLimitIntervalSec=0
 
 [Service]
 Type=notify
+# A migration of the database can take a while.
+TimeoutStartSec=120
 ExecStart=/var/lib/acasa/releases/current/bin/acasad --database /var/lib/acasa/core/acasa.db --host-socket /run/acasa/hostd.sock
 Restart=always
 RestartSec=2

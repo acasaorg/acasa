@@ -1,8 +1,10 @@
 # Self-update
 
-Status: Planned · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/updates
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/release, internal/updates
 
 Replaces acasa with a newer version, and brings back the old one with its data when the new one doesn't work.
+
+Working today: `sudo acasa update <archive>` replaces acasa with a newer version from a file, and goes back by itself. acasa doesn't look for new versions yet.
 
 ## Rules
 
@@ -49,10 +51,14 @@ A package manager such as `apt` could replace the files, but it can't restore th
 
 ## Tests
 
-- Power cut at every step of a self-update.
-- A new `acasa-hostd` that exits at once, hangs, or fails after its database migration.
-- Step 1 is done when a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start.
+- `internal/updates/updates_test.go` runs the updater on a folder with a pretended systemd, and stops it after every single change to the disk, forwards and back, then again after every change of the repair.
+- `test/vm/update_test.go` runs on every supported system: good updates, new versions that exit, hang, damage the database, delete everything or fill the disk, power cuts at many moments, and an updater that is killed again and again. After each of them, the owner signs in.
+- `internal/hostd/update_test.go`: no change of an admin while an update is open, and one entry in the audit log for each update.
+
+Step 1 is done when a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start.
 
 ## Not yet
 
-Everything. `cmd/acasa-updater` only checks that it starts.
+- Finding, downloading and verifying a new version. It needs the signing keys and the first release, see [releases.md](releases.md).
+- A button in the web interface, with proof from an admin.
+- `acasa-hostd` doesn't compare its state with the real system yet, because it has no actions for disks and apps.

@@ -23,38 +23,19 @@ import (
 
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/release"
 )
 
 const (
-	home      = "/var/lib/acasa"
-	releases  = home + "/releases"
-	current   = releases + "/current"
-	core      = home + "/core"
-	hostdDir  = home + "/hostd"
-	stateFile = home + "/installation.json"
-	journal   = home + "/updater/journal.json" // exists while an update is open
-	config    = "/etc/acasa"
-	unitsDir  = "/etc/systemd/system"
-	portFile  = unitsDir + "/acasad.socket.d/port.conf"
-	usersFile = "/etc/sysusers.d/acasa.conf"
-	command   = "/usr/local/bin/acasa"
-	program   = current + "/bin/acasa" // where the command leads
-
-	account     = "acasa" // the Linux user of acasad
-	defaultPort = 80
-	needed      = 1 << 30 // bytes of free space
-	startTime   = 30 * time.Second
+	needed    = 1 << 30 // bytes of free space
+	startTime = 30 * time.Second
 )
 
-// The parts of a release. The last units start first, and stop last.
-var (
-	programs = []string{"acasa", "acasa-filed", "acasa-hostd", "acasa-updater", "acasad"}
-	units    = []string{"acasad.service", "acasad.socket", "acasa-hostd.service"}
-)
+var at = release.At("/")
 
 // Options says what to install.
 type Options struct {
-	Release string // the unpacked folder with bin and units
+	Release string // the unpacked folder with bin, units and version
 	Version string
 	Port    int // 0 keeps the port of before, or takes 80
 	Out     io.Writer
@@ -64,17 +45,25 @@ type Options struct {
 // run again, so after a power cut the same command finishes the work.
 func Install(ctx context.Context, o Options) error {
 	unix.Umask(0o022) // acasad reads most of these files, whatever the caller's umask is
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root. Use: sudo acasa install")
+	}
+	unlock, err := alone()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := look(ctx, &o); err != nil {
 		return err
 	}
 	say := func(text string) { _, _ = fmt.Fprintln(o.Out, text) }
 
-	if s, err := loadState(); err != nil {
+	if s, err := at.LoadState(); err != nil {
 		return err
 	} else if s.Version != "" && s.Version != o.Version {
 		say(fmt.Sprintf("This server has data of acasa %s. After this, only %s or newer can read it", s.Version, o.Version))
 	}
-	if err := removeNewFiles(); err != nil {
+	if err := at.RemoveNewFiles(); err != nil {
 		return err
 	}
 	say("Creating the user and the folders")
@@ -87,20 +76,21 @@ func Install(ctx context.Context, o Options) error {
 		mode     os.FileMode
 		uid, gid int
 	}{
-		{home, 0o755, 0, 0},
-		{releases, 0o755, 0, 0},
-		{core, 0o700, uid, gid},
-		{hostdDir, 0o700, 0, 0},
-		{config, 0o755, 0, 0},
+		{at.Home, 0o755, 0, 0},
+		{at.Releases, 0o755, 0, 0},
+		{at.Core, 0o700, uid, gid},
+		{at.Hostd, 0o700, 0, 0},
+		{at.Updater, 0o700, 0, 0},
+		{at.Config, 0o755, 0, 0},
 	} {
-		if err := makeFolder(f.path, f.mode, f.uid, f.gid); err != nil {
+		if err := release.MakeFolder(f.path, f.mode, f.uid, f.gid); err != nil {
 			return err
 		}
 	}
 
 	say("Copying acasa " + o.Version)
-	target := filepath.Join(releases, o.Version)
-	if err := stageRelease(o.Release, target); err != nil {
+	target := at.Release(o.Version)
+	if err := release.Stage(o.Release, target); err != nil {
 		return err
 	}
 	// From here on, nobody can become the owner with the old setup code.
@@ -108,36 +98,46 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	}
 	// Until the end this isn't finished, so a newer version may continue it.
-	if err := saveState(state{Version: o.Version}); err != nil {
+	if err := at.SaveState(release.State{Version: o.Version}); err != nil {
 		return err
 	}
-	if err := placeRelease(target); err != nil {
+	if err := release.Place(target); err != nil {
 		return err
 	}
-	if err := link(o.Version, current); err != nil {
+	if err := release.Link(o.Version, at.Current); err != nil {
 		return err
 	}
-	if err := link(program, command); err != nil {
+	if err := release.Link(at.Program(), at.Command); err != nil {
+		return err
+	}
+	units, err := release.Units(target)
+	if err != nil {
 		return err
 	}
 	for _, unit := range units {
-		if err := copyFile(filepath.Join(target, "units", unit), filepath.Join(unitsDir, unit), 0o644); err != nil {
+		if err := release.CopyFile(filepath.Join(target, "units", unit), filepath.Join(at.Units, unit), 0o644); err != nil {
 			return err
 		}
 	}
-	if err := savePort(o.Port); err != nil {
+	if err := at.PlaceUpdater(target); err != nil {
 		return err
 	}
-	code, err := hostd.CreateSetupCode(hostdDir)
+	if err := at.SavePort(o.Port); err != nil {
+		return err
+	}
+	code, err := hostd.CreateSetupCode(at.Hostd)
 	if err != nil && !errors.Is(err, hostd.ErrHasOwner) {
 		return err
 	}
-	if err := flush(home, "/etc", "/usr/local/bin"); err != nil {
+	if err := release.Flush(at.Home, "/etc", "/usr/local/bin"); err != nil {
 		return err
 	}
 
 	say("Starting acasa")
 	if err := platform.Systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	if err := platform.Systemctl(ctx, "enable", release.RecoverUnit); err != nil {
 		return err
 	}
 	if err := platform.Systemctl(ctx, append([]string{"enable", "--now"}, units...)...); err != nil {
@@ -147,10 +147,10 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	}
 	// "Finished" must not be there before the links that start acasa at boot.
-	if err := flush("/etc"); err != nil {
+	if err := release.Flush("/etc"); err != nil {
 		return err
 	}
-	if err := saveState(state{Version: o.Version, Finished: true}); err != nil {
+	if err := at.SaveState(release.State{Version: o.Version, Finished: true}); err != nil {
 		return err
 	}
 
@@ -163,9 +163,6 @@ func Install(ctx context.Context, o Options) error {
 
 // look finds every reason not to install, so that nobody fixes them one by one.
 func look(ctx context.Context, o *Options) error {
-	if os.Geteuid() != 0 {
-		return errors.New("this needs root. Use: sudo acasa install")
-	}
 	var problems []error
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
 
@@ -179,8 +176,10 @@ func look(ctx context.Context, o *Options) error {
 	if !platform.HasSystemd() {
 		problem("systemd isn't running this server")
 	}
-	if err := complete(o.Release); err != nil {
+	if version, err := release.Version(o.Release); err != nil {
 		problem("this download isn't complete: %w", err)
+	} else if version != o.Version {
+		problem("this download is a mix of %s and %s", version, o.Version)
 	}
 	if err := checkVersion(o.Version); err != nil {
 		problems = append(problems, err)
@@ -188,34 +187,34 @@ func look(ctx context.Context, o *Options) error {
 	if err := noOpenUpdate(); err != nil {
 		problems = append(problems, err)
 	}
-	u, err := user.Lookup(account)
-	if err == nil && u.HomeDir != core {
-		problem("somebody on this server is called %s, and acasa needs that name for itself", account)
+	u, err := user.Lookup(release.Account)
+	if err == nil && u.HomeDir != at.Core {
+		problem("somebody on this server is called %s, and acasa needs that name for itself", release.Account)
 	}
 	groups, groupErr := os.ReadFile("/etc/group")
 	users, userErr := os.ReadFile("/etc/passwd")
 	if readErr := errors.Join(groupErr, userErr); readErr != nil {
 		problem("can't read the groups of this server: %w", readErr)
-	} else if others, found := groupMembers(string(groups), string(users), account); len(others) > 0 {
+	} else if others, found := groupMembers(string(groups), string(users), release.Account); len(others) > 0 {
 		// They could talk to acasa-hostd, which runs as root.
-		problem("the group %s must be for acasa alone. Take these out of it: %s", account, strings.Join(others, ", "))
+		problem("the group %s must be for acasa alone. Take these out of it: %s", release.Account, strings.Join(others, ", "))
 	} else if found && err != nil {
-		problem("this server has a group %s already, and acasa needs that name for itself", account)
+		problem("this server has a group %s already, and acasa needs that name for itself", release.Account)
 	}
-	if ours, err := isOurs(command); err != nil {
-		problem("can't read %s: %w", command, err)
+	if ours, err := at.CommandIsOurs(); err != nil {
+		problem("can't read %s: %w", at.Command, err)
 	} else if !ours {
-		problem("%s belongs to another program. Move it away first", command)
+		problem("%s belongs to another program. Move it away first", at.Command)
 	}
 	var disk unix.Statfs_t
-	if err := unix.Statfs(filepath.Dir(home), &disk); err != nil {
+	if err := unix.Statfs(filepath.Dir(at.Home), &disk); err != nil {
 		problem("can't read how much space is free: %w", err)
 	} else if free := disk.Bavail * uint64(disk.Bsize); free < needed { //nolint:gosec // a block size is never negative
-		problem("%s has only %d MB of free space, and acasa needs 1 GB", filepath.Dir(home), free>>20)
+		problem("%s has only %d MB of free space, and acasa needs 1 GB", filepath.Dir(at.Home), free>>20)
 	} else if disk.Flags&unix.ST_NOEXEC != 0 {
-		problem("no program may run from %s, because it is mounted with noexec", filepath.Dir(home))
+		problem("no program may run from %s, because it is mounted with noexec", filepath.Dir(at.Home))
 	}
-	before, err := readPort()
+	before, err := at.Port()
 	if o.Port == 0 {
 		o.Port = before
 	}
@@ -238,37 +237,31 @@ func look(ctx context.Context, o *Options) error {
 // checkVersion leaves another version to the update, which can go back. One that
 // never finished doesn't count. An old one can't read what a newer one wrote.
 func checkVersion(version string) error {
-	s, err := loadState()
+	s, err := at.LoadState()
 	if err != nil {
 		return err
 	}
 	switch {
 	case s.Finished && s.Version != version:
-		return fmt.Errorf("acasa %s is installed already, and this is %s", s.Version, version)
+		return fmt.Errorf("acasa %s is installed already, and this is %s. Use: sudo acasa update <archive>", s.Version, version)
 	case semver.Compare(version, s.Version) < 0:
 		return fmt.Errorf("this server has data of acasa %s, which %s can't read. Install %s or newer", s.Version, version, s.Version)
 	}
 	return nil
 }
 
-func noOpenUpdate() error {
-	if _, err := os.Lstat(journal); !errors.Is(err, fs.ErrNotExist) {
-		return errors.New("an update is running or was interrupted. Restart the server, and it finishes or goes back")
+// alone keeps two commands from changing the same files at once.
+func alone() (unlock func(), err error) {
+	unlock, free, err := release.Lock(at.Alone)
+	if err == nil && !free {
+		err = errors.New("another command is installing, updating or removing acasa right now")
 	}
-	return nil
+	return unlock, err
 }
 
-func complete(release string) error {
-	for folder, names := range map[string][]string{"bin": programs, "units": units} {
-		for _, name := range names {
-			info, err := os.Lstat(filepath.Join(release, folder, name))
-			if err != nil {
-				return err
-			}
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("%s is not a file", name)
-			}
-		}
+func noOpenUpdate() error {
+	if j, err := release.OpenUpdate(at.Updater); err != nil || j != nil {
+		return errors.Join(errors.New("an update is running or was interrupted. Restart the server, and it finishes or goes back"), err)
 	}
 	return nil
 }
@@ -294,17 +287,17 @@ func groupMembers(groups, users, name string) (others []string, found bool) {
 }
 
 func addUser(ctx context.Context) (uid, gid int, err error) {
-	line := fmt.Sprintf("# The user of acasad. It can't sign in.\nu %s - \"acasa\" %s\n", account, core)
-	if err := os.MkdirAll(filepath.Dir(usersFile), 0o755); err != nil { //nolint:gosec // everybody may read it
+	line := fmt.Sprintf("# The user of acasad. It can't sign in.\nu %s - \"acasa\" %s\n", release.Account, at.Core)
+	if err := os.MkdirAll(filepath.Dir(at.UsersFile), 0o755); err != nil { //nolint:gosec // everybody may read it
 		return 0, 0, err
 	}
-	if err := writeFile(usersFile, []byte(line), 0o644); err != nil {
+	if err := release.WriteFile(at.UsersFile, []byte(line), 0o644); err != nil {
 		return 0, 0, err
 	}
-	if err := platform.AddUsers(ctx, usersFile); err != nil {
+	if err := platform.AddUsers(ctx, at.UsersFile); err != nil {
 		return 0, 0, err
 	}
-	u, err := user.Lookup(account)
+	u, err := user.Lookup(release.Account)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -353,7 +346,7 @@ func address(ctx context.Context, port int) string {
 		}
 		_ = conn.Close()
 	}
-	if port == defaultPort {
+	if port == release.DefaultPort {
 		return "http://" + host
 	}
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
@@ -362,15 +355,32 @@ func address(ctx context.Context, port int) string {
 // eachUnit asks systemd to do something with every unit that is there. The port
 // goes first, or the next visitor would start acasad again.
 func eachUnit(ctx context.Context, action ...string) error {
-	for _, unit := range []string{"acasad.socket", "acasad.service", "acasa-hostd.service"} {
-		if _, err := os.Lstat(filepath.Join(unitsDir, unit)); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+	units, err := installedUnits()
+	if err != nil {
+		return err
+	}
+	for _, unit := range units {
 		if err := platform.Systemctl(ctx, append(action, unit)...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func installedUnits() ([]string, error) {
+	sockets, err := filepath.Glob(filepath.Join(at.Units, "acasa*.socket"))
+	if err != nil {
+		return nil, err
+	}
+	others, err := filepath.Glob(filepath.Join(at.Units, "acasa*.service"))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, path := range append(sockets, others...) {
+		names = append(names, filepath.Base(path))
+	}
+	return names, nil
 }
 
 // Uninstall removes the programs and keeps every piece of data. The command
@@ -379,7 +389,12 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("this needs root. Use: sudo acasa uninstall")
 	}
-	if _, err := os.Lstat(home); errors.Is(err, fs.ErrNotExist) {
+	unlock, err := alone()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Lstat(at.Home); errors.Is(err, fs.ErrNotExist) {
 		return errors.New("acasa isn't installed on this server")
 	}
 	if err := noOpenUpdate(); err != nil {
@@ -388,40 +403,47 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if err := eachUnit(ctx, "disable", "--now"); err != nil {
 		return err
 	}
+	units, err := installedUnits()
+	if err != nil {
+		return err
+	}
 	for _, unit := range units {
-		if err := remove(filepath.Join(unitsDir, unit)); err != nil {
+		if err := release.Remove(filepath.Join(at.Units, unit)); err != nil {
 			return err
 		}
 	}
-	if err := os.RemoveAll(filepath.Dir(portFile)); err != nil {
+	if err := os.RemoveAll(filepath.Dir(at.PortFile)); err != nil {
 		return err
 	}
 	if err := platform.Systemctl(ctx, "daemon-reload"); err != nil {
 		return err
 	}
-	s, err := loadState()
+	s, err := at.LoadState()
 	if err != nil {
 		return err
 	}
 	if s.Version != "" {
-		if err := saveState(state{Version: s.Version}); err != nil {
+		if err := at.SaveState(release.State{Version: s.Version}); err != nil {
 			return err
 		}
 	}
-	if err := removeReleases(); err != nil {
+	if err := os.RemoveAll(at.Updater); err != nil {
 		return err
 	}
-	if ours, err := isOurs(command); err != nil {
+	if err := at.RemoveReleases(); err != nil {
+		return err
+	}
+	if ours, err := at.CommandIsOurs(); err != nil {
 		return err
 	} else if ours {
-		if err := errors.Join(remove(command+".new"), remove(command)); err != nil {
+		if err := errors.Join(release.Remove(at.Command+".new"), release.Remove(at.Command)); err != nil {
 			return err
 		}
 	}
-	if err := removeNewFiles(); err != nil {
+	if err := at.RemoveNewFiles(); err != nil {
 		return err
 	}
-	if err := flush(home, "/etc", filepath.Dir(command)); err != nil {
+	if err := release.Flush(at.Home, "/etc", filepath.Dir(at.Command)); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, `acasa is removed. These are still here, and installing acasa again continues with them:
@@ -431,6 +453,6 @@ func Uninstall(ctx context.Context, out io.Writer) error {
   %s          configuration
 
 Delete them only if you never want them back.
-`, core, hostdDir, config)
+`, at.Core, at.Hostd, at.Config)
 	return nil
 }

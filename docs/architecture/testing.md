@@ -58,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-VM scenarios for updates and storage, most speed limits, and example data in the fake host.
+VM scenarios for app updates and storage, most speed limits, and example data in the fake host.

@@ -103,5 +103,6 @@
   "errorNotFound": "Nu mai există. Poate a fost eliminat de altcineva.",
   "brokenTitle": "Pagina aceasta nu mai merge.",
   "brokenText": "Poate că acasa a fost actualizată între timp. De obicei ajută să reîncarci pagina.",
-  "loadAgain": "Reîncarcă"
+  "loadAgain": "Reîncarcă",
+  "errorUpdating": "acasa se actualizează. Încearcă din nou peste un minut."
 }

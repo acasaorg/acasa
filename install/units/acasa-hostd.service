@@ -1,10 +1,14 @@
 [Unit]
 Description=acasa: the part that may change the server
 Documentation=https://github.com/acasaorg/acasa
+# After a power cut during an update, the files may be mixed until this has run.
+Requires=acasa-recover.service
+After=acasa-recover.service
 StartLimitIntervalSec=0
 
 [Service]
 Type=notify
+TimeoutStartSec=120
 ExecStart=/var/lib/acasa/releases/current/bin/acasa-hostd --socket /run/acasa/hostd.sock --dir /var/lib/acasa/hostd
 Restart=always
 RestartSec=2

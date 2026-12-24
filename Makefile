@@ -18,14 +18,16 @@ web: $(WEB_READY)
 
 programs:
 	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(VERSION),-X github.com/acasaorg/acasa/internal/brand.version=$(VERSION))" -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
 
-# An archive for the installer, for this processor or with GOARCH=arm64.
+# An archive for the installer, for this processor or with GOARCH=arm64. VERSION
+# is only for tests of the update.
 .PHONY: release
 release: build
 	mkdir -p dist
-	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa-linux-$$(go env GOARCH).tar.gz \
-		$(addprefix bin/,$(PROGRAMS)) -C install units
+	echo "$(or $(VERSION),$$(go version -m bin/acasa | awk '$$1 == "mod" {print $$3}'))" > dist/version
+	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa$(addprefix -,$(VERSION))-linux-$$(go env GOARCH).tar.gz \
+		$(addprefix bin/,$(PROGRAMS)) -C install units -C ../dist version
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
@@ -70,7 +72,10 @@ texts:
 VM := debian-13 ubuntu-24.04 ubuntu-26.04
 T := .
 .PHONY: vm-test
-vm-test: release
+vm-test:
+	$(MAKE) release VERSION=v99.1.0
+	$(MAKE) release VERSION=v99.0.0
+	$(MAKE) release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:

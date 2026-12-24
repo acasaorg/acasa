@@ -8,6 +8,7 @@ acasa turns a Linux server into a home cloud: apps, files, backups and remote ac
 
 - The five programs build, start and stop cleanly. The three that keep running answer a health check. `acasa-hostd` keeps the admin passwords and an audit log.
 - `sudo acasa install` puts acasa on Debian 13, Ubuntu 24.04 or 26.04, and `sudo acasa uninstall` takes it away again and keeps the data.
+- `sudo acasa update <archive>` replaces it with a newer version, and brings the old one back with its data if the new one doesn't work.
 - `acasad` serves the web interface: setting a server up, signing in, a home screen that shows how it is doing, and pages for people and one's own account.
 - The API holds setup, signing in, sessions, accounts, jobs, live events and metrics. The TypeScript client for it is generated from the Go code.
 

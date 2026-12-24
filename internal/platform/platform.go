@@ -10,8 +10,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 // supported are the systems on which every version is tested.
@@ -66,9 +69,56 @@ func AddUsers(ctx context.Context, file string) error {
 	return run(ctx, "systemd-sysusers", file)
 }
 
-func run(ctx context.Context, program string, args ...string) error {
-	out, err := exec.CommandContext(ctx, program, args...).CombinedOutput() //nolint:gosec // only the two programs above, and never a shell
+// Running returns the ID of the current start of a unit, or an error when it
+// doesn't run.
+func Running(ctx context.Context, unit string) (string, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=ActiveState,InvocationID", unit).Output() //nolint:gosec // never a shell
 	if err != nil {
+		return "", err
+	}
+	values := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		values[key] = value
+	}
+	if values["ActiveState"] != "active" {
+		return "", fmt.Errorf("%s is %s", unit, values["ActiveState"])
+	}
+	return values["InvocationID"], nil
+}
+
+// RunAs runs one of acasa's own programs as another user, without any other
+// rights and without this program's environment.
+func RunAs(ctx context.Context, name, program string, args ...string) error {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return err
+	}
+	if uid == 0 || gid == 0 {
+		return fmt.Errorf("%s has root rights", name)
+	}
+	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // our own program, and never a shell
+	cmd.Env, cmd.Dir = []string{}, "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	return output(cmd)
+}
+
+func run(ctx context.Context, program string, args ...string) error {
+	return output(exec.CommandContext(ctx, program, args...)) //nolint:gosec // only the programs above, and never a shell
+}
+
+func output(cmd *exec.Cmd) error {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		program, args := cmd.Args[0], cmd.Args[1:]
 		return errors.Join(fmt.Errorf("%s %s: %w", program, strings.Join(args, " "), err), errors.New(strings.TrimSpace(string(out))))
 	}
 	return nil

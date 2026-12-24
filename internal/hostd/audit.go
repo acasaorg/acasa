@@ -96,6 +96,14 @@ func (l *auditLog) add(e entry) (number int64, err error) {
 	return e.Number, l.file.Sync()
 }
 
+// has says whether the log has an entry.
+func (l *auditLog) has(it func(entry) bool) (found bool, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	err = l.read(func(e entry) { found = found || it(e) }, func() {}, nil)
+	return found, err
+}
+
 // list returns the entries after a number, oldest first, and how many lines of
 // the whole log can't be read.
 func (l *auditLog) list(after int64, limit int) (entries []entry, damaged int, err error) {

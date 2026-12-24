@@ -58,8 +58,8 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root. `update_test.go`: no change of an admin while an [update](self-update.md) is open.
 
 ## Not yet
 
-Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
+Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), and `acasa plan show`.

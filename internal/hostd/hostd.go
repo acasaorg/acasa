@@ -65,6 +65,9 @@ type Server struct {
 
 	refusalDay time.Time // when counting refusals began
 	refusals   int
+
+	updater     string // the folder of acasa-updater
+	notedUpdate string // the ID of the last update that is in the audit log
 }
 
 // plan is one action that waits for proof.
@@ -89,7 +92,7 @@ const strangers = ""
 // change, but still starts and says what is wrong.
 func New(dir, version string) *Server {
 	s := &Server{
-		version: version, now: time.Now, audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
+		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
 	}
 	if err := s.audit.open(); err != nil {
@@ -104,6 +107,7 @@ func New(dir, version string) *Server {
 			slog.Error("this is missing in the audit log", "error", err)
 		}
 	}
+	s.noteUpdate()
 	return s
 }
 
@@ -216,6 +220,9 @@ func (s *Server) ClaimServer(ctx context.Context, req *hostdv1.ClaimServerReques
 	if ctx.Err() != nil { // the caller went away while this waited
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
+	}
 	switch s.vault.state {
 	case damaged:
 		return nil, errDamaged()
@@ -259,6 +266,9 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	}
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
 	}
 	var code string
 	complete, err := s.record("reset-admins", "root", nil, func() (err error) {
@@ -372,6 +382,9 @@ func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanReques
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
+	}
 	if err := s.wantAdmins(); err != nil {
 		return nil, err
 	}
@@ -432,6 +445,7 @@ func (s *Server) prove(req *hostdv1.ConfirmPlanRequest, action string, about det
 // record runs a change between two entries in the audit log. Nothing runs
 // without the first one. It reports whether the second one is there too.
 func (s *Server) record(action, provenBy string, about details, run func() error) (complete bool, err error) {
+	s.noteUpdate()
 	e := entry{Time: s.now().UTC(), Version: s.version, Action: action, ProvenBy: provenBy, Details: about, Result: resultStarted}
 	number, err := s.audit.add(e)
 	if err != nil {
@@ -486,6 +500,9 @@ func (s *Server) recordRefusal(who, action string, about details) {
 
 // ListAuditEntries implements the contract.
 func (s *Server) ListAuditEntries(_ context.Context, req *hostdv1.ListAuditEntriesRequest) (*hostdv1.ListAuditEntriesResponse, error) {
+	s.mu.Lock()
+	s.noteUpdate()
+	s.mu.Unlock()
 	limit := int(req.GetLimit())
 	if limit <= 0 || limit > maxEntries {
 		limit = maxEntries
