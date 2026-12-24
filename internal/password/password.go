@@ -41,10 +41,10 @@ var (
 
 var errFormat = errors.New("this is not a password hash that acasa can read")
 
-// sameLetters makes one text of what looks the same. "ă" can be one character or
+// SameLetters makes one text of what looks the same. "ă" can be one character or
 // two, and old Romanian keyboards write "ş" and "ţ" with a cedilla instead of a
 // comma below.
-func sameLetters(password string) string {
+func SameLetters(password string) string {
 	return cedillas.Replace(norm.NFC.String(password))
 }
 
@@ -71,7 +71,7 @@ func isCommon(password string) bool {
 
 // Hash returns the text to store for a new password.
 func Hash(password string) (string, error) {
-	password = sameLetters(password)
+	password = SameLetters(password)
 	if utf8.RuneCountInString(password) < MinLength {
 		return "", ErrTooShort
 	}
@@ -96,7 +96,7 @@ func Check(password, stored string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	password = sameLetters(password)
+	password = SameLetters(password)
 	if len(password) > maxBytes {
 		return false, nil
 	}

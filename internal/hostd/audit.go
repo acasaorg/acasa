@@ -35,12 +35,20 @@ type auditLog struct {
 	file     *os.File // nil when it can't be opened. Every add tries again
 	last     int64
 	halfLine bool // the file ends in the middle of a line
+	failed   bool // the last add didn't work
 }
 
 func (l *auditLog) open() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.openLocked()
+}
+
+// broken reports whether the next change will probably be refused.
+func (l *auditLog) broken() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.openLocked() != nil || l.failed
 }
 
 func (l *auditLog) openLocked() error {
@@ -60,12 +68,13 @@ func (l *auditLog) openLocked() error {
 }
 
 // add writes an entry and returns its number once it is on the disk.
-func (l *auditLog) add(e entry) (int64, error) {
+func (l *auditLog) add(e entry) (number int64, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := l.openLocked(); err != nil {
 		return 0, err
 	}
+	defer func() { l.failed = err != nil }()
 	e.Number = l.last + 1
 	if e.Result == resultStarted {
 		e.StartedAs = e.Number

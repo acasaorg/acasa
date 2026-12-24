@@ -107,7 +107,7 @@ func New(dir, version string) *Server {
 	return s
 }
 
-// ServerOptions limit what a taken-over acasad can use up, and say who calls.
+// ServerOptions limit the memory of one connection, and say who calls.
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.Creds(SocketCredentials()),
@@ -141,7 +141,7 @@ func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1
 		damaged: hostdv1.SetupState_SETUP_STATE_DAMAGED,
 		waiting: hostdv1.SetupState_SETUP_STATE_WAITING,
 		done:    hostdv1.SetupState_SETUP_STATE_DONE,
-	}[s.vault.state], AuditLogBroken: s.audit.open() != nil}, nil
+	}[s.vault.state], AuditLogBroken: s.audit.broken()}, nil
 }
 
 // WatchAdmins implements the contract.
