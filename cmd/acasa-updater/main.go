@@ -102,7 +102,7 @@ func (linux) CopyDatabase(ctx context.Context, acasad, database, to string) erro
 }
 
 func (linux) Works(ctx context.Context, version string, port int, units []string) error {
-	return updates.Check{Get: get, Start: platform.Running, For: watchTime}.Works(ctx, version, port, units)
+	return updates.Check{Get: get, Start: platform.Running, Fails: platform.Fails, For: watchTime}.Works(ctx, version, port, units)
 }
 
 func get(ctx context.Context, url string, to any) error {

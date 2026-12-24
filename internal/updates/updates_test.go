@@ -282,6 +282,10 @@ func TestPowerCutsEverywhere(t *testing.T) {
 			s.must(os.RemoveAll(filepath.Dir(s.p.Private))) // /run is new after a start
 			return s.updater().Recover(t.Context())
 		},
+		"somebody runs recover": func(s *server) error {
+			s.running = nil
+			return s.updater().Recover(t.Context())
+		},
 		"systemd starts it again": func(s *server) error { return s.updater().Run(t.Context()) },
 	}
 	for name, again := range kinds {
@@ -384,6 +388,7 @@ func TestWhatNobodyCanDelete(t *testing.T) {
 	}
 	s := newServer(t, false)
 	block(s, fresh)
+	s.write(s.p.Units+"/.acasa-new-1", "left over")
 	s.must(s.updater().Run(t.Context()))
 	s.done(newVersion)
 
@@ -425,6 +430,7 @@ func TestWorks(t *testing.T) {
 		"no answer":         {newVersion, "health", false},
 		"no acasa-hostd":    {newVersion, "setup", false},
 		"a unit is stopped": {newVersion, "acasad.service", false},
+		"another one fails": {newVersion, "acasa-extra.service", false},
 	} {
 		starts := 0
 		check := Check{
@@ -441,10 +447,19 @@ func TestWorks(t *testing.T) {
 				if starts++; unit == c.fails && starts > 1 {
 					return "another", nil
 				}
+				if !release.Core(unit) {
+					return "", errors.New("it has nothing to do")
+				}
 				return "first", nil
 			},
+			Fails: func(_ context.Context, unit string) error {
+				if unit == c.fails {
+					return errors.New("failed")
+				}
+				return nil
+			},
 		}
-		if err := check.Works(t.Context(), newVersion, 80, []string{"acasad.service"}); (err == nil) != c.works {
+		if err := check.Works(t.Context(), newVersion, 80, []string{"acasad.service", "acasa-extra.service"}); (err == nil) != c.works {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

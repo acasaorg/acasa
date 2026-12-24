@@ -76,7 +76,7 @@ const (
 
 // What every release has. A newer one may have more.
 var (
-	programs = []string{"acasa", "acasa-filed", "acasa-hostd", "acasa-updater", "acasad"}
+	programs = []string{"acasa", "acasa-hostd", "acasa-updater", "acasad"}
 	units    = []string{"acasad.service", "acasad.socket", "acasa-hostd.service", UpdateUnit, RecoverUnit}
 	folders  = []string{"bin", "units"}
 )
@@ -85,7 +85,8 @@ const versionFile = "version"
 
 var (
 	programName = regexp.MustCompile(`^acasa[a-z0-9-]*$`)
-	unitName    = regexp.MustCompile(`^acasa[a-z0-9-]*@?\.(service|socket|timer)$`) // with @, a template
+	unitName    = regexp.MustCompile(`^acasa[a-z0-9-]*@?\.(service|socket|timer|path|slice|target)$`) // with @, a template
+	shareName   = regexp.MustCompile(`^share(/[0-9A-Za-z][0-9A-Za-z._-]*)+$`)
 	// It is the name of a folder, too.
 	versionText = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]*)?$`)
 )
@@ -147,7 +148,7 @@ func mayHave(name string) bool {
 	case "units/":
 		return unitName.MatchString(file)
 	}
-	return false
+	return shareName.MatchString(name) // whatever later versions need
 }
 
 func modeOf(name string) os.FileMode {
@@ -173,7 +174,34 @@ func files(release string) ([]string, error) {
 			names = append(names, name)
 		}
 	}
-	return names, nil
+	err := filepath.WalkDir(filepath.Join(release, "share"), func(path string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // most releases have none
+		}
+		if err != nil || e.IsDir() {
+			return err
+		}
+		name, err := filepath.Rel(release, path)
+		if err == nil && (!mayHave(name) || !e.Type().IsRegular()) {
+			err = fmt.Errorf("%s doesn't belong to a release", name)
+		}
+		names = append(names, name)
+		return err
+	})
+	return names, err
+}
+
+// foldersOf returns every folder that these files are in, and their own.
+func foldersOf(names []string) []string {
+	all := []string{"."}
+	for _, name := range names {
+		for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+			if !slices.Contains(all, folder) {
+				all = append(all, folder)
+			}
+		}
+	}
+	return all
 }
 
 // Staged is a release that waits next to its place.
@@ -219,13 +247,18 @@ func fill(target string, each func(add func(name string, from io.Reader) error) 
 			return err
 		}
 	}
+	var names []string
 	if err := each(func(name string, from io.Reader) error {
+		names = append(names, name)
+		if err := os.MkdirAll(filepath.Join(partial, path.Dir(name)), 0o755); err != nil { //nolint:gosec // the same
+			return err
+		}
 		return write(filepath.Join(partial, name), from, modeOf(name))
 	}); err != nil {
 		return errors.Join(err, RemoveAll(partial))
 	}
 	// A strict umask of the caller would lock acasad out of its own program.
-	for _, folder := range append([]string{"."}, folders...) {
+	for _, folder := range foldersOf(names) {
 		if err := os.Chmod(filepath.Join(partial, folder), 0o755); err != nil { //nolint:gosec // everybody may read programs
 			return err
 		}
@@ -258,7 +291,7 @@ func sameRelease(a, b string) (bool, error) {
 	if others, err := files(b); err != nil || !slices.Equal(names, others) {
 		return false, nil //nolint:nilerr // then it isn't
 	}
-	for _, folder := range append([]string{"."}, folders...) {
+	for _, folder := range foldersOf(names) {
 		if ok, err := hasMode(filepath.Join(b, folder), 0o755); err != nil || !ok {
 			return false, err
 		}

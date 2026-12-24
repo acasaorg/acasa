@@ -151,7 +151,7 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err := u.System.Start(ctx, units.Starting()...); err != nil {
 		return err
 	}
-	if err := u.System.Works(ctx, j.To, port, units.Staying()); err != nil {
+	if err := u.System.Works(ctx, j.To, port, units.Starting()); err != nil {
 		return err
 	}
 	return u.step(j, release.Keep)
@@ -256,6 +256,7 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 	if err := u.end(j, false); err != nil {
 		return err
 	}
+	u.clearCore()
 	var startErr error
 	if start {
 		units, err := release.UnitsOf(p.Release(j.From))
@@ -276,13 +277,21 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 	return errors.Join(startErr, release.Flush(p.Home), j.Close(p.Updater))
 }
 
+// clearCore deletes half a copy while acasad is stopped. If acasad ran, it could
+// put something else there at the same time. Nothing waits for this.
+func (u Updater) clearCore() {
+	for _, name := range []string{fresh, fresh + "-journal"} {
+		if err := release.Clear(filepath.Join(u.Paths.Core, name)); err != nil {
+			slog.Warn("half a copy of the database stays", "error", err)
+		}
+	}
+}
+
 func (u Updater) removeCopies() error {
 	p := u.Paths
-	// acasad could have put anything here.
-	for _, path := range []string{filepath.Join(p.Core, fresh), filepath.Join(p.Core, fresh+"-journal"), filepath.Join(p.Updater, database)} {
-		if err := release.Clear(path); err != nil {
-			return err
-		}
+	// It came from acasad, so it can be anything.
+	if err := release.Clear(filepath.Join(p.Updater, database)); err != nil {
+		return err
 	}
 	for _, path := range []string{
 		filepath.Join(p.Updater, state),
@@ -292,7 +301,10 @@ func (u Updater) removeCopies() error {
 			return err
 		}
 	}
-	return p.RemoveNewFiles()
+	if err := release.RemoveNewFiles(p.Home, p.Updater, p.Units, filepath.Dir(p.PortFile)); err != nil {
+		slog.Warn("a file that was left over stays", "error", err)
+	}
+	return nil
 }
 
 func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) error {
@@ -446,6 +458,9 @@ func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error 
 	} else if err := release.Remove(p.Private); err != nil { // it is there when no restart came before
 		return err
 	}
+	if !start {
+		u.clearCore()
+	}
 	if err := u.removeCopies(); err != nil {
 		return err
 	}
@@ -477,6 +492,7 @@ func (u Updater) open(ctx context.Context, version string) error {
 	if err := u.System.Stop(ctx, release.ToStop(units.All())...); err != nil {
 		return err
 	}
+	u.clearCore()
 	if err := release.Remove(u.Paths.Private); err != nil {
 		return err
 	}
@@ -501,13 +517,19 @@ func oneLine(text string) string {
 type Check struct {
 	Get   func(ctx context.Context, url string, to any) error
 	Start func(ctx context.Context, unit string) (id string, err error) // of a unit that runs
+	Fails func(ctx context.Context, unit string) error                  // for one that may also end
 	For   time.Duration
 }
 
 // Works returns why the version doesn't work.
 func (c Check) Works(ctx context.Context, version string, port int, units []string) error {
 	starts := map[string]string{}
+	var others []string
 	for _, unit := range units {
+		if !release.Core(unit) {
+			others = append(others, unit)
+			continue
+		}
 		id, err := c.Start(ctx, unit)
 		if err != nil {
 			return err
@@ -531,6 +553,11 @@ func (c Check) Works(ctx context.Context, version string, port int, units []stri
 		for unit, id := range starts {
 			if now, err := c.Start(ctx, unit); err != nil || now != id {
 				return errors.Join(fmt.Errorf("%s stopped", unit), err)
+			}
+		}
+		for _, unit := range others {
+			if err := c.Fails(ctx, unit); err != nil {
+				return err
 			}
 		}
 		if time.Now().After(end) {

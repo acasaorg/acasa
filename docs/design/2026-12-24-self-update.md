@@ -56,20 +56,24 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 12. **Open the port** to everybody, with one more restart.
 13. **Clean up:** delete the copies, the reserve and every other release, replace the updater and its two units by those of the new release, and delete the journal last.
 
-**A release can have programs and units that the old version doesn't know.** So the old version doesn't compare with a list. In an archive it accepts `version`, `bin/acasa…`, and `units/acasa….service`, `.socket` or `.timer`, also templates with `@`, only as normal files, and refuses the whole archive if there is anything else. The files that every release needs must be there.
+**A release can have programs and units that the old version doesn't know.** So the old version doesn't compare with a list. In an archive it accepts `version`, `bin/acasa…`, and `units/acasa….service`, `.socket`, `.timer`, `.path`, `.slice` or `.target`, also templates with `@`. Everything else that a later version needs goes into `share/`. It accepts at most 10,000 files, only normal ones, and refuses the whole archive if there is anything else. The files that every release needs must be there.
 
 **The old version also decides what it starts.** Later that can't be corrected any more on servers that have it, so these rules must fit future releases:
 
 - It copies every unit, but enables and starts only those with an `[Install]` section that aren't templates.
-- It watches those, except for `Type=oneshot`. A job that a timer starts has no `[Install]` section.
+- `acasad.service`, `acasad.socket` and `acasa-hostd.service` must keep running. Any other unit may have nothing to do and end, but must not fail or crash again and again.
+- A job that a timer starts has no `[Install]` section.
 - Before it switches, it also stops everything that was made from a template. Whoever starts those, such as `acasa-hostd`, does it again after its own start.
 - Every unit that starts with the server needs `Requires=` and `After=acasa-recover.service`, or it would start beside the repair after a power cut. A test checks this.
+- Another public port, for example for HTTPS, belongs into `acasad.socket`. `private.conf` closes only that one, so visitors would reach any other during the trial.
+- `/api/v1/health` with the version, and `/api/v1/setup`, always answer over plain HTTP on `127.0.0.1`.
+- New Linux users and folders come from the new programs or units. The updater creates none.
 
 ## Does it work?
 
 - systemd says that both programs are ready. A migration has 2 minutes, which the units allow with `TimeoutStartSec`.
 - `acasad` answers with the new version, and gets an answer from `acasa-hostd`.
-- After that, neither of them stops or restarts for 5 seconds.
+- After that, neither of them stops or restarts for 5 seconds, and no other unit fails.
 
 **Nobody can visit until then.** The drop-in file `private.conf` in `/run` points `acasad.socket` to a free port on `127.0.0.1`. systemd reads drop-ins by name, no matter in which folder they are, so its name must come after `port.conf` of the installer. So nobody can save something that is lost when it goes back. And if the updater dies for good, acasa can't be reached until somebody restarts the server, instead of running for weeks on data that will be replaced. A power cut removes everything in `/run`.
 
@@ -105,6 +109,7 @@ So a root program must not trust anything in `core`, neither when `acasad` is ta
 - **Then the copy moves to `updater`,** where only root can reach it. It must be a normal file with one name. The new version can't damage or delete it.
 - In `core`, the updater only deletes and moves names. It never follows a link or reads a file there. Whatever is in the place of `acasa.db` is deleted.
 - **A folder there gets another name first,** `.acasa-old-…`. It can be so deep or so full that deleting it fails or takes hours, and nothing may wait for that. If it stays, the journal says so.
+- Half a copy in `core` is deleted while `acasad` is stopped, and nothing waits for it.
 - The copy has 10 minutes. After that, the old version starts again.
 
 ## Who may start it

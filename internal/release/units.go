@@ -17,7 +17,6 @@ type Units []Unit
 type Unit struct {
 	Name   string
 	starts bool // by itself, with the server
-	stays  bool // runs until somebody stops it
 }
 
 // UnitsOf reads the units of a release. One that is gone has none.
@@ -53,18 +52,8 @@ func UnitsOf(release string) (Units, error) {
 // acasa-filed@.service never runs under that name, and a job that a timer starts
 // has no [Install] section.
 func readUnit(name, text string) Unit {
-	u := Unit{Name: name}
-	once := false
-	for line := range strings.Lines(text) {
-		switch strings.TrimSpace(line) {
-		case "[Install]":
-			u.starts = !strings.Contains(name, "@")
-		case "Type=oneshot":
-			once = true
-		}
-	}
-	u.stays = u.starts && !once
-	return u
+	installs := slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool { return strings.TrimSpace(line) == "[Install]" })
+	return Unit{Name: name, starts: installs && !strings.Contains(name, "@")}
 }
 
 // All returns every name.
@@ -73,8 +62,9 @@ func (us Units) All() []string { return us.names(func(Unit) bool { return true }
 // Starting returns those that start with the server.
 func (us Units) Starting() []string { return us.names(func(u Unit) bool { return u.starts }) }
 
-// Staying returns those that must still run after a while.
-func (us Units) Staying() []string { return us.names(func(u Unit) bool { return u.stays }) }
+// Core says whether acasa is of no use without this unit. Any other one may have
+// nothing to do on a server, and end.
+func Core(unit string) bool { return slices.Contains(units, unit) }
 
 func (us Units) names(want func(Unit) bool) []string {
 	var names []string

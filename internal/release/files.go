@@ -83,9 +83,9 @@ func WriteFile(path string, text []byte, mode os.FileMode) error {
 // newFiles is the start of the name of a file that isn't in its place yet.
 const newFiles = ".acasa-new-"
 
-// RemoveNewFiles removes what a power cut left behind.
-func (p Paths) RemoveNewFiles() error {
-	for _, folder := range []string{p.Home, p.Updater, p.Units, filepath.Dir(p.PortFile), filepath.Dir(p.UsersFile)} {
+// RemoveNewFiles removes what a power cut left behind in these folders.
+func RemoveNewFiles(folders ...string) error {
+	for _, folder := range folders {
 		left, err := filepath.Glob(filepath.Join(folder, newFiles+"*"))
 		if err != nil {
 			return err

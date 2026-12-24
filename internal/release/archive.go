@@ -58,6 +58,9 @@ func wholeStream(packed io.Reader) error {
 	return err
 }
 
+// maxFiles is far more than a release needs. Empty files take space, too.
+const maxFiles = 10_000
+
 func eachFile(in *tar.Reader, add func(string, io.Reader) error) error {
 	seen, left := map[string]bool{}, int64(MaxSize)
 	for {
@@ -75,7 +78,9 @@ func eachFile(in *tar.Reader, add func(string, io.Reader) error) error {
 		if !ok || h.Typeflag != tar.TypeReg || !mayHave(name) || seen[name] {
 			return fmt.Errorf("%q doesn't belong to a release", h.Name)
 		}
-		seen[name] = true
+		if seen[name] = true; len(seen) > maxFiles {
+			return fmt.Errorf("a release has at most %d files", maxFiles)
+		}
 		// Not the size in the archive: a sparse file is small there, and large on the disk.
 		if left -= h.Size; h.Size < 0 || left < 0 {
 			return fmt.Errorf("a release has at most %d MB", MaxSize>>20)

@@ -41,7 +41,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 - root, a supported system, systemd, and a complete release for this processor
 - 1 GB of space, and programs may run from `/var/lib` (no `noexec`)
 - a free port, or one that acasa itself already holds
-- nobody else is called `acasa`, no other group either. Its members could talk to `acasa-hostd`
+- nobody else is called `acasa`, and nobody else is in the group `acasa`. They could talk to `acasa-hostd`
 - `/usr/local/bin/acasa` is missing or acasa's own link
 - no update is open in the journal
 - no other version is installed. That is the job of the update, which can go back. An installation that never finished doesn't count, so any version may continue it

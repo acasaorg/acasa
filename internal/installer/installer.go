@@ -63,7 +63,7 @@ func Install(ctx context.Context, o Options) error {
 	} else if s.Version != "" && s.Version != o.Version {
 		say(fmt.Sprintf("This server has data of acasa %s. After this, only %s or newer can read it", s.Version, o.Version))
 	}
-	if err := at.RemoveNewFiles(); err != nil {
+	if err := release.RemoveNewFiles(at.Home, at.Updater, at.Units, filepath.Dir(at.PortFile), filepath.Dir(at.UsersFile)); err != nil {
 		return err
 	}
 	say("Creating the user and the folders")
@@ -101,17 +101,30 @@ func Install(ctx context.Context, o Options) error {
 	if err := at.SaveState(release.State{Version: o.Version}); err != nil {
 		return err
 	}
+	before, err := at.InstalledUnits()
+	if err != nil {
+		return err
+	}
 	if err := release.Place(target); err != nil {
 		return err
+	}
+	units, err := release.UnitsOf(target)
+	if err != nil {
+		return err
+	}
+	// An installation that never finished can be from a version with other units.
+	for _, unit := range before {
+		if slices.Contains(units.All(), unit) || unit == release.UpdateUnit || unit == release.RecoverUnit {
+			continue
+		}
+		if err := errors.Join(platform.Systemctl(ctx, "disable", unit), release.Remove(filepath.Join(at.Units, unit))); err != nil {
+			return err
+		}
 	}
 	if err := release.Link(o.Version, at.Current); err != nil {
 		return err
 	}
 	if err := release.Link(at.Program(), at.Command); err != nil {
-		return err
-	}
-	units, err := release.UnitsOf(target)
-	if err != nil {
 		return err
 	}
 	for _, unit := range units.All() {
@@ -427,7 +440,7 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
-	if err := at.RemoveNewFiles(); err != nil {
+	if err := release.RemoveNewFiles(at.Home, at.Updater, at.Units, filepath.Dir(at.PortFile), filepath.Dir(at.UsersFile)); err != nil {
 		return err
 	}
 	if err := release.Flush(at.Home, "/etc", filepath.Dir(at.Command)); err != nil {

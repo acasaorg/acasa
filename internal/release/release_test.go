@@ -89,6 +89,7 @@ func TestVersion(t *testing.T) {
 		"a link": func(r string) error {
 			return errors.Join(os.Remove(filepath.Join(r, "bin/acasad")), os.Symlink("acasa", filepath.Join(r, "bin/acasad")))
 		},
+		"no program":        func(r string) error { return os.Remove(filepath.Join(r, "bin/acasad")) },
 		"a path as version": func(r string) error { return os.WriteFile(filepath.Join(r, versionFile), []byte("v1.0.0/../x"), 0o600) },
 		"not a program":     func(r string) error { return os.WriteFile(filepath.Join(r, "bin/acasa"), []byte("text"), 0o600) },
 	} {
@@ -165,6 +166,11 @@ func TestPort(t *testing.T) {
 
 func TestUnpack(t *testing.T) {
 	from := newRelease(t, "")
+	if err := errors.Join(os.MkdirAll(filepath.Join(from, "share/plugins/a"), 0o700),
+		os.WriteFile(filepath.Join(from, "share/plugins/a/plugin.json"), []byte("{}"), 0o600),
+		os.WriteFile(filepath.Join(from, "share/LICENSE"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	names, err := files(from)
 	if err != nil {
 		t.Fatal(err)
@@ -226,13 +232,18 @@ func TestUnpack(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(target, "bin/acasad")); err != nil || info.Mode() != 0o755 {
 		t.Error(info, err)
 	}
+	if ok, err := hasMode(filepath.Join(target, "share/plugins/a"), 0o755); err != nil || !ok {
+		t.Error("acasad can't read share", err)
+	}
 
 	for name, change := range map[string]func(h *tar.Header) *tar.Header{
-		"leads out":        func(h *tar.Header) *tar.Header { h.Name = "acasa/units/../../../../x"; return h },
-		"an absolute path": func(h *tar.Header) *tar.Header { h.Name = "/etc/x"; return h },
-		"another file":     func(h *tar.Header) *tar.Header { h.Name = "acasa/bin/sshd"; return h },
-		"twice":            func(h *tar.Header) *tar.Header { h.Name = "acasa/bin/acasad"; return h },
-		"missing":          func(*tar.Header) *tar.Header { return nil },
+		"leads out":          func(h *tar.Header) *tar.Header { h.Name = "acasa/units/../../../../x"; return h },
+		"leads out of share": func(h *tar.Header) *tar.Header { h.Name = "acasa/share/../x"; return h },
+		"hidden":             func(h *tar.Header) *tar.Header { h.Name = "acasa/share/.x"; return h },
+		"an absolute path":   func(h *tar.Header) *tar.Header { h.Name = "/etc/x"; return h },
+		"another file":       func(h *tar.Header) *tar.Header { h.Name = "acasa/bin/sshd"; return h },
+		"twice":              func(h *tar.Header) *tar.Header { h.Name = "acasa/bin/acasad"; return h },
+		"missing":            func(*tar.Header) *tar.Header { return nil },
 		"a link": func(h *tar.Header) *tar.Header {
 			h.Typeflag, h.Linkname = tar.TypeSymlink, "/etc/passwd"
 			return h
@@ -330,7 +341,7 @@ func TestUnits(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"acasad.service": "[Install]", "acasad.socket": "[Install]", "acasa-filed@.service": "", "acasa-filed@.socket": "[Install]",
-		"acasa-job.service": "Type=oneshot", "acasa-job.timer": "[Install]", "acasa-once2.service": "Type=oneshot\n[Install]", RecoverUnit: "[Install]",
+		"acasa-job.service": "Type=oneshot", "acasa-job.timer": "[Install]", "acasa-once2.service": "Type = oneshot\n [Install] ", "acasa.slice": "", RecoverUnit: "[Install]",
 	} {
 		if !mayHave("units/" + name) {
 			t.Errorf("%s isn't allowed", name)
@@ -348,8 +359,7 @@ func TestUnits(t *testing.T) {
 		want string
 	}{
 		{us.Starting(), "acasa-once2.service acasad.service acasa-job.timer acasad.socket"},
-		{us.Staying(), "acasad.service acasa-job.timer acasad.socket"},
-		{ToStop(us.All()), "acasad.socket acasa-job.timer acasa-filed@*.socket acasad.service acasa-once2.service acasa-job.service acasa-filed@*.service"},
+		{ToStop(us.All()), "acasad.socket acasa.slice acasa-job.timer acasa-filed@*.socket acasad.service acasa-once2.service acasa-job.service acasa-filed@*.service"},
 	} {
 		if got := strings.Join(c.got, " "); got != c.want {
 			t.Errorf("got %s, want %s", got, c.want)

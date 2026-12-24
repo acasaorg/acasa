@@ -14,3 +14,21 @@ func TestAChildThatStays(t *testing.T) {
 		t.Errorf("after %v: %v", time.Since(start), err)
 	}
 }
+
+func TestFails(t *testing.T) {
+	for _, c := range []struct {
+		active, restarts string
+		fails            bool
+	}{
+		{"active", "0", false},
+		{"inactive", "0", false},
+		{"active", "", false},
+		{"active", "1", false},
+		{"failed", "0", true},
+		{"activating", "2", true},
+	} {
+		if err := fails("x", map[string]string{"ActiveState": c.active, "NRestarts": c.restarts}); (err != nil) != c.fails {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
