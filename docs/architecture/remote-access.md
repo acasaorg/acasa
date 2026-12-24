@@ -4,6 +4,8 @@ Status: Partial · Step 5 · Risk: Yellow · Code: internal/network, providers, 
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
 
+Working today: `sdk/proto/remote_access/v1alpha1/remote_access.proto` (`RemoteAccessProviderService`, matching `buf` `STANDARD` service-suffix lint) and `sdk/remoteaccess` implement the Apache-2.0 `remote_access.v1alpha1` gRPC contract (`GetCapabilities`, `SetGatewayToken`, `Connect`, `Disconnect`, `WatchStatus`, `Publish`, `Unpublish`, `IdentifyPeer`, `MakeDevice`, `SetDevices`, with `realm`, `must_match`, `shared_outside`, and `manages_devices` from [more remote access providers](../design/2026-12-24-more-remote-access-providers.md)), wire header constants (`X-Acasa-Provider`, `X-Acasa-Gateway-Token`, `X-Acasa-Peer-Ref`, `X-Acasa-Publication-Id`), contract validation helpers, and `/proc/net/tcp{,6}` loopback peer-PID verification (`VerifyLoopbackPeerPID`).
+
 ## Rules
 
 - All remote access management in `acasad` talks exclusively to the provider-agnostic gRPC contract, never to provider-specific code directly.
@@ -67,10 +69,11 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 
 ## Tests
 
+- `sdk/remoteaccess` unit and Unix-socket gRPC tests verify `RemoteAccessProviderService`, `StripAcasaHeaders`, `HasExternalForwardingHeaders`, `ValidateCapabilities`, `ValidatePublishRequest`, `ValidateMakeDeviceRequest`, `ValidateSetDevicesRequest`, `CanAutoSignIn` (including `realm`, non-zero ID, and email/name rejection), `VerifyLoopbackPeerPID`, and `[debug_redact = true]` annotations on secret fields.
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
 - `providers/wireguard/tunnel` runs both ends of a WireGuard tunnel in one process. Its tests try to reach an app, a device or a port of the server that isn't allowed, to pose as another device, to disturb its connections, and to go on after being removed.
 - Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
-Everything, except the WireGuard tunnel itself in `providers/wireguard/tunnel`. No program uses it yet. It ran only between two ends on one computer, never with a phone or on a Raspberry Pi.
+The provider programs, how `acasad` starts them, and the settings on the web. The WireGuard tunnel in `providers/wireguard/tunnel` works, but no program uses it yet. It ran only between two ends on one computer, never with a phone or on a Raspberry Pi.

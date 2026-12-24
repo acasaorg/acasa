@@ -1,8 +1,10 @@
 # Plugins
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/plugins, sdk
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/plugins, sdk
 
 Programs that extend acasa through a fixed contract. In v1 there is one public kind: [remote access](remote-access.md) providers.
+
+Working today: `sdk/` is an Apache-2.0 Go module (`github.com/acasaorg/acasa/sdk`) containing the `remote_access.v1alpha1` Protobuf contract, generated gRPC stubs, wire header helpers, and capability/audience validation.
 
 ## Rules
 
@@ -36,8 +38,8 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-None yet. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+`sdk/remoteaccess` tests wire header stripping, forwarding-header detection, capability/publish validation (including audience-widening refusal), `[debug_redact = true]` Protobuf options, and a Unix-socket gRPC round-trip. The `Contracts` check fails when `proto/` or `sdk/proto/` loses or renames something without a new version.
 
 ## Not yet
 
-Everything. `sdk/` and `providers/` don't exist.
+`internal/plugins` (plugin manifest loader, signature verification, systemd `acasa-plugin@<id>` lifecycle) and `providers/` don't exist yet.

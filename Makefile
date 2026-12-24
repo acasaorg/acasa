@@ -46,6 +46,7 @@ dev-web:
 generate: $(WEB_READY)
 	sqlc generate
 	buf generate
+	cd sdk && buf generate
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
 	cd web && bun tokens.ts src/tokens.css
@@ -72,7 +73,7 @@ vm-on-%:
 # ---- Checks ----
 
 # Go modules of their own. Each command for Go runs in them too.
-MODULES := . providers/wireguard
+MODULES := . sdk providers/kit providers/wireguard
 in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
@@ -96,6 +97,7 @@ check-go-modules:
 check-proto:
 	buf format --diff --exit-code
 	buf lint
+	cd sdk && buf format --diff --exit-code && buf lint
 check-web-format:
 	$(WEB) fmt:check
 check-web-lint:
@@ -115,9 +117,11 @@ check-generated:
 	cd web && bun tokens.ts ../.dev/generated/tokens.css
 	bun web/texts.ts --check
 	buf generate --output .dev/generated/proto
+	cd sdk && buf generate --output ../.dev/generated/sdk-proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
+		&& diff -ru sdk/remoteaccess/v1alpha1 .dev/generated/sdk-proto/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 # Compares the committed queries with what sqlc would write.
