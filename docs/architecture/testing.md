@@ -58,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-Scenarios for acasa in the VM tests, most speed limits, and example data in the fake host.
+More scenarios for acasa in the VM tests, the speed of a large folder, and example data in the fake host.
