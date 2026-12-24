@@ -83,7 +83,8 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 
 	args := []string{
 		"-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "1024",
-		"-nodefaults", "-display", "none", "-serial", "file:" + console,
+		"-nodefaults", "-display", "none", "-vga", "std", // Debian restarts forever without one
+		"-serial", "file:" + console,
 		"-S", "-qmp", "stdio", // waits until its disk is large enough
 		"-device", "virtio-rng-pci",
 		"-netdev", "user,id=net,hostfwd=tcp:" + m.addr + "-:22", "-device", "virtio-net-pci,netdev=net",
