@@ -279,21 +279,66 @@ func TestAFullDisk(t *testing.T) {
 }
 
 func TestAJobThatEndsAcasadEachTime(t *testing.T) {
-	path := newPath(t)
-	s := start(t, path, waits(true))
+	s := start(t, newPath(t), waits(true))
 	_, err := s.Start(t.Context(), "wait", "x", "", nil)
 	s.ok(err)
-	for range maxRestarts {
+	// A copy of the running file is what a crash leaves behind.
+	crash := func(s *server) *server {
+		path := filepath.Join(t.TempDir(), "copy.db")
+		s.ok(s.db.Copy(t.Context(), path))
+		return start(t, path, waits(true))
+	}
+	for range maxRestarts + 1 { // clean stops don't count
 		s.end()
-		s = start(t, path, waits(true))
+		s = start(t, s.path, waits(true))
+	}
+	s.end()
+	s = start(t, s.path, waits(true))
+	for range maxRestarts - 1 {
+		s = crash(s)
 		if job := s.only(); job.State != Running {
 			t.Fatalf("got %+v", job)
 		}
 	}
-	s.end()
-	if job := start(t, path, waits(true)).only(); job.State != Interrupted {
+	if job := crash(s).only(); job.State != Interrupted {
 		t.Errorf("got %+v", job)
 	}
+}
+
+func TestAStopDuringTheStart(t *testing.T) {
+	path := newPath(t)
+	s := start(t, path, waits(true))
+	_, err := s.Start(t.Context(), "wait", "x", "", nil)
+	s.ok(err)
+	s.end()
+	d, err := database.Open(t.Context(), path, db.Migrations())
+	s.ok(err)
+	next := New(d, s.hub, waits(true))
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	next.Resume(ctx)
+	next.Close()
+	s.ok(d.Close())
+	if job := start(t, path, waits(true)).only(); job.State != Running {
+		t.Errorf("got %+v", job)
+	}
+}
+
+func TestSavingWithoutAnotherJob(t *testing.T) {
+	s := start(t, newPath(t), Kind{Name: "quick", Run: func(context.Context, *Work) error { return nil }})
+	s.disk(true)
+	_, err := s.Start(t.Context(), "quick", "x", "", nil)
+	s.ok(err)
+	s.wait(Done)
+	s.disk(false)
+	go s.keepSaving(time.Millisecond)
+	for range 500 {
+		if rows, err := s.read.ListRunningJobs(t.Context()); err == nil && len(rows) == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("the end is still not saved")
 }
 
 func TestStopping(t *testing.T) {
