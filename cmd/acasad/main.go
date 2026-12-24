@@ -24,6 +24,7 @@ import (
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
+	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
@@ -79,6 +80,7 @@ func run(ctx context.Context, o options) (err error) {
 		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
 		Live:     hub,
 		Metrics:  metrics.New(ctx, measurements, hub),
+		Network:  network.Inspect,
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 

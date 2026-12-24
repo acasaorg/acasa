@@ -18,7 +18,7 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 **`acasa diag`** makes the redacted bundle with one click or one command. The bug report form asks for its output.
 
-**Host networking** is a status view: interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname.
+**Host networking** is a read-only status view in `internal/network` (`GET /api/v1/network`, admins only): interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname. Missing files or sensors leave their fields out instead of failing the rest.
 
 **Metrics** come from procfs and cgroup v2, and are stored in `metrics.db`. See [database.md](database.md). `acasad` measures every 2 seconds and sends the numbers to open pages of admins. The average of each minute is kept for 48 hours, and of each 15 minutes for 90 days. `GET /api/v1/metrics` returns the past in at most about 400 steps.
 
@@ -40,8 +40,10 @@ One set of checks serves the command line, the interface and AI assistants, so a
 
 `internal/metrics` reads recorded `/proc` and `/sys` files, also with some of them missing, and a damaged database. One measurement takes about half a millisecond on a laptop.
 
+`internal/network` reads recorded `/proc`, `/sys`, `/etc` and `/run` files covering interfaces, link speed, IPv4 and IPv6 gateways, DNS (including systemd-resolved stub fallback), mDNS hostname, and missing files. `internal/api` checks that only admins can read `GET /api/v1/network`.
+
 Step 1 is done when `acasa doctor` reports green on fresh Debian and Ubuntu VMs.
 
 ## Not yet
 
-`acasa doctor`, `acasa diag`, host networking, and metrics per app, which come with the first app. `cmd/acasa` only checks that it starts.
+`acasa doctor`, `acasa diag`, and metrics per app, which come with the first app. `cmd/acasa` only checks that it starts.
