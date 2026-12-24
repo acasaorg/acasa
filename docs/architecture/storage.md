@@ -1,8 +1,10 @@
 # Storage
 
-Status: Planned · Step 2 · Risk: Red · Code: internal/storage
+Status: Partial · Step 2 · Risk: Red · Code: internal/storage
 
 Lists disks, formats and mounts them, builds Btrfs pools and watches their health, for the admin of the server. This part can destroy data, so every change is a plan that a person confirms.
+
+Working today: `internal/storage` parses `lsblk --json`, `smartctl --json`, Btrfs (`filesystem show` and `device stats`), read-only `mdadm` (`/proc/mdstat`) and ZFS (`zpool list`), enforces `Plan` -> identity re-verification -> journaled `Apply` / `Resume`, refuses RAID 5/6 and protected/mounted disks, and renders UUID-bound systemd `.mount` units.
 
 ## Rules
 
@@ -56,4 +58,5 @@ Storage scenarios that must pass in VMs:
 
 ## Not yet
 
-Everything. No storage code exists.
+- Wiring `internal/storage` into `acasa-hostd` gRPC endpoints with passkey/password step-up proof and an `os/exec` command runner inside VMs.
+- Partitioning (`sfdisk`), enabling `.mount` units, pool replace/repair, udev watching, SMART/full-pool alert scheduling, monthly scrub timer, VM interruption and device-mapper fault tests, and the web storage screens (only `PlanCreatePool` is implemented so far).
