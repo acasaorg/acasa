@@ -151,7 +151,7 @@ func TestWhoComesIn(t *testing.T) {
 		{ErrSignedOut, "GET", nil, 401, `{"code":"signed_out"}`},
 		{ErrSignedOut, "POST", page, 401, `{"code":"signed_out"}`},
 		{fmt.Errorf("a member: %w", ErrNotAllowed), "GET", page, 403, `{"code":"app_not_allowed"}`},
-		{errors.New("the database is gone"), "GET", page, 500, `{"code":"internal"}`},
+		{errors.New("the database is gone"), "GET", page, 500, `{"code":"internal_error"}`},
 		{nil, "GET", page, 200, ""},
 	} {
 		says = c.says

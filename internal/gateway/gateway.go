@@ -25,9 +25,13 @@ var (
 	ErrNotAllowed = errors.New("this person may not open the app")
 )
 
+// errClosed ends the visits that are still going on when the door closes.
+var errClosed = errors.New("the door of the app is closed")
+
 const (
-	checkEvery = time.Minute     // how long a connection may outlive the right to it
-	endWithin  = 5 * time.Second // for connections that were cut off
+	checkEvery   = time.Minute      // how long a connection may outlive the right to it
+	endWithin    = 5 * time.Second  // for connections that were cut off
+	answerWithin = 10 * time.Minute // for an app to begin its answer, after it has the whole request
 )
 
 // Options is what the gateway has to know about acasa.
@@ -35,14 +39,15 @@ type Options struct {
 	// Allow says whether the sender of a request may open an app. It sees the
 	// request as it came, and is asked again while a connection stays open.
 	Allow func(r *http.Request, app string) error
-	// SignIn is the address where a browser signs in before it may open an app.
+	// SignIn is the address where a browser signs in before it may open an app,
+	// or empty when nobody can tell.
 	SignIn func(r *http.Request, app string) string
 }
 
 // Gateway knows every app and whether its door is open.
 type Gateway struct {
 	Options
-	checkEvery time.Duration
+	checkEvery, answerWithin time.Duration // shorter in a test
 
 	mu    sync.Mutex
 	doors map[string]*door
@@ -57,11 +62,14 @@ type door struct {
 	emptied chan struct{} // closed when the last visitor has left, while somebody waits for it
 }
 
-type visit struct{ end context.CancelFunc }
+type visit struct {
+	end   context.CancelCauseFunc
+	again func() // asks once more whether the visitor may be here
+}
 
 // New returns a gateway without apps.
 func New(o Options) *Gateway {
-	return &Gateway{Options: o, checkEvery: checkEvery, doors: map[string]*door{}}
+	return &Gateway{Options: o, checkEvery: checkEvery, answerWithin: answerWithin, doors: map[string]*door{}}
 }
 
 // Set says where an app listens. The door of a new app is closed, and that of a
@@ -71,10 +79,11 @@ func (g *Gateway) Set(app string, target netip.AddrPort) error {
 		return fmt.Errorf("the app %q can't be at %s: only this server itself may reach an app", app, target)
 	}
 	transport := &http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		DisableCompression:  true, // the app and the browser agree on it
-		MaxIdleConnsPerHost: 32,
-		IdleConnTimeout:     time.Minute,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DisableCompression:    true, // the app and the browser agree on it
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       time.Minute,
+		ResponseHeaderTimeout: g.answerWithin,
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -85,7 +94,7 @@ func (g *Gateway) Set(app string, target netip.AddrPort) error {
 	} else {
 		d.idle()
 	}
-	d.proxy, d.idle = proxy(app, target, transport), transport.CloseIdleConnections
+	d.proxy, d.idle = g.proxy(app, target, transport), transport.CloseIdleConnections
 	return nil
 }
 
@@ -117,19 +126,43 @@ func (g *Gateway) Close(ctx context.Context, app string) error {
 
 	select {
 	case <-emptied:
-		return nil
+		return g.quiet(d, app)
 	case <-ctx.Done():
 	}
 	g.mu.Lock()
 	for v := range d.inside {
-		v.end()
+		v.end(errClosed)
 	}
 	g.mu.Unlock()
 	select {
 	case <-emptied:
-		return nil
+		return g.quiet(d, app)
 	case <-time.After(endWithin):
 		return fmt.Errorf("some connections to the app %q didn't end", app)
+	}
+}
+
+// quiet ends the unused connections to the app, so that its next version gets
+// new ones. It fails when somebody opened the door again in the meantime.
+func (g *Gateway) quiet(d *door, app string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d.open {
+		return fmt.Errorf("the door of the app %q was opened again while it closed", app)
+	}
+	d.idle()
+	return nil
+}
+
+// Recheck asks at once whether everybody inside may still be there, and not
+// only after a minute. Call it after taking away the right to an app.
+func (g *Gateway) Recheck(app string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d := g.doors[app]; d != nil {
+		for v := range d.inside {
+			go v.again()
+		}
 	}
 }
 
@@ -167,14 +200,13 @@ func (d *door) left() {
 
 // enter returns the way to the app, or false while the door is closed. The door
 // and the list of visitors change together, so nobody slips in behind Close.
-func (g *Gateway) enter(app string, end context.CancelFunc) (to http.Handler, leave func(), ok bool) {
+func (g *Gateway) enter(app string, v *visit) (to http.Handler, leave func(), ok bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	d := g.doors[app]
 	if d == nil || !d.open {
 		return nil, nil, false
 	}
-	v := &visit{end}
 	d.inside[v] = struct{}{}
 	return d.proxy, func() {
 		g.mu.Lock()
@@ -193,34 +225,43 @@ func (g *Gateway) Handler(app string) http.Handler {
 			g.refuse(w, r, app, err)
 			return
 		}
-		ctx, end := context.WithCancel(r.Context())
-		defer end()
-		to, leave, ok := g.enter(app, end)
+		ctx, end := context.WithCancelCause(r.Context())
+		defer end(nil)
+		again := func() {
+			if err := g.Allow(r.WithContext(ctx), app); err != nil {
+				end(err)
+			}
+		}
+		to, leave, ok := g.enter(app, &visit{end, again})
 		if !ok {
 			answer(w, http.StatusServiceUnavailable, "app_closed")
 			return
 		}
 		defer leave()
-		// Somebody who doesn't read any more must not hold up Close.
-		defer context.AfterFunc(ctx, func() { _ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Second)) })()
-		defer g.watch(ctx, r, app, end)()
+		// Somebody who stops reading, or stops in the middle of an upload, must not
+		// hold up Close.
+		defer context.AfterFunc(ctx, func() {
+			c := http.NewResponseController(w)
+			_ = c.SetReadDeadline(time.Now())
+			_ = c.SetWriteDeadline(time.Now().Add(time.Second))
+		})()
+		defer g.watch(ctx, again)()
 		to.ServeHTTP(finalOnly{w}, r.WithContext(ctx))
 	})
 }
 
-// watch ends a long connection when its sender may not open the app any more.
-func (g *Gateway) watch(ctx context.Context, r *http.Request, app string, end context.CancelFunc) (stop func()) {
+// watch asks again and again during a long connection.
+func (g *Gateway) watch(ctx context.Context, again func()) (stop func()) {
 	first := time.AfterFunc(g.checkEvery, func() {
 		tick := time.NewTicker(g.checkEvery)
 		defer tick.Stop()
-		for g.Allow(r, app) == nil {
+		for ctx.Err() == nil {
+			again()
 			select {
 			case <-ctx.Done():
-				return
 			case <-tick.C:
 			}
 		}
-		end()
 	})
 	return func() { first.Stop() }
 }
@@ -231,11 +272,15 @@ func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, app string, err
 		answer(w, http.StatusForbidden, "app_not_allowed")
 	case !errors.Is(err, ErrSignedOut):
 		slog.Error("checking who opens an app", "app", app, "error", err)
-		answer(w, http.StatusInternalServerError, "internal")
-	case opensPage(r):
-		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, g.SignIn(r, app), http.StatusSeeOther)
+		answer(w, http.StatusInternalServerError, "internal_error")
 	default:
+		if opensPage(r) {
+			if to := g.SignIn(r, app); to != "" {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, r, to, http.StatusSeeOther)
+				return
+			}
+		}
 		answer(w, http.StatusUnauthorized, "signed_out")
 	}
 }
@@ -262,7 +307,7 @@ func answer(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
 }
 
-func proxy(app string, target netip.AddrPort, transport http.RoundTripper) http.Handler {
+func (g *Gateway) proxy(app string, target netip.AddrPort, transport http.RoundTripper) http.Handler {
 	to := &url.URL{Scheme: "http", Host: target.String()}
 	return &httputil.ReverseProxy{
 		Transport: transport,
@@ -272,6 +317,10 @@ func proxy(app string, target netip.AddrPort, transport http.RoundTripper) http.
 			r.Out.URL.RawQuery = r.In.URL.RawQuery // as it was sent, also when Go can't read it
 			cleanRequest(r.Out.Header)
 			r.SetXForwarded()
+			if from, err := netip.ParseAddrPort(r.In.RemoteAddr); err == nil {
+				// As every app can read it: without the name of our network card.
+				r.Out.Header.Set("X-Forwarded-For", from.Addr().Unmap().WithZone("").String())
+			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			cleanAnswer(res.Header)
@@ -279,10 +328,21 @@ func proxy(app string, target netip.AddrPort, transport http.RoundTripper) http.
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
+				w.Header().Set("Connection", "close") // a part of the request may be missing
+				if cause := context.Cause(r.Context()); errors.Is(cause, ErrSignedOut) || errors.Is(cause, ErrNotAllowed) {
+					g.refuse(w, r, app, cause)
+					return
+				}
 				answer(w, http.StatusServiceUnavailable, "app_closed")
 				return
 			}
 			slog.Warn("an app doesn't answer", "app", app, "error", err)
+			var dial *net.OpError
+			var slow net.Error
+			if !errors.As(err, &dial) && errors.As(err, &slow) && slow.Timeout() {
+				answer(w, http.StatusGatewayTimeout, "app_too_slow")
+				return
+			}
 			answer(w, http.StatusBadGateway, "app_unreachable")
 		},
 	}
