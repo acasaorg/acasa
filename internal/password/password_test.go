@@ -29,6 +29,12 @@ func TestHashAndCheck(t *testing.T) {
 	// Another keyboard writes "ă" as "a" and a separate mark.
 	check(t, "casa\u0306 cu gra\u0306dina\u0306", stored, true)
 
+	other, err := Hash("casa\u0306 cu gra\u0306dina\u0306")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, right, other, true)
+
 	again, err := Hash(right)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +50,7 @@ func TestReadsOtherSettings(t *testing.T) {
 }
 
 func TestLength(t *testing.T) {
-	if _, err := Hash(strings.Repeat("ș", MinLength-1)); !errors.Is(err, ErrTooShort) {
+	if _, err := Hash("ășțîâășțîâă"); !errors.Is(err, ErrTooShort) {
 		t.Errorf("got %v, want ErrTooShort", err)
 	}
 	if _, err := Hash("ășțîâășțîâăș"); err != nil {
@@ -53,6 +59,17 @@ func TestLength(t *testing.T) {
 	if _, err := Hash(strings.Repeat("x", maxBytes+1)); !errors.Is(err, ErrTooLong) {
 		t.Errorf("got %v, want ErrTooLong", err)
 	}
+}
+
+func TestOldRomanianKeyboards(t *testing.T) {
+	comma, cedilla := "\u0219i \u021bara \u0218i \u021aara", "\u015fi \u0163ara \u015ei \u0162ara"
+	stored, err := Hash(cedilla)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, comma, stored, true)
+	check(t, cedilla, stored, true)
+	check(t, "si tara Si Tara", stored, false)
 }
 
 func TestDamagedTextIsAnError(t *testing.T) {
