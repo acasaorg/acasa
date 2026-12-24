@@ -51,4 +51,4 @@ This page is about them.
 
 ## Not yet
 
-VM tests, `make vm-test`, most speed limits, and example data in the fake host.
+VM tests, `make vm-test`, scrolling 50,000 files (step 2), and example data in the fake host.

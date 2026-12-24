@@ -27,12 +27,18 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+function isRunning(child: ChildProcess | undefined): child is ChildProcess {
+  return !!child && child.exitCode === null && child.signalCode === null;
+}
+
 /** Starts a program, and waits until it says that it is ready. */
 async function start(
   name: string,
   args: string[],
+  onSpawn?: (child: ChildProcess) => void,
 ): Promise<{ process: ChildProcess; output: string }> {
   const child = spawn(join(programs, name), args, { stdio: ["ignore", "ignore", "pipe"] });
+  onSpawn?.(child);
   let output = "";
   await new Promise<void>((done, fail) => {
     child.on("error", fail);
@@ -46,7 +52,7 @@ async function start(
 }
 
 async function stop(child: ChildProcess | undefined) {
-  if (!child || child.exitCode !== null) return;
+  if (!isRunning(child)) return;
   await new Promise<void>((done) => {
     child.on("exit", () => done());
     child.kill();
@@ -60,6 +66,7 @@ export class Server {
   code = "";
   private acasad: ChildProcess | undefined;
   private hostd: ChildProcess | undefined;
+  private filed: ChildProcess | undefined;
   private readonly folder: string;
   private readonly port: number;
 
@@ -78,34 +85,60 @@ export class Server {
   }
 
   async start() {
-    const { process: child, output } = await start("acasa-hostd", [
-      "--fake",
-      "--socket",
-      join(this.folder, "h.sock"),
-      "--dir",
-      join(this.folder, "hostd"),
-    ]);
-    this.hostd = child;
+    const { output } = await start(
+      "acasa-hostd",
+      ["--fake", "--socket", join(this.folder, "h.sock"), "--dir", join(this.folder, "hostd")],
+      (child) => {
+        this.hostd = child;
+      },
+    );
     this.code = /^[A-Z0-9]{4}(-[A-Z0-9]{4})+$/m.exec(output)?.[0] ?? "";
     await this.switchOn();
   }
 
   async switchOn() {
-    const { process: child } = await start("acasad", [
-      "--listen",
-      `127.0.0.1:${this.port}`,
-      "--database",
-      join(this.folder, "acasa.db"),
-      "--host-socket",
-      join(this.folder, "h.sock"),
-    ]);
-    this.acasad = child;
+    await start(
+      "acasad",
+      [
+        "--listen",
+        `127.0.0.1:${this.port}`,
+        "--database",
+        join(this.folder, "acasa.db"),
+        "--host-socket",
+        join(this.folder, "h.sock"),
+      ],
+      (child) => {
+        this.acasad = child;
+      },
+    );
   }
 
   switchOff = () => stop(this.acasad);
 
+  /** Starts acasa-filed on a temporary socket, for measuring all three programs together. */
+  async startFileWorker() {
+    if (isRunning(this.filed)) return;
+    await start("acasa-filed", ["--socket", join(this.folder, "filed.sock")], (child) => {
+      this.filed = child;
+    });
+  }
+
+  /** Process IDs of every running acasa program in this test server. */
+  pids(): { name: string; pid: number }[] {
+    const list: { name: string; pid: number }[] = [];
+    for (const [name, child] of [
+      ["acasad", this.acasad],
+      ["acasa-hostd", this.hostd],
+      ["acasa-filed", this.filed],
+    ] as const) {
+      if (isRunning(child) && child.pid) list.push({ name, pid: child.pid });
+    }
+    return list;
+  }
+
   async stop() {
     await this.switchOff();
+    await stop(this.filed);
     await stop(this.hostd);
     await rm(this.folder, { recursive: true });
   }

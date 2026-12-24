@@ -41,8 +41,15 @@ The limits are release requirements, so CI checks them instead of trusting peopl
 
 ## Tests
 
-The `Web` check opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it, the search and the dialogs come when somebody needs them. See [pull-requests.md](pull-requests.md).
+The `Web` check opens ten tabs at once and enforces the Step 1 limits in Playwright:
+
+- First download compressed: under 200 KB (about 150 KB in English and 175 KB in Romanian, whose letters need a second font file). Strangers download only the way in; the pages behind it, the search and the dialogs load when needed.
+- Home screen usable on first visit: under 1 second.
+- Keyboard interaction (`Ctrl+K` command palette): under 100 ms.
+- All three programs (`acasad`, `acasa-hostd --fake`, `acasa-filed`) when idle: under 100 MB RSS total and under 1% of one CPU core.
+
+See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
-All limits except the first download.
+Scrolling a folder of 50,000 files, which arrives with the file manager in step 2.
