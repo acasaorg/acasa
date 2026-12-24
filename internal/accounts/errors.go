@@ -56,37 +56,34 @@ func fromHost(err error) error {
 	if status.Code(err) == codes.Unavailable {
 		return ErrHostDown
 	}
-	for _, d := range status.Convert(err).Details() {
-		info, ok := d.(*errdetails.ErrorInfo)
-		if !ok {
-			continue
-		}
-		switch info.GetReason() {
-		case "CREDENTIALS_DAMAGED":
-			return ErrDamaged
-		case "ALREADY_CLAIMED":
-			return ErrClaimed
-		case "PASSWORD_TOO_SHORT":
-			return ErrPasswordTooShort
-		case "PASSWORD_TOO_LONG":
-			return ErrPasswordTooLong
-		case "PASSWORD_COMMON":
-			return ErrPasswordCommon
-		case "UPDATE_OPEN":
-			return ErrUpdating
-		case "LOCKED":
-			return &Error{Code: ErrWait.Code, Wait: time.Minute}
-		}
+	switch HostReason(err) {
+	case "CREDENTIALS_DAMAGED":
+		return ErrDamaged
+	case "ALREADY_CLAIMED":
+		return ErrClaimed
+	case "PASSWORD_TOO_SHORT":
+		return ErrPasswordTooShort
+	case "PASSWORD_TOO_LONG":
+		return ErrPasswordTooLong
+	case "PASSWORD_COMMON":
+		return ErrPasswordCommon
+	case "UPDATE_OPEN":
+		return ErrUpdating
+	case "LOCKED":
+		return &Error{Code: ErrWait.Code, Wait: time.Minute}
 	}
 	return err
 }
 
-// hostSays reports whether acasa-hostd refused for this reason.
-func hostSays(err error, reason string) bool {
+// HostReason returns why acasa-hostd refused, such as "LOCKED", or "".
+func HostReason(err error) string {
 	for _, d := range status.Convert(err).Details() {
-		if info, ok := d.(*errdetails.ErrorInfo); ok && info.GetReason() == reason {
-			return true
+		if info, ok := d.(*errdetails.ErrorInfo); ok {
+			return info.GetReason()
 		}
 	}
-	return false
+	return ""
 }
+
+// hostSays reports whether acasa-hostd refused for this reason.
+func hostSays(err error, reason string) bool { return HostReason(err) == reason }
