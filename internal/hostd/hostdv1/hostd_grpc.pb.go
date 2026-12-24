@@ -23,13 +23,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	HostService_GetStatus_FullMethodName        = "/acasa.hostd.v1.HostService/GetStatus"
-	HostService_ClaimServer_FullMethodName      = "/acasa.hostd.v1.HostService/ClaimServer"
-	HostService_WatchAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/WatchAdmins"
-	HostService_MakePlan_FullMethodName         = "/acasa.hostd.v1.HostService/MakePlan"
-	HostService_ConfirmPlan_FullMethodName      = "/acasa.hostd.v1.HostService/ConfirmPlan"
-	HostService_ResetAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/ResetAdmins"
-	HostService_ListAuditEntries_FullMethodName = "/acasa.hostd.v1.HostService/ListAuditEntries"
+	HostService_GetStatus_FullMethodName         = "/acasa.hostd.v1.HostService/GetStatus"
+	HostService_ClaimServer_FullMethodName       = "/acasa.hostd.v1.HostService/ClaimServer"
+	HostService_WatchAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/WatchAdmins"
+	HostService_MakePlan_FullMethodName          = "/acasa.hostd.v1.HostService/MakePlan"
+	HostService_ConfirmPlan_FullMethodName       = "/acasa.hostd.v1.HostService/ConfirmPlan"
+	HostService_ResetAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/ResetAdmins"
+	HostService_ListAuditEntries_FullMethodName  = "/acasa.hostd.v1.HostService/ListAuditEntries"
+	HostService_WatchAuditEntries_FullMethodName = "/acasa.hostd.v1.HostService/WatchAuditEntries"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -52,7 +53,11 @@ type HostServiceClient interface {
 	// ResetAdmins removes all admin credentials and returns a new setup code. Only
 	// for root on the server.
 	ResetAdmins(ctx context.Context, in *ResetAdminsRequest, opts ...grpc.CallOption) (*ResetAdminsResponse, error)
+	// ListAuditEntries reads a page of the audit log, oldest entry first.
 	ListAuditEntries(ctx context.Context, in *ListAuditEntriesRequest, opts ...grpc.CallOption) (*ListAuditEntriesResponse, error)
+	// WatchAuditEntries sends every new entry. The first message is empty and comes
+	// at once: whatever is written after it will be sent.
+	WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error)
 }
 
 type hostServiceClient struct {
@@ -142,6 +147,25 @@ func (c *hostServiceClient) ListAuditEntries(ctx context.Context, in *ListAuditE
 	return out, nil
 }
 
+func (c *hostServiceClient) WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[1], HostService_WatchAuditEntries_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchAuditEntriesRequest, WatchAuditEntriesResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAuditEntriesClient = grpc.ServerStreamingClient[WatchAuditEntriesResponse]
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -162,7 +186,11 @@ type HostServiceServer interface {
 	// ResetAdmins removes all admin credentials and returns a new setup code. Only
 	// for root on the server.
 	ResetAdmins(context.Context, *ResetAdminsRequest) (*ResetAdminsResponse, error)
+	// ListAuditEntries reads a page of the audit log, oldest entry first.
 	ListAuditEntries(context.Context, *ListAuditEntriesRequest) (*ListAuditEntriesResponse, error)
+	// WatchAuditEntries sends every new entry. The first message is empty and comes
+	// at once: whatever is written after it will be sent.
+	WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -193,6 +221,9 @@ func (UnimplementedHostServiceServer) ResetAdmins(context.Context, *ResetAdminsR
 }
 func (UnimplementedHostServiceServer) ListAuditEntries(context.Context, *ListAuditEntriesRequest) (*ListAuditEntriesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAuditEntries not implemented")
+}
+func (UnimplementedHostServiceServer) WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error {
+	return status.Error(codes.Unimplemented, "method WatchAuditEntries not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -334,6 +365,17 @@ func _HostService_ListAuditEntries_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_WatchAuditEntries_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchAuditEntriesRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).WatchAuditEntries(m, &grpc.GenericServerStream[WatchAuditEntriesRequest, WatchAuditEntriesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAuditEntriesServer = grpc.ServerStreamingServer[WatchAuditEntriesResponse]
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -370,6 +412,11 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchAdmins",
 			Handler:       _HostService_WatchAdmins_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchAuditEntries",
+			Handler:       _HostService_WatchAuditEntries_Handler,
 			ServerStreams: true,
 		},
 	},
