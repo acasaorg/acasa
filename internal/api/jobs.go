@@ -34,13 +34,15 @@ type Job struct {
 
 // Event is one message of the live stream.
 type Event struct {
-	Type     string         `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. Ignore an unknown value"`
+	Type     string         `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value"`
 	Account  string         `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
 	Job      *Job           `json:"job,omitempty"`
 	Metrics  *Metrics       `json:"metrics,omitempty"`
 	Alert    *Alert         `json:"alert,omitempty"`
 	Activity *ActivityEntry `json:"activity,omitempty"`
 	Updates  *Updates       `json:"updates,omitempty"`
+	// A text of its own, and not an object, so that every client can read it.
+	UpdatingTo *string `json:"updating_to,omitempty" doc:"updating: the new version. Empty when it doesn't happen after all"`
 }
 
 func toJob(j jobs.Job) Job {
@@ -166,6 +168,8 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 			case selfupdate.Status:
 				u := toUpdates(data)
 				out = Event{Type: "updates", Updates: &u}
+			case selfupdate.Updating:
+				out = Event{Type: "updating", UpdatingTo: &data.Version}
 			default:
 				continue
 			}

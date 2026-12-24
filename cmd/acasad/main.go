@@ -101,9 +101,18 @@ func run(ctx context.Context, o options) (err error) {
 	if filepath.Base(dataDir) == "core" {
 		dataDir = filepath.Dir(dataDir)
 	}
-	work := jobs.New(store, hub) // the first kind of job comes with its feature
+	source := channel.Built()
+	if o.releases != "" {
+		source.Site = o.releases
+	}
+	people := accounts.New(store, hostdv1.NewHostServiceClient(host))
+	news := selfupdate.New(selfupdate.Options{
+		DB: store, Hub: hub, Host: hostdv1.NewHostServiceClient(host), Accounts: people,
+		Source: source, Installed: brand.Version(), Folder: filepath.Dir(o.database),
+	})
+	work := jobs.New(store, hub, news.Kind())
 	features := api.Services{
-		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
+		Accounts: people,
 		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
 		Doctor: doctor.Config{
 			DataDir:      dataDir,
@@ -117,16 +126,13 @@ func run(ctx context.Context, o options) (err error) {
 		Network:       network.Inspect,
 		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
+		Updates:       news,
 	}
 	if o.fake {
 		features.Disks = storage.Example
 	}
+	news.UseJobs(features.Jobs)
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
-	source := channel.Built()
-	if o.releases != "" {
-		source.Site = o.releases
-	}
-	features.Updates = selfupdate.New(store, hub, source, brand.Version(), filepath.Dir(o.database))
 
 	ln, err := service.Inherited()
 	if ln == nil && err == nil {

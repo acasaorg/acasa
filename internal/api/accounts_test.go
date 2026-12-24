@@ -23,7 +23,6 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
-	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -63,7 +62,7 @@ func newServer(t *testing.T) *server {
 	dir := t.TempDir()
 	code, err := hostd.CreateSetupCode(dir)
 	ok(err)
-	host := hostd.New(dir, "1.0.0", nil)
+	host := hostd.New(dir, "1.0.0", nil, nil)
 	socket := filepath.Join(t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(t.Context(), socket, 0o660)
 	ok(err)
@@ -82,7 +81,9 @@ func newServer(t *testing.T) *server {
 	mux := http.NewServeMux()
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
 	hub := &live.Hub{}
-	work := jobs.New(d, hub, testJob)
+	news := selfupdate.New(selfupdate.Options{DB: d, Hub: hub, Host: hostdv1.NewHostServiceClient(conn), Accounts: people, Installed: "1.0.0", Folder: t.TempDir()})
+	work := jobs.New(d, hub, testJob, news.Kind())
+	news.UseJobs(work)
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
 	t.Cleanup(func() { _ = numbers.Close() })
@@ -91,7 +92,6 @@ func newServer(t *testing.T) *server {
 	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
 	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
 	t.Cleanup(apps.Stop)
-	news := selfupdate.New(d, hub, channel.Source{}, "1.0.0", t.TempDir())
 	services := Services{
 		Accounts: people,
 		Activity: timeline,
@@ -377,17 +377,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-<<<<<<< HEAD
 		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody give-app:admins
-		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:everybody take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
-=======
-		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
-		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins
-		list-accounts:admins list-jobs:signed-in list-sessions:signed-in look-for-updates:admins rename-account:admins reset-member:admins
-		set-update-settings:admins sign-in:everybody sign-out:first-password watch-events:signed-in`)
->>>>>>> d2d129c (feat(api): show admins whether there is a new version)
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
+		saw-update-result:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
