@@ -1,0 +1,155 @@
+package accounts
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/acasaorg/acasa/internal/accounts/store"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+)
+
+// SetupState says whether the server has an owner.
+type SetupState string
+
+// The states of a server.
+const (
+	Waiting SetupState = "waiting"
+	Ready   SetupState = "ready"
+	Damaged SetupState = "damaged"
+)
+
+// SetupState asks acasa-hostd.
+func (s *Service) SetupState(ctx context.Context) (SetupState, error) {
+	res, err := s.host.GetStatus(ctx, &hostdv1.GetStatusRequest{})
+	if err != nil {
+		return "", fromHost(err)
+	}
+	switch res.GetSetupState() {
+	case hostdv1.SetupState_SETUP_STATE_WAITING:
+		return Waiting, nil
+	case hostdv1.SetupState_SETUP_STATE_DONE:
+		return Ready, nil
+	default:
+		return Damaged, nil
+	}
+}
+
+// Claim makes the caller the owner of a server that waits for one, and signs
+// them in. After any crash it can run again with the same name.
+func (s *Service) Claim(ctx context.Context, code, name, newPassword, client string) (token string, err error) {
+	ctx, stop := finish(ctx)
+	defer stop()
+	s.admins.Lock()
+	defer s.admins.Unlock()
+	state, err := s.SetupState(ctx)
+	switch {
+	case err != nil:
+		return "", err
+	case state == Damaged:
+		return "", ErrDamaged
+	case state == Ready:
+		return "", ErrClaimed
+	}
+	shown, key, err := cleanName(name)
+	if err != nil {
+		return "", err
+	}
+	// The account comes first, so that acasa-hostd never knows an admin that
+	// acasad doesn't.
+	id, created, err := s.ownerAccount(ctx, shown, key)
+	if err != nil && !errors.Is(err, ErrNameTaken) {
+		return "", err
+	}
+	// Without an ID, acasa-hostd only checks the code. So nobody can find out
+	// names without it.
+	_, err = s.host.ClaimServer(ctx, &hostdv1.ClaimServerRequest{SetupCode: code, AccountId: id, Password: newPassword})
+	if err != nil {
+		// Only when acasa-hostd has surely refused. After a lost connection, the
+		// account may be the owner's.
+		if created && surelyRefused(err) {
+			err := s.write(ctx, func(q *store.Queries) error {
+				_, err := q.DeleteAccount(ctx, id)
+				return err
+			})
+			if err != nil {
+				return "", err
+			}
+		}
+		switch {
+		case hostSays(err, "WRONG_PROOF"):
+			return "", ErrWrongCode
+		case id == "" && hostSays(err, "BAD_ACCOUNT"):
+			return "", ErrNameTaken
+		}
+		return "", fromHost(err)
+	}
+	if err := s.syncAdminsLocked(ctx, ""); err != nil {
+		return "", err
+	}
+	return s.newSession(ctx, id, client)
+}
+
+// finish is for changes in two programs. They must not stop in the middle
+// because the browser went away.
+func finish(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+}
+
+func surelyRefused(err error) bool {
+	for _, reason := range []string{"WRONG_PROOF", "ALREADY_CLAIMED", "CREDENTIALS_DAMAGED", "PASSWORD_TOO_SHORT", "PASSWORD_TOO_LONG", "PASSWORD_COMMON"} {
+		if hostSays(err, reason) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerAccount returns an admin's account that has no password, or a new one.
+func (s *Service) ownerAccount(ctx context.Context, shown, key string) (id string, created bool, err error) {
+	err = s.write(ctx, func(q *store.Queries) error {
+		a, err := q.GetAccountByName(ctx, key)
+		if errors.Is(err, sql.ErrNoRows) {
+			id, created = rand.Text(), true
+			return q.CreateAccount(ctx, store.CreateAccountParams{ID: id, Name: shown, NameKey: key, Role: string(Admin), CreatedAt: s.now().UnixMilli()})
+		}
+		if err != nil {
+			return err
+		}
+		if Role(a.Role) != Admin {
+			return ErrNameTaken
+		}
+		// The server waits for an owner, so a password here is out of date.
+		id = a.ID
+		return s.syncAdmin(ctx, q, a.ID, "", "")
+	})
+	return id, created, err
+}
+
+// changeAdminPassword makes a plan and proves it with the old password.
+func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassword, newPassword string) error {
+	ctx, stop := finish(ctx)
+	defer stop()
+	s.admins.Lock()
+	defer s.admins.Unlock()
+	id := who.Account.ID
+	p, err := s.host.MakePlan(ctx, &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_ChangePassword{
+		ChangePassword: &hostdv1.ChangePassword{AccountId: id, Password: newPassword},
+	}})
+	if err != nil {
+		return fromHost(err)
+	}
+	_, err = s.host.ConfirmPlan(ctx, &hostdv1.ConfirmPlanRequest{
+		PlanId: p.GetPlanId(),
+		Proof:  &hostdv1.ConfirmPlanRequest_Password{Password: &hostdv1.PasswordProof{AccountId: id, Password: oldPassword}},
+	})
+	if hostSays(err, "WRONG_PROOF") {
+		return ErrWrongPassword
+	}
+	if err != nil {
+		return fromHost(err)
+	}
+	return s.syncAdminsLocked(ctx, who.ID)
+}
