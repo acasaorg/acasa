@@ -64,7 +64,11 @@ jobs:
           install_args: go node bun
       - run: make e2e
   vm:
-    name: VM
+    name: VM / ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [debian-13, ubuntu-24.04, ubuntu-26.04]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -93,12 +97,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qq --no-install-recommends qemu-system-x86 >/dev/null
           sudo chmod 666 /dev/kvm
-      - run: make vm-test
+      - run: make vm-test VM=${{ matrix.system }}
         if: steps.changes.outputs.needed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && steps.changes.outputs.needed
         with:
-          name: consoles
+          name: consoles-${{ matrix.system }}
           path: .dev/vm/*.log
           include-hidden-files: true
   result:
