@@ -35,7 +35,7 @@ The actions are a `oneof` in the contract: `AddAdmin`, `ChangePassword` and `Rem
 1. Check the setup code. Only then hash the password, which takes 64 MB of memory.
 2. Save the credentials, then delete the setup code.
 
-`acasad` saves the account before it calls `ClaimServer`. So after a crash, no admin exists that `acasad` doesn't know. That account has no password and can't sign in, and it is removed again when the claim is refused. It gets its hash only from `WatchAdmins`.
+`acasad` saves the account before it calls `ClaimServer`. So after a crash, no admin exists that `acasad` doesn't know. That account has no password and can't sign in, and an attempt removes the account that it created itself when `acasa-hostd` clearly refuses. After a lost connection the account stays, because the claim may have worked. It gets its hash only from `WatchAdmins`.
 
 The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and `U`, which is about 58 bits. That is too much to guess, so wrong codes don't lock anything. Otherwise anybody on the network could keep the owner out.
 
@@ -53,7 +53,7 @@ The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and 
 - It gets one attempt. A wrong proof ends it, and so does an attempt while the password is locked.
 - At most 16 are open. More are refused until one expires, before anything is hashed. `acasad` passes plans on only for signed-in admins.
 - A new password is hashed when the plan is made. The plan keeps only the hash.
-- Requests run one after the other. A plan that has started runs to its end, also when the caller goes away.
+- Changes run one after the other. `WatchAdmins` stays open beside them, and each of its messages carries the whole list. A plan that has started runs to its end, also when the caller goes away.
 
 ## Passwords
 
