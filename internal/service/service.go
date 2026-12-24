@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -63,7 +64,7 @@ func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
 
 // ServeHTTP serves until ctx ends, then lets open requests finish.
 func ServeHTTP(ctx context.Context, ln net.Listener, h http.Handler) error {
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: endBody(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 
@@ -75,5 +76,22 @@ func ServeHTTP(ctx context.Context, ln net.Listener, h http.Handler) error {
 
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StopTimeout)
 	defer cancel()
-	return srv.Shutdown(stopCtx)
+	err := srv.Shutdown(stopCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("some requests didn't finish in time, so they are cut off")
+		return srv.Close()
+	}
+	return err
+}
+
+// restOfBody is how long a client may still send after it has its answer.
+const restOfBody = 2 * time.Second
+
+// endBody limits what Go does after an answer that didn't read the whole
+// request, for example "sign in first": it waits for the rest, without a limit.
+func endBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(restOfBody)) // the next request gets a new one
+	})
 }
