@@ -1,8 +1,10 @@
 # Files
 
-Status: Planned · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files, internal/thumbs
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
+
+Working today: `internal/thumbs` implements the on-demand and background thumbnail cache keyed by `(path, mtime, size, quantized width, quality)`, kernel-enforced `O_NOFOLLOW` traversal on every component (refusing relative and external symlinks and FIFOs), verified `0700` cache directories outside the source root with bounded disk eviction, singleflight deduplication with leader-cancel and panic isolation, weighted concurrency (2 normal jobs concurrently, or 1 exclusive job for photos above 12 megapixels, high-RAM images, or FFmpeg videos), 50 MP / 256 MiB decoded-RAM icon fallback, box downscaling with white alpha compositing, JPEG EXIF orientation correction, and a bounded background worker pool.
 
 ## Rules
 
@@ -54,4 +56,4 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Not yet
 
-Everything. `acasa-filed` only starts, answers a health check and stops.
+Wiring `internal/thumbs` to `acasa-filed` (`GET /files/thumb`), `gen2brain/h265` HEIC decoding, `gen2brain/vpx` WebP encoding/decoding, embedded EXIF preview extraction, tusd upload store, `Range` streaming, trash, and the web file manager. `acasa-filed` currently only starts, answers a health check and stops.
