@@ -1,8 +1,10 @@
 # Apps
 
-Status: Planned · Step 3 · Risk: Yellow · Code: internal/apps, internal/gateway
+Status: Partial · Step 3 · Risk: Yellow · Code: internal/catalogue, internal/apps, internal/gateway
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
+
+Working today: `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification with expiry and anti-rollback sequence checks, strict duplicate-key-free JSON parsing, SHA-256 payload verification for manifests and Compose files, settings JSON Schema validation, server-side secret generation with log redaction, non-gateway port and security-exception flags, deterministic 5%/30%/100% rollout bucketing with security-fix bypass, and bad-version blocklist refusal.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -49,4 +51,4 @@ Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files,
 
 ## Not yet
 
-Everything. The catalogue holds one example app that proves its checks.
+The Compose policy check and Moby/Compose runtime inside `acasa-hostd`, the gateway reverse proxy, and the web app store screens. The catalogue holds one example app that proves its checks.
