@@ -101,7 +101,7 @@ api/openapi.json           generated and committed (Apache-2.0)
 design/tokens.json         shared by web and phone apps (Apache-2.0)
 web/                       React app, folders match internal/
 db/                        migrations and SQL queries
-test/vm/                   Incus scenarios
+test/vm/                   Scenarios in virtual machines
 docs/                      listed in docs/README.md
 install/                   install.sh and systemd units (including acasa-filed@.socket)
 ```

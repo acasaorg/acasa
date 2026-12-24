@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: .github/workflows/ci.yml
 
 How a change reaches `main`: its risk level, its checks and who has to look at it. What a pull request contains is in the [contribution guide](https://github.com/acasaorg/.github/blob/main/CONTRIBUTING.md).
 
-Working today: the `Fast`, `Security` and `Docs` checks, race tests, builds for amd64 and arm64, and `CI result`. The rest arrives in step 1.
+Working today: the `Fast`, `Security` and `Docs` checks, race tests, builds for amd64 and arm64, the start of the three systems in `VM`, and `CI result`. The rest arrives in step 1.
 
 ## Rules
 
@@ -33,7 +33,7 @@ Patch updates were green in the first plan. They are yellow now, because a workf
 | --- | --- | --- |
 | `Fast` | Every pull request | `make check`, race tests, generated files current |
 | `Web` | Every pull request | Playwright, and the limits in [performance.md](performance.md) |
-| `VM` | Red and yellow, and the merge queue | Install, update, rollback and storage scenarios on Debian and Ubuntu |
+| `VM` | When files about the system change | Install, update, rollback and storage scenarios on Debian and Ubuntu |
 | `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
 | `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |
 | `Contracts` | When the API or `proto/` changes | Nothing removed or renamed without a new version |

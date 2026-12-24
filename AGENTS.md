@@ -94,7 +94,7 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 - `make race`: Go tests with the race detector. Slower, also runs on GitHub
 - `make e2e`: the web interface in Chrome, against the real programs in fake mode. Also runs on GitHub
 - `make texts`: loads your local copy of `acasa-translations`
-- `make vm-test T=<name>`: one scenario in a VM. Arrives in step 1
+- `make vm-test T=<name> VM=<system>`: one scenario in a virtual machine. Downloads system images the first time, so ask first
 - `make generate`: OpenAPI, web client, Protobuf and SQL queries
 
 ## How to work

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. There are no VM tests.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` starts the three systems, but has no scenarios for acasa yet.
 
 ## Rules
 
@@ -20,12 +20,17 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | --- | --- | --- |
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
 | **Slower checks** | Every pull request | `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
-| **VM tests** | Red and yellow pull requests, and the merge queue | Incus VMs with extra virtual disks, on Debian 13 and Ubuntu 24.04 and 26.04 |
+| **VM tests** | Pull requests that change files about the system | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 24.04 and 26.04 |
 | **Real hardware** | Before "Preview" is removed from pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 
 **Fake host.** `acasa-hostd --fake` behaves like a server with example disks and apps. It lets the interface and API be built without root or Docker.
 
-**VM tests** run with `make vm-test T=<name>`, for one scenario at a time.
+**VM tests** are Go tests in `test/vm`. `make vm-test T=<name> VM=debian-13` runs one scenario on one system.
+
+- They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.8 GB of system images.
+- Every image and its checksum is pinned in `systems.json`. A test never changes the image, so each one starts with a fresh system.
+- `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost.
+- When a test fails, the text from the machine's screen is in `.dev/vm`. GitHub keeps it with the run.
 
 ### Update scenarios that must pass
 
@@ -43,6 +48,8 @@ A failing check will block the merge once the rules on GitHub are active. Until 
 
 VM tests are slow, so green pull requests don't wait for them. The first plan ran them on every pull request.
 
+**QEMU and not Incus.** The first plan used Incus. It needs a service with root rights and a user in its group, on every PC and on GitHub. A test needs only a machine that starts, stops and loses its power, and QEMU does that alone.
+
 VMs can't imitate bad cables, USB adapters or faulty drive firmware, so storage also needs real hardware.
 
 ## Tests
@@ -51,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-VM tests, `make vm-test`, most speed limits, and example data in the fake host.
+Scenarios for acasa in the VM tests, most speed limits, and example data in the fake host.
