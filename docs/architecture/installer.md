@@ -16,6 +16,7 @@ One command that puts acasa on a server you already have, and another that takes
 
 - Changing data lives only in `/var/lib/acasa`. Configuration lives only in `/etc/acasa`.
 - Never write to `/usr` at runtime.
+- The installer alone may also write acasa's units, the description of its Linux user, and one link in `/usr/local/bin`. The ISO will bring these itself.
 - Every OS difference goes through `internal/platform`. No `if debian` elsewhere.
 
 ## How it works
