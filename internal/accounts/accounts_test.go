@@ -66,12 +66,11 @@ func fresh(t *testing.T) *server {
 
 func (s *server) startHost() {
 	s.t.Helper()
-	h, err := hostd.New(s.hostDir, "1.0.0")
-	s.ok(err)
+	h := hostd.New(s.hostDir, "1.0.0")
 	socket := filepath.Join(s.t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(s.t.Context(), socket)
 	s.ok(err)
-	srv := grpc.NewServer(grpc.Creds(hostd.SocketCredentials()))
+	srv := grpc.NewServer(hostd.ServerOptions()...)
 	hostdv1.RegisterHostServiceServer(srv, h)
 	go func() { _ = srv.Serve(ln) }()
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -588,4 +587,28 @@ func TestAPasswordThatChangedDuringTheCheck(t *testing.T) {
 	s.ok(s.SetFirstPassword(t.Context(), ion.ID, home, otherPassword))
 	_, err = s.newSession(t.Context(), account, hash, phone)
 	s.want(ErrWrongPassword, err)
+}
+
+func TestOldRomanianLettersInNames(t *testing.T) {
+	s := claimed(t)
+	s.member("\u0218tefan") // with a comma below
+	s.want(nil, s.signIn("\u015ftefan", ionPassword))
+	_, err := s.CreateMember(t.Context(), "\u015etefan", home, otherPassword)
+	s.want(ErrNameTaken, err)
+}
+
+func TestAFullDiskKeepsNobodyOut(t *testing.T) {
+	s := claimed(t)
+	token, _ := s.session("Ana", anaPassword)
+	s.pass(2 * touchEvery)
+	release, blocked := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() { // nobody else can write now
+		_ = s.write(t.Context(), func(*store.Queries) error { close(blocked); <-release; return nil })
+	})
+	<-blocked
+	_, err := s.Authenticate(t.Context(), token)
+	s.want(nil, err)
+	close(release)
+	wg.Wait()
 }

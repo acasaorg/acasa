@@ -41,10 +41,10 @@ var (
 
 var errFormat = errors.New("this is not a password hash that acasa can read")
 
-// sameLetters makes one text of what looks the same. "ă" can be one character or
+// SameLetters makes one text of what looks the same. "ă" can be one character or
 // two, and old Romanian keyboards write "ş" and "ţ" with a cedilla instead of a
 // comma below.
-func sameLetters(password string) string {
+func SameLetters(password string) string {
 	return cedillas.Replace(norm.NFC.String(password))
 }
 
@@ -71,7 +71,7 @@ func isCommon(password string) bool {
 
 // Hash returns the text to store for a new password.
 func Hash(password string) (string, error) {
-	password = sameLetters(password)
+	password = SameLetters(password)
 	if utf8.RuneCountInString(password) < MinLength {
 		return "", ErrTooShort
 	}
@@ -92,32 +92,52 @@ func Hash(password string) (string, error) {
 // Check reports whether the password belongs to the stored text. An error means
 // that the text is damaged, not that the password is wrong.
 func Check(password, stored string) (bool, error) {
+	h, err := parse(stored)
+	if err != nil {
+		return false, err
+	}
+	password = SameLetters(password)
+	if len(password) > maxBytes {
+		return false, nil
+	}
+	got := argon2.IDKey([]byte(password), h.salt, h.passes, h.memory, h.lanes, keyLen)
+	return subtle.ConstantTimeCompare(got, h.key) == 1, nil
+}
+
+// CheckFormat returns an error when a stored text is damaged.
+func CheckFormat(stored string) error {
+	_, err := parse(stored)
+	return err
+}
+
+type hash struct {
+	passes, memory uint32
+	lanes          uint8
+	salt, key      []byte
+}
+
+func parse(stored string) (hash, error) {
 	parts := strings.Split(stored, "$")
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != fmt.Sprintf("v=%d", argon2.Version) {
-		return false, errFormat
+		return hash{}, errFormat
 	}
 	var m, t uint32
 	var p uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil {
-		return false, errFormat
+		return hash{}, errFormat
 	}
 	// The limits keep a damaged text from taking all memory, or from panicking.
 	if parts[3] != fmt.Sprintf("m=%d,t=%d,p=%d", m, t, p) || m < 8*uint32(p) || m > 256*1024 || t < 1 || t > 100 || p < 1 {
-		return false, errFormat
+		return hash{}, errFormat
 	}
 	b64 := base64.RawStdEncoding.Strict()
 	salt, err := b64.DecodeString(parts[4])
 	if err != nil || len(salt) < 8 {
-		return false, errFormat
+		return hash{}, errFormat
 	}
 	want, err := b64.DecodeString(parts[5])
 	if err != nil || len(want) != keyLen {
-		return false, errFormat
+		return hash{}, errFormat
 	}
-	password = sameLetters(password)
-	if len(password) > maxBytes {
-		return false, nil
-	}
-	got := argon2.IDKey([]byte(password), salt, t, m, p, keyLen)
-	return subtle.ConstantTimeCompare(got, want) == 1, nil
+	return hash{passes: t, memory: m, lanes: p, salt: salt, key: want}, nil
 }

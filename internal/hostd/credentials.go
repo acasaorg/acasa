@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/acasaorg/acasa/internal/password"
 )
 
 const (
@@ -88,8 +90,8 @@ func (c savedAdmins) check() error {
 		return fmt.Errorf("%s holds no admin", credentialsFile)
 	}
 	for id, a := range c.Admins {
-		if id == "" || a.PasswordHash == "" {
-			return fmt.Errorf("%s holds an admin without a name or password", credentialsFile)
+		if !accountID.MatchString(id) || password.CheckFormat(a.PasswordHash) != nil {
+			return fmt.Errorf("%s holds an admin with a damaged ID or password hash", credentialsFile)
 		}
 	}
 	return nil
