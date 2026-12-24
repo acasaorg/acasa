@@ -1,6 +1,6 @@
 # Network identity
 
-Status: Planned · Step 5 · Risk: Red · Code: internal/accounts, internal/gateway
+Status: Partial · Step 5 · Risk: Red · Code: internal/accounts/networkid, internal/accounts, internal/gateway
 
 "Continue as Maria": people who reach acasa through a [remote access](remote-access.md) provider sign in with the identity that the provider already knows. The design follows Silo's.
 
@@ -69,8 +69,9 @@ The network already knows who owns the device, so a second password adds little.
 
 ## Tests
 
-Spike 3 verifies that a caller behind a subnet router gets no identity. It also verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
+- `internal/accounts/networkid/networkid_test.go` verifies provider opt-in (off by default), `IdentityKind` alignment with `remote_access.v1alpha1`, secret-token header stripping (including trailers and duplicate headers) and forwarding-header/subnet-router rejection, permanent-ID-only matching (`KindUser`, `KindDevice`, `KindNameOnly` refusal, zero-ID/email/display-name rejection), realm pinning and `must_match` change guards across confirmed realm migrations (`ObserveProviderRealm`, `ConfirmProviderRealm`, `ConfirmIdentityMustMatch`), verified-admin authorization, password/passkey proof and admin-self-only linking rules, passwordless local-auth lock, last-auth-method protection, 20-request pending queue cap, persistent refusal/removal blocklist overriding `allow` mode, Romanian/NFC username deduplication, concurrent single-account creation, provider-pinned sessions with 1-minute active & lazy re-verification, and JSON/slog secret redaction.
+- Spike 3 verifies that a caller behind a subnet router gets no identity. It also verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
 
 ## Not yet
 
-Everything.
+SQLite persistence for provider settings/pending requests/blocklist, HTTP API routes in `internal/api`, live-connection SSE hookup, Tailscale provider plugin, and the web "Continue as ..." / admin approval screens. The core policy engine, session verification, and header-stripping middleware exist in `internal/accounts/networkid` (see [design note](../design/2026-12-24-network-identity.md)).
