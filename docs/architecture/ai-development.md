@@ -85,10 +85,11 @@ Silo works in the same way: short designs before the code, and lasting decisions
 ## Tests
 
 - `.agents/block-disk-commands.py --test` checks the block for Antigravity. `make check` runs it.
+- `internal/hostd/safety_test.go` verifies that development builds refuse destructive actions unless both a VM hypervisor and the root-owned `/etc/acasa-test-vm` marker file are present.
 - Before the first feature: confirm that all three tools load the rules and the skills, and that each one refuses `mount --help`.
 
 ## Not yet
 
 - Skills for developing acasa, and `REVIEW.md`.
 - The review starts by hand. Nothing starts it when a pull request opens.
-- The check for a VM and its marker file.
+- Wiring `internal/hostd.AllowDestructive` into destructive disk RPCs (arrives with storage in step 2) and baking `/etc/acasa-test-vm` into the test VM images.
