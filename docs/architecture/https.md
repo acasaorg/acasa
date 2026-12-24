@@ -1,8 +1,10 @@
 # HTTPS
 
-Status: Planned · Step 1 · Risk: Yellow · Code: internal/gateway
+Status: Partial · Step 1 · Risk: Yellow · Code: internal/https, internal/gateway
 
 When acasa is encrypted, when it isn't, and what the user is told about it.
+
+Working today: `internal/https` evaluates the server's browser HTTPS posture (`plain_http`, `tailscale`, `remote_provider`, `custom_domain`, never permitting self-signed browser certificates), validates public ACME/Tailscale domains, inspects request transport security without trusting spoofed `X-Forwarded-Proto` headers, checks passkey RP-ID host matching, and provides a durable `127.0.0.1` loopback port allocator for gateway apps.
 
 ## Rules
 
@@ -29,8 +31,9 @@ A server at home has no public name, so it can't get a certificate that browsers
 
 ## Tests
 
-Spike 3 publishes an app over HTTPS through Tailscale.
+- `internal/https/https_test.go` verifies day-one plain-HTTP posture and certificate-readiness gating, `SelfSignedBrowserAllowed == false`, strict public & Tailscale 4-label domain validation (rejecting hex IPv4, `.local`, `.onion`, `.alt`, R-LDH, and Unicode folding), anti-spoofing `InspectRequest` with SNI and mobile-listener separation, WebAuthn RP-ID host matching, and `PortAllocator` persistence with strict JSON, symlink, permission, and `-race` concurrency tests.
+- Spike 3 publishes an app over HTTPS through Tailscale.
 
 ## Not yet
 
-Everything. `acasad` speaks plain HTTP.
+CertMagic automatic certificate acquisition and HTTP/HTTPS listener wiring in `acasad`, and the setup-screen HTTPS guidance UI. `acasad` currently speaks plain HTTP.
