@@ -8,7 +8,7 @@ How a version of acasa gets from `main` to a server, and why a server can trust 
 
 - Publishing needs the owner's approval, in a protected GitHub environment.
 - Each file carries proof of which commit built it.
-- Servers trust only the offline key.
+- **For updates, servers trust only the offline key.** The first installation brings that key, and trusts the website that it comes from. See the [design note](../design/2026-12-24-installation.md).
 - Agents never touch signing keys or releases.
 - Every member of the organisation uses a passkey or a hardware key.
 
