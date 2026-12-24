@@ -1,8 +1,8 @@
 # Reused code
 
-Status: Planned · Steps 0 to 5 · Risk: Yellow · Code: THIRD_PARTY_NOTICES.md, once something is reused
+Status: Partial · Steps 0 to 5 · Risk: Yellow · Code: THIRD_PARTY_NOTICES.md
 
-What we learn from Silo and ReCasaOS, and under which conditions their code may enter acasa. Nothing has been copied so far.
+What we learn from Silo and ReCasaOS, and under which conditions their code may enter acasa. So far, only a list of common passwords was copied, from SecLists.
 
 ## Rules
 
@@ -24,6 +24,7 @@ What we learn from Silo and ReCasaOS, and under which conditions their code may 
 | `silo-server/web/docs/design-system.md` | AGPL-3.0 | How to write a design guide that starts from one idea. Not their look |
 | `CasaOS-LocalStorage` | Apache-2.0 | Disk edge cases |
 | `CasaOS-Install` | Apache-2.0 | Distribution quirks in `install.sh`, `docs/gpu.md` |
+| `SecLists` | MIT | Common passwords that acasa refuses |
 | `ReCasaOS-MCP` | Apache-2.0 | Which tools are useful to an assistant |
 
 ## When it fails
@@ -40,4 +41,4 @@ The `Security` check will look at the licences of new dependencies. Copied code 
 
 ## Not yet
 
-`THIRD_PARTY_NOTICES.md`, which appears with the first copied code.
+No code has been copied.
