@@ -18,6 +18,7 @@ type Job struct {
 	Step       string
 	Done       int64
 	Total      int64
+	Restarts   int64
 	AccountID  sql.NullString
 	CreatedAt  int64
 	FinishedAt sql.NullInt64

@@ -5,6 +5,9 @@ VALUES (?, ?, ?, ?, 'running', ?, ?);
 -- name: IsSubjectBusy :one
 SELECT EXISTS (SELECT 1 FROM jobs WHERE subject = ? AND state = 'running');
 
+-- name: RestartJob :one
+UPDATE jobs SET restarts = restarts + 1 WHERE id = ? RETURNING restarts;
+
 -- name: FinishJob :exec
 UPDATE jobs SET state = ?, error_code = ?, step = ?, done = ?, total = ?, finished_at = ? WHERE id = ?;
 

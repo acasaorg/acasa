@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/acasaorg/acasa/internal/api"
 )
@@ -29,11 +28,20 @@ func TestRoutes(t *testing.T) {
 }
 
 func TestStartsAndStopsWithoutAcasaHostd(t *testing.T) {
-	ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	dir := t.TempDir()
-	err := run(ctx, options{listen: "127.0.0.1:0", database: filepath.Join(dir, "acasa.db"), hostSocket: filepath.Join(dir, "none.sock")})
-	if err != nil {
+	ready := make(chan struct{})
+	o := options{listen: "127.0.0.1:0", ready: func() { close(ready) }, database: filepath.Join(dir, "acasa.db"), hostSocket: filepath.Join(dir, "none.sock")}
+	stopped := make(chan error, 1)
+	go func() { stopped <- run(ctx, o) }()
+	select {
+	case <-ready:
+		stop()
+	case err := <-stopped:
+		t.Fatalf("it stopped by itself: %v", err)
+	}
+	if err := <-stopped; err != nil {
 		t.Error(err)
 	}
 }

@@ -9,6 +9,7 @@ CREATE TABLE jobs (
     step TEXT NOT NULL DEFAULT '', -- what it did last
     done INTEGER NOT NULL DEFAULT 0,
     total INTEGER NOT NULL DEFAULT 0, -- 0 when nobody knows
+    restarts INTEGER NOT NULL DEFAULT 0, -- how often it began again
     account_id TEXT REFERENCES accounts (id) ON DELETE SET NULL, -- who started it. NULL is acasa itself
     created_at INTEGER NOT NULL,
     finished_at INTEGER

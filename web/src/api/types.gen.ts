@@ -67,7 +67,7 @@ export type Job = {
      */
     kind: string;
     /**
-     * running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running
+     * running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running. A finished job never runs again: when a list says running after an event told the end, the event is right
      */
     state: string;
     /**

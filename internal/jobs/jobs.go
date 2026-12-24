@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +24,9 @@ import (
 const (
 	kept    = 365 * 24 * time.Hour
 	maxList = 200
+	// A job that ends acasad each time, for example by using all memory, must
+	// not do so forever.
+	maxRestarts = 5
 )
 
 // State says whether a job is still running.
@@ -56,7 +61,7 @@ type Job struct {
 type Kind struct {
 	Name string
 	// Again runs the job from the beginning after a restart. Run must then find
-	// out itself what is already done.
+	// out itself what is already done, even when it is everything.
 	Again bool
 	Run   func(ctx context.Context, w *Work) error
 }
@@ -85,11 +90,12 @@ type Service struct {
 	mu      sync.Mutex
 	stopped bool
 	running map[string]*Job // with the progress, which is saved only at the end
+	unsaved map[string]Job  // finished, but the disk refused to save it
 }
 
 // New needs every kind of job, or old jobs of a missing one can't go on.
 func New(db *database.DB, hub *live.Hub, kinds ...Kind) *Service {
-	s := &Service{db: db, read: store.New(db.Read()), hub: hub, kinds: map[string]Kind{}, now: time.Now, running: map[string]*Job{}}
+	s := &Service{db: db, read: store.New(db.Read()), hub: hub, kinds: map[string]Kind{}, now: time.Now, running: map[string]*Job{}, unsaved: map[string]Job{}}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	for _, k := range kinds {
 		s.kinds[k.Name] = k
@@ -98,28 +104,40 @@ func New(db *database.DB, hub *live.Hub, kinds ...Kind) *Service {
 }
 
 // Resume finds an end for the jobs that were running when acasad stopped. Call
-// it once, before anything starts a job.
-func (s *Service) Resume(ctx context.Context) error {
+// it once, before anything starts a job. Problems go to the log only: somebody
+// with a full disk needs the web interface more than ever.
+func (s *Service) Resume(ctx context.Context) {
 	rows, err := s.read.ListRunningJobs(ctx)
 	if err != nil {
-		return err
+		slog.Error("the jobs of last time can't be read", "error", err)
 	}
 	for _, row := range rows {
 		job := fromStore(row)
-		if kind, ok := s.kinds[row.Kind]; ok && kind.Again {
-			if err := s.run(kind, &job, []byte(row.Input)); err != nil {
-				return err
-			}
+		if kind, ok := s.kinds[row.Kind]; ok && kind.Again && s.mayRestart(ctx, row.ID) {
+			s.run(kind, &job, []byte(row.Input))
 			continue
 		}
 		job.State = Interrupted
-		if err := s.finish(ctx, &job); err != nil {
-			return err
-		}
+		s.finish(ctx, job)
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		return store.New(tx).DeleteOldJobs(ctx, s.now().Add(-kept).UnixMilli())
 	})
+	if err != nil {
+		slog.Error("old jobs can't be deleted", "error", err)
+	}
+}
+
+func (s *Service) mayRestart(ctx context.Context, id string) bool {
+	var restarts int64
+	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
+		restarts, err = store.New(tx).RestartJob(ctx, id)
+		return err
+	})
+	if err != nil {
+		slog.Error("a job can't begin again", "job", id, "error", err)
+	}
+	return err == nil && restarts <= maxRestarts
 }
 
 // Start saves a job and runs it. The subject is what it works on, such as an
@@ -134,6 +152,16 @@ func (s *Service) Start(ctx context.Context, kind, subject, account string, inpu
 	if err != nil {
 		return Job{}, err
 	}
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return Job{}, live.ErrClosed
+	}
+	s.wg.Add(1) // Close waits, so a saved job also runs
+	s.mu.Unlock()
+	defer s.wg.Done()
+
+	s.saveEnds(ctx) // one of them may block this subject
 	job := Job{ID: rand.Text(), Kind: kind, Subject: subject, State: Running, Account: account, CreatedAt: time.UnixMilli(s.now().UnixMilli())}
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
@@ -153,20 +181,16 @@ func (s *Service) Start(ctx context.Context, kind, subject, account string, inpu
 		return Job{}, err
 	}
 	started := job
-	return started, s.run(k, &job, raw)
+	s.run(k, &job, raw)
+	return started, nil
 }
 
-func (s *Service) run(kind Kind, job *Job, input []byte) error {
+func (s *Service) run(kind Kind, job *Job, input []byte) {
 	s.mu.Lock()
-	if s.stopped { // the job is saved, and the next start takes care of it
-		s.mu.Unlock()
-		return live.ErrClosed
-	}
+	defer s.mu.Unlock()
 	s.running[job.ID] = job
 	s.wg.Go(func() { s.work(kind, job, input) })
 	s.publish(*job)
-	s.mu.Unlock()
-	return nil
 }
 
 func (s *Service) work(kind Kind, job *Job, input []byte) {
@@ -193,9 +217,7 @@ func (s *Service) work(kind Kind, job *Job, input []byte) {
 		slog.Error("a job failed", "job", job.ID, "kind", job.Kind, "subject", job.Subject, "error", err)
 	}
 	// Also while acasad stops, so not with s.ctx.
-	if err := s.finish(context.Background(), &end); err != nil {
-		slog.Error("the end of a job can't be saved", "job", job.ID, "state", end.State, "error", err)
-	}
+	s.finish(context.Background(), end)
 }
 
 // safely turns a panic into an error, so that one job can't stop acasad.
@@ -214,20 +236,45 @@ func (s *Service) forget(id string) {
 	delete(s.running, id)
 }
 
-// finish saves the end first and tells it afterwards.
-func (s *Service) finish(ctx context.Context, job *Job) error {
+// finish saves the end first and tells it afterwards. When the disk is full, the
+// end stays in memory, and Start and Close try again.
+func (s *Service) finish(ctx context.Context, job Job) {
 	job.FinishedAt = time.UnixMilli(s.now().UnixMilli())
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.save(ctx, job)
+	if err != nil {
+		slog.Error("the end of a job can't be saved yet", "job", job.ID, "state", job.State, "error", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.unsaved[job.ID] = job
+	}
+	delete(s.running, job.ID)
+	s.publish(job)
+}
+
+func (s *Service) saveEnds(ctx context.Context) {
+	s.mu.Lock()
+	ends := slices.Collect(maps.Values(s.unsaved))
+	s.mu.Unlock()
+	for _, job := range ends {
+		if err := s.save(ctx, job); err != nil {
+			slog.Error("the end of a job still can't be saved", "job", job.ID, "error", err)
+			return
+		}
+		s.mu.Lock()
+		delete(s.unsaved, job.ID)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Service) save(ctx context.Context, job Job) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		return store.New(tx).FinishJob(ctx, store.FinishJobParams{
 			ID: job.ID, State: string(job.State), ErrorCode: job.ErrorCode, Step: job.Step, Done: job.Done, Total: job.Total,
 			FinishedAt: sql.NullInt64{Int64: job.FinishedAt.UnixMilli(), Valid: true},
 		})
 	})
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.running, job.ID)
-	s.publish(*job)
-	return err
 }
 
 func (s *Service) publish(job Job) {
@@ -241,6 +288,7 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	s.stop()
 	s.wg.Wait()
+	s.saveEnds(context.Background())
 }
 
 // List returns the newest jobs, running ones with their progress. An empty
@@ -263,6 +311,9 @@ func (s *Service) List(ctx context.Context, account string) ([]Job, error) {
 		list[i] = fromStore(row)
 		if job, ok := s.running[row.ID]; ok && list[i].State == Running {
 			list[i] = *job
+		}
+		if job, ok := s.unsaved[row.ID]; ok {
+			list[i] = job
 		}
 	}
 	return list, nil
@@ -294,6 +345,9 @@ func (w *Work) Input(into any) error { return json.Unmarshal(w.input, into) }
 func (w *Work) Progress(step string, done, total int64) {
 	w.service.mu.Lock()
 	defer w.service.mu.Unlock()
+	if w.service.running[w.job.ID] != w.job {
+		return // a part of the job goes on after its end
+	}
 	w.job.Step, w.job.Done, w.job.Total = step, done, total
 	w.service.publish(*w.job)
 }

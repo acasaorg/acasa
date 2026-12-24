@@ -113,3 +113,28 @@ func TestAnUnfinishedBody(t *testing.T) {
 		t.Errorf("stopped after %v: %v", time.Since(start), err)
 	}
 }
+
+func TestARequestThatNeverFinishes(t *testing.T) {
+	stopTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { stopTimeout = StopTimeout })
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	forever := make(chan struct{})
+	defer close(forever)
+	served := make(chan error, 1)
+	go func() {
+		served <- ServeHTTP(ctx, ln, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { stop(); <-forever }))
+	}()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ln.Addr().String(), nil)
+	if res, err := http.DefaultClient.Do(req); err == nil { // it is cut off, and doesn't wait for the end of the test
+		_ = res.Body.Close()
+		t.Error("got an answer")
+	}
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+}

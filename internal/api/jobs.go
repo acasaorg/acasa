@@ -19,7 +19,7 @@ type Job struct {
 	ID         string     `json:"id"`
 	Kind       string     `json:"kind" doc:"What it does. New ones appear over time: for an unknown one, an app shows a general name"`
 	Subject    string     `json:"subject" doc:"What it works on"`
-	State      string     `json:"state" doc:"running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running"`
+	State      string     `json:"state" doc:"running, done, failed, or interrupted when the server stopped in the middle. Treat an unknown value like running. A finished job never runs again: when a list says running after an event told the end, the event is right"`
 	ErrorCode  string     `json:"error_code,omitempty" doc:"Why it failed"`
 	Step       string     `json:"step,omitempty" doc:"What it does right now, or did last"`
 	Done       int64      `json:"done" doc:"How much of the total is done"`
@@ -97,7 +97,7 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 	hc.SetHeader("Content-Type", "text/event-stream")
 	out := http.NewResponseController(w)
 	send := func(text string) bool {
-		_ = out.SetWriteDeadline(time.Now().Add(writeTimeout)) // somebody who doesn't read
+		_ = out.SetWriteDeadline(time.Now().Add(r.writeTimeout)) // somebody who doesn't read
 		_, err := w.Write([]byte(text))
 		return err == nil && out.Flush() == nil
 	}

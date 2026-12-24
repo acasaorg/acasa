@@ -36,6 +36,7 @@ type server struct {
 	routes  *routes
 	jobs    *jobs.Service
 	hub     *live.Hub
+	db      *database.DB
 	code    string
 }
 
@@ -72,7 +73,7 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(work.Close)
 	services := Services{Accounts: people, Jobs: work, Live: hub}
 	Register(mux, services)
-	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub}
+	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
 }
 
 // request is one call. What isn't set stays out of it.

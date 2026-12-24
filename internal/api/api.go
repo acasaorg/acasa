@@ -46,7 +46,7 @@ type Services struct {
 // Register adds every API route to mux and returns the description of them. For
 // the description alone, the services can be empty.
 func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
-	r := &routes{mux: mux, huma: newAPI(mux), Services: services, checkEvery: checkEvery}
+	r := &routes{mux: mux, huma: newAPI(mux), Services: services, checkEvery: checkEvery, writeTimeout: writeTimeout}
 
 	add(r, everybody, huma.Operation{
 		OperationID: "get-health",

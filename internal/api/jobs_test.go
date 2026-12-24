@@ -3,7 +3,9 @@ package api
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -126,7 +128,7 @@ func (s *server) idOf(token string) string {
 func TestTheStreamEnds(t *testing.T) {
 	s, ana, ion, _ := family(t)
 	mux := http.NewServeMux()
-	r := &routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond}
+	r := &routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond, writeTimeout: time.Second}
 	addJobs(r)
 
 	signedOut, stays := s.open(mux, ion), s.open(mux, ana)
@@ -148,7 +150,7 @@ func TestTheStreamEnds(t *testing.T) {
 func TestABusyStreamEndsToo(t *testing.T) {
 	s, _, ion, _ := family(t)
 	mux := http.NewServeMux()
-	addJobs(&routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond})
+	addJobs(&routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond, writeTimeout: time.Second})
 	x, account := s.open(mux, ion), s.idOf(ion)
 	x.want("ready")
 	done := make(chan struct{})
@@ -171,4 +173,43 @@ func TestABusyStreamEndsToo(t *testing.T) {
 		}
 	}
 	t.Error("somebody who signed out still hears everything")
+}
+
+// Somebody who stops reading must not keep a connection and its memory.
+func TestAReaderWhoSleeps(t *testing.T) {
+	s, ana, _, _ := family(t)
+	mux := http.NewServeMux()
+	addJobs(&routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: time.Hour, writeTimeout: 50 * time.Millisecond})
+	ended := make(chan struct{})
+	x := s.open(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mux.ServeHTTP(w, r); close(ended) }), ana)
+	x.want("ready")
+	large := strings.Repeat("x", 1<<20)
+	for n := range 100 {
+		s.hub.Publish(live.Event{Key: fmt.Sprint(n), Data: jobs.Job{ID: large}})
+		select {
+		case <-ended:
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	t.Error("the connection is still open")
+}
+
+// The stream of an admin has everything, so it ends when they are one no more.
+func TestTheStreamOfAFormerAdmin(t *testing.T) {
+	s, ana, _, _ := family(t)
+	mux := http.NewServeMux()
+	addJobs(&routes{mux: mux, huma: newAPI(mux), Services: s.routes.Services, checkEvery: 20 * time.Millisecond, writeTimeout: time.Second})
+	x := s.open(mux, ana)
+	x.want("ready")
+	err := s.db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), "UPDATE accounts SET role = 'member'")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := x.next(); e != nil {
+		t.Errorf("got %v", e)
+	}
 }

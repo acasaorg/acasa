@@ -19,6 +19,8 @@ import (
 // StopTimeout is how long open requests may take to finish after a stop signal.
 const StopTimeout = 10 * time.Second
 
+var stopTimeout = StopTimeout // shorter in a test
+
 // Context ends when systemd or a person asks the program to stop.
 func Context() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -74,7 +76,7 @@ func ServeHTTP(ctx context.Context, ln net.Listener, h http.Handler) error {
 	case <-ctx.Done():
 	}
 
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StopTimeout)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 	defer cancel()
 	err := srv.Shutdown(stopCtx)
 	if errors.Is(err, context.DeadlineExceeded) {

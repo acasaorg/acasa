@@ -2,7 +2,9 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -27,7 +29,7 @@ func start(t *testing.T, path string, kinds ...Kind) *server {
 	s.db, err = database.Open(t.Context(), path, db.Migrations())
 	s.ok(err)
 	s.Service = New(s.db, s.hub, kinds...)
-	s.ok(s.Resume(t.Context()))
+	s.Resume(t.Context())
 	t.Cleanup(s.end)
 	return s
 }
@@ -210,5 +212,124 @@ func TestOldJobsAreDeleted(t *testing.T) {
 	again := start(t, path, quick)
 	if list, err := again.List(t.Context(), ""); err != nil || len(list) != 0 {
 		t.Errorf("got %v, %v", list, err)
+	}
+}
+
+// disk makes saving the end of a job impossible, or possible again.
+func (s *server) disk(full bool) {
+	s.t.Helper()
+	change := "DROP TRIGGER full"
+	if full {
+		change = "CREATE TRIGGER full BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT, 'disk is full'); END"
+	}
+	s.ok(s.db.Write(s.t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(s.t.Context(), change)
+		return err
+	}))
+}
+
+func TestAFullDisk(t *testing.T) {
+	quick := Kind{Name: "quick", Run: func(context.Context, *Work) error { return nil }}
+	t.Run("at the end of a job", func(t *testing.T) {
+		path := newPath(t)
+		s := start(t, path, quick)
+		s.disk(true)
+		first, err := s.Start(t.Context(), "quick", "x", "", nil)
+		s.ok(err)
+		s.wait(Done) // and not "running", which would be on the screen forever
+		s.disk(false)
+		_, err = s.Start(t.Context(), "quick", "x", "", nil) // the old end doesn't block it
+		s.ok(err)
+		s.end()
+		list, err := start(t, path, quick).List(t.Context(), "")
+		s.ok(err)
+		for _, job := range list {
+			if job.State != Done {
+				t.Errorf("got %+v (the first one was %s)", job, first.ID)
+			}
+		}
+	})
+	t.Run("until acasad stops", func(t *testing.T) {
+		path := newPath(t)
+		s := start(t, path, quick)
+		s.disk(true)
+		_, err := s.Start(t.Context(), "quick", "x", "", nil)
+		s.ok(err)
+		s.wait(Done)
+		s.disk(false)
+		s.end()
+		if job := start(t, path).only(); job.State != Done {
+			t.Errorf("got %+v", job)
+		}
+	})
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("while acasad starts, again=%v", again), func(t *testing.T) {
+			path := newPath(t)
+			s := start(t, path, waits(again))
+			_, err := s.Start(t.Context(), "wait", "x", "", nil)
+			s.ok(err)
+			s.disk(true)
+			s.end()
+			next := start(t, path, waits(again)) // it starts
+			if job := next.only(); job.State != Interrupted {
+				t.Errorf("got %+v", job)
+			}
+		})
+	}
+}
+
+func TestAJobThatEndsAcasadEachTime(t *testing.T) {
+	path := newPath(t)
+	s := start(t, path, waits(true))
+	_, err := s.Start(t.Context(), "wait", "x", "", nil)
+	s.ok(err)
+	for range maxRestarts {
+		s.end()
+		s = start(t, path, waits(true))
+		if job := s.only(); job.State != Running {
+			t.Fatalf("got %+v", job)
+		}
+	}
+	s.end()
+	if job := start(t, path, waits(true)).only(); job.State != Interrupted {
+		t.Errorf("got %+v", job)
+	}
+}
+
+func TestStopping(t *testing.T) {
+	begun, finish := make(chan struct{}), make(chan struct{})
+	s := start(t, newPath(t), Kind{Name: "slow", Run: func(context.Context, *Work) error {
+		close(begun)
+		<-finish
+		return nil
+	}})
+	_, err := s.Start(t.Context(), "slow", "x", "", nil)
+	s.ok(err)
+	<-begun
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	<-s.ctx.Done()
+	if _, err := s.Start(t.Context(), "slow", "y", "", nil); !errors.Is(err, live.ErrClosed) {
+		t.Errorf("got %v", err)
+	}
+	close(finish)
+	<-closed
+	if job := s.only(); job.State != Done { // it was quick enough, and the other one wasn't saved
+		t.Errorf("got %+v", job)
+	}
+}
+
+func TestProgressAfterTheEnd(t *testing.T) {
+	var left *Work
+	s := start(t, newPath(t), Kind{Name: "leaves", Run: func(_ context.Context, w *Work) error { left = w; return nil }})
+	_, err := s.Start(t.Context(), "leaves", "x", "", nil)
+	s.ok(err)
+	s.wait(Done)
+	tab := s.hub.Read("ana", true)
+	left.Progress("late", 1, 2)
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if events, _, err := tab.Next(ctx); err == nil {
+		t.Errorf("a tab sees %+v", events)
 	}
 }

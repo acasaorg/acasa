@@ -84,7 +84,7 @@ func (q *Queries) IsSubjectBusy(ctx context.Context, subject string) (bool, erro
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, kind, subject, input, state, error_code, step, done, total, account_id, created_at, finished_at FROM jobs ORDER BY created_at DESC, id LIMIT ?
+SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs ORDER BY created_at DESC, id LIMIT ?
 `
 
 func (q *Queries) ListJobs(ctx context.Context, limit int64) ([]Job, error) {
@@ -106,6 +106,7 @@ func (q *Queries) ListJobs(ctx context.Context, limit int64) ([]Job, error) {
 			&i.Step,
 			&i.Done,
 			&i.Total,
+			&i.Restarts,
 			&i.AccountID,
 			&i.CreatedAt,
 			&i.FinishedAt,
@@ -124,7 +125,7 @@ func (q *Queries) ListJobs(ctx context.Context, limit int64) ([]Job, error) {
 }
 
 const listJobsOf = `-- name: ListJobsOf :many
-SELECT id, kind, subject, input, state, error_code, step, done, total, account_id, created_at, finished_at FROM jobs WHERE account_id = ? ORDER BY created_at DESC, id LIMIT ?
+SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs WHERE account_id = ? ORDER BY created_at DESC, id LIMIT ?
 `
 
 type ListJobsOfParams struct {
@@ -151,6 +152,7 @@ func (q *Queries) ListJobsOf(ctx context.Context, arg ListJobsOfParams) ([]Job, 
 			&i.Step,
 			&i.Done,
 			&i.Total,
+			&i.Restarts,
 			&i.AccountID,
 			&i.CreatedAt,
 			&i.FinishedAt,
@@ -169,7 +171,7 @@ func (q *Queries) ListJobsOf(ctx context.Context, arg ListJobsOfParams) ([]Job, 
 }
 
 const listRunningJobs = `-- name: ListRunningJobs :many
-SELECT id, kind, subject, input, state, error_code, step, done, total, account_id, created_at, finished_at FROM jobs WHERE state = 'running' ORDER BY created_at, id
+SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs WHERE state = 'running' ORDER BY created_at, id
 `
 
 func (q *Queries) ListRunningJobs(ctx context.Context) ([]Job, error) {
@@ -191,6 +193,7 @@ func (q *Queries) ListRunningJobs(ctx context.Context) ([]Job, error) {
 			&i.Step,
 			&i.Done,
 			&i.Total,
+			&i.Restarts,
 			&i.AccountID,
 			&i.CreatedAt,
 			&i.FinishedAt,
@@ -206,4 +209,15 @@ func (q *Queries) ListRunningJobs(ctx context.Context) ([]Job, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const restartJob = `-- name: RestartJob :one
+UPDATE jobs SET restarts = restarts + 1 WHERE id = ? RETURNING restarts
+`
+
+func (q *Queries) RestartJob(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, restartJob, id)
+	var restarts int64
+	err := row.Scan(&restarts)
+	return restarts, err
 }

@@ -42,7 +42,10 @@ func main() {
 	}
 }
 
-type options struct{ listen, database, hostSocket string }
+type options struct {
+	listen, database, hostSocket string
+	ready                        func() // for a test
+}
 
 func run(ctx context.Context, o options) (err error) {
 	if o.database == "" || o.hostSocket == "" {
@@ -84,12 +87,13 @@ func run(ctx context.Context, o options) (err error) {
 	defer stop()
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	defer features.Jobs.Close()
-	if err := features.Jobs.Resume(ctx); err != nil {
-		return err
-	}
+	features.Jobs.Resume(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
+	if o.ready != nil {
+		o.ready()
+	}
 	return service.ServeHTTP(ctx, ln, routes(features))
 }
 

@@ -37,7 +37,7 @@ type routes struct {
 	mux  *http.ServeMux
 	huma huma.API
 	Services
-	checkEvery time.Duration // for the live stream
+	checkEvery, writeTimeout time.Duration // for the live stream
 }
 
 // add registers a route that takes and returns JSON.
