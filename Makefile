@@ -39,7 +39,7 @@ dev: $(WEB_READY)
 	$(MAKE) -j3 dev-api dev-host dev-web
 
 dev-api:
-	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --database .dev/acasa.db --host-socket .dev/hostd.sock
+	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --database $(CURDIR)/.dev/acasa.db --host-socket .dev/hostd.sock
 
 dev-host:
 	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --dir .dev/hostd
