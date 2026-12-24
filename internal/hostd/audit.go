@@ -32,29 +32,40 @@ type entry struct {
 type auditLog struct {
 	mu       sync.Mutex
 	path     string
-	file     *os.File
+	file     *os.File // nil when it can't be opened. Every add tries again
 	last     int64
 	halfLine bool // the file ends in the middle of a line
 }
 
-func openAuditLog(dir string) (*auditLog, error) {
-	path := filepath.Join(dir, auditFile)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // our own folder
+func (l *auditLog) open() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.openLocked()
+}
+
+func (l *auditLog) openLocked() error {
+	if l.file != nil {
+		return nil
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	l := &auditLog{path: path, file: f}
 	err = l.read(func(e entry) { l.last = max(l.last, e.Number) }, func() {}, &l.halfLine)
-	if err := errors.Join(err, syncFolder(dir)); err != nil {
-		return nil, errors.Join(err, f.Close())
+	if err := errors.Join(err, syncFolder(filepath.Dir(l.path))); err != nil {
+		return errors.Join(err, f.Close())
 	}
-	return l, nil
+	l.file = f
+	return nil
 }
 
 // add writes an entry and returns its number once it is on the disk.
 func (l *auditLog) add(e entry) (int64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.openLocked(); err != nil {
+		return 0, err
+	}
 	e.Number = l.last + 1
 	if e.Result == resultStarted {
 		e.StartedAs = e.Number

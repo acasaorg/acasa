@@ -44,9 +44,21 @@ func TestAnswersHealthAndStops(t *testing.T) {
 		t.Errorf("a new fake server is %v", status.GetSetupState())
 	}
 
+	watch, err := hostdv1.NewHostServiceClient(conn).WatchAdmins(callCtx, &hostdv1.WatchAdminsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := watch.Recv(); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped := time.Now()
 	stop()
 	if err := <-done; err != nil {
 		t.Errorf("stop was not clean: %v", err)
+	}
+	if took := time.Since(stopped); took > 2*time.Second {
+		t.Errorf("it waited %v for somebody who watches", took)
 	}
 }
 
