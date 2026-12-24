@@ -1,69 +1,68 @@
 # Pull requests
 
-Status: Partial · Step 1 · Risk: Red · Code: .github/workflows/ci.yml
+Status: Partial · Step 1 · Risk: Red · Code: Makefile
 
 How a change reaches `main`: its risk level, its checks and who has to look at it. What a pull request contains is in the [contribution guide](https://github.com/acasaorg/.github/blob/main/CONTRIBUTING.md).
 
-Working today: the `Fast`, `Security` and `Docs` checks, race tests, builds for amd64 and arm64, and `CI result`. The rest arrives in step 1.
+Working today: all of it, except the checks under [Not yet](#not-yet).
 
 ## Rules
 
-**A workflow sets the risk level from the changed files.** Nobody chooses it, and the highest level wins.
+**Everything runs on the owner's own computer.** No check, review, virtual machine, build or release may rely on GitHub Actions or its minutes, and no repository has a workflow. The owner decided this on 24 December 2026.
+
+**A script sets the risk level from the changed files.** Nobody chooses it, and the highest level wins.
 
 | Level | Files | Before merging |
 | --- | --- | --- |
-| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; `.github`; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools and actions | All checks, full VM tests, and an AI review that takes extra care. A second review by another tool is welcome |
+| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | All checks, and an AI review that takes extra care. A second review by another tool is welcome |
 | **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | All checks and one AI review |
 | **Green** | Web screens, interface texts, other docs, tests | All checks and one AI review |
 
-Patch updates were green in the first plan. They are yellow now, because a workflow that looks only at file names can't tell a patch update from a new dependency.
+Patch updates were green in the first plan. They are yellow now, because a script that looks only at file names can't tell a patch update from a new dependency.
 
 **Order of work:** `P0` first, then red pull requests that block others, then by age. An open pull request is finished before a new one starts, with at most three open agent pull requests.
 
-**Rules that protect the pipeline itself**
-
-- Workflows get read-only rights unless one job needs more. Every action is pinned to a full commit, and Renovate updates the pin.
-- Pull requests from forks never see a secret and never run on our own machines.
-- A workflow using `pull_request_target` never checks out or runs code from the pull request.
-- The definitions of the checks should come from `main`, so a pull request can't switch off its own tests. Today only the review does. The checks run the pull request's own `Makefile`.
+**Code from a fork** never runs directly on the owner's computer. The script refuses it. It belongs in a virtual machine, after the owner read it.
 
 ## How it works
 
-| Check | Runs on | About |
+| Step | Command | About |
 | --- | --- | --- |
-| `Fast` | Every pull request | `make check`, race tests, generated files current |
-| `Web` | Every pull request | Playwright, and the limits in [performance.md](performance.md) |
-| `VM` | Red and yellow, and the merge queue | Install, update, rollback and storage scenarios on Debian and Ubuntu |
-| `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
-| `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |
-| `Contracts` | When the API or `proto/` changes | Nothing removed or renamed without a new version |
-| `Review` | Every pull request from our own branches, after `CI` | Sets the size and risk labels, reviews with AI, and merges |
-| `CI result` | Every pull request | The only required check. Fails if anything was skipped that should have run |
+| Before opening it | `../.github/tools/checks.sh` | `make verify`, known vulnerabilities, and that every doc is listed and has a status line |
+| Check | `tools/pull-request.sh check acasa <number>` | Labels, and the same checks on the change merged with the newest `main` |
+| Review | `tools/pull-request.sh review acasa <number> <commit> approved <file>` | Posts the review of an AI run that did not write the change |
+| Merge | `tools/pull-request.sh merge acasa <number>` | Only the commit that passed both, and only while `main` is still the one it was tested with |
 
-**Merge queue on `main`:** each change is tested again together with those ahead of it, so `main` always works.
+The script is in the `.github` repository, next to this one, and is run from its `main`. How it works, and what it can't protect against, is in [pull request automation](https://github.com/acasaorg/.github/blob/main/docs/pull-request-automation.md).
 
-**The AI review merges.** When all checks passed and nothing must be fixed, the pull request merges by itself, also a red one. The owner decided this on 23 December 2026. The label `hold` stops a pull request that somebody wants to read first. How it works, and what it can't protect against, is in [pull request automation](https://github.com/acasaorg/.github/blob/main/docs/pull-request-automation.md).
+`make verify` is `make check`, the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64.
+
+**The AI review merges,** also a red pull request. The owner decided this on 23 December 2026. The label `hold` stops a pull request that somebody wants to read first.
+
+**Commit messages** are written by the script, from the title, the problem and the approach. They never have a link to a chat with an AI. GitHub's own merge button would copy the whole description, so it isn't used.
 
 ## When it fails
 
-- **A check fails:** the pull request can't merge once the rules on GitHub are active.
-- **A check is skipped that should have run:** `CI result` fails.
+- **A check fails, or a review asks for changes:** the script refuses to merge.
+- **Another pull request was merged first:** the checks run again. So `main` always works, without a merge queue.
+- **The owner's computer is off:** nothing is checked or merged. Nothing is lost.
 
 ## Why this way
 
-Silo is the model, with two deliberate differences. Silo closes pull requests from people who have not had one merged before, or been invited. acasa needs strangers to test and update catalogue apps, so it stays open. Silo has several maintainers, and acasa has one, so its rules must never wait for a second person.
+The first plan used GitHub Actions. In December 2026 its free minutes for private repositories ran out within two days, and nothing could be merged. Our own computer costs nothing, and starts virtual machines faster. The price is that GitHub no longer enforces anything: the script does, and whoever has write access could go around it.
 
-The first plan was that no AI review ever merges, and that a check called `Owner review` holds yellow and red pull requests until the owner adds the label `owner-reviewed`. GitHub doesn't let authors approve their own pull requests, so a rule asking for one approval would lock a single maintainer out. The owner chose speed instead. When a second maintainer joins, add code owner approval.
+Silo is the model for the rest, with two deliberate differences. Silo closes pull requests from people who have not had one merged before, or been invited. acasa needs strangers to test and update catalogue apps, so it stays open. Silo has several maintainers, and acasa has one, so its rules must never wait for a second person.
+
+The first plan was also that no AI review ever merges, and that a check called `Owner review` holds yellow and red pull requests until the owner adds the label `owner-reviewed`. The owner chose speed instead. When a second maintainer joins, add code owner approval.
 
 ## Tests
 
-`actionlint` and `zizmor` check the workflows in `make check` and in `Security`.
+None of its own. Every pull request goes through it.
 
 ## Not yet
 
-- `VM`, `Contracts` and the merge queue arrive in step 1. `Review` starts working here when the owner has stored the secret `CLAUDE_CODE_OAUTH_TOKEN`.
-- `Security` doesn't check the licence of new dependencies.
-- `Docs` doesn't check that every feature folder has a doc.
-- While the repositories are private on GitHub's free plan, rulesets and the merge queue are unavailable. A failed check warns but does not block, and Renovate doesn't merge by itself.
-- The race tests and builds run in a job of their own next to `Fast`.
-- The workflow file itself comes from the pull request. The shared checks it calls are pinned to a commit of the `.github` repository.
+- Virtual machine tests in `make verify`.
+- A check that nothing in the API or `proto/` was removed or renamed without a new version.
+- A check of the licence of new dependencies, and that every feature folder has a doc.
+- A way to test code from forks in a virtual machine.
+- Renovate doesn't merge by itself.

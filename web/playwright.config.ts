@@ -1,20 +1,24 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const { defaultBrowserType: _, ...phone } = devices["Pixel 7"];
-
-// The browser of the computer, so that nothing has to be downloaded. For Firefox: moz-firefox
-const channel = process.env["E2E_BROWSER"] ?? "chrome";
+// The browser of the computer, so that nothing has to be downloaded: Chrome, or the Firefox at this path.
+const firefox = process.env["E2E_FIREFOX"];
+const { defaultBrowserType: _, isMobile, ...phone } = devices["Pixel 7"];
 
 export default defineConfig({
   testDir: "e2e",
   outputDir: "../.dev/e2e",
   fullyParallel: true,
-  forbidOnly: !!process.env["CI"],
+  forbidOnly: true,
   timeout: 30_000,
-  reporter: process.env["CI"] ? [["github"], ["list"]] : "list",
+  reporter: "list",
   use: {
-    channel,
-    browserName: channel.startsWith("moz-") ? "firefox" : "chromium",
+    ...(firefox
+      ? {
+          browserName: "firefox",
+          channel: "moz-firefox",
+          launchOptions: { executablePath: firefox },
+        }
+      : { browserName: "chromium", channel: "chrome" }),
     screenshot: "only-on-failure",
   },
   projects: [
@@ -22,6 +26,9 @@ export default defineConfig({
       name: "laptop, English, light",
       use: { viewport: { width: 1280, height: 800 }, locale: "en-GB", colorScheme: "light" },
     },
-    { name: "phone, Romanian, dark", use: { ...phone, locale: "ro-RO", colorScheme: "dark" } },
+    {
+      name: "phone, Romanian, dark",
+      use: { ...phone, ...(firefox ? {} : { isMobile }), locale: "ro-RO", colorScheme: "dark" },
+    },
   ],
 });

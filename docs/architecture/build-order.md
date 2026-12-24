@@ -13,7 +13,7 @@ The steps that lead to the first public release and beyond, and how we know each
 
 ### Bootstrap: repositories, structure and docs
 
-**Done when:** the repositories exist, their checks pass on a clean clone and on GitHub, and every rule of the original plan has a place in the docs.
+**Done when:** the repositories exist, their checks pass on a clean clone and every rule of the original plan has a place in the docs.
 
 ### Step 0: spikes, throwaway code
 
@@ -30,9 +30,9 @@ Also confirm that Claude Code, Antigravity and opencode all load the rules and t
 
 ### Step 1: core
 
-Three programs and the updater, `acasa-translations` with English and Romanian, accounts, setup code, home screen, command palette, Activity & Health timeline, live metrics, read-only host network view, `acasa doctor` and `acasa diag`, jobs, events, installer, atomic self-update (`VACUUM INTO` plus database rollback), test VMs, CI.
+Three programs and the updater, `acasa-translations` with English and Romanian, accounts, setup code, home screen, command palette, Activity & Health timeline, live metrics, read-only host network view, `acasa doctor` and `acasa diag`, jobs, events, installer, atomic self-update (`VACUUM INTO` plus database rollback), test VMs, checks on our own computer.
 
-**Done when:** one command installs acasa on Debian and Ubuntu VMs, `acasa doctor` reports green, a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start, and CI enforces the limits in [performance.md](performance.md).
+**Done when:** one command installs acasa on Debian and Ubuntu VMs, `acasa doctor` reports green, a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start, and `make verify` enforces the limits in [performance.md](performance.md).
 
 ### Step 2: storage, files and shares
 
@@ -42,7 +42,7 @@ Disk list and SMART health, format and mount, Btrfs pools as Preview, socket-act
 
 ### Step 3: apps
 
-The catalogue repository (`acasa-apps`) and its CI, app store, install, quiesced update, rollback, 10 apps.
+The catalogue repository (`acasa-apps`) and its checks, app store, install, quiesced update, rollback, 10 apps.
 
 **Done when:** a bad version of each app rolls back automatically with zero data lost.
 

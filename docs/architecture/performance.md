@@ -1,12 +1,12 @@
 # Performance
 
-Status: Partial · Step 1 · Risk: Green · Code: web, .github/workflows
+Status: Partial · Step 1 · Risk: Green · Code: web
 
 How fast acasa has to be, and how it stays that way. The limits are release requirements.
 
 ## Rules
 
-**Speed limits, checked in CI on the test VM:**
+**Speed limits, checked in the test VM:**
 
 | What | Limit |
 | --- | --- |
@@ -18,7 +18,7 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 | Processor use when idle | Under 1% of one core |
 
 - These are starting values. Correct them after step 1 with real measurements, then only make them stricter.
-- Never raise a limit to make CI pass.
+- Never raise a limit to make a check pass.
 - Show the result of safe actions immediately and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
 - No polling, no refresh button and no full-page spinner.
 
@@ -37,11 +37,11 @@ A pull request that breaks a limit doesn't merge. Make the change smaller or fas
 
 ## Why this way
 
-The limits are release requirements, so CI checks them instead of trusting people to notice. No alternative was recorded.
+The limits are release requirements, so `make verify` checks them instead of trusting people to notice. No alternative was recorded.
 
 ## Tests
 
-The `Web` check opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once. See [pull-requests.md](pull-requests.md).
+`make e2e` opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
