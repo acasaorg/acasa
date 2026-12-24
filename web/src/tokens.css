@@ -13,6 +13,7 @@
   --color-on-act: light-dark(#ffffff, #0b1a38);
   --color-warn: light-dark(#c4234f, #a81d43);
   --color-problem: light-dark(#b81f49, #ff8fab);
+  --color-shade: light-dark(#0a1430a6, #000000a6);
   --color-lamp: light-dark(#ffd977, #ffd977);
   --radius-field: 14px;
   --radius-tile: 22px;

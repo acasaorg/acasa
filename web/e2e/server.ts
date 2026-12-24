@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { AxeBuilder } from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
 
 import en from "../src/texts/en.json" with { type: "json" };
@@ -163,5 +164,24 @@ export const test = base.extend<{ server: Server; texts: Texts }>({
   baseURL: async ({ server }, use) => use(server.url),
   texts: async ({ locale }, use) => use(locale === "ro-RO" ? ro : en),
 });
+
+/** Signs out through the page about one's own account. */
+export async function signOut(page: Page, texts: typeof en) {
+  await page.getByRole("link", { name: texts.navAccount }).click();
+  const here = page.getByRole("listitem").filter({ hasText: texts.deviceThis });
+  await here.getByRole("button", { name: texts.signOut }).click();
+}
+
+/** Every page must pass this: readable for everybody, and never wider than the screen. */
+export async function check(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`)).toEqual([]);
+  const tooWide = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(tooWide).toBe(0);
+}
 
 export { expect };
