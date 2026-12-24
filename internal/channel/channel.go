@@ -93,7 +93,8 @@ type List struct {
 	Withdrawn  []string  `json:"withdrawn,omitempty"`
 	Releases   []Release `json:"releases"`
 
-	key uint64 // the number of the key
+	key     uint64    // the number of the key
+	keyEnds time.Time // when it stops counting
 }
 
 // Release is one version that a server can get.
@@ -144,6 +145,22 @@ func Of(version string) string {
 
 // Open checks a file for a channel, and returns its list.
 func Open(file []byte, offline ed25519.PublicKey, channel string, seen Seen, now time.Time) (*List, error) {
+	l, err := Read(file, offline, channel)
+	if err != nil {
+		return nil, err
+	}
+	if seen.Newer(l.Seen()) {
+		return nil, ErrOld
+	}
+	if err := l.Current(now); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+// Read checks the signatures and the content, but not whether the list still
+// counts. It is for a file that Open has accepted before.
+func Read(file []byte, offline ed25519.PublicKey, channel string) (*List, error) {
 	if len(file) > MaxFile {
 		return nil, fmt.Errorf("%w: it is too large", ErrUnreadable)
 	}
@@ -165,19 +182,22 @@ func Open(file []byte, offline ed25519.PublicKey, channel string, seen Seen, now
 	if err := f.List.open(ListPurpose, key.Key, &l); err != nil {
 		return nil, err
 	}
-	l.key = key.Number
+	l.key, l.keyEnds = key.Number, key.Ends
 	if err := l.check(channel); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUntrusted, err)
 	}
-	switch {
-	case seen.Newer(l.Seen()):
-		return nil, ErrOld
-	case now.Before(l.Made.Add(-24 * time.Hour)):
-		return nil, ErrClock
-	case !now.Before(l.Ends) || !now.Before(key.Ends):
-		return nil, ErrEnded
-	}
 	return &l, nil
+}
+
+// Current says whether the list counts at this time.
+func (l *List) Current(now time.Time) error {
+	switch {
+	case now.Before(l.Made.Add(-24 * time.Hour)): // a clock may be a little wrong
+		return ErrClock
+	case !now.Before(l.Ends) || !now.Before(l.keyEnds):
+		return ErrEnded
+	}
+	return nil
 }
 
 func (s Signed) open(purpose string, by ed25519.PublicKey, into any) error {
@@ -200,7 +220,12 @@ func (l *List) check(channel string) error {
 	if l.SecureFrom != "" && Of(l.SecureFrom) == "" {
 		return fmt.Errorf("%q is no version", l.SecureFrom)
 	}
+	known := map[string]bool{}
 	for _, r := range l.Releases {
+		if known[r.Version] {
+			return fmt.Errorf("%s is there twice", r.Version)
+		}
+		known[r.Version] = true
 		// The stable version that ends a beta is for its servers, too.
 		if of := Of(r.Version); of != channel && (of != "stable" || channel != "beta") {
 			return fmt.Errorf("%q doesn't belong to the channel %q", r.Version, channel)
@@ -228,23 +253,33 @@ func (l *List) IsInsecure(version string) bool {
 	return l.SecureFrom != "" && semver.Compare(version, l.SecureFrom) < 0
 }
 
+// Offers returns a release if an installed version can become it directly, or nil.
+func (l *List) Offers(version, installed, processor string) *Release {
+	i := slices.IndexFunc(l.Releases, func(r Release) bool { return r.Version == version })
+	if i < 0 || l.IsWithdrawn(version) {
+		return nil
+	}
+	r := &l.Releases[i]
+	if _, ok := r.Archives[processor]; !ok || semver.Compare(version, installed) <= 0 || r.From != "" && semver.Compare(installed, r.From) < 0 {
+		return nil
+	}
+	return r
+}
+
 // Next returns the newest release that an installed version can become, or nil.
-// Not everybody gets a new one at once: place is the one from Place, or -1 for
-// somebody who doesn't want to wait.
+// Not everybody gets a new one at once: place is the one from Place, or AtOnce
+// for somebody who doesn't want to wait. A server with a known hole, or with a
+// withdrawn version, never waits.
 func (l *List) Next(installed, processor string, place func(version string) int) *Release {
+	mayWait := !l.IsInsecure(installed) && !l.IsWithdrawn(installed)
 	var best *Release
-	for i, r := range l.Releases {
-		if _, ok := r.Archives[processor]; !ok  {
-			continue
-		}
-		if semver.Compare(r.Version, installed) <= 0 || r.From != "" && semver.Compare(installed, r.From) < 0 {
-			continue
-		}
-		if r.Share != 0 && !l.IsInsecure(installed) && !l.IsWithdrawn(installed) && place(r.Version) >= r.Share {
+	for _, one := range l.Releases {
+		r := l.Offers(one.Version, installed, processor)
+		if r == nil || mayWait && r.Share != 0 && place(r.Version) >= r.Share {
 			continue
 		}
 		if best == nil || semver.Compare(r.Version, best.Version) > 0 {
-			best = &l.Releases[i]
+			best = r
 		}
 	}
 	return best
