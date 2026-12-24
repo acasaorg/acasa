@@ -35,7 +35,7 @@ Patch updates were green in the first plan. They are yellow now, because a workf
 | `Web` | Every pull request | Playwright, and the limits in [performance.md](performance.md) |
 | `VM` | Red and yellow, and the merge queue | Install, update, rollback and storage scenarios on Debian and Ubuntu |
 | `Security` | Every pull request, and weekly | Known vulnerabilities, leaked secrets, licence of new dependencies, workflow linting |
-| `Docs` | Every pull request | Links work, every doc is in its index, every feature folder has a doc with a status line |
+| `Docs` | Every pull request | Links work, every doc is in its index, every architecture doc has a status line (`Fast` also checks that every feature folder has a doc via `docs/feature_docs_test.go`) |
 | `Contracts` | When the API or `proto/` changes | Nothing removed or renamed without a new version |
 | `Review` | Every pull request from our own branches, after `CI` | Sets the size and risk labels, reviews with AI, and merges |
 | `CI result` | Every pull request | The only required check. Fails if anything was skipped that should have run |
@@ -57,13 +57,12 @@ The first plan was that no AI review ever merges, and that a check called `Owner
 
 ## Tests
 
-`actionlint` and `zizmor` check the workflows in `make check` and in `Security`.
+`actionlint` and `zizmor` check the workflows in `make check` and in `Security`. `docs/feature_docs_test.go` checks in `make check` that every doc is listed in `docs/README.md`, every architecture doc has a valid status line, and every folder in `internal/` and `web/src/features/` is covered by an architecture doc.
 
 ## Not yet
 
 - `VM`, `Contracts` and the merge queue arrive in step 1. `Review` starts working here when the owner has stored the secret `CLAUDE_CODE_OAUTH_TOKEN`.
 - `Security` doesn't check the licence of new dependencies.
-- `Docs` doesn't check that every feature folder has a doc.
 - While the repositories are private on GitHub's free plan, rulesets and the merge queue are unavailable. A failed check warns but does not block, and Renovate doesn't merge by itself.
 - The race tests and builds run in a job of their own next to `Fast`.
 - The workflow file itself comes from the pull request. The shared checks it calls are pinned to a commit of the `.github` repository.

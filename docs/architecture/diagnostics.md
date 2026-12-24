@@ -1,6 +1,6 @@
 # Diagnostics
 
-Status: Partial · Step 1 · Risk: Yellow · Code: internal/doctor, internal/network, internal/metrics, cmd/acasa
+Status: Partial · Step 1 · Risk: Yellow · Code: internal/doctor, internal/network, internal/metrics, cmd/acasa, web/src/features/metrics
 
 Finds out what is wrong with a server, and collects what somebody else needs to help.
 

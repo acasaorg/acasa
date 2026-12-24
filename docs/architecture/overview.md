@@ -1,6 +1,6 @@
 # Overview
 
-Status: Partial · Step 1 · Risk: Red · Code: cmd, internal
+Status: Partial · Step 1 · Risk: Red · Code: cmd, internal/brand, internal/service
 
 Which programs acasa consists of, what each may do and how they talk to each other. Read this first.
 

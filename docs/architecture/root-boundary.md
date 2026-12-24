@@ -1,6 +1,6 @@
 # Root boundary
 
-Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, internal/hostd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
