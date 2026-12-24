@@ -1,6 +1,6 @@
 # Network identity
 
-Status: Planned · Step 5 · Risk: Red · Code: internal/accounts, internal/gateway
+Status: Partial · Step 5 · Risk: Red · Code: internal/accounts, internal/gateway
 
 "Continue as Maria": people who reach acasa through a [remote access](remote-access.md) provider sign in with the identity that the provider already knows. The design follows Silo's.
 
@@ -19,7 +19,8 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 - `acasad` strips the secret-token header from every request that doesn't come from a provider.
 - Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity. The same holds for a caller behind a device that forwards the traffic of others (subnet router).
 - People are matched by the provider's permanent user ID, never by email address.
-- **An identity is valid only in the network it came from,** its realm. After a change to another network, or a rebuilt one, nobody is signed in until an admin confirms that it is the same. Only Tailscale's own IDs are valid everywhere. The same holds when the provider sends a value that must match, such as the login name in Headscale, and it has changed. Otherwise user 1 of a new Headscale server would be user 1 of the old one.
+- **An identity is valid only in the network it came from,** its realm. After a change to another network, or a rebuilt one, nobody is signed in until an admin confirms that it is the same. Otherwise user 1 of a new Headscale server would be user 1 of the old one. Only Tailscale's own IDs are valid everywhere.
+- When the provider sends a value that must match, such as the login name in Headscale, and it has changed or is missing, nobody is signed in until an admin decides.
 - A device without a known person, as with WireGuard, or NetBird without an API token, is linked to a person by an admin, once. An email address or a name that can change is only shown, and never signs anybody in, not even after linking.
 - **An app that is published for the internet never signs anybody in this way.** An empty ID, a tagged device, or anything that the provider can't check is no identity either.
 - New people are always members, never admins. They see nothing until an admin gives them an app or a folder. That somebody can reach the address of a shared app doesn't open it either.
@@ -53,7 +54,9 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 
 Why, and the dangers of each, is in the [design note](../design/2026-12-24-more-remote-access-providers.md).
 
-The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md).
+The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md). `internal/accounts/network.go` holds the rules. Only the gateway may tell it who is calling.
+
+**After `sudo acasa admin reset`,** the links of the old admin are gone too. Otherwise they could come back through the provider.
 
 ## When it fails
 
@@ -69,8 +72,10 @@ The network already knows who owns the device, so a second password adds little.
 
 ## Tests
 
+`internal/accounts/network_test.go` tries to get into an account of somebody else: with their name, after a rebuilt network, with an ID that was given again, with a stolen session, and after being removed.
+
 Spike 3 verifies that a caller behind a subnet router gets no identity. It also verifies the permanent user ID from Tailscale's WhoIs, also for a person from another network who accepted a share, and that it stays the same after the share is removed and given again. Step 5 is done when someone outside the home opens one shared app, signs in without a password and can't reach anything else.
 
 ## Not yet
 
-Everything.
+The rules for accounts work and are tested in `internal/accounts/network_test.go`, but nothing uses them yet. Missing are the gateway, the providers, the API, the screens, and the end of live connections together with the session.
