@@ -447,6 +447,8 @@ func TestWhatTheFilesMean(t *testing.T) {
 		"half the credentials":       {true, string(saved[:len(saved)/2]), damaged},
 		"no admin":                   {true, `{"format":1,"admins":{}}`, damaged},
 		"no password":                {true, `{"format":1,"admins":{"ana":{}}}`, damaged},
+		"a damaged hash":             {true, strings.Replace(string(saved), "$argon2id$", "$argon$", 1), damaged},
+		"a damaged account ID":       {true, strings.Replace(string(saved), ana, "ana", 1), damaged},
 		"written by a newer version": {true, strings.Replace(string(saved), `"format": 1`, `"format": 2`, 1), damaged},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -670,6 +672,9 @@ func TestAMissingResultIsReported(t *testing.T) {
 		})
 		if err != nil || complete == broken {
 			t.Errorf("got %v, %v", complete, err)
+		}
+		if res, err := h.client.GetStatus(t.Context(), &hostdv1.GetStatusRequest{}); err != nil || res.GetAuditLogBroken() != broken {
+			t.Errorf("the status says %v, %v", res, err)
 		}
 	}
 }
