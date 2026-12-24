@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -225,8 +226,16 @@ func (r *routes) signedIn(ctx context.Context, token string, wantToken bool, err
 	out := &signedInOutput{Body: SignedIn{Account: toAccount(session.Account)}}
 	if wantToken {
 		out.Body.Token = token
-	} else {
-		out.SetCookie = []http.Cookie{sessionCookie(token, callerOf(ctx).secure)}
+		return out, nil
+	}
+	c := callerOf(ctx)
+	out.SetCookie = []http.Cookie{sessionCookie(token, c.secure)}
+	// This browser forgets who was signed in before, so that session ends too.
+	// Otherwise an open page could still show the news of that person.
+	if before, err := r.Accounts.Authenticate(ctx, c.token); err == nil {
+		if err := r.Accounts.EndSession(ctx, before.Account, before.ID); err != nil {
+			slog.Warn("the session before this one can't be ended", "error", err)
+		}
 	}
 	return out, nil
 }

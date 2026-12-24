@@ -83,6 +83,7 @@ func (r *routes) check(who audience) {
 // caller is who sends a request, and from where.
 type caller struct {
 	session accounts.Session // empty for a route for everybody
+	token   string           // as it was sent. It can be wrong or old
 	address string
 	client  string
 	secure  bool // the connection is HTTPS
@@ -93,11 +94,11 @@ type callerKey struct{}
 func callerOf(ctx context.Context) caller { return ctx.Value(callerKey{}).(caller) }
 
 func (r *routes) caller(req *http.Request, who audience) (caller, error) {
-	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), secure: req.TLS != nil}
+	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), token: tokenOf(req), secure: req.TLS != nil}
 	if who == everybody {
 		return c, nil
 	}
-	session, err := r.Accounts.Authenticate(req.Context(), tokenOf(req))
+	session, err := r.Accounts.Authenticate(req.Context(), c.token)
 	if err != nil {
 		return c, problem(err)
 	}

@@ -6,9 +6,9 @@ acasa turns a Linux server into a home cloud: apps, files, backups and remote ac
 
 ## What works today
 
-- The five programs build, start and stop cleanly. The three that keep running answer a health check.
-- `acasad` serves the web interface, which is one empty page with the product name.
-- The API has one route, `GET /api/v1/health`. The TypeScript client for it is generated from the Go code.
+- The five programs build, start and stop cleanly. The three that keep running answer a health check. `acasa-hostd` keeps the admin passwords and an audit log.
+- `acasad` serves the web interface: setting a server up, signing in, and a home screen that shows how it is doing.
+- The API holds setup, signing in, sessions, accounts, jobs, live events and metrics. The TypeScript client for it is generated from the Go code.
 
 Everything else is planned. The [build order](docs/architecture/build-order.md) lists the steps, and each doc says how much of it exists.
 
@@ -33,7 +33,7 @@ Everything else is planned. The [build order](docs/architecture/build-order.md) 
 | `acasa-updater` | Replaces the other programs, and rolls back if that fails | root, for one update at a time |
 | `acasa` | The command line | Whoever runs it |
 
-The arrows show the plan: the programs don't talk to each other yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
+`acasad` and `acasa-hostd` talk to each other already. `acasa-filed` does nothing yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
 
 ## Build and run
 
