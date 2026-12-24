@@ -1,17 +1,82 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/acasaorg/acasa/internal/doctor"
 )
 
 func TestRun(t *testing.T) {
 	var out strings.Builder
-	if code := run([]string{"version"}, &out, io.Discard); code != 0 || !strings.HasPrefix(out.String(), "acasa ") {
+	if code := run(t.Context(), []string{"version"}, &out, io.Discard); code != 0 || !strings.HasPrefix(out.String(), "acasa ") {
 		t.Errorf("version: code %d, output %q", code, out.String())
 	}
-	if code := run([]string{"unknown"}, io.Discard, io.Discard); code != 2 {
+	if code := run(t.Context(), []string{"unknown"}, io.Discard, io.Discard); code != 2 {
 		t.Errorf("unknown command: code %d, want 2", code)
+	}
+	if code := run(t.Context(), nil, io.Discard, io.Discard); code != 2 {
+		t.Errorf("no args: code %d, want 2", code)
+	}
+}
+
+func TestDoctorRunsWhenDaemonsAreDown(t *testing.T) {
+	var out strings.Builder
+	tmp := t.TempDir()
+	code := run(t.Context(), []string{
+		"doctor", "--json",
+		"--data-dir", filepath.Join(tmp, "missing-data"),
+		"--host-socket", filepath.Join(tmp, "missing.sock"),
+		"--api", "http://127.0.0.1:1",
+	}, &out, io.Discard)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1 when daemons are down; out = %s", code, out.String())
+	}
+	var report doctor.Report
+	if err := json.Unmarshal([]byte(out.String()), &report); err != nil {
+		t.Fatalf("decode json: %v (%s)", err, out.String())
+	}
+	if report.Status != doctor.StatusFail || len(report.Checks) != 7 {
+		t.Errorf("unexpected report: %+v", report)
+	}
+}
+
+func TestDiagWritesBundleWithoutOverwriting(t *testing.T) {
+	tmp := t.TempDir()
+	bundle := filepath.Join(tmp, "out.tar.gz")
+	var out strings.Builder
+	code := run(t.Context(), []string{
+		"diag",
+		"--output", bundle,
+		"--data-dir", filepath.Join(tmp, "missing-data"),
+		"--host-socket", filepath.Join(tmp, "missing.sock"),
+		"--api", "http://127.0.0.1:1",
+	}, &out, io.Discard)
+	if code != 0 {
+		t.Fatalf("diag code = %d, want 0", code)
+	}
+	info, err := os.Stat(bundle)
+	if err != nil || info.Size() == 0 || info.Mode().Perm() != 0o600 {
+		t.Fatalf("bundle stat = %v, %v", info, err)
+	}
+	// Running again to the same path must refuse to overwrite.
+	if code := run(t.Context(), []string{"diag", "--output", bundle}, io.Discard, io.Discard); code != 1 {
+		t.Errorf("second write code = %d, want 1", code)
+	}
+
+	// Writing to stdout ("-") streams gzip bytes directly.
+	var gz bytes.Buffer
+	if code := run(t.Context(), []string{
+		"diag", "--output", "-",
+		"--data-dir", filepath.Join(tmp, "missing-data"),
+		"--host-socket", filepath.Join(tmp, "missing.sock"),
+		"--api", "http://127.0.0.1:1",
+	}, &gz, io.Discard); code != 0 || gz.Len() == 0 {
+		t.Errorf("diag stdout: code %d, bytes %d", code, gz.Len())
 	}
 }
