@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/accounts/store"
@@ -72,7 +73,7 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 	if err != nil {
 		return "", err
 	}
-	_, err = s.host.ClaimServer(ctx, &hostdv1.ClaimServerRequest{SetupCode: code, AccountId: id, Password: newPassword})
+	claimed, err := s.host.ClaimServer(ctx, &hostdv1.ClaimServerRequest{SetupCode: code, AccountId: id, Password: newPassword})
 	if err != nil {
 		// Only when acasa-hostd has surely refused. After a lost connection, the
 		// account may be the owner's.
@@ -87,6 +88,7 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 		}
 		return "", fromHost(err)
 	}
+	noteIncomplete(claimed.GetAuditIncomplete())
 	if err := s.syncAdminsLocked(ctx, ""); err != nil {
 		return "", err
 	}
@@ -146,7 +148,7 @@ func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassw
 	if err != nil {
 		return fromHost(err)
 	}
-	_, err = s.host.ConfirmPlan(ctx, &hostdv1.ConfirmPlanRequest{
+	done, err := s.host.ConfirmPlan(ctx, &hostdv1.ConfirmPlanRequest{
 		PlanId: p.GetPlanId(),
 		Proof:  &hostdv1.ConfirmPlanRequest_Password{Password: &hostdv1.PasswordProof{AccountId: id, Password: oldPassword}},
 	})
@@ -156,5 +158,14 @@ func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassw
 	if err != nil {
 		return fromHost(err)
 	}
+	noteIncomplete(done.GetAuditIncomplete())
 	return s.syncAdminsLocked(ctx, who.ID)
+}
+
+// noteIncomplete is not an error: the change is made, and the status of the
+// server shows the problem.
+func noteIncomplete(incomplete bool) {
+	if incomplete {
+		slog.Error("a change is made, but its result is missing in the audit log")
+	}
 }

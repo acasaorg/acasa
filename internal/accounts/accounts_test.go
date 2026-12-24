@@ -11,17 +11,21 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts/store"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/password"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -611,4 +615,126 @@ func TestAFullDiskKeepsNobodyOut(t *testing.T) {
 	s.want(nil, err)
 	close(release)
 	wg.Wait()
+}
+
+// strangeHost lets a test decide how acasa-hostd answers a claim.
+type strangeHost struct {
+	hostdv1.HostServiceClient
+	claim func(context.Context, *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error)
+}
+
+func (h strangeHost) ClaimServer(ctx context.Context, in *hostdv1.ClaimServerRequest, _ ...grpc.CallOption) (*hostdv1.ClaimServerResponse, error) {
+	return h.claim(ctx, in)
+}
+
+func TestARefusedClaimKeepsOldAccounts(t *testing.T) {
+	s := claimed(t)
+	before, err := s.List(t.Context())
+	s.ok(err)
+	s.reset()
+	_, err = s.Claim(t.Context(), s.code, "Ana", "short", phone)
+	s.want(ErrPasswordTooShort, err)
+	after, err := s.List(t.Context())
+	s.ok(err)
+	if len(after) != 1 || after[0].ID != before[0].ID {
+		t.Errorf("got %v, want %v", after, before)
+	}
+	_, err = s.Claim(t.Context(), s.code, "Maria", "short", phone) // but nothing stays of a new one
+	s.want(ErrPasswordTooShort, err)
+	if s.names() != "Ana:admin" {
+		t.Errorf("got %s", s.names())
+	}
+}
+
+// The answer got lost, and nobody knows whether Ana is the owner.
+func TestAnUnclearClaimKeepsTheAccount(t *testing.T) {
+	s := fresh(t)
+	host := s.Service.host
+	s.Service.host = strangeHost{host, func(ctx context.Context, in *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error) {
+		res, err := host.ClaimServer(ctx, in)
+		if err == nil {
+			return nil, status.Error(codes.Unavailable, "the connection broke")
+		}
+		return res, err
+	}}
+	_, err := s.Claim(t.Context(), s.code, "Ana", anaPassword, phone)
+	s.want(ErrHostDown, err)
+	s.Service.host = host
+	s.ok(s.syncAdmins(t.Context()))
+	s.ok(s.signIn("Ana", anaPassword))
+}
+
+// Two setups at once must not make two owners' accounts, also when a browser
+// goes away in the middle.
+func TestSetupsOneAfterTheOther(t *testing.T) {
+	s := fresh(t)
+	host := s.Service.host
+	ctx, leave := context.WithCancel(t.Context())
+	var inside, most atomic.Int32
+	s.Service.host = strangeHost{host, func(ctx context.Context, in *hostdv1.ClaimServerRequest) (*hostdv1.ClaimServerResponse, error) {
+		most.Store(max(most.Load(), inside.Add(1)))
+		defer inside.Add(-1)
+		leave()
+		time.Sleep(20 * time.Millisecond)
+		return host.ClaimServer(ctx, in)
+	}}
+	var wg sync.WaitGroup
+	var worked atomic.Int32
+	for _, name := range []string{"Ana", "Maria", "Ion"} {
+		wg.Go(func() {
+			if _, err := s.Claim(ctx, s.code, name, anaPassword, phone); err == nil {
+				worked.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if most.Load() != 1 || worked.Load() != 1 || strings.Contains(s.names(), " ") {
+		t.Errorf("%d at once, %d worked, accounts: %s", most.Load(), worked.Load(), s.names())
+	}
+}
+
+func TestTheLastUseIsWrittenOnceAnHour(t *testing.T) {
+	s := claimed(t)
+	token, first := s.session("Ana", anaPassword)
+	seen := func() time.Time {
+		t.Helper()
+		_, err := s.Authenticate(t.Context(), token)
+		s.ok(err)
+		list, err := s.Sessions(t.Context(), first.Account)
+		s.ok(err)
+		for _, x := range list {
+			if x.ID == first.ID {
+				return x.LastUsedAt
+			}
+		}
+		t.Fatal("the session is gone")
+		return time.Time{}
+	}
+	start := seen()
+	s.pass(30 * time.Minute)
+	if got := seen(); !got.Equal(start) {
+		t.Errorf("written after half an hour: %v", got)
+	}
+	s.pass(40 * time.Minute)
+	if got := seen(); !got.After(start.Add(time.Hour)) {
+		t.Errorf("not written after an hour: %v", got)
+	}
+}
+
+func TestAnAdminResetsAPasswordDuringItsChange(t *testing.T) {
+	s := claimed(t)
+	ion := s.member("Ion")
+	_, session := s.session("Ion", ionPassword)
+	mine, byAdmin := rand.Text(), rand.Text()
+	hash, err := password.Hash(byAdmin)
+	s.ok(err)
+	var wg sync.WaitGroup
+	s.ok(s.write(t.Context(), func(q *store.Queries) error {
+		wg.Go(func() { s.want(ErrWrongPassword, s.ChangePassword(t.Context(), session, home, ionPassword, mine)) })
+		time.Sleep(300 * time.Millisecond) // now it waits for this change to end
+		return setPassword(t.Context(), q, ion.ID, hash, "", s.now())
+	}))
+	wg.Wait()
+	s.want(ErrWrongPassword, s.signIn("Ion", mine))
+	s.want(nil, s.signIn("Ion", byAdmin))
 }
