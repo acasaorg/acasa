@@ -118,19 +118,12 @@ func mayUpdate() (version string, err error) {
 	if !s.Finished {
 		return "", errors.New("acasa isn't installed completely. Run the installer again")
 	}
-	var disk unix.Statfs_t
-	if err := unix.Statfs(at.Home, &disk); err != nil {
+	free, needed, err := at.Space()
+	if err != nil {
 		return "", err
 	}
-	var data int64
-	for _, name := range []string{"acasa.db", "acasa.db-wal"} {
-		if info, err := os.Lstat(filepath.Join(at.Core, name)); err == nil {
-			data += info.Size()
-		}
-	}
-	want := release.MaxSize + 2*uint64(data)                   //nolint:gosec // never negative
-	if free := disk.Bavail * uint64(disk.Bsize); free < want { //nolint:gosec // never negative
-		return "", fmt.Errorf("only %d MB are free, and an update needs %d MB", free>>20, want>>20)
+	if free < needed {
+		return "", fmt.Errorf("only %d MB are free, and an update needs %d MB", free>>20, needed>>20)
 	}
 	return s.Version, nil
 }
