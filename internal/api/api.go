@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/brand"
 )
 
@@ -33,11 +34,12 @@ func newAPI(mux *http.ServeMux) huma.API {
 	return humago.New(mux, config)
 }
 
-// Register adds every API route to mux and returns the description of them.
-func Register(mux *http.ServeMux) *huma.OpenAPI {
-	a := newAPI(mux)
+// Register adds every API route to mux and returns the description of them. For
+// the description alone, the service can be nil.
+func Register(mux *http.ServeMux, service *accounts.Service) *huma.OpenAPI {
+	r := &routes{mux: mux, huma: newAPI(mux), accounts: service}
 
-	huma.Register(a, huma.Operation{
+	add(r, everybody, huma.Operation{
 		OperationID: "get-health",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/health",
@@ -45,15 +47,19 @@ func Register(mux *http.ServeMux) *huma.OpenAPI {
 	}, func(context.Context, *struct{}) (*healthOutput, error) {
 		return &healthOutput{Body: Health{Status: "ok", Version: brand.Version()}}, nil
 	})
+	addAccounts(r)
 
-	mux.HandleFunc("GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
-		description, err := Description(a.OpenAPI())
+	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+		description, err := Description(r.huma.OpenAPI())
 		if err != nil {
-			http.Error(w, "", http.StatusInternalServerError)
+			writeProblem(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(description)
 	})
-	return a.OpenAPI()
+	r.handle(everybody, "/api/", func(w http.ResponseWriter, _ *http.Request) { // never the web page
+		writeProblem(w, &Problem{status: http.StatusNotFound, Code: "no_such_request"})
+	})
+	return r.huma.OpenAPI()
 }

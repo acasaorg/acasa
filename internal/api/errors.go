@@ -1,0 +1,106 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/acasaorg/acasa/internal/accounts"
+)
+
+// Problem is the body of every answer that isn't a success. The apps turn the
+// code into a sentence in the person's language.
+type Problem struct {
+	Code              string   `json:"code" doc:"What went wrong, such as name_taken. New ones appear over time: for an unknown code, an app shows a general message"`
+	RetryAfterSeconds int      `json:"retry_after_seconds,omitzero" doc:"How long to wait before trying again"`
+	Details           []string `json:"details,omitempty" doc:"For developers: which part of the request is wrong. Never shown to people"`
+
+	status int
+}
+
+// Error implements error.
+func (p *Problem) Error() string { return p.Code }
+
+// GetStatus implements huma.StatusError.
+func (p *Problem) GetStatus() int { return p.status }
+
+// GetHeaders implements huma.HeadersError.
+func (p *Problem) GetHeaders() http.Header {
+	h := http.Header{}
+	if p.RetryAfterSeconds > 0 {
+		h.Set("Retry-After", strconv.Itoa(p.RetryAfterSeconds))
+	}
+	return h
+}
+
+// Huma keeps this in a variable for the whole program.
+func init() { //nolint:gochecknoinits // must be set before the first route, also in tests
+	huma.NewError = newProblem
+}
+
+// newProblem makes the errors that Huma finds itself. Its own form would repeat
+// the wrong value, which may be a password.
+func newProblem(status int, message string, errs ...error) huma.StatusError {
+	if status >= http.StatusInternalServerError {
+		slog.Error("a request failed", "message", message, "error", errors.Join(errs...))
+		return &Problem{status: status, Code: "internal_error"}
+	}
+	p := &Problem{status: status, Code: "bad_request"}
+	switch status {
+	case http.StatusRequestEntityTooLarge:
+		p.Code = "too_large"
+	case http.StatusRequestTimeout:
+		p.Code = "too_slow"
+	}
+	for _, err := range errs {
+		var d huma.ErrorDetailer
+		if errors.As(err, &d) {
+			detail := d.ErrorDetail()
+			p.Details = append(p.Details, detail.Location+": "+detail.Message)
+		}
+	}
+	if len(p.Details) == 0 && message != "" {
+		p.Details = []string{message}
+	}
+	return p
+}
+
+// Only signed_out has the status 401, so an app can show the sign-in page for
+// every 401 without looking at the code.
+var statuses = map[string]int{
+	accounts.ErrSignedOut.Code:       http.StatusUnauthorized,
+	accounts.ErrWrongPassword.Code:   http.StatusForbidden,
+	accounts.ErrPasswordExpired.Code: http.StatusForbidden,
+	accounts.ErrWrongCode.Code:       http.StatusForbidden,
+	accounts.ErrNotFound.Code:        http.StatusNotFound,
+	accounts.ErrNameTaken.Code:       http.StatusConflict,
+	accounts.ErrIsAdmin.Code:         http.StatusConflict,
+	accounts.ErrClaimed.Code:         http.StatusConflict,
+	accounts.ErrWait.Code:            http.StatusTooManyRequests,
+	accounts.ErrBusy.Code:            http.StatusServiceUnavailable,
+	accounts.ErrDamaged.Code:         http.StatusServiceUnavailable,
+	accounts.ErrHostDown.Code:        http.StatusServiceUnavailable,
+}
+
+// problem translates the error of a feature.
+func problem(err error) error {
+	var e *accounts.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &e):
+		status, ok := statuses[e.Code]
+		if !ok {
+			status = http.StatusUnprocessableEntity // something in the request isn't good enough
+		}
+		return &Problem{status: status, Code: e.Code, RetryAfterSeconds: int(math.Ceil(e.Wait.Seconds()))}
+	case errors.Is(err, context.Canceled): // the app went away, and nobody reads this
+		return &Problem{status: http.StatusServiceUnavailable, Code: "canceled"}
+	}
+	return err // newProblem logs it
+}
