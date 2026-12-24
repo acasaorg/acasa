@@ -83,12 +83,16 @@ check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-go-format:
 	golangci-lint fmt --diff
+	cd sdk && golangci-lint fmt --diff
 check-go-lint:
 	golangci-lint run
+	cd sdk && golangci-lint run
 check-go-test:
 	go test ./...
+	cd sdk && go test ./...
 check-go-modules:
 	go mod tidy -diff
+	cd sdk && go mod tidy -diff
 check-proto:
 	buf format --diff --exit-code
 	buf lint
@@ -106,6 +110,7 @@ check-web-build:
 # Generates a second copy in .dev and compares it with what is committed.
 check-generated:
 	mkdir -p .dev/generated
+	rm -rf .dev/generated/proto
 	go run ./internal/api/openapi > .dev/generated/openapi.json
 	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
 	cd web && bun tokens.ts ../.dev/generated/tokens.css
@@ -114,6 +119,7 @@ check-generated:
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
+		&& diff -ru sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 # Compares the committed queries with what sqlc would write.
@@ -150,3 +156,4 @@ e2e: build
 .PHONY: race
 race:
 	CGO_ENABLED=1 go test -race ./...
+	cd sdk && CGO_ENABLED=1 go test -race ./...
