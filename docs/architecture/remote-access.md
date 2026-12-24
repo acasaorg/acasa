@@ -12,7 +12,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - Create a Tailscale node for an app only when that app is shared with someone outside the household.
 - **Tailscale Services are a choice for the household,** off by default, because they need a tagged node and an approval in Tailscale's console.
 - A provider that receives requests on a local port accepts them only from its own process or one that it started, and checks that for each connection. Otherwise any program on the server could claim to be anybody.
-- If the server already runs Tailscale, detect it and offer to integrate cleanly. Never install a second daemon silently.
+- If the server already runs Tailscale, detect it and say so. acasa runs a node of its own beside it and publishes nothing through the other one, because it couldn't tell who is calling. Never install a second daemon silently.
 - We run no relay.
 
 ## How it works
@@ -25,6 +25,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 | `WatchStatus` | The current state, reachable URLs and what the admin has to do, then every change |
 | `Publish`, `Unpublish` | Expose one app or service, HTTP or TCP, to the private network or to the internet |
 | `IdentifyPeer` | Who is behind this request: a permanent user, a device, or only a name |
+| `MakeDevice`, `SetDevices` | Only for WireGuard: a new device, and the list of those that may come in, each with the apps that it may reach |
 
 - **The provider passes on an opaque reference to the caller,** not a network address, because Pangolin knows the caller from headers. `acasad` hands it back to `IdentifyPeer`.
 - **A provider never widens the reach.** If it can't publish to the private network only, it refuses.
@@ -38,7 +39,7 @@ A provider is a [plugin](plugins.md): a systemd unit of its own, so it stays con
 
 | Provider | How | Per-app sharing | Identity | Root |
 | --- | --- | --- | --- | --- |
-| **Tailscale** | `tsnet` library, plus detection of an existing `tailscaled` on the host | One Tailscale node per shared app, so sharing Immich does not share the server | Yes, permanent user ID through WhoIs | No |
+| **Tailscale** | `tsnet` library, and an existing `tailscaled` on the host is detected | One Tailscale node per shared app, so sharing Immich does not share the server | Yes, permanent user ID through WhoIs | No |
 
 Each shared app runs its own Tailscale node, which costs memory. The household uses a single acasa node, with a Service for each app if the admin wants that.
 
@@ -47,9 +48,9 @@ Each shared app runs its own Tailscale node, which costs memory. The household u
 | Provider | Planned integration | Per-app sharing | HTTPS | Identity |
 | --- | --- | --- | --- | --- |
 | **Headscale** | The Tailscale program, with the address of your own control server | One node per app. No Services, and no sharing with another network | No | Permanent user ID, valid on that server only |
-| **WireGuard** | `wireguard-go` inside the plugin, without root. A QR code per device, and an open router port, tested from outside before enabling | One address in the tunnel per app | No | The device. The admin picks its person when adding it |
+| **WireGuard** | `wireguard-go` inside the plugin, without root. A QR code per device, and an open router port, tested from outside before enabling | One address in the tunnel per app | No | The device, linked to a person |
 | **Pangolin** | Newt plus the Pangolin API | One resource per app, private or public | Yes, on your domain | Permanent user ID on private resources, under conditions. Only a name on public ones |
-| **NetBird** | `client/embed` library | One peer per app | Only for public apps | Permanent user ID with an API token that may only read. Otherwise the device |
+| **NetBird** | `client/embed` library | One peer per app | Only for public apps | Permanent user ID with an API token that may only read, under conditions. Otherwise the device |
 
 Without HTTPS, passkeys and installing the web app don't work, but the tunnel still encrypts everything. See [https.md](https.md).
 
