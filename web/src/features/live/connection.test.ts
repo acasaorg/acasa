@@ -28,6 +28,7 @@ const busy = { type: "metrics", metrics: { at: "2026-12-24T12:00:00.000Z", cpu_p
 let status: number;
 let news: News[];
 let connection: Connection;
+const ready = (who: string) => ({ type: "ready", account_id: who });
 const last = () => {
   const source = FakeSource.all.at(-1);
   if (!source) throw new Error("nobody connected");
@@ -49,49 +50,81 @@ afterEach(() => {
 });
 
 test("many tabs share one connection, and a new tab knows everything at once", () => {
-  connection.start(() => {});
-  connection.start(() => {});
-  last().hear({ type: "ready" });
+  connection.start("ana", () => {});
+  connection.start("ana", () => {});
+  last().hear(ready("ana"));
   last().hear(busy);
   const later: News[] = [];
-  connection.start((n) => later.push(n));
+  connection.start("ana", (n) => later.push(n));
   expect(FakeSource.all).toHaveLength(1);
-  expect(later).toEqual([{ type: "ready" }, busy]);
-  expect(news).toEqual([{ type: "ready" }, busy]);
+  expect(later).toEqual([
+    { who: "ana", event: { type: "ready" } },
+    { who: "ana", event: busy },
+  ]);
+  expect(news).toEqual([
+    { who: "ana", event: ready("ana") },
+    { who: "ana", event: busy },
+  ]);
 });
 
 test("connects again after a refusal, and leaves the rest to the browser", async () => {
-  connection.start(() => {});
-  last().hear({ type: "ready" });
+  connection.start("ana", () => {});
+  last().hear(ready("ana"));
   last().break(0); // the browser tries again by itself
   vi.advanceTimersByTime(60_000);
   expect(FakeSource.all).toHaveLength(1);
   last().break(2);
   await vi.advanceTimersByTimeAsync(3000);
   expect(FakeSource.all).toHaveLength(2);
-  expect(news.filter((n) => n.type === "lost")).toHaveLength(2);
+  expect(news.filter((n) => n.event.type === "lost")).toHaveLength(2);
 });
 
 test("doesn't ask again when the session has ended", async () => {
-  connection.start(() => {});
+  connection.start("ana", () => {});
   status = 401;
   last().break(2);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(FakeSource.all).toHaveLength(1);
-  expect(news.at(-1)).toEqual({ type: "lost" });
-  connection.start(() => {}); // somebody signed in
+  expect(news.at(-1)).toEqual({ who: "ana", event: { type: "lost" } });
+  connection.start("ana", () => {}); // somebody signed in
   expect(FakeSource.all).toHaveLength(2);
 });
 
 test("nobody connects after signing out, and old numbers are forgotten", async () => {
-  connection.start(() => {});
+  connection.start("ana", () => {});
   last().hear(busy);
   last().break(2);
   connection.stop();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(FakeSource.all).toHaveLength(1);
   const later: News[] = [];
-  connection.start((n) => later.push(n));
+  connection.start("ana", (n) => later.push(n));
   expect(FakeSource.all).toHaveLength(2);
   expect(later).toEqual([]);
+});
+
+test("somebody else signs in, and gets a connection of their own", () => {
+  connection.start("ana", () => {});
+  const before = last();
+  before.hear(ready("ana"));
+  before.hear(busy);
+  const ion: News[] = [];
+  connection.start("ion", (n) => ion.push(n));
+  expect(before.readyState).toBe(2);
+  expect(FakeSource.all).toHaveLength(2);
+  expect(ion).toEqual([]);
+  last().hear(ready("ion"));
+  expect(news.at(-1)).toEqual({ who: "ion", event: ready("ion") });
+});
+
+test("the server says whose news it is, also after the browser connected again", () => {
+  connection.start("ana", () => {});
+  last().hear(ready("ana"));
+  last().hear(busy);
+  last().break(0);
+  last().hear(ready("ion")); // the cookie is another one now
+  const ion: News[] = [];
+  connection.start("ion", (n) => ion.push(n));
+  expect(FakeSource.all).toHaveLength(1);
+  expect(ion).toEqual([{ who: "ion", event: { type: "ready" } }]);
 });

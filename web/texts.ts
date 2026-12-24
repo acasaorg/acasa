@@ -24,17 +24,17 @@ if (from === "--check") {
     process.exit(1);
   }
 } else {
+  // Nobody could find out later where such texts came from.
+  if ((await $`git status --porcelain catalog`.cwd(from).text()).trim()) {
+    console.error("Some texts aren't committed in acasa-translations. Commit them there first.");
+    process.exit(1);
+  }
   await $`make web`.cwd(from).quiet();
   for (const language of languages)
     await Bun.write(`${here}/${language}.json`, Bun.file(`${from}/dist/web/${language}.json`));
   const commit = (await $`git rev-parse HEAD`.cwd(from).text()).trim();
-  const changed = (await $`git status --porcelain catalog`.cwd(from).text()).trim() !== "";
   await Bun.write(
     `${here}/source.json`,
     `${JSON.stringify({ commit, sha256: await checksum() }, null, 2)}\n`,
   );
-  if (changed)
-    console.warn(
-      "These texts aren't committed in acasa-translations yet. Commit them there and run this again.",
-    );
 }

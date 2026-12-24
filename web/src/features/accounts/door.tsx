@@ -44,6 +44,7 @@ function useForm(send: (values: Record<string, string>) => Promise<unknown>) {
   const say = useProblemText();
   const { mutate, error, isPending } = useMutation({
     mutationFn: send,
+    gcTime: 0, // it holds the password
     // Whoever was faster in another tab or on another device, this shows what is true now.
     onSettled: () =>
       Promise.all([

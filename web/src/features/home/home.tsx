@@ -6,6 +6,7 @@ import { type Metrics, signOut } from "../../api";
 import { type Live, useLost } from "../live/live";
 import { ask, me, metrics } from "../../server";
 import { size } from "../../texts/format";
+import { useProblemText } from "../../texts/problems";
 import type { TextId } from "../../texts/texts";
 import { Numbers } from "../metrics/numbers";
 import { House } from "../../ui/house";
@@ -19,6 +20,7 @@ const almostFull = (m: Metrics | null | undefined): boolean => {
 export function Home({ live }: { live: Live }) {
   const lost = useLost(live);
   const intl = useIntl();
+  const say = useProblemText();
   const queries = useQueryClient();
   const { data: now } = useQuery(metrics);
   const leave = useMutation({
@@ -26,8 +28,6 @@ export function Home({ live }: { live: Live }) {
     onSuccess: () => {
       live.stop();
       queries.setQueryData(me.queryKey, null);
-      // Nothing of this person stays for the next one.
-      queries.removeQueries({ predicate: (q) => q.queryKey[0] !== me.queryKey[0] });
     },
   });
 
@@ -56,6 +56,12 @@ export function Home({ live }: { live: Live }) {
             <FormattedMessage id="signOut" />
           </button>
         </header>
+        {/* Somebody could walk away from a shared computer and still be signed in. */}
+        {leave.error && (
+          <p role="alert" className="mx-auto max-w-6xl px-6 pb-2 text-end font-medium">
+            {say(leave.error)}
+          </p>
+        )}
         <div className="mx-auto grid max-w-6xl items-end gap-6 px-6 pt-6 wide:grid-cols-2 wide:pt-10">
           <div className="grid gap-3.5 self-center wide:pb-14" aria-live="polite">
             <h1>

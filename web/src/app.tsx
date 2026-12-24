@@ -26,10 +26,10 @@ function Page({ live }: { live: Live }) {
     ...me,
     refetchInterval: (q) => (q.state.data === undefined && q.state.error ? 3000 : false),
   });
-  const inside = person != null && !person.must_change_password;
+  const inside = person && !person.must_change_password ? person.id : undefined;
 
   useEffect(() => {
-    if (inside) live.start();
+    if (inside) live.start(inside);
   }, [live, inside]);
 
   if (person === undefined) return error ? <NoServer /> : <Waiting />;
@@ -40,7 +40,12 @@ function Page({ live }: { live: Live }) {
       </Suspense>
     );
   }
-  return inside ? <Home live={live} /> : <FirstPassword name={person.name} />;
+  // The key: what a page remembers belongs to one person too.
+  return inside ? (
+    <Home key={inside} live={live} />
+  ) : (
+    <FirstPassword key={person.id} name={person.name} />
+  );
 }
 
 /** The wall alone. The answer is usually here before anybody notices. */

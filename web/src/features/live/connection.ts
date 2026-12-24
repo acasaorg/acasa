@@ -1,10 +1,15 @@
 import type { Event as ServerEvent } from "../../api";
 
 /** What the shared connection tells every tab. */
-export type News = ServerEvent | { type: "lost" };
+export type News = {
+  /** Whose news it is. The tabs of a browser share one cookie, so one connection, and
+   * after somebody else signs in, a tab may still show the person before. */
+  who: string;
+  event: ServerEvent | { type: "lost" };
+};
 
-/** What a tab tells the shared connection, after signing in and out. */
-export type Wish = "start" | "stop";
+/** What a tab tells the shared connection: connect for this account, or for nobody. */
+export type Wish = { who: string | null };
 
 const RETRY = 3000;
 
@@ -15,6 +20,7 @@ const RETRY = 3000;
 export class Connection {
   private source: EventSource | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private who = "";
   private wanted = false;
   private connected = false;
   private metrics: News | undefined;
@@ -25,10 +31,14 @@ export class Connection {
   }
 
   /** Connects. A tab that comes later is answered with what is known already. */
-  start(tellNewTab: (news: News) => void) {
+  start(who: string, tellNewTab: (news: News) => void) {
     this.wanted = true;
+    if (who !== this.who) {
+      this.close(); // it was opened with the cookie of somebody else
+      this.who = who;
+    }
     if (this.connected) {
-      tellNewTab({ type: "ready" });
+      tellNewTab({ who, event: { type: "ready" } });
       if (this.metrics) tellNewTab(this.metrics);
     } else {
       this.connect();
@@ -39,7 +49,8 @@ export class Connection {
   stop() {
     this.wanted = false;
     this.close();
-    this.tell({ type: "lost" });
+    this.tell({ who: this.who, event: { type: "lost" } });
+    this.who = "";
   }
 
   /** The server refused. Asking again is pointless if nobody is signed in. */
@@ -65,12 +76,18 @@ export class Connection {
     source.addEventListener("message", ({ data }: MessageEvent<string>) => {
       const event: ServerEvent = JSON.parse(data);
       this.connected = true;
-      if (event.type === "metrics") this.metrics = event;
-      this.tell(event);
+      // The browser may have connected again with a newer cookie. The server knows.
+      if (event.type === "ready" && event.account_id !== undefined) {
+        if (event.account_id !== this.who) this.metrics = undefined;
+        this.who = event.account_id;
+      }
+      const news = { who: this.who, event };
+      if (event.type === "metrics") this.metrics = news;
+      this.tell(news);
     });
     source.addEventListener("error", () => {
       this.connected = false;
-      this.tell({ type: "lost" });
+      this.tell({ who: this.who, event: { type: "lost" } });
       // The browser tries again after a broken connection, but not after a refusal.
       if (source.readyState === EventSource.CLOSED) void this.refused();
     });

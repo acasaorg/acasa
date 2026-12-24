@@ -11,12 +11,12 @@ addEventListener("connect", (event) => {
   const tab = event instanceof MessageEvent ? event.ports[0] : undefined;
   if (!tab) return;
   tab.addEventListener("message", ({ data }: MessageEvent<Wish>) => {
-    if (data === "stop") {
+    if (data.who === null) {
       connection.stop();
       return;
     }
     tabs.add(tab);
-    connection.start((news) => tab.postMessage(news));
+    connection.start(data.who, (news) => tab.postMessage(news));
   });
   tab.start();
 });

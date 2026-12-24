@@ -1,4 +1,4 @@
-import { type ComponentProps, useId, useState } from "react";
+import { type ComponentProps, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import type { TextId } from "../texts/texts";
@@ -42,6 +42,14 @@ export function Field({ label, help, problem, className = "", ...props }: Props)
 /** A password that the person can look at before sending it. */
 export function PasswordField(props: Props) {
   const [visible, setVisible] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  // Browsers may remember what was sent in a field that isn't for passwords.
+  useEffect(() => {
+    const form = box.current?.form;
+    const hide = () => setVisible(false);
+    form?.addEventListener("submit", hide);
+    return () => form?.removeEventListener("submit", hide);
+  }, []);
   return (
     <div className="grid gap-2">
       <Field
@@ -52,6 +60,7 @@ export function PasswordField(props: Props) {
       />
       <label className="flex min-h-11 items-center gap-3">
         <input
+          ref={box}
           type="checkbox"
           className="size-5 accent-act"
           checked={visible}

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./server";
+import { expect, test, type Texts } from "./server";
 
 /** Every page must pass this: readable for everybody, and never wider than the screen. */
 async function check(page: Page) {
@@ -123,6 +123,69 @@ test("signing out in one tab signs out all of them", async ({ page, context, ser
   await expect(other.getByRole("heading", { name: texts.signInTitle })).toBeVisible({
     timeout: 10_000,
   });
+});
+
+async function signIn(page: Page, texts: Texts, person: { name: string; password: string }) {
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible({
+    timeout: 25_000,
+  });
+  await page.getByLabel(texts.nameLabel).fill(person.name);
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+}
+
+/** Ion is a member, and only admins may see how busy the server is. */
+async function seesNoNumbers(page: Page, texts: Texts) {
+  await expect(page.getByText(texts.memoryTitle)).toHaveCount(0);
+  await page.waitForTimeout(3000); // longer than the server needs for the next ones
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await expect(page.getByText(texts.memoryTitle)).toHaveCount(0);
+}
+
+test("the next person sees nothing of the one before", async ({ page, context, server, texts }) => {
+  test.setTimeout(90_000);
+  await server.claim(page);
+  await server.addMember();
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto("/");
+    await expect(tab.getByText(texts.memoryTitle)).toBeVisible();
+  }
+
+  await test.step("after the session ended somewhere else", async () => {
+    await server.endBrowsers();
+    await signIn(page, texts, server.member);
+    await seesNoNumbers(page, texts);
+  });
+  await test.step("after signing out in another tab", async () => {
+    await page.getByRole("button", { name: texts.signOut }).click();
+    await signIn(page, texts, server.owner);
+    await other.reload();
+    await expect(other.getByText(texts.memoryTitle)).toBeVisible();
+    await other.getByRole("button", { name: texts.signOut }).click();
+    await signIn(page, texts, server.member);
+    await seesNoNumbers(page, texts);
+  });
+  await test.step("on a sign-in page from before", async () => {
+    await page.getByRole("button", { name: texts.signOut }).click();
+    await other.reload();
+    await expect(other.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+    await signIn(page, texts, server.owner);
+    await expect(page.getByText(texts.memoryTitle)).toBeVisible();
+    await signIn(other, texts, server.member);
+    await seesNoNumbers(other, texts);
+    await seesNoNumbers(page, texts); // the open page of the admin changes too
+  });
+});
+
+test("signing out without the server says that it didn't work", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await expect(page.getByText(texts.memoryTitle)).toBeVisible();
+  await server.switchOff();
+  await page.getByRole("button", { name: texts.signOut }).click();
+  await expect(page.getByRole("alert")).toHaveText(texts.errorOffline);
 });
 
 test("ten tabs work at once", async ({ page, context, server, texts }) => {

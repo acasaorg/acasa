@@ -11,32 +11,48 @@ const PATIENCE = 4000;
 export class Live {
   private send: ((wish: Wish) => void) | undefined;
   private lost = false;
-  private listening = false;
+  /** Whose data this tab holds: an ID, null for nobody, undefined before the first answer. */
+  private person: string | null | undefined;
+  private role = "";
   private worry: ReturnType<typeof setTimeout> | undefined;
   private readonly listeners = new Set<() => void>();
   readonly queries: QueryClient;
 
   constructor(queries: QueryClient) {
     this.queries = queries;
+    queries.getQueryCache().subscribe(({ type, query }) => {
+      if (type === "updated" && query.queryKey[0] === me.queryKey[0]) this.forget();
+    });
   }
 
-  start() {
-    this.listening = true;
+  /** Nothing of one person stays for the next one, however the change happened. */
+  private forget() {
+    const now = this.queries.getQueryData(me.queryKey);
+    if (now === undefined) return;
+    const [person, role] = [now?.id ?? null, now?.role ?? ""];
+    if (person === this.person && role === this.role) return;
+    const isFirst = this.person === undefined;
+    this.person = person;
+    this.role = role;
+    if (person === null) this.setLost(false);
+    if (!isFirst)
+      this.queries.removeQueries({ predicate: (q) => q.queryKey[0] !== me.queryKey[0] });
+  }
+
+  start(who: string) {
     this.send ??= this.open();
-    this.send("start");
+    this.send({ who });
   }
 
   /** Ends the connection of every tab. Only for signing out: the tabs share the cookie. */
   stop() {
-    this.listening = false;
-    this.send?.("stop");
-    this.setLost(false);
+    this.send?.({ who: null });
   }
 
   private open(): (wish: Wish) => void {
     if (typeof SharedWorker === "undefined") {
       const own = new Connection((news) => this.hear(news));
-      return (wish) => (wish === "start" ? own.start((news) => this.hear(news)) : own.stop());
+      return ({ who }) => (who === null ? own.stop() : own.start(who, (news) => this.hear(news)));
     }
     const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.port.addEventListener("message", ({ data }: MessageEvent<News>) => this.hear(data));
@@ -44,9 +60,14 @@ export class Live {
     return (wish) => worker.port.postMessage(wish);
   }
 
-  hear(news: News) {
-    if (!this.listening) return;
-    switch (news.type) {
+  hear({ who, event }: News) {
+    if (!this.person) return;
+    if (who !== this.person) {
+      // Somebody else is signed in now, or this connection is an old one.
+      if (event.type === "ready") void this.queries.invalidateQueries({ queryKey: me.queryKey });
+      return;
+    }
+    switch (event.type) {
       case "ready":
         this.setLost(false);
         // Something may have changed in the meantime.
@@ -55,8 +76,8 @@ export class Live {
         });
         break;
       case "metrics":
-        if ("metrics" in news && news.metrics)
-          this.queries.setQueryData(metrics.queryKey, news.metrics);
+        if ("metrics" in event && event.metrics)
+          this.queries.setQueryData(metrics.queryKey, event.metrics);
         break;
       case "lost":
         this.worry ??= setTimeout(() => this.setLost(true), PATIENCE);

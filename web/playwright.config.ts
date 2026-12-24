@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const { defaultBrowserType: _, ...phone } = devices["Pixel 7"];
 
+// The browser of the computer, so that nothing has to be downloaded. For Firefox: moz-firefox
+const channel = process.env["E2E_BROWSER"] ?? "chrome";
+
 export default defineConfig({
   testDir: "e2e",
   outputDir: "../.dev/e2e",
@@ -10,8 +13,8 @@ export default defineConfig({
   timeout: 30_000,
   reporter: process.env["CI"] ? [["github"], ["list"]] : "list",
   use: {
-    // The browser of the computer, so that nothing has to be downloaded.
-    channel: process.env["E2E_BROWSER"] ?? "chrome",
+    channel,
+    browserName: channel.startsWith("moz-") ? "firefox" : "chromium",
     screenshot: "only-on-failure",
   },
   projects: [

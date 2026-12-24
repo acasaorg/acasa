@@ -54,6 +54,7 @@ async function stop(child: ChildProcess | undefined) {
 
 export class Server {
   readonly owner = { name: "Ana", password: randomBytes(12).toString("hex") };
+  readonly member = { name: "Ion", password: randomBytes(12).toString("hex") };
   readonly url: string;
   code = "";
   private acasad: ChildProcess | undefined;
@@ -108,6 +109,38 @@ export class Server {
     await rm(this.folder, { recursive: true });
   }
 
+  private async call(method: string, path: string, token: string, body?: object) {
+    const answer = await fetch(`${this.url}/api/v1/${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    if (!answer.ok) throw new Error(`${method} ${path}: ${answer.status}`);
+    return answer.status === 204 ? undefined : answer.json();
+  }
+
+  private async tokenOf(person: { name: string; password: string }): Promise<string> {
+    return (await this.call("POST", "session", "", { ...person, want_token: true })).token;
+  }
+
+  /** Ion has an account too, and has chosen a password already. */
+  async addMember() {
+    const first = { name: this.member.name, password: randomBytes(12).toString("hex") };
+    await this.call("POST", "accounts", await this.tokenOf(this.owner), first);
+    await this.call("POST", "password/change", await this.tokenOf(first), {
+      old_password: first.password,
+      new_password: this.member.password,
+    });
+  }
+
+  /** Ana signs out every browser from another device. */
+  async endBrowsers() {
+    const token = await this.tokenOf(this.owner);
+    const all: { id: string; current: boolean }[] = await this.call("GET", "sessions", token);
+    for (const { id, current } of all)
+      if (!current) await this.call("DELETE", `sessions/${id}`, token);
+  }
+
   /** Makes Ana the owner, and signs this browser in. */
   async claim(page: Page) {
     const answer = await page.request.post("/api/v1/setup", {
@@ -117,7 +150,9 @@ export class Server {
   }
 }
 
-export const test = base.extend<{ server: Server; texts: typeof en }>({
+export type Texts = typeof en;
+
+export const test = base.extend<{ server: Server; texts: Texts }>({
   // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
   server: async ({}, use) => {
     const server = new Server(await mkdtemp(join(tmpdir(), "acasa-e2e-")), await freePort());

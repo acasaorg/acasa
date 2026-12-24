@@ -79,9 +79,12 @@ func (x *tab) want(kind string) map[string]any {
 func TestTabsShowTheSameProgress(t *testing.T) {
 	s, ana, ion, _ := family(t)
 	first, second, member := s.open(s.handler, ana), s.open(s.handler, ana), s.open(s.handler, ion)
-	first.want("ready")
-	second.want("ready")
-	member.want("ready")
+	for _, x := range []*tab{first, second, member} {
+		of := map[bool]string{true: s.idOf(ion), false: s.idOf(ana)}[x == member]
+		if e := x.next(); e["type"] != "ready" || e["account_id"] != of {
+			t.Errorf("got %v, want the news of %s", e, of)
+		}
+	}
 
 	started, err := s.jobs.Start(t.Context(), "test", "app/immich", "", nil)
 	if err != nil {

@@ -32,6 +32,7 @@ type Job struct {
 // Event is one message of the live stream.
 type Event struct {
 	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value"`
+	Account string   `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
 	Job     *Job     `json:"job,omitempty"`
 	Metrics *Metrics `json:"metrics,omitempty"`
 }
@@ -110,7 +111,8 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 
 	// The reader exists already, so nothing gets lost between this and the
 	// answers that the app asks for now.
-	if !event(Event{Type: "ready"}) {
+	ready := Event{Type: "ready", Account: c.session.Account.ID}
+	if !event(ready) {
 		return
 	}
 	check := time.Now().Add(r.checkEvery)
@@ -133,7 +135,7 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 			continue
 		case err != nil:
 			return
-		case missed && !event(Event{Type: "ready"}):
+		case missed && !event(ready):
 			return
 		}
 		for _, e := range events {
