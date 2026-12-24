@@ -1,8 +1,10 @@
 # Files
 
-Status: Planned · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
+
+Working today: `internal/files` provides the shared `MoveNoReplace` (`renameat2` + `RENAME_NOREPLACE`) helper, checksummed cross-subvolume `CopyVerifyMove`, zero-trust staging verification (`OpenStagingDir`) and resumable `UploadManager`, and `os.Root`-confined browse/search/`Range` download/mkdir/30-day trash. `cmd/acasa-filed` serves these endpoints over its Unix socket with automatic 15-minute idle exit.
 
 ## Rules
 
@@ -54,4 +56,6 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Not yet
 
-Everything. `acasa-filed` only starts, answers a health check and stops.
+- `tusd` HTTP protocol wiring and `acasad` reverse-proxy authentication for `/api/v1/files/*`.
+- Background thumbnails (`gen2brain/h265`, `gen2brain/vpx`, optional OS FFmpeg) and expiring share links.
+- Multi-user Btrfs and ext4 VM tests and the web file manager screens.
