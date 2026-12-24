@@ -280,10 +280,30 @@ func checkAPI(ctx context.Context, cfg Config) (Check, string) {
 		Status  string `json:"status"`
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body); err != nil || body.Status != "ok" {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body); err != nil || body.Status != "ok" || !isValidVersion(body.Version) {
 		return result("acasad", StatusFail, "unhealthy", "acasad returned an unexpected health response", nil), ""
 	}
 	return result("acasad", StatusOK, "ok", "acasad is running", map[string]string{"version": body.Version}), body.Version
+}
+
+// isValidVersion accepts short ASCII version strings such as "1.2.3",
+// "v0.0.0-20261224-abcdef", or "devel", rejecting control characters, spaces,
+// emails, or arbitrary text from an untrusted response.
+func isValidVersion(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		isAlphaNum := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if i == 0 && !isAlphaNum {
+			return false
+		}
+		if !isAlphaNum && c != '.' && c != '+' && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func checkHostd(ctx context.Context, cfg Config, apiVersion string) Check {
@@ -324,8 +344,12 @@ func checkHostd(ctx context.Context, cfg Config, apiVersion string) Check {
 		return result("hostd", StatusFail, "unreachable", "acasa-hostd did not answer GetStatus", map[string]string{"reason": errReason(err)})
 	}
 
+	hostVersion := resp.GetVersion()
+	if hostVersion != "" && !isValidVersion(hostVersion) {
+		return result("hostd", StatusFail, "unhealthy", "acasa-hostd returned an unexpected version", nil)
+	}
 	details := map[string]string{
-		"version":     resp.GetVersion(),
+		"version":     hostVersion,
 		"setup_state": setupStateName(resp.GetSetupState()),
 	}
 	switch {
@@ -333,10 +357,10 @@ func checkHostd(ctx context.Context, cfg Config, apiVersion string) Check {
 		return result("hostd", StatusFail, "audit_log_broken", "acasa-hostd cannot write its audit log; admin changes are refused", details)
 	case resp.GetSetupState() == hostdv1.SetupState_SETUP_STATE_DAMAGED:
 		return result("hostd", StatusFail, "credentials_damaged", "admin credentials are missing or damaged; run sudo acasa admin reset", details)
-	case apiVersion != "" && resp.GetVersion() != "" && apiVersion != resp.GetVersion():
+	case apiVersion != "" && hostVersion != "" && apiVersion != hostVersion:
 		details["acasad_version"] = apiVersion
 		return result("hostd", StatusWarn, "version_mismatch",
-			fmt.Sprintf("acasad (%s) and acasa-hostd (%s) are on different versions", apiVersion, resp.GetVersion()), details)
+			fmt.Sprintf("acasad (%s) and acasa-hostd (%s) are on different versions", apiVersion, hostVersion), details)
 	case resp.GetSetupState() == hostdv1.SetupState_SETUP_STATE_WAITING:
 		return result("hostd", StatusOK, "setup_waiting", "acasa-hostd is running and waiting for first-time setup", details)
 	default:
@@ -367,6 +391,7 @@ const (
 )
 
 type installPathSpec struct {
+	label string
 	path  string
 	kind  pathKind
 	owner string      // "root" or "acasa"
@@ -377,6 +402,7 @@ type installPathSpec struct {
 func checkInstallation(cfg Config) Check {
 	details := map[string]string{"data_dir": cfg.DataDir, "config_dir": cfg.ConfigDir}
 	if _, err := os.Lstat(cfg.DataDir); err != nil {
+		details["items"] = "data_dir"
 		if isPermErr(err) {
 			return result("installation", StatusUnknown, "permission_denied", "not enough rights to inspect "+cfg.DataDir, details)
 		}
@@ -385,50 +411,65 @@ func checkInstallation(cfg Config) Check {
 
 	// Paths, owners and modes from docs/design/2026-12-24-installation.md.
 	specs := []installPathSpec{
-		{path: cfg.DataDir, kind: kindDir, owner: "root", mode: 0o755},
-		{path: filepath.Join(cfg.DataDir, "core"), kind: kindDir, owner: "acasa", mode: 0o700},
-		{path: filepath.Join(cfg.DataDir, "hostd"), kind: kindDir, owner: "root", mode: 0o700},
-		{path: filepath.Join(cfg.DataDir, "releases", "current"), kind: kindSymlinkDir, owner: "root"},
-		{path: filepath.Join(cfg.DataDir, "installation.json"), kind: kindRegular, owner: "root", mode: 0o644},
-		{path: cfg.ConfigDir, kind: kindDir, owner: "root", mode: 0o755},
-		{path: cfg.HostSocket, kind: kindSocket, owner: "root", group: "acasa", mode: 0o660},
+		{label: "data_dir", path: cfg.DataDir, kind: kindDir, owner: "root", mode: 0o755},
+		{label: "core", path: filepath.Join(cfg.DataDir, "core"), kind: kindDir, owner: "acasa", mode: 0o700},
+		{label: "hostd", path: filepath.Join(cfg.DataDir, "hostd"), kind: kindDir, owner: "root", mode: 0o700},
+		{label: "releases/current", path: filepath.Join(cfg.DataDir, "releases", "current"), kind: kindSymlinkDir, owner: "root"},
+		{label: "installation.json", path: filepath.Join(cfg.DataDir, "installation.json"), kind: kindRegular, owner: "root", mode: 0o644},
+		{label: "config_dir", path: cfg.ConfigDir, kind: kindDir, owner: "root", mode: 0o755},
+		{label: "hostd.sock", path: cfg.HostSocket, kind: kindSocket, owner: "root", group: "acasa", mode: 0o660},
 	}
 
-	var missing, wrongType, badMode, badOwner, permDenied []string
+	var (
+		missing, missingLabels       []string
+		wrongType, wrongTypeLabels   []string
+		badMode, badModeLabels       []string
+		badOwner, badOwnerLabels     []string
+		permDenied, permDeniedLabels []string
+	)
 	for _, spec := range specs {
 		st, err := os.Lstat(spec.path)
 		if err != nil {
 			if isPermErr(err) {
 				permDenied = append(permDenied, spec.path)
+				permDeniedLabels = append(permDeniedLabels, spec.label)
 			} else if errors.Is(err, fs.ErrNotExist) {
 				missing = append(missing, spec.path)
+				missingLabels = append(missingLabels, spec.label)
 			} else {
 				wrongType = append(wrongType, spec.path)
+				wrongTypeLabels = append(wrongTypeLabels, spec.label)
 			}
 			continue
 		}
 		if !matchesKind(spec.path, st, spec.kind) {
 			wrongType = append(wrongType, spec.path)
+			wrongTypeLabels = append(wrongTypeLabels, spec.label)
 			continue
 		}
 		if spec.kind != kindSymlinkDir && st.Mode().Perm() != spec.mode {
 			badMode = append(badMode, fmt.Sprintf("%s (%#o!=%#o)", spec.path, st.Mode().Perm(), spec.mode))
+			badModeLabels = append(badModeLabels, spec.label)
 		}
 		if reason := checkOwnership(st, spec.owner, spec.group, cfg.OwnerLookup); reason != "" {
 			badOwner = append(badOwner, fmt.Sprintf("%s (%s)", spec.path, reason))
+			badOwnerLabels = append(badOwnerLabels, spec.label)
 		}
 	}
 
 	if len(wrongType) > 0 {
 		details["wrong_type"] = strings.Join(wrongType, ", ")
+		details["items"] = strings.Join(wrongTypeLabels, ", ")
 		return result("installation", StatusFail, "installation_damaged", "acasa installation paths have unexpected file types", details)
 	}
 	if len(badMode) > 0 {
 		details["bad_mode"] = strings.Join(badMode, ", ")
+		details["items"] = strings.Join(badModeLabels, ", ")
 		return result("installation", StatusFail, "permissions_wrong", "acasa installation paths have unexpected permissions", details)
 	}
 	if len(badOwner) > 0 {
 		details["bad_owner"] = strings.Join(badOwner, ", ")
+		details["items"] = strings.Join(badOwnerLabels, ", ")
 		return result("installation", StatusFail, "ownership_wrong", "acasa installation paths have unexpected owners", details)
 	}
 
@@ -441,9 +482,14 @@ func checkInstallation(cfg Config) Check {
 			Finished *bool  `json:"finished"`
 		}
 		if err := json.Unmarshal(raw, &meta); err != nil {
+			details["items"] = "installation.json"
 			return result("installation", StatusFail, "installation_damaged", "installation.json is damaged", details)
 		}
 		if meta.Version != "" {
+			if !isValidVersion(meta.Version) {
+				details["items"] = "installation.json"
+				return result("installation", StatusFail, "installation_damaged", "installation.json has an invalid version", details)
+			}
 			details["installed_version"] = meta.Version
 		}
 		if meta.Finished != nil {
@@ -455,22 +501,27 @@ func checkInstallation(cfg Config) Check {
 		}
 	} else if isPermErr(err) {
 		permDenied = append(permDenied, instPath)
+		permDeniedLabels = append(permDeniedLabels, "installation.json")
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		details["items"] = "installation.json"
 		return result("installation", StatusFail, "installation_damaged", "installation.json is unreadable", details)
 	}
 
 	if len(missing) > 0 {
 		details["missing"] = strings.Join(missing, ", ")
+		details["items"] = strings.Join(missingLabels, ", ")
 		if finished {
 			return result("installation", StatusFail, "installation_incomplete", "installed server is missing required paths", details)
 		}
 		return result("installation", StatusWarn, "installation_incomplete", "some installation paths are missing", details)
 	}
 	if unfinished {
+		details["items"] = "installation.json"
 		return result("installation", StatusWarn, "installation_unfinished", "installation did not finish; run the installer again", details)
 	}
 	if len(permDenied) > 0 {
 		details["unreadable"] = strings.Join(permDenied, ", ")
+		details["items"] = strings.Join(permDeniedLabels, ", ")
 		return result("installation", StatusUnknown, "permission_denied", "not enough rights to inspect all installation paths", details)
 	}
 	return result("installation", StatusOK, "ok", "installation paths, owners and permissions look right", details)
@@ -553,22 +604,31 @@ func checkStorage(cfg Config) Check {
 		execTarget = coreTarget
 	}
 
-	details := map[string]string{"path": coreTarget}
+	details := map[string]string{"path": coreTarget, "target": "core"}
 	mountinfo := filepath.Join(cfg.ProcDir, "self", "mountinfo")
 
 	mp, opts, mpErr := findMountInfo(mountinfo, coreTarget)
-	if mpErr != nil && isPermErr(mpErr) {
-		return result("storage", StatusUnknown, "permission_denied", "not enough rights to read mount options", details)
-	}
-	if mpErr == nil && mp != "" {
+	if mpErr != nil {
+		if isPermErr(mpErr) {
+			return result("storage", StatusUnknown, "permission_denied", "not enough rights to read mount options", details)
+		}
+		details["mount_info_reason"] = errReason(mpErr)
+	} else if mp != "" {
 		details["mount_point"] = mp
-		if slices.Contains(opts, "ro") {
+		readonly := slices.Contains(opts, "ro")
+		details["readonly"] = strconv.FormatBool(readonly)
+		if readonly {
 			return result("storage", StatusFail, "mount_readonly", fmt.Sprintf("filesystem at %s is mounted read-only", mp), details)
 		}
 	}
-	if execMP, execOpts, err := findMountInfo(mountinfo, execTarget); err == nil && execMP != "" && slices.Contains(execOpts, "noexec") {
-		details["exec_mount_point"] = execMP
-		return result("storage", StatusFail, "mount_noexec", fmt.Sprintf("filesystem at %s is mounted noexec; acasa cannot run releases from it", execMP), details)
+	if execMP, execOpts, err := findMountInfo(mountinfo, execTarget); err == nil && execMP != "" {
+		noexec := slices.Contains(execOpts, "noexec")
+		details["noexec"] = strconv.FormatBool(noexec)
+		if noexec {
+			details["exec_mount_point"] = execMP
+			details["target"] = "data_dir"
+			return result("storage", StatusFail, "mount_noexec", fmt.Sprintf("filesystem at %s is mounted noexec; acasa cannot run releases from it", execMP), details)
+		}
 	}
 
 	space, err := cfg.Statfs(coreTarget)
@@ -732,9 +792,16 @@ func checkSystem(cfg Config, now time.Time) Check {
 			return result("system", StatusWarn, "memory_low", "available memory is below 128 MiB", details)
 		}
 	}
-	summary := "system clock is plausible (2026 or later) and memory looks healthy"
-	if syncErr == nil {
+	var summary string
+	switch {
+	case err == nil && syncErr == nil:
 		summary = "system clock is synchronized and memory looks healthy"
+	case err == nil:
+		summary = "system clock is plausible (2026 or later) and memory looks healthy"
+	case syncErr == nil:
+		summary = "system clock is synchronized; memory usage unavailable"
+	default:
+		summary = "system clock is plausible (2026 or later); memory usage unavailable"
 	}
 	return result("system", StatusOK, "ok", summary, details)
 }

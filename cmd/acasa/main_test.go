@@ -72,14 +72,18 @@ func TestDiagWritesBundleWithoutOverwriting(t *testing.T) {
 		t.Errorf("second write code = %d, want 1", code)
 	}
 
-	// Writing to stdout ("-") streams gzip bytes directly.
+	// Writing to stdout ("-") streams gzip bytes directly and prints the notice to stderr.
 	var gz bytes.Buffer
+	var stderr strings.Builder
 	if code := run(t.Context(), []string{
 		"diag", "--output", "-",
 		"--data-dir", filepath.Join(tmp, "missing-data"),
 		"--host-socket", filepath.Join(tmp, "missing.sock"),
 		"--api", "http://127.0.0.1:1",
-	}, &gz, io.Discard); code != 0 || gz.Len() == 0 {
+	}, &gz, &stderr); code != 0 || gz.Len() == 0 {
 		t.Errorf("diag stdout: code %d, bytes %d", code, gz.Len())
+	}
+	if !strings.Contains(stderr.String(), "acasa-diag/summary.json") || !strings.Contains(stderr.String(), "look at the files in the bundle before you publish it") {
+		t.Errorf("diag stderr should list bundle files and warn before publishing, got:\n%s", stderr.String())
 	}
 }

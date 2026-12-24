@@ -205,6 +205,63 @@ func TestRunEachPartBrokenOnce(t *testing.T) {
 		}
 	})
 
+	t.Run("acasad invalid version with escape sequence is rejected", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"status":  "ok",
+				"version": "\x1b[2Jfake maria@example.com 192.168.1.99",
+			})
+		}))
+		t.Cleanup(srv.Close)
+
+		cfg := newHealthyFixture(t, false)
+		cfg.APIURL = srv.URL
+		cfg.HTTPClient = srv.Client()
+		report := Run(t.Context(), cfg)
+		c := findCheck(t, report, "acasad")
+		if c.Status != StatusFail || c.Code != "unhealthy" {
+			t.Errorf("acasad = %+v, want fail/unhealthy", c)
+		}
+		rawReport, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, leaked := range []string{"\x1b", "\\u001b", "maria@example.com", "192.168.1.99"} {
+			if strings.Contains(string(rawReport), leaked) {
+				t.Errorf("untrusted version string leaked %q into report: %s", leaked, rawReport)
+			}
+		}
+		var buf bytes.Buffer
+		if _, err := WriteBundle(t.Context(), cfg, &buf); err != nil {
+			t.Fatalf("WriteBundle: %v", err)
+		}
+		for name, content := range readTarGz(t, buf.Bytes()) {
+			for _, leaked := range []string{"\x1b", "\\u001b", "maria@example.com", "192.168.1.99"} {
+				if strings.Contains(content, leaked) {
+					t.Errorf("untrusted version string leaked %q into %s", leaked, name)
+				}
+			}
+		}
+	})
+
+	t.Run("missing meminfo does not claim memory looks healthy", func(t *testing.T) {
+		t.Parallel()
+		cfg := newHealthyFixture(t, false)
+		if err := os.Remove(filepath.Join(cfg.ProcDir, "meminfo")); err != nil {
+			t.Fatal(err)
+		}
+		report := Run(t.Context(), cfg)
+		c := findCheck(t, report, "system")
+		if strings.Contains(c.Summary, "memory looks healthy") {
+			t.Errorf("system summary should not claim memory looks healthy when meminfo is missing: %+v", c)
+		}
+		if _, ok := c.Details["memory_available_bytes"]; ok {
+			t.Errorf("memory_available_bytes should be omitted when meminfo is missing: %+v", c.Details)
+		}
+	})
+
 	t.Run("acasad redirect is refused", func(t *testing.T) {
 		t.Parallel()
 		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -647,6 +704,76 @@ func TestWriteBundleUnparseableInstallationJSON(t *testing.T) {
 	}
 	if !foundNote {
 		t.Errorf("summary notes = %v, want installation.json: unparseable", summary.Notes)
+	}
+
+	// An invalid version string in installation.json must also be rejected as unparseable.
+	writeFile(t, filepath.Join(cfg.DataDir, "installation.json"), `{"version":"maria@example.com","finished":true}`, 0o644)
+	buf.Reset()
+	if _, err := WriteBundle(t.Context(), cfg, &buf); err != nil {
+		t.Fatalf("WriteBundle: %v", err)
+	}
+	files = readTarGz(t, buf.Bytes())
+	if _, ok := files["acasa-diag/installation.json"]; ok {
+		t.Errorf("installation.json with invalid version must not be included in bundle")
+	}
+	for name, content := range files {
+		if strings.Contains(content, "maria@example.com") {
+			t.Errorf("invalid version from installation.json leaked into %s", name)
+		}
+	}
+}
+
+func TestWriteBundleOmitsStoragePathsAndMountPoints(t *testing.T) {
+	t.Parallel()
+
+	cfg := newHealthyFixture(t, false)
+	root := t.TempDir()
+	realTarget := filepath.Join(root, "real-disk-popescu")
+	mustMkdir(t, realTarget, 0o755)
+	linkParent := filepath.Join(root, "link-parent")
+	if err := os.Symlink(realTarget, linkParent); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DataDir = filepath.Join(linkParent, "familie-popescu", "acasa")
+	cfg.DatabasePath = filepath.Join(cfg.DataDir, "core", "acasa.db")
+	writeFile(t, filepath.Join(cfg.ProcDir, "self/mountinfo"),
+		"22 1 8:1 / /media/ana/disk ro,noexec,relatime - ext4 /dev/sda1 ro\n"+
+			"23 1 8:2 / "+realTarget+" ro,relatime - ext4 /dev/sdb1 ro\n", 0o600)
+
+	var buf bytes.Buffer
+	if _, err := WriteBundle(t.Context(), cfg, &buf); err != nil {
+		t.Fatalf("WriteBundle: %v", err)
+	}
+	files := readTarGz(t, buf.Bytes())
+	docJSON := files["acasa-diag/doctor.json"]
+	for _, forbidden := range []string{
+		"/media/ana/disk", "ana", "familie-popescu", "real-disk-popescu",
+		cfg.DataDir, cfg.ConfigDir, "mount_point", "exec_mount_point", `"summary"`,
+	} {
+		if strings.Contains(docJSON, forbidden) {
+			t.Errorf("forbidden value %q leaked into doctor.json:\n%s", forbidden, docJSON)
+		}
+	}
+
+	var parsed diagReport
+	if err := json.Unmarshal([]byte(docJSON), &parsed); err != nil {
+		t.Fatalf("decode doctor.json: %v", err)
+	}
+	var storageCheck *diagCheck
+	for i := range parsed.Checks {
+		if parsed.Checks[i].Name == "storage" {
+			storageCheck = &parsed.Checks[i]
+			break
+		}
+	}
+	if storageCheck == nil {
+		t.Fatalf("storage check missing from doctor.json: %+v", parsed)
+	}
+	if storageCheck.Details["target"] == "" {
+		t.Errorf("storage check should keep target label: %+v", storageCheck)
+	}
+	if storageCheck.Details["readonly"] != "true" {
+		t.Errorf("storage check should record readonly=true: %+v", storageCheck)
 	}
 }
 

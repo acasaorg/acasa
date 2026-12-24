@@ -107,10 +107,12 @@ func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if output == "-" {
-		if _, err := doctor.WriteBundle(ctx, cfg, stdout); err != nil {
+		files, err := doctor.WriteBundle(ctx, cfg, stdout)
+		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
+		printBundleNotice(stderr, "-", files)
 		return 0
 	}
 	if output == "" {
@@ -121,12 +123,20 @@ func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "wrote diagnostic bundle: %s\n", output)
-	for _, f := range files {
-		_, _ = fmt.Fprintf(stdout, "  %s\n", f)
-	}
-	_, _ = fmt.Fprintln(stdout, "look at the files in the bundle before you publish it")
+	printBundleNotice(stdout, output, files)
 	return 0
+}
+
+func printBundleNotice(w io.Writer, target string, files []string) {
+	if target == "-" {
+		_, _ = fmt.Fprintln(w, "wrote diagnostic bundle to stdout")
+	} else {
+		_, _ = fmt.Fprintf(w, "wrote diagnostic bundle: %s\n", target)
+	}
+	for _, f := range files {
+		_, _ = fmt.Fprintf(w, "  %s\n", f)
+	}
+	_, _ = fmt.Fprintln(w, "look at the files in the bundle before you publish it")
 }
 
 func writeBundleFile(ctx context.Context, cfg doctor.Config, path string) (files []string, err error) {

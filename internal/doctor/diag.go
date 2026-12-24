@@ -11,9 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
@@ -33,16 +31,35 @@ const (
 	maxAuditPages = 200
 )
 
-var reHomeDir = regexp.MustCompile(`(/(?:home|Users)/)[^/\s,;'"}\]]+`)
-
 type diagInstallation struct {
 	Version  string `json:"version,omitempty"`
 	Finished *bool  `json:"finished,omitempty"`
 }
 
-type pathReplacement struct {
-	old string
-	new string
+// diagReport is an allow-listed doctor report for the diagnostic bundle. It
+// omits free-form summaries, mount points, and filesystem paths.
+type diagReport struct {
+	CheckedAt time.Time   `json:"checked_at"`
+	Status    string      `json:"status"`
+	Version   string      `json:"version"`
+	Checks    []diagCheck `json:"checks"`
+}
+
+type diagCheck struct {
+	Name    string            `json:"name"`
+	Status  string            `json:"status"`
+	Code    string            `json:"code"`
+	Details map[string]string `json:"details,omitempty"`
+}
+
+var allowedDoctorDetails = map[string]map[string]bool{
+	"acasad":       {"version": true, "http_status": true, "reason": true},
+	"hostd":        {"version": true, "setup_state": true, "acasad_version": true, "reason": true},
+	"installation": {"installed_version": true, "items": true},
+	"storage":      {"target": true, "readonly": true, "noexec": true, "free_bytes": true, "total_bytes": true, "free_percent": true, "mount_info_reason": true, "reason": true},
+	"database":     {"mode": true, "reason": true},
+	"network":      {"interfaces_up": true, "gateways": true, "dns_servers": true, "mdns_active": true, "reason": true},
+	"system":       {"year": true, "clock_synchronized": true, "memory_available_bytes": true, "memory_total_bytes": true},
 }
 
 type bundleSummary struct {
@@ -115,8 +132,8 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (files []string, 
 		return writeRaw(name, redactJSON(raw, true))
 	}
 
-	// 1. Doctor report (scrub non-standard paths and home usernames).
-	report := sanitizeReport(Run(ctx, cfg), cfg)
+	// 1. Allow-listed doctor report (no summaries, mount points, or filesystem paths).
+	report := summarizeReport(Run(ctx, cfg))
 	if data, err := json.Marshal(report); err == nil {
 		if err := writeJSON("doctor.json", data); err != nil {
 			return files, err
@@ -138,7 +155,7 @@ func WriteBundle(ctx context.Context, cfg Config, w io.Writer) (files []string, 
 	instPath := filepath.Join(cfg.DataDir, "installation.json")
 	if raw, err := readRegularBounded(instPath); err == nil {
 		var inst diagInstallation
-		if err := json.Unmarshal(raw, &inst); err != nil {
+		if err := json.Unmarshal(raw, &inst); err != nil || (inst.Version != "" && !isValidVersion(inst.Version)) {
 			notes = append(notes, "installation.json: unparseable")
 		} else if data, err := json.Marshal(inst); err == nil {
 			if err := writeJSON("installation.json", data); err != nil {
@@ -392,66 +409,33 @@ func joinErr(a, b error) error {
 	return a
 }
 
-// sanitizeReport deep-copies report and scrubs non-default configured paths and
-// user home directory names so doctor.json does not leak local usernames.
-func sanitizeReport(report Report, cfg Config) Report {
-	repls := buildPathReplacements(cfg)
-	out := report
-	out.Checks = make([]Check, len(report.Checks))
+// summarizeReport copies only check names, statuses, codes, and allow-listed
+// non-path detail keys into the diagnostic bundle representation.
+func summarizeReport(report Report) diagReport {
+	out := diagReport{
+		CheckedAt: report.CheckedAt,
+		Status:    report.Status,
+		Version:   report.Version,
+		Checks:    make([]diagCheck, len(report.Checks)),
+	}
 	for i, c := range report.Checks {
-		c.Summary = scrubPaths(c.Summary, repls)
-		if c.Details != nil {
-			d := make(map[string]string, len(c.Details))
+		dc := diagCheck{
+			Name:   c.Name,
+			Status: c.Status,
+			Code:   c.Code,
+		}
+		if allow := allowedDoctorDetails[c.Name]; allow != nil && len(c.Details) > 0 {
 			for k, v := range c.Details {
-				d[k] = scrubPaths(v, repls)
+				if !allow[k] {
+					continue
+				}
+				if dc.Details == nil {
+					dc.Details = make(map[string]string)
+				}
+				dc.Details[k] = v
 			}
-			c.Details = d
 		}
-		out.Checks[i] = c
+		out.Checks[i] = dc
 	}
 	return out
-}
-
-func buildPathReplacements(cfg Config) []pathReplacement {
-	candidates := []struct {
-		val string
-		def string
-		tag string
-	}{
-		{cfg.DatabasePath, filepath.Join(defaultDataDir, "core", "acasa.db"), "<database>"},
-		{cfg.DataDir, defaultDataDir, "<data_dir>"},
-		{cfg.ConfigDir, defaultConfigDir, "<config_dir>"},
-		{cfg.HostSocket, defaultHostSocket, "<host_socket>"},
-	}
-	seen := map[string]bool{}
-	var out []pathReplacement
-	add := func(old, tag string) {
-		old = filepath.Clean(old)
-		if old == "" || old == "." || old == "/" || seen[old] {
-			return
-		}
-		seen[old] = true
-		out = append(out, pathReplacement{old: old, new: tag})
-	}
-	for _, c := range candidates {
-		cleaned := filepath.Clean(c.val)
-		if cleaned == "" || cleaned == c.def {
-			continue
-		}
-		add(cleaned, c.tag)
-		if realPath, err := filepath.EvalSymlinks(cleaned); err == nil && realPath != cleaned {
-			add(realPath, c.tag)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return len(out[i].old) > len(out[j].old)
-	})
-	return out
-}
-
-func scrubPaths(s string, repls []pathReplacement) string {
-	for _, r := range repls {
-		s = strings.ReplaceAll(s, r.old, r.new)
-	}
-	return reHomeDir.ReplaceAllString(s, "${1}[REDACTED]")
 }
