@@ -162,6 +162,18 @@ test("one's own account: devices, password, colours and language", async ({
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
 });
 
+test("typing right after opening the search loses nothing", async ({ page, server, texts }) => {
+  await server.claim(page);
+  const code = page.waitForResponse(/\/find-[^/]*\.js$/);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await (await code).finished();
+  await page.waitForTimeout(200); // until the browser has read the code
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("people");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toHaveValue("people");
+});
+
 test("finding with the keyboard only", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/");

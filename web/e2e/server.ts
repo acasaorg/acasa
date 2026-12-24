@@ -174,6 +174,8 @@ export async function signOut(page: Page, texts: typeof en) {
 
 /** Every page must pass this: readable for everybody, and never wider than the screen. */
 export async function check(page: Page) {
+  // In the middle of a transition, a button is paler than anybody will see it.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
