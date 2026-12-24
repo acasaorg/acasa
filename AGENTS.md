@@ -102,7 +102,7 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 - `make race`: Go tests with the race detector. Slower
 - `make e2e`: the web interface in Chrome or Firefox, against the real programs in fake mode
 - `make texts`: loads your local copy of `acasa-translations`
-- `make vm-test T=<name>`: one scenario in a VM. Arrives in step 1
+- `make vm-test T=<name> VM=<system>`: one scenario in a virtual machine. Downloads 1.8 GB of system images the first time
 - `make generate`: OpenAPI, web client, Protobuf and SQL queries
 
 ## How to work

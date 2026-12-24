@@ -56,6 +56,19 @@ TEXTS := ../acasa-translations
 texts:
 	bun web/texts.ts $(TEXTS)
 
+# ---- Virtual machines ----
+
+# One scenario on one system: make vm-test T=TestMachine VM=debian-13
+# All systems run at the same time. Each needs 1 GB of memory.
+VM := debian-13 ubuntu-24.04 ubuntu-26.04
+T := .
+.PHONY: vm-test
+vm-test:
+	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
+	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
+vm-on-%:
+	ACASA_VM="$*" go test ./test/vm -count=1 -timeout 50m -v -run '$(T)'
+
 # ---- Checks ----
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
@@ -122,6 +135,11 @@ verify:
 	$(MAKE) race
 	$(MAKE) e2e
 	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
+	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
+
+# A change to one of these is tried in the virtual machines.
+SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,api database doctor hostd \
+	installer network platform release service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e

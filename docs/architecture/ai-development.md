@@ -35,7 +35,7 @@ Don't write detailed docs for features that come much later. They go stale, and 
 
 - Disk-changing code runs only inside test VMs.
 - Development builds of `acasa-hostd` refuse destructive actions unless they detect a VM *and* a marker file that only the test image contains.
-- **The protection that works for every tool:** agents run as a normal user without passwordless `sudo`, and outside the `disk`, `docker` and `incus-admin` groups, which are as powerful as root. Give the test VMs through Incus's restricted user access.
+- **The protection that works for every tool:** agents run as a normal user without passwordless `sudo`, and outside the `disk` and `docker` groups, which are as powerful as root. The test VMs need neither, only `/dev/kvm`.
 - Command blocks are a second line, not the first. They match text, so a script can get around them.
 
 ## How it works
