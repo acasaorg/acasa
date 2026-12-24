@@ -37,6 +37,7 @@ import (
 const (
 	bootTimeout    = 4 * time.Minute
 	commandTimeout = 3 * time.Minute
+	dialTimeout    = 10 * time.Second
 	systemDisk     = 12 << 30 // the file grows only with what the test writes
 )
 
@@ -200,7 +201,7 @@ func (m *machine) seed() string {
 	host, hostPrivate := newKey()
 	public := func(s ssh.Signer) string { return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))) }
 	m.login = &ssh.ClientConfig{
-		User: "tester", Auth: []ssh.AuthMethod{ssh.PublicKeys(mine)}, Timeout: 5 * time.Second,
+		User: "tester", Auth: []ssh.AuthMethod{ssh.PublicKeys(mine)},
 		HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
 	}
 	settings, err := json.Marshal(map[string]any{ // JSON is also YAML
@@ -259,7 +260,7 @@ func (m *machine) connect(old string) {
 	var last error
 	for end := time.Now().Add(bootTimeout); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
 		var client *ssh.Client
-		if client, last = ssh.Dial("tcp", m.addr, m.login); last != nil {
+		if client, last = m.dial(); last != nil {
 			continue
 		}
 		m.client = client
@@ -270,6 +271,24 @@ func (m *machine) connect(old string) {
 		_ = client.Close()
 	}
 	m.t.Fatalf("the machine didn't start: %v", last)
+}
+
+// dial gives up after a while. QEMU accepts a connection also when the system
+// behind it doesn't answer yet, and ssh.Dial would then wait forever.
+func (m *machine) dial() (*ssh.Client, error) {
+	d := net.Dialer{Timeout: dialTimeout}
+	conn, err := d.DialContext(m.ctx, "tcp", m.addr)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
+	c, channels, requests, err := ssh.NewClientConn(conn, m.addr, m.login)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(c, channels, requests), nil
 }
 
 // try runs a script as root and returns what it printed.
