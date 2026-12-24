@@ -23,6 +23,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
@@ -69,11 +70,14 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
+	measurements := filepath.Join(filepath.Dir(o.database), "metrics.db")
 	features := api.Services{
 		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
 		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
 		Live:     hub,
+		Metrics:  metrics.New(ctx, measurements, hub),
 	}
+	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", o.listen)
@@ -86,6 +90,7 @@ func run(ctx context.Context, o options) (err error) {
 	defer background.Wait() // before the database closes
 	defer stop()
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
+	background.Go(func() { features.Metrics.Run(ctx) })
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop

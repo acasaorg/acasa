@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -341,5 +342,70 @@ func TestOnlyAbsolutePaths(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "acasa.db"), files(people))
 	if err := db.Copy(t.Context(), "file:copy.db"); err == nil {
 		t.Error("copied to a relative path")
+	}
+}
+
+func TestReplaceableFiles(t *testing.T) {
+	one := fstest.MapFS{"0001_a.sql": {Data: []byte("CREATE TABLE a (x INTEGER) STRICT;")}}
+	two := fstest.MapFS{"0001_a.sql": one["0001_a.sql"], "0002_b.sql": {Data: []byte("CREATE TABLE b (x INTEGER) STRICT;")}}
+	fill := func(db *DB) {
+		t.Helper()
+		err := db.Write(t.Context(), func(tx *sql.Tx) error {
+			for range 2000 {
+				if _, err := tx.ExecContext(t.Context(), "INSERT INTO a VALUES (random())"); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		harm func(path string) error
+		kept bool
+	}{
+		"nothing happened": {func(string) error { return nil }, true},
+		"a hole in the middle": {func(path string) error {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				return err
+			}
+			_, err = f.WriteAt(bytes.Repeat([]byte{0xff}, 4096), 2*4096)
+			return errors.Join(err, f.Close())
+		}, false},
+		"it is another file": {func(path string) error { return os.WriteFile(path, bytes.Repeat([]byte("x"), 9000), 0o600) }, false},
+		"a newer version": {func(path string) error {
+			db, err := Open(t.Context(), path, two)
+			if err != nil {
+				return err
+			}
+			return db.Close()
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "m.db")
+			db, err := OpenReplaceable(t.Context(), path, one)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fill(db)
+			if err := errors.Join(db.Close(), c.harm(path)); err != nil {
+				t.Fatal(err)
+			}
+			db, err = OpenReplaceable(t.Context(), path, one)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			var n int
+			if err := db.Read().QueryRowContext(t.Context(), "SELECT count(*) FROM a").Scan(&n); err != nil || (n == 2000) != c.kept {
+				t.Errorf("%d rows, %v", n, err)
+			}
+			if _, err := os.Stat(path + ".old"); (err != nil) != c.kept {
+				t.Errorf("the old file: %v", err)
+			}
+		})
 	}
 }
