@@ -31,7 +31,7 @@ import (
 
 func main() {
 	var o options
-	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on")
+	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
 	flag.Parse()
@@ -84,8 +84,11 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", o.listen)
+	ln, err := service.Inherited()
+	if ln == nil && err == nil {
+		var lc net.ListenConfig
+		ln, err = lc.Listen(ctx, "tcp", o.listen)
+	}
 	if err != nil {
 		return err
 	}
@@ -100,6 +103,7 @@ func run(ctx context.Context, o options) (err error) {
 	features.Jobs.Resume(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
+	service.Ready()
 	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
 	if o.ready != nil {
 		o.ready()

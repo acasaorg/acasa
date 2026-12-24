@@ -20,6 +20,13 @@ programs:
 	mkdir -p bin
 	CGO_ENABLED=0 go build -trimpath -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
 
+# An archive for the installer, for this processor or with GOARCH=arm64.
+.PHONY: release
+release: build
+	mkdir -p dist
+	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa-linux-$$(go env GOARCH).tar.gz \
+		$(addprefix bin/,$(PROGRAMS)) -C install units
+
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
 	touch $@
@@ -63,7 +70,7 @@ texts:
 VM := debian-13 ubuntu-24.04 ubuntu-26.04
 T := .
 .PHONY: vm-test
-vm-test:
+vm-test: release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:

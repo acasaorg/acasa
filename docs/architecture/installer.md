@@ -1,8 +1,10 @@
 # Installer
 
-Status: Planned · Step 1 · Risk: Red · Code: install, internal/platform
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa, install/units, internal/installer, internal/platform
 
 One command that puts acasa on a server you already have, and another that takes it away again.
+
+Working today: `make release` builds an archive, and `sudo acasa install [--port 8080]` and `sudo acasa uninstall` from it work on all supported systems. There is no `install.sh` and no release to download.
 
 ## Rules
 
@@ -21,8 +23,12 @@ One command that puts acasa on a server you already have, and another that takes
 
 ## How it works
 
-`install.sh` downloads one archive, compares its checksum, and starts `acasa install` from it. That checks the system, copies the files, starts the services, and prints the address and the setup code. Paths, owners, the order of the steps and their reasons are in the [design note](../design/2026-12-24-installation.md).
+`install.sh` will download one archive, compare its checksum, and start `acasa install` from it. That checks the system, copies the files, starts the services, and prints the address and the setup code. Paths, owners, the order of the steps and their reasons are in the [design note](../design/2026-12-24-installation.md).
 
+- `internal/installer/installer.go` has every step in order. `files.go` replaces files so that a power cut leaves the old one or the new one.
+- `internal/platform` is the only package that starts programs of the system: `systemctl` and `systemd-sysusers`.
+- The units in `install/units` hold the limits of each program. A new right is added there together with the feature that needs it.
+- `acasad` gets its port from systemd, and both services tell systemd when they are ready.
 - The setup code proves who owns a fresh server. See [accounts.md](accounts.md).
 - The server's own certificate arrives with [device pairing](device-pairing.md).
 - Releases unpack into `/var/lib/acasa/releases/<version>`, with a `current` symlink. See [self-update.md](self-update.md).
@@ -43,8 +49,15 @@ Unpacking releases into a folder works identically on every distribution, and a 
 
 ## Tests
 
+`test/vm/install_test.go` runs on every supported system:
+
+- `TestInstall`: a taken port, a person called `acasa`, installing twice, a restart, another port, uninstalling and installing again. The owner can still sign in. It also tries to write outside `core` with the limits of `acasad`.
+- `TestPowerCuts`: the plug is pulled at many moments of installing and uninstalling, and the same command runs again.
+- `TestVersions`: another version, an older one, an open update, and a damaged installation.
+
 Step 1 is done when one command installs acasa on Debian and Ubuntu VMs.
 
 ## Not yet
 
-Everything. There is no installer and no release.
+- `install.sh`, a release to download, and its checksum ([issue 23](https://github.com/acasaorg/acasa/issues/23)). Releases need the signing keys first.
+- Tests on arm64. The archive for it is built, but never started.

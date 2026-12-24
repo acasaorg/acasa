@@ -2,6 +2,8 @@
 
 Status: agreed · 24 December 2026 · [Issue 23](https://github.com/acasaorg/acasa/issues/23)
 
+Built with the first pull requests of the issue: the present is in [installer.md](../architecture/installer.md).
+
 ## Problem
 
 Where does acasa live on a server, who owns which file, and what happens when the installation stops in the middle? `acasa doctor`, the update and the uninstaller all need the same answer.
@@ -23,6 +25,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 | `/run/acasa/hostd.sock` | `root:acasa` 0660 | How `acasad` reaches `acasa-hostd`. The unit creates the folder and gives the group |
 | `/usr/local/bin/acasa` | link | The command line. Written only by the installer |
 
+- Every file is replaced as a whole: written next to its place, flushed to disk, renamed, and its folder flushed too. So no later step is on the disk without the earlier ones.
 - **The units are copies, not links into `/var/lib`.** systemd reads them before it mounts a separate `/var`. So an update replaces them too, and a rollback brings the old ones back.
 - `acasad` can write only to `core`. The units forbid the rest, also if `acasad` is taken over.
 - The Linux user `acasa` is a system user without a shell. `systemd-sysusers` creates it from a file in `/etc/sysusers.d`, which works the same on every distribution. If somebody is already called `acasa`, the installer refuses: that person would own the accounts. Its own user is the one whose home folder is `core`.
@@ -45,7 +48,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 Then it works in this order:
 
 1. Create the user and the folders.
-2. Compare `releases/<version>` with the download. If anything is missing or different, copy the release to `releases/<version>.partial` and flush it to disk.
+2. Delete a `releases/<version>.partial` that was left over. Compare `releases/<version>` with the download. If anything is missing or different, copy the release to `releases/<version>.partial` and flush it to disk.
 3. Stop acasa if it runs. Write the version into `installation.json` and take away the mark that the installation is finished. Then put the new copy in place of the old folder, point `current` to it, and copy the units.
 4. Make a setup code, unless the server has an owner already.
 5. Flush everything to disk, and let systemd read the units. Enable and start the services, and wait until both are ready and `acasad` answers. `acasa-hostd` reads the code only when it starts.

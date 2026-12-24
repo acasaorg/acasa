@@ -2,22 +2,73 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/installer"
+	"github.com/acasaorg/acasa/internal/service"
 )
 
+const usage = `usage:
+  sudo acasa install [--port 8080]   put acasa on this server
+  sudo acasa uninstall               remove acasa and keep all data
+  acasa version
+`
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := service.Context()
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
+var errUsage = errors.New("wrong command")
+
+// run returns 0 when it worked, 1 when it didn't, and 2 for a wrong command.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	var err error
+	switch {
+	case len(args) == 1 && args[0] == "version":
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
-		return 0
+	case len(args) > 0 && args[0] == "install":
+		err = install(ctx, args[1:], stdout, stderr)
+	case len(args) == 1 && args[0] == "uninstall":
+		err = installer.Uninstall(ctx, stdout)
+	default:
+		err = errUsage
 	}
-	_, _ = fmt.Fprintln(stderr, "usage: acasa version")
-	return 2
+	switch {
+	case errors.Is(err, errUsage):
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	case err != nil:
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func install(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("install", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	port := flags.Int("port", 0, "port of the web interface. Without it, 80, or the one from before")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		return errUsage
+	}
+	// The release is the folder around this program.
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	return installer.Install(ctx, installer.Options{
+		Release: filepath.Dir(filepath.Dir(self)), Version: brand.Version(), Port: *port, Out: stdout,
+	})
 }
