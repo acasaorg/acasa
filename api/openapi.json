@@ -35,6 +35,10 @@
       },
       "Event": {
         "properties": {
+          "account_id": {
+            "description": "ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it",
+            "type": "string"
+          },
           "job": {
             "$ref": "#/components/schemas/Job"
           },

@@ -48,6 +48,13 @@ generate: $(WEB_READY)
 	buf generate
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
+	cd web && bun tokens.ts src/tokens.css
+
+# Loads the texts from a local copy of the translations.
+TEXTS := ../acasa-translations
+.PHONY: texts
+texts:
+	bun web/texts.ts $(TEXTS)
 
 # ---- Checks ----
 
@@ -88,8 +95,11 @@ check-generated:
 	mkdir -p .dev/generated
 	go run ./internal/api/openapi > .dev/generated/openapi.json
 	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
+	cd web && bun tokens.ts ../.dev/generated/tokens.css
+	bun web/texts.ts --check
 	buf generate --output .dev/generated/proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
+		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
@@ -107,6 +117,11 @@ check-workflows:
 	zizmor --offline --quiet .
 check-secrets:
 	betterleaks git --redact .
+
+# Slower. Needs Chrome.
+.PHONY: e2e
+e2e: build
+	$(WEB) e2e --trace off
 
 # Slower. Needs a C compiler.
 race:
