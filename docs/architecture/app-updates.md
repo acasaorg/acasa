@@ -1,8 +1,10 @@
 # App updates
 
-Status: Planned · Step 3 · Risk: Red · Code: internal/updates, internal/apps
+Status: Partial · Step 3 · Risk: Red · Code: internal/updates, internal/apps
 
 Updates an app and, when something goes wrong, brings back both its code and its data. For everyone who doesn't want to think about updates.
+
+Working today: `internal/apps` (`update.go`) implements the `UpdateManager` state machine enforcing blocked-version refusal, overflow-safe free-space checks (including 2x headroom for non-Btrfs), two-pass restic warm copy, maintenance gate entry before quiesce, immutable rollback point creation, health verification, automatic code+data rollback (keeping maintenance closed if rollback fails), 7-day failed-copy retention timestamps, and `LoadJournal` / `Recover` crash recovery over an `O_EXCL`/`fsync`ed journal.
 
 How an update is tested and released before a server sees it is in `acasa-apps`: [testing](https://github.com/acasaorg/acasa-apps/blob/main/docs/testing-an-update.md) and [rollout](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
 
@@ -55,4 +57,4 @@ Stopping the app before the snapshot costs a short interruption. A snapshot of a
 
 ## Not yet
 
-Everything.
+Wiring `UpdateManager` to real Btrfs snapshots, restic, Docker Compose, and `internal/gateway` inside `acasa-hostd`/`acasad`, rollout bucketing, manual 7-day rollback UI, and VM power-cut tests.

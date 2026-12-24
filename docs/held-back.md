@@ -8,8 +8,7 @@ Everything acasa uses is on its latest stable version, except what is listed her
 | --- | --- | --- | --- |
 | `typescript` 6.0.3 in `web/client-generator` (latest is 7.1.2) | `@hey-api/openapi-ts` 0.99.0 crashes on TypeScript 7, although it allows it. Only this tool gets TypeScript 6. The app uses 7 | `@hey-api/openapi-ts` runs on TypeScript 7 | 2026-12-23 |
 | `cross-spawn` 7.1.2 and `js-yaml` 4.3.3, forced in `web/package.json` together with `semver` 7.8.6 | `@hey-api/openapi-ts` 0.99.0 pins older versions with known vulnerabilities. These are the newest fixed ones in the major version that it needs. Only the generator uses them, never the server or the web interface | `@hey-api/openapi-ts` moves to fixed versions. Then remove the overrides | 2026-12-23 |
-
-`compose-go` will need an entry when it is added. It must match the version inside the bundled Compose, so that both read files the same way. Compose 5.8.1 contains 2.17.0, while the latest is 2.18.0. The two always update together.
+| `github.com/compose-spec/compose-go/v2` 2.17.0 (latest is 2.18.0) | Must match the version inside the bundled Docker Compose 5.8.1 so both parse Compose files identically (see [Spike 1](design/2026-12-24-one-binary-and-compose.md)) | Bundled Compose moves to a newer `compose-go`; the two always update together | 2026-12-24 |
 
 ## No release for a year
 
