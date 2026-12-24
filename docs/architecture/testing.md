@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, and the fake host as an empty program. There are no VM tests.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. There are no VM tests.
 
 ## Rules
 
@@ -37,7 +37,7 @@ The storage scenarios are in [storage.md](storage.md).
 
 ## When it fails
 
-A failing check will block the merge once the rules on GitHub are active. Until then it only warns, and the AI review doesn't merge.
+`tools/pull-request.sh` refuses to merge. See [pull-requests.md](pull-requests.md).
 
 ## Why this way
 
@@ -51,4 +51,4 @@ This page is about them.
 
 ## Not yet
 
-VM tests, `make vm-test`, Playwright, the speed limits, and example data in the fake host.
+VM tests, `make vm-test`, most speed limits, and example data in the fake host.

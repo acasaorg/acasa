@@ -24,7 +24,7 @@ Don't write detailed docs for features that come much later. They go stale, and 
 - One way to do each thing. A second way needs a design note that removes the first.
 - Docs change in the same pull request as the behaviour they describe.
 - No unused code, no commented-out code, no TODO without an issue number.
-- Generated code is never edited by hand. CI fails if it is out of date.
+- Generated code is never edited by hand. `make check` fails if it is out of date.
 - A bug fix starts with a test that fails.
 - A new dependency needs one line saying why the standard library is not enough, and must have had a release in the last year.
 - Before using a library, the agent reads its current documentation. AI models remember old versions, so new code can be outdated on the day it is written.
@@ -59,10 +59,9 @@ All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `bt
 | Architecture and designs | Claude Code | As a doc or design note that the owner agrees to |
 | Building features | Any of the three | Its own branch and git worktree. Never two agents in the same folder |
 | First review | Another tool than the author | Locally, before the pull request is opened |
-| Review on GitHub | Claude Code GitHub Action | On every pull request from our own branches, always as a fresh run |
-| Second review of red changes | A tool that didn't write it | Locally with its command line. A GitHub Action for Antigravity exists, but through Google's SDK and examples, so test it before relying on it |
-| Answering `@claude` | Claude Code GitHub Action | Only people with write access can start it. Read-only by default, as in Silo |
-| Sorting issues | Claude Code GitHub Action | Daily, with labels and comments only |
+| Review before the merge | Any of the three, but never the run that wrote the change | On every pull request, on the owner's computer |
+| Second review of red changes | A tool that didn't write it | On the owner's computer |
+| Sorting issues | Any of the three | When the owner asks, with labels and comments only |
 
 **Review effort goes where damage is possible:** in `internal/storage`, `internal/backup`, `internal/accounts`, `internal/updates`, `cmd/acasa-hostd`, `cmd/acasa-filed`, `cmd/acasa-updater` and `db/migrations`. An agent session with no memory of the work reviews every line there. The owner can add `hold` to read it too. Elsewhere, passing tests and a quick look are enough.
 
@@ -92,5 +91,5 @@ Silo works in the same way: short designs before the code, and lasting decisions
 ## Not yet
 
 - Skills for developing acasa, and `REVIEW.md`.
-- The review on GitHub runs in `.github`, and here once its secret is stored. `@claude` and the daily sorting don't exist.
+- The review starts by hand. Nothing starts it when a pull request opens.
 - The check for a VM and its marker file.
