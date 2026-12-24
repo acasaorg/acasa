@@ -62,4 +62,4 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Not yet
 
-Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, and `acasad` as the caller.
+Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, `acasad` as the caller, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
