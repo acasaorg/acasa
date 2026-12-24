@@ -66,7 +66,6 @@ func TestAWebsiteThatDoesNotAnswer(t *testing.T) {
 
 func TestADownloadGoesOnWhereItStopped(t *testing.T) {
 	content := []byte(strings.Repeat("0123456789", 20_000))
-	r := &channel.Release{Version: "v1.2.0", Archives: map[string]channel.Archive{channel.Processor: {Size: int64(len(content))}}}
 	for name, withRanges := range map[string]bool{"a part": true, "always everything": false} {
 		var starts []string
 		site := website(t, func(w http.ResponseWriter, req *http.Request) {
@@ -91,7 +90,7 @@ func TestADownloadGoesOnWhereItStopped(t *testing.T) {
 			}
 		})
 		got := bytes.Clone(content[:7])
-		err := site.Archive(t.Context(), r, 7, time.Minute, func(p []byte) error { got = append(got, p...); return nil })
+		err := site.Archive(t.Context(), "v1.2.0", 7, int64(len(content)), time.Minute, func(p []byte) error { got = append(got, p...); return nil })
 		if err != nil || !bytes.Equal(got, content) {
 			t.Errorf("%s: %d bytes, %v", name, len(got), err)
 		}
@@ -102,19 +101,18 @@ func TestADownloadGoesOnWhereItStopped(t *testing.T) {
 }
 
 func TestADownloadEnds(t *testing.T) {
-	r := &channel.Release{Version: "v1.2.0", Archives: map[string]channel.Archive{channel.Processor: {Size: 100}}}
 	short := website(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) })
 	full := errors.New("the disk is full")
-	if err := short.Archive(t.Context(), r, 0, time.Minute, func([]byte) error { return full }); !errors.Is(err, full) {
+	if err := short.Archive(t.Context(), "v1.2.0", 0, 100, time.Minute, func([]byte) error { return full }); !errors.Is(err, full) {
 		t.Errorf("when nobody takes it: %v", err)
 	}
 	gone := website(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
-	if err := gone.Archive(t.Context(), r, 0, 0, func([]byte) error { return nil }); !errors.Is(err, channel.ErrUnreachable) {
+	if err := gone.Archive(t.Context(), "v1.2.0", 0, 100, 0, func([]byte) error { return nil }); !errors.Is(err, channel.ErrUnreachable) {
 		t.Errorf("without patience: %v", err)
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	time.AfterFunc(50*time.Millisecond, stop)
-	if err := gone.Archive(ctx, r, 0, time.Hour, func([]byte) error { return nil }); !errors.Is(err, context.Canceled) {
+	if err := gone.Archive(ctx, "v1.2.0", 0, 100, time.Hour, func([]byte) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
 }

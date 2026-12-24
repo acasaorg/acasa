@@ -1,60 +1,156 @@
 package selfupdate
 
 import (
+	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
 	"github.com/acasaorg/acasa/db"
+	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/channel/testsign"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/hostd"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/service"
 )
 
 const installed = "v1.0.0"
 
-// server is an acasad, and a website that it can ask.
+var password, archive = rand.Text(), []byte(strings.Repeat(rand.Text(), 20_000))
+
+// server is an acasad with a real acasa-hostd, and a website that it can ask.
 type server struct {
 	*Service
-	t     *testing.T
-	file  []byte // nil when the website is down
-	asked int
-	clock time.Time
+	t       *testing.T
+	file    []byte // nil when the website is down
+	asked   int
+	clock   time.Time
+	owner   accounts.Session
+	root    string
+	updates atomic.Int32 // how many have started
+
+	mu      sync.Mutex
+	archive []byte
+	most    int           // the website sends only so much at once, unless it is 0
+	hold    chan struct{} // the website waits for it, unless it is nil
+}
+
+func (s *server) ok(err error) {
+	s.t.Helper()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// website sends the list and the archive.
+func (s *server) website(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	content, most, hold := s.archive, s.most, s.hold
+	s.mu.Unlock()
+	switch {
+	case r.URL.Path == "/stable/release.json" && s.file != nil:
+		s.asked++
+		_, _ = w.Write(s.file)
+	case strings.HasPrefix(r.URL.Path, "/v1.1.0/"):
+		var from int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from); err == nil {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-", from))
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		end := len(content)
+		if most > 0 {
+			end = min(end, from+most)
+		}
+		_, _ = w.Write(content[from:end])
+		if hold != nil {
+			w.(http.Flusher).Flush()
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+			}
+		}
+	default:
+		w.WriteHeader(500)
+	}
 }
 
 func start(t *testing.T) *server {
 	t.Helper()
-	d, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "acasa.db"), db.Migrations())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := &server{t: t, clock: time.Now().Truncate(time.Millisecond), root: t.TempDir(), archive: archive}
+	hostDir := filepath.Join(s.root, "hostd")
+	s.ok(errors.Join(os.Mkdir(hostDir, 0o700), os.Mkdir(filepath.Join(s.root, "updater"), 0o700)))
+	code, err := hostd.CreateSetupCode(hostDir)
+	s.ok(err)
+	socket := filepath.Join(s.root, "h.sock")
+	ln, err := service.ListenUnix(t.Context(), socket)
+	s.ok(err)
+	srv := grpc.NewServer(hostd.ServerOptions()...)
+	offline := testsign.Offline().Public().(ed25519.PublicKey)
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(hostDir, installed, offline, func(context.Context) error { s.updates.Add(1); return nil }))
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	s.ok(err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	d, err := database.Open(t.Context(), filepath.Join(s.root, "acasa.db"), db.Migrations())
+	s.ok(err)
 	t.Cleanup(func() { _ = d.Close() })
-	s := &server{t: t, clock: time.Now().Truncate(time.Millisecond)}
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.asked++
-		if s.file == nil || r.URL.Path != "/stable/release.json" {
-			w.WriteHeader(500)
-			return
-		}
-		_, _ = w.Write(s.file)
-	}))
+	site := httptest.NewServer(http.HandlerFunc(s.website))
 	t.Cleanup(site.Close)
-	source := channel.Source{Site: site.URL, Key: testsign.Offline().Public().(ed25519.PublicKey)}
-	s.Service = New(d, &live.Hub{}, source, installed, t.TempDir())
+	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
+	token, err := people.Claim(t.Context(), code, "Ana", password, "a test")
+	s.ok(err)
+	s.owner, err = people.Authenticate(t.Context(), token)
+	s.ok(err)
+	s.Service = New(Options{
+		DB: d, Hub: &live.Hub{}, Host: hostdv1.NewHostServiceClient(conn), Accounts: people,
+		Source: channel.Source{Site: site.URL, Key: offline}, Installed: installed, Folder: s.root,
+	})
 	s.now = func() time.Time { return s.clock }
-	s.space = func() (int64, int64, error) { return 1000, 500, nil }
+	s.space = func() (int64, int64, error) { return 1 << 40, 500, nil }
+	s.restart()
+	t.Cleanup(func() { s.jobs.Close() })
 	return s
 }
+
+// restart ends the jobs like a stop of acasad, and lets them go on.
+func (s *server) restart() {
+	if s.jobs != nil {
+		s.jobs.Close()
+	}
+	s.UseJobs(jobs.New(s.DB, s.Hub, s.Kind()))
+	s.jobs.Resume(s.t.Context())
+}
+
+var checksum = func() string {
+	sum := sha256.Sum256(archive)
+	return hex.EncodeToString(sum[:])
+}()
 
 func version(name string, share int) channel.Release {
 	return channel.Release{
 		Version: name, Share: share, News: map[string]string{"en": "New."},
-		Archives: map[string]channel.Archive{channel.Processor: {Size: 700, SHA256: strings.Repeat("ab", 32)}},
+		Archives: map[string]channel.Archive{channel.Processor: {Size: int64(len(archive)), SHA256: checksum}},
 	}
 }
 
@@ -97,7 +193,7 @@ func TestLook(t *testing.T) {
 	s.publish(5, nil, version("v1.1.0", 0))
 	status = s.look(false)
 	s.wants(status, NoProblem, "v1.1.0")
-	if status.Offer.Missing != 200 || status.Offer.Security || !status.WorkedAt.Equal(status.LookedAt) {
+	if status.Offer.Missing != 0 || status.Offer.Security || !status.WorkedAt.Equal(status.LookedAt) {
 		t.Errorf("got %+v", status)
 	}
 
@@ -169,7 +265,7 @@ func TestBuildsThatDoNotLook(t *testing.T) {
 	if got := s.look(true); got.Looks != OwnBuild {
 		t.Errorf("an own build: %+v", got)
 	}
-	s.source.Key = nil
+	s.Source.Key = nil
 	if got := s.look(true); got.Looks != NotYet || s.asked != 0 {
 		t.Errorf("without a key: %+v, and it asked %d times", got, s.asked)
 	}

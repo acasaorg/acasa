@@ -13,8 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/selfupdate/store"
@@ -57,6 +60,8 @@ type Status struct {
 	Overdue   bool // it hasn't worked for so long that somebody should know
 	Withdrawn bool // nobody should use the installed version any more
 	Offer     *Offer
+	Result    *Result   // of the last update, until an admin has seen it
+	Job       *jobs.Job // the download that runs, or that failed a short while ago
 }
 
 // Offer is a version that this server can get now.
@@ -68,38 +73,53 @@ type Offer struct {
 	Security bool
 	News     map[string]string // plain text by language, never HTML
 	Missing  int64             // bytes of free space that it still needs
+	WentBack bool              // this server had it already, and it didn't work
+}
+
+// Options is what the service needs.
+type Options struct {
+	DB        *database.DB
+	Hub       *live.Hub
+	Host      hostdv1.HostServiceClient
+	Accounts  *accounts.Service
+	Source    channel.Source
+	Installed string // the version that is running
+	Folder    string // of acasa.db, to know how much space is free
 }
 
 // Service finds and starts updates.
 type Service struct {
-	db        *database.DB
-	read      *store.Queries
-	hub       *live.Hub
-	source    channel.Source
-	installed string
-	channel   string // "" for a build without one
-	space     func() (free, needed int64, err error)
-	now       func() time.Time
+	Options
+	read    *store.Queries
+	jobs    *jobs.Service
+	channel string // "" for a build without one
+	space   func() (free, needed int64, err error)
+	now     func() time.Time
 
 	looking sync.Mutex
 	changed chan struct{} // wakes Run after a change of the settings
+	history history
+
+	mu      sync.Mutex
+	stop    func() // ends the job that runs, or nil
+	stopped bool   // the admin has stopped it
 }
 
-// New needs the folder of acasa.db to know how much space is free.
-func New(db *database.DB, hub *live.Hub, source channel.Source, installed, folder string) *Service {
+// New returns a service that can look. It starts nothing before UseJobs.
+func New(o Options) *Service {
 	return &Service{
-		db: db, read: store.New(db.Read()), hub: hub, source: source, installed: installed, channel: channel.Of(installed),
-		space: release.Paths{Core: filepath.Clean(folder)}.Space, now: time.Now, changed: make(chan struct{}, 1),
+		Options: o, read: store.New(o.DB.Read()), channel: channel.Of(o.Installed),
+		space: release.Paths{Core: filepath.Clean(o.Folder)}.Space, now: time.Now, changed: make(chan struct{}, 1),
 	}
 }
 
 func (s *Service) write(ctx context.Context, fn func(*store.Queries) error) error {
-	return s.db.Write(ctx, func(tx *sql.Tx) error { return fn(store.New(tx)) })
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return fn(store.New(tx)) })
 }
 
 func (s *Service) looks(row store.Update) Looks {
 	switch {
-	case !s.source.Known():
+	case !s.Source.Known():
 		return NotYet
 	case s.channel == "":
 		return OwnBuild
@@ -111,10 +131,10 @@ func (s *Service) looks(row store.Update) Looks {
 
 // list returns the last good list, or nil. It can have ended since.
 func (s *Service) list(row store.Update) *channel.List {
-	if len(row.List) == 0 || !s.source.Known() {
+	if len(row.List) == 0 || !s.Source.Known() {
 		return nil
 	}
-	l, err := channel.Read(row.List, s.source.Key, s.channel)
+	l, err := channel.Read(row.List, s.Source.Key, s.channel)
 	if err != nil { // for example because this version trusts another key
 		slog.Info("the last list of releases doesn't count any more", "reason", err)
 		return nil
@@ -150,9 +170,16 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	now := s.now()
-	out := Status{Installed: s.installed, Looks: s.looks(row), Now: now}
-	if out.Looks == NotYet || out.Looks == OwnBuild {
-		return out, nil
+	out := Status{Installed: s.Installed, Looks: s.looks(row), Now: now}
+	went, err := s.history.read(ctx, s.Host)
+	if err != nil { // acasad also works, and says so, without acasa-hostd
+		slog.Warn("acasa-hostd doesn't say how the last update ended", "error", err)
+	}
+	if went.last != nil && went.last.Number > row.SeenResult {
+		out.Result = went.last
+	}
+	if out.Job, err = s.job(ctx); err != nil {
+		return Status{}, err
 	}
 	out.LookedAt, out.WorkedAt, out.Problem = timeOf(row.LookedAt), timeOf(row.WorkedAt), Problem(row.Problem)
 	l := s.list(row)
@@ -160,9 +187,10 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		if err := l.Current(now); err != nil {
 			out.Problem = problemOf(err)
 		}
-		out.Withdrawn = l.IsWithdrawn(s.installed)
+		out.Withdrawn = l.IsWithdrawn(s.Installed)
 		if r := s.next(row, l, now); r != nil {
 			out.Offer = s.offer(l, r)
+			out.Offer.WentBack = went.failed[r.Version]
 		}
 	}
 	silent := now.Sub(timeOf(max(row.Since, row.WorkedAt)))
@@ -177,7 +205,7 @@ func (s *Service) next(row store.Update, l *channel.List, now time.Time) *channe
 		return nil
 	}
 	place := channel.Place(row.ServerID)
-	return l.Next(s.installed, channel.Processor, func(version string) int {
+	return l.Next(s.Installed, channel.Processor, func(version string) int {
 		if version == row.AskedVersion {
 			return channel.AtOnce(version)
 		}
@@ -186,7 +214,7 @@ func (s *Service) next(row store.Update, l *channel.List, now time.Time) *channe
 }
 
 func (s *Service) offer(l *channel.List, r *channel.Release) *Offer {
-	o := &Offer{Version: r.Version, Date: r.Date, Size: r.Archives[channel.Processor].Size, Security: l.IsInsecure(s.installed), News: r.News}
+	o := &Offer{Version: r.Version, Date: r.Date, Size: r.Archives[channel.Processor].Size, Security: l.IsInsecure(s.Installed), News: r.News}
 	free, needed, err := s.space()
 	if err != nil {
 		slog.Error("can't read how much space is free", "error", err) // acasa-hostd and "acasa update" look too
@@ -213,7 +241,7 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	if l != nil {
 		seen = l.Seen()
 	}
-	file, problem := s.source.File(ctx, s.channel)
+	file, problem := s.Source.File(ctx, s.channel)
 	if ctx.Err() != nil {
 		return Status{}, ctx.Err() // nobody knows whether it would have worked
 	}
@@ -221,16 +249,19 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	save := store.SaveLookParams{List: row.List, LookedAt: now.UnixMilli(), WorkedAt: row.WorkedAt, AskedVersion: row.AskedVersion}
 	if problem == nil {
 		var newer *channel.List
-		if newer, problem = channel.Open(file, s.source.Key, s.channel, seen, now); problem == nil {
+		if newer, problem = channel.Open(file, s.Source.Key, s.channel, seen, now); problem == nil {
 			l, save.List, save.WorkedAt = newer, file, now.UnixMilli()
 		}
+	}
+	if problemOf(problem) != Unreachable {
+		s.show(ctx, file)
 	}
 	if problem != nil {
 		slog.Warn("looking for a new version didn't work", "error", problem)
 	}
 	save.Problem = string(problemOf(problem))
 	if asked && l != nil {
-		if r := l.Next(s.installed, channel.Processor, channel.AtOnce); r != nil {
+		if r := l.Next(s.Installed, channel.Processor, channel.AtOnce); r != nil {
 			save.AskedVersion = r.Version
 		}
 	}
@@ -241,11 +272,23 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	return s.tell(ctx)
 }
 
+// show lets acasa-hostd see every list, without asking for a version. So it
+// knows the newest numbers itself, and nobody who takes over acasad later can
+// come with an older list. A wrong one goes into its audit log.
+func (s *Service) show(ctx context.Context, file []byte) {
+	ctx, stop := context.WithTimeout(ctx, hostTime)
+	defer stop()
+	_, err := s.Host.MakePlan(ctx, planFor(file[:min(len(file), channel.MaxFile)], ""))
+	if reason := accounts.HostReason(err); reason != "NOT_OFFERED" {
+		slog.Warn("acasa-hostd doesn't accept the list of releases", "reason", reason, "error", err)
+	}
+}
+
 // tell shows every open page of an admin the new status.
 func (s *Service) tell(ctx context.Context) (Status, error) {
 	status, err := s.Status(ctx)
 	if err == nil {
-		s.hub.Publish(live.Event{Key: "updates", Data: status})
+		s.Hub.Publish(live.Event{Key: "updates", Data: status})
 	}
 	return status, err
 }
