@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd, internal
 
 Which programs acasa consists of, what each may do and how they talk to each other. Read this first.
 
-Working today: the five programs in `cmd/` start and stop, and the three servers answer a health check. `acasad` serves one empty page. Nothing else on this page is built.
+Working today: the five programs in `cmd/` start and stop, and the three servers answer a health check. `acasad` serves one empty page. `acasa-filed` answers its first requests, but nothing starts it yet. Nothing else on this page is built.
 
 ## Rules
 

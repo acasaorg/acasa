@@ -13,7 +13,7 @@ func TestAnswersHealthAndStops(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "filed.sock")
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, socket, 1000) }()
+	go func() { done <- run(ctx, socket, t.TempDir(), 1000) }()
 
 	var d net.Dialer
 	client := &http.Client{Transport: &http.Transport{
@@ -46,7 +46,7 @@ func TestAnswersHealthAndStops(t *testing.T) {
 }
 
 func TestRefusesRoot(t *testing.T) {
-	if err := run(t.Context(), filepath.Join(t.TempDir(), "filed.sock"), 0); err == nil {
+	if err := run(t.Context(), filepath.Join(t.TempDir(), "filed.sock"), t.TempDir(), 0); err == nil {
 		t.Error("started as root")
 	}
 }

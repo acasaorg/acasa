@@ -1,0 +1,264 @@
+// Package files does the file work of one person, as that person's own Linux
+// user. The kernel decides what they may read and change, and os.Root keeps
+// every path inside the one folder that holds everybody's files.
+package files
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+)
+
+// ours starts the names that acasa keeps for itself, such as the staging folder of uploads.
+const ours = ".acasa-"
+
+// maxEntries limits how much memory one folder can take.
+const maxEntries = 100_000
+
+// Tree is the folder that holds everything a person can reach.
+type Tree struct{ root *os.Root }
+
+// Open opens the folder. It stays open, so its disk can't be unmounted until Close.
+func Open(folder string) (*Tree, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	return &Tree{root}, nil
+}
+
+// Close ends all access.
+func (t *Tree) Close() error { return t.root.Close() }
+
+// Kind says what an entry is, or what it leads to when it is a link.
+type Kind string
+
+// Every kind. Other is a pipe, a device, or a link that leads nowhere or outside.
+const (
+	Folder Kind = "folder"
+	File   Kind = "file"
+	Other  Kind = "other"
+)
+
+// Entry is one name in a folder.
+type Entry struct {
+	Name string
+	// Damaged is set when the name isn't valid UTF-8, so that it can't be sent as text and used again.
+	Damaged bool
+	Kind    Kind
+	Link    bool
+	Size    int64 // of a file, in bytes
+	Changed time.Time
+}
+
+// List returns what is in a folder, in no order. more says that the folder
+// holds more than one answer can carry.
+func (t *Tree) List(folder string) (entries []Entry, more bool, err error) {
+	name, err := clean(folder)
+	if err != nil {
+		return nil, false, err
+	}
+	dir, err := t.folder(name)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = dir.Close() }()
+	found, err := dir.ReadDir(maxEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) { // io.EOF is an empty folder
+		return nil, false, translate(err)
+	}
+	if len(found) > maxEntries {
+		found, more = found[:maxEntries], true
+	}
+	entries = make([]Entry, 0, len(found))
+	for _, d := range found {
+		if strings.HasPrefix(d.Name(), ours) {
+			continue
+		}
+		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted in the meantime
+		}
+		e := Entry{Name: d.Name(), Damaged: !utf8.ValidString(d.Name()), Kind: Other, Link: d.Type() == fs.ModeSymlink}
+		if err == nil && e.Link {
+			info, err = t.root.Stat(path.Join(name, d.Name()))
+		}
+		if err == nil {
+			e.Kind, e.Changed = kind(info), info.ModTime()
+			if e.Kind == File {
+				e.Size = info.Size()
+			}
+		}
+		entries = append(entries, e)
+	}
+	return entries, more, nil
+}
+
+func kind(info fs.FileInfo) Kind {
+	switch {
+	case info.IsDir():
+		return Folder
+	case info.Mode().IsRegular():
+		return File
+	}
+	return Other
+}
+
+// Read opens a file for reading. A pipe or a device is refused, and never waited for.
+func (t *Tree) Read(file string) (*os.File, fs.FileInfo, error) {
+	name, err := clean(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Opening some devices already does something, so look first.
+	info, err := t.root.Stat(name)
+	if err != nil {
+		return nil, nil, translate(err)
+	}
+	if kind(info) != File {
+		return nil, nil, ErrNotAFile
+	}
+	// Somebody may have put a pipe in its place since. Without O_NONBLOCK, opening it waits forever.
+	f, err := t.root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, translate(err)
+	}
+	if info, err = f.Stat(); err == nil && kind(info) != File {
+		err = ErrNotAFile
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, translate(err)
+	}
+	return f, info, nil
+}
+
+// MakeFolder makes one folder. It gets the group and the rights of the folder
+// that it is in, so everybody who uses that one can use the new one too.
+func (t *Tree) MakeFolder(folder string) error {
+	parent, name, err := t.parent(folder)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	if err := newName(name); err != nil {
+		return err
+	}
+	// Private until its group is right.
+	if err := unix.Mkdirat(int(parent.Fd()), name, 0o700); err != nil {
+		return translate(err)
+	}
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return translate(err)
+	}
+	made := os.NewFile(uintptr(fd), name)
+	defer func() { _ = made.Close() }()
+	if err := likeParent(made, parent); err != nil {
+		return translate(err)
+	}
+	return translate(errors.Join(flush(made), flush(parent)))
+}
+
+// likeParent gives a new folder the group and the rights of its parent.
+func likeParent(made, parent *os.File) error {
+	info, err := parent.Stat()
+	if err != nil {
+		return err
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		// Somebody who may write here isn't always in the group. Then it stays the person's own.
+		if err := unix.Fchown(int(made.Fd()), -1, int(st.Gid)); err != nil && !errors.Is(err, unix.EPERM) {
+			return err
+		}
+	}
+	return made.Chmod(info.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSticky) | 0o700)
+}
+
+// Move renames a file or a folder, or puts it into another folder. It never
+// replaces anything, and never copies: that takes time and needs progress.
+func (t *Tree) Move(from, to string) error {
+	source, old, err := t.parent(from)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	dest, name, err := t.parent(to)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dest.Close() }()
+	if err := newName(name); err != nil {
+		return err
+	}
+	// Both folders were opened through os.Root, and both names are single names, so nothing leads outside.
+	err = unix.Renameat2(int(source.Fd()), old, int(dest.Fd()), name, unix.RENAME_NOREPLACE)
+	if errors.Is(err, unix.EINVAL) && strings.HasPrefix(path.Clean(to)+"/", path.Clean(from)+"/") {
+		return ErrIntoItself
+	}
+	if err != nil {
+		return translate(err)
+	}
+	return errors.Join(flush(dest), flush(source))
+}
+
+// parent opens the folder that a path is in, and returns the last name of the path.
+func (t *Tree) parent(p string) (*os.File, string, error) {
+	p, err := clean(p)
+	if err != nil {
+		return nil, "", err
+	}
+	if p == "." {
+		return nil, "", ErrBadName // the top folder itself
+	}
+	dir, err := t.folder(path.Dir(p))
+	return dir, path.Base(p), err
+}
+
+func (t *Tree) folder(name string) (*os.File, error) {
+	dir, err := t.root.OpenFile(name, os.O_RDONLY|unix.O_DIRECTORY, 0)
+	return dir, translate(err)
+}
+
+// clean checks a path that an app sent. "" is the top folder.
+func clean(p string) (string, error) {
+	if p == "" {
+		return ".", nil
+	}
+	if !filepath.IsLocal(p) || strings.ContainsRune(p, 0) {
+		return "", ErrBadName
+	}
+	for part := range strings.SplitSeq(p, "/") {
+		if strings.HasPrefix(part, ours) {
+			return "", ErrBadName
+		}
+	}
+	return path.Clean(p), nil
+}
+
+// newName refuses names that no app could show or ask for again.
+func newName(name string) error {
+	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return ErrBadName
+	}
+	return nil
+}
+
+// flush writes a folder to the disk, so that a change survives a power cut.
+func flush(dir *os.File) error {
+	err := dir.Sync()
+	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) {
+		return nil // some file systems can't, and have no better way
+	}
+	return err
+}

@@ -1,8 +1,10 @@
 # Files
 
-Status: Planned · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
+
+Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk. Nothing starts it yet, and `acasad` doesn't use it.
 
 ## Rules
 
@@ -18,6 +20,8 @@ Browse, upload, stream, search and delete files in the browser or the companion 
 - **Flush the file and its folder to disk before reporting success.** tusd's file store does not do this.
 - **Use our own store for tusd, not its file store,** which works with plain paths. Ours does everything through `os.Root` and accepts only random IDs that we generated.
 - Check the free space before accepting an upload. Delete the unfinished part when the disk fills up anyway, because it would keep the disk full.
+- **A browser shows only a fixed list of file types.** Everything else is downloaded, because an HTML page or SVG picture could run a script on acasa's address.
+- **Never open a pipe or a device.** It could wait forever.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
@@ -25,6 +29,8 @@ Browse, upload, stream, search and delete files in the browser or the companion 
 The file manager offers browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links.
 
 **The worker.** `acasa-filed` starts on demand and stops after 15 minutes of inactivity. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
+
+**Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
 **Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. Embedded `tusd` writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
 
@@ -48,10 +54,11 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, parts of a file that changed, and files with scripts.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 - Upload to a name that exists, across subvolumes, and on a full disk. See [testing.md](testing.md).
 - Two connections that write one upload at the same time, a finish with bytes missing, a staging folder that was swapped for a link, and a subfolder with another group. All with several real users, on Btrfs and on ext4.
 
 ## Not yet
 
-Everything. `acasa-filed` only starts, answers a health check and stops.
+Uploads, trash, search, thumbnails, share links, moving between disks, starting through systemd, the requests in `acasad` and the screens.

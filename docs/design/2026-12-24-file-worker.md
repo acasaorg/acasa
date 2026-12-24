@@ -1,0 +1,54 @@
+# The file worker
+
+Status: part 1 built · 24 December 2026 · [Issue 55](https://github.com/acasaorg/acasa/issues/55)
+
+## Problem
+
+[Spike 4](2026-12-24-files-and-proof.md) proved the idea of one worker per person. What does the real `acasa-filed` accept, what does it answer, and in which order is it built?
+
+## What it is
+
+`acasa-filed --folder <folder> --socket <socket>` serves one person. It holds one folder open through `os.Root`: the one that contains everybody's files. The kernel decides what this person may see inside it. Which folder that is on a server is decided with [storage](../architecture/storage.md).
+
+Only `acasad` reaches the socket. The worker's answers are an inner contract between two programs of the same release, so they can change with every release. The apps see only what `acasad` makes of them.
+
+## Requests of part 1
+
+| Request | What it does |
+| --- | --- |
+| `GET /files/list?path=` | Every entry of a folder, without an order, up to 100,000 |
+| `GET /files/content?path=` | A file, or parts of it with `Range`. `&download` never shows it in the browser |
+| `POST /files/folders` `{"path"}` | Makes one folder |
+| `POST /files/move` `{"from", "to"}` | Renames or moves, never replaces |
+
+A refusal is `{"code": "name_taken"}`. Paths are relative to the open folder.
+
+## Decisions
+
+- **The whole folder in one answer,** not pages. The app sorts by name, size or date without asking again, and a list of 50,000 files must scroll smoothly. The limit protects the memory of the server.
+- **Changing something works through open folders.** The worker opens the parent through `os.Root`, and then names a single entry in it (`mkdirat`, `renameat2`). So a folder that is swapped for a link in the meantime can't lead the change elsewhere.
+- **A move is only a rename.** Another disk or Btrfs subvolume gives `other_disk`, and nothing has changed. Copying needs progress and a checksum, so it becomes a job.
+- **A new folder takes the group and rights of its parent.** It starts private, so nobody gets in before the group is right. The usual mode of Linux would lock the family out of a new folder in a shared one.
+- **A pipe or a device is never opened.** Opening a pipe waits until somebody writes to it, which could be never.
+- **Only a fixed list of file types opens in the browser.** An HTML page or SVG picture from a shared folder would otherwise run its script on acasa's own address, as the person who opens it. Everything else is a download, and everything except PDF is also in a sandbox.
+- **The `ETag` holds the last change that the kernel recorded,** not only date and size, which a program can set. A download that continues never mixes two versions.
+- **Names that aren't valid UTF-8 are listed and marked.** They can't travel as JSON text, so an app shows them but can't rename them yet.
+- **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them.
+
+## Rejected
+
+- **gRPC, like `acasa-hostd`:** uploads with `tus` and downloads with `Range` are HTTP. A second protocol next to it would bring nothing.
+- **A generated client for the worker:** four requests between two programs that are always updated together.
+
+## What comes next
+
+Each is its own pull request: uploads, trash, search, thumbnails, copying between disks as a job, starting through systemd with the stop after 15 minutes, and the requests in `acasad`.
+
+## What could lose data
+
+A move is one step for the kernel: after a power cut the file is in the old place or in the new one. If flushing fails after a move, the answer is `internal_error` although the file has moved, so an app must load the folder again after any error that isn't a refusal.
+
+## Not decided here
+
+- **A file moved from a private folder into a shared one keeps its rights,** as with `mv`. So the family may not be able to open it. Changing the rights of whole folders needs its own answer.
+- **The worker keeps the disk of the open folder busy.** Before unmounting it, `acasa-hostd` stops the workers.
