@@ -27,18 +27,18 @@ The parts, the journal and every step with its reason are in the [design note](.
 2. `acasa-updater` stops `acasad` and `acasa-hostd`, so nothing is written after the copy.
 3. It copies `acasa.db` with `VACUUM INTO` to a new file name, and the state of `acasa-hostd` with it.
 4. It switches the `current` symlink, the units and `installation.json`, and starts the new programs.
-5. It checks whether they work. If not, it stops them, brings the whole set back, and starts the old version.
+5. It checks whether they work, while nobody else can reach them. If not, it stops them, brings the whole set back, and starts the old version.
 
 The journal says after every power cut whether to go back or to clean up.
 
-The gateway is part of `acasad`, so apps are unreachable for a few seconds during an update. The target is under 5 seconds. Browsers can't connect in that time.
+The gateway is part of `acasad`, so apps are unreachable during an update, for about 10 to 15 seconds. The new version is closed to visitors until it has proved itself, so nobody loses a change when it goes back.
 
 ## When it fails
 
 | Failure | What happens |
 | --- | --- |
 | The new version doesn't start, hangs, or fails after its database migration | The old version comes back with its data |
-| Power cut during the update | At boot, `acasa-updater` reads the journal before anything else starts, and undoes the update, or cleans up if the new version already works |
+| Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
 | The signature of a downloaded release doesn't match | Nothing changes |
 
 ## Why this way
