@@ -497,18 +497,21 @@ func TestWrongPasswordsWait(t *testing.T) {
 
 func TestUnknownNamesLookLikeWrongPasswords(t *testing.T) {
 	s := claimed(t)
-	took := func(name string) time.Duration {
-		var all []time.Duration
-		for i := range 5 {
+	took := map[string][]time.Duration{}
+	for i := range 5 {
+		// In turns, because the computer can become slower in the middle.
+		for _, name := range []string{"Ana", "Nobody"} {
 			start := time.Now()
 			_, err := s.SignIn(t.Context(), name, fmt.Sprintf("10.0.0.%d", i), otherPassword, phone)
 			s.want(ErrWrongPassword, err)
-			all = append(all, time.Since(start))
+			took[name] = append(took[name], time.Since(start))
 		}
-		slices.Sort(all)
-		return all[len(all)/2]
 	}
-	known, unknown := took("Ana"), took("Nobody")
+	middle := func(name string) time.Duration {
+		slices.Sort(took[name])
+		return took[name][len(took[name])/2]
+	}
+	known, unknown := middle("Ana"), middle("Nobody")
 	if unknown < known/2 || known < unknown/2 {
 		t.Errorf("a known name takes %v, an unknown one %v", known, unknown)
 	}
