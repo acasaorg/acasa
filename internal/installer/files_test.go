@@ -154,3 +154,87 @@ func TestPort(t *testing.T) {
 		}
 	}
 }
+
+func TestIsOurUnit(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.service")
+	ours := filepath.Join(dir, "ours.service")
+	foreign := filepath.Join(dir, "foreign.service")
+	linked := filepath.Join(dir, "linked.service")
+	subdir := filepath.Join(dir, "dir.service")
+	if err := os.WriteFile(ours, []byte(managedMarker+"\n[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(foreign, []byte("[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(ours, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(subdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		want bool
+	}{
+		{missing, true},
+		{ours, true},
+		{foreign, false},
+		{linked, false},
+		{subdir, false},
+	} {
+		if got, err := isOurUnit(c.path); err != nil || got != c.want {
+			t.Errorf("%s: got %v, %v; want %v", c.path, got, err, c.want)
+		}
+	}
+}
+
+func TestLinkLeavesForeignDotNew(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "acasa")
+	dotNew := target + ".new"
+	if err := os.WriteFile(dotNew, []byte("foreign"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(program, target); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if to, err := os.Readlink(target); err != nil || to != program {
+		t.Errorf("Readlink = %q, %v; want %q", to, err, program)
+	}
+	if data, err := os.ReadFile(dotNew); err != nil || string(data) != "foreign" {
+		t.Errorf("foreign .new was modified: %q, %v", data, err)
+	}
+}
+
+func TestRemoveEmptyDir(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty")
+	nonEmpty := filepath.Join(dir, "nonempty")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(nonEmpty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(nonEmpty, "override.conf")
+	if err := os.WriteFile(keep, []byte("[Socket]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeEmptyDir(empty); err != nil {
+		t.Fatalf("removeEmptyDir(empty): %v", err)
+	}
+	if _, err := os.Stat(empty); !os.IsNotExist(err) {
+		t.Errorf("empty dir still exists: %v", err)
+	}
+	if err := removeEmptyDir(nonEmpty); err != nil {
+		t.Fatalf("removeEmptyDir(nonEmpty): %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("file inside non-empty dir disappeared: %v", err)
+	}
+	if err := removeEmptyDir(filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("removeEmptyDir(missing): %v", err)
+	}
+}

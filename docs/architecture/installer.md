@@ -25,7 +25,8 @@ Working today: `make release` builds an archive, and `sudo acasa install [--port
 
 `install.sh` will download one archive, compare its checksum, and start `acasa install` from it. That checks the system, copies the files, starts the services, and prints the address and the setup code. Paths, owners, the order of the steps and their reasons are in the [design note](../design/2026-12-24-installation.md).
 
-- `internal/installer/installer.go` has every step in order. `files.go` replaces files so that a power cut leaves the old one or the new one.
+- `internal/installer/installer.go` has every step in order, serializes concurrent runs with `/run/acasa-install.lock`, and flushes `/etc` before removing releases on uninstall. `files.go` replaces files so that a power cut leaves the old one or the new one.
+- Every installed unit and drop-in (`port.conf`) starts with `# Managed by acasa.` so foreign services and administrator drop-ins (such as `override.conf`) are never overwritten or removed.
 - `internal/platform` is the only package that starts programs of the system: `systemctl` and `systemd-sysusers`.
 - The units in `install/units` hold the limits of each program. A new right is added there together with the feature that needs it.
 - `acasad` gets its port from systemd, and both services tell systemd when they are ready.

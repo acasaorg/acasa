@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: the part that may change the server
 Documentation=https://github.com/acasaorg/acasa
