@@ -29,7 +29,15 @@ export function chooseLanguage(wanted: readonly string[]): Language {
   return "en";
 }
 
-let newest: { language: Language; texts: Record<string, string> } = { language: "en", texts: {} };
+let newest: { language: Language; texts: Record<string, string> } = {
+  language: "en",
+  // For a page whose texts never arrived.
+  texts: {
+    brokenTitle: "This page stopped working.",
+    brokenText: "Perhaps acasa was updated in the meantime. Loading the page again usually helps.",
+    loadAgain: "Load again",
+  } satisfies Partial<typeof en>,
+};
 
 /** What was on the screen last. For a page that failed, perhaps because of its texts. */
 export const newestTexts = () => newest;

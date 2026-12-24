@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { type ComponentType, lazy, Suspense, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import brand from "../../../internal/brand/brand.json";
@@ -8,8 +8,18 @@ import { useInside } from "./inside";
 import { pagesFor } from "./pages";
 import { useSignOutError } from "./sign-out";
 
-const loadFind = () => import("../features/find/find");
-const Find = lazy(loadFind);
+type Find = ComponentType<{ onClose: () => void }>;
+let loaded: Find | undefined;
+const loadFind = async () => {
+  const code = await import("../features/find/find");
+  loaded = code.default;
+  return code;
+};
+const LazyFind = lazy(loadFind);
+
+// React shows a lazy component about 300 ms late, also when its code is there
+// already. Whoever types at once would lose letters.
+const findNow = (): Find => loaded ?? LazyFind;
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -19,18 +29,25 @@ export function Header() {
   const { person } = useInside();
   const say = useProblemText();
   const signOutError = useSignOutError();
-  const [finding, setFinding] = useState(false);
+  const [Find, setFind] = useState<Find>(); // while it is open
 
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
-      if (key !== "k" || shiftKey || altKey || !(isMac ? metaKey : ctrlKey)) return;
+      if (key.toLowerCase() !== "k" || shiftKey || altKey || !(isMac ? metaKey : ctrlKey)) return;
       event.preventDefault();
       // One thing at a time: the dialog that is open may show something only once.
-      if (!document.querySelector("[role=dialog]")) setFinding(true);
+      if (!document.querySelector("[role=dialog]")) setFind(findNow);
     };
     addEventListener("keydown", open);
     return () => removeEventListener("keydown", open);
+  }, []);
+
+  // Soon after the page itself. Then the search opens at once, and also works
+  // while the server is away.
+  useEffect(() => {
+    const soon = setTimeout(() => void loadFind().catch(() => {}), 1500);
+    return () => clearTimeout(soon);
   }, []);
 
   return (
@@ -53,15 +70,15 @@ export function Header() {
       <button
         type="button"
         className="flex min-h-11 items-center gap-2.5 rounded-full border border-on-wall/60 px-4 font-medium hover:underline"
-        onClick={() => setFinding(true)}
-        onPointerEnter={() => void loadFind()}
+        onClick={() => setFind(findNow)}
+        onPointerEnter={() => void loadFind().catch(() => {})}
       >
         <FormattedMessage id="find" />
         <kbd className="hidden font-sans text-sm wide:inline">{isMac ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
-      {finding && (
+      {Find && (
         <Suspense>
-          <Find onClose={() => setFinding(false)} />
+          <Find onClose={() => setFind(undefined)} />
         </Suspense>
       )}
       {signOutError && (

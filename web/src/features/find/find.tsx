@@ -1,7 +1,7 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { useNavigate } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useInside } from "../../shell/inside";
@@ -9,6 +9,16 @@ import { pagesFor } from "../../shell/pages";
 import { useSignOut } from "../../shell/sign-out";
 import type { TextId } from "../../texts/texts";
 import { focusTitle } from "../../ui/title";
+
+// The dialog itself waits for the next picture. Whoever types at once would lose
+// letters.
+const focusNow = (field: HTMLElement | null) => field?.focus();
+
+// The page behind the search can have changed meanwhile.
+const backTo = (element: Element | null) =>
+  element instanceof HTMLElement && element.isConnected && element !== document.body
+    ? element
+    : focusTitle();
 
 type Hit = { value: string; label: string; go: () => void };
 
@@ -19,6 +29,7 @@ export default function Find({ onClose }: { onClose: () => void }) {
   const signOut = useSignOut();
   const { person } = useInside();
   const hasChosen = useRef(false);
+  const [before] = useState(() => document.activeElement);
   const say = (id: TextId) => intl.formatMessage({ id });
 
   const groups: { value: TextId; items: Hit[] }[] = [
@@ -39,11 +50,12 @@ export default function Find({ onClose }: { onClose: () => void }) {
         <Dialog.Backdrop className="fixed inset-0 bg-shade" />
         <Dialog.Popup
           aria-label={say("find")}
-          finalFocus={() => (hasChosen.current ? focusTitle() : true)}
+          finalFocus={() => (hasChosen.current ? focusTitle() : backTo(before))}
           className="fixed inset-x-4 top-[12dvh] mx-auto max-w-lg overflow-hidden rounded-panel bg-page text-ink"
         >
           <Autocomplete.Root items={groups} inline open autoHighlight="always" keepHighlight>
             <Autocomplete.Input
+              ref={focusNow}
               placeholder={say("findPlaceholder")}
               aria-label={say("findPlaceholder")}
               className="min-h-16 w-full border-b border-line px-6 text-lg outline-0 placeholder:text-soft"

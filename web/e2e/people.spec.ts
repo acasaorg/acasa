@@ -102,6 +102,12 @@ test("acasa was updated while a page was open", async ({ page, server, texts }) 
   await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
 });
 
+test("without any texts, the page still says something", async ({ page, server }) => {
+  await page.route(/\/assets\/(en|ro)-.*\.js/, (route) => route.fulfill({ status: 404 }));
+  await page.goto(server.url);
+  await expect(page.getByRole("heading", { name: "This page stopped working." })).toBeVisible();
+});
+
 test("a member can't open the people", async ({ page, server, texts }) => {
   await server.claim(page);
   await server.addMember();
@@ -156,6 +162,44 @@ test("one's own account: devices, password, colours and language", async ({
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
 });
 
+test("typing right after opening the search loses nothing", async ({ page, server, texts }) => {
+  await server.claim(page);
+  const code = page.waitForResponse(/\/find-[^/]*\.js$/);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await (await code).finished();
+  await page.waitForTimeout(200); // until the browser has read the code
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("people");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toHaveValue("people");
+
+  // The keyboard goes back to where it was.
+  await page.keyboard.press("Escape");
+  const link = page.getByRole("link", { name: texts.navPeople });
+  await link.focus();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByPlaceholder(texts.findPlaceholder)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(link).toBeFocused();
+});
+
+test("a page that opens late doesn't take the search away", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await page.route(/\/people-[^/]*\.js$/, async (route) => {
+    await new Promise((later) => setTimeout(later, 1000));
+    await route.continue();
+  });
+  await page.getByRole("link", { name: texts.navPeople }).click();
+  await page.keyboard.press("Control+k");
+  const field = page.getByPlaceholder(texts.findPlaceholder);
+  await expect(field).toBeFocused();
+  await expect(page.locator("h1", { hasText: texts.navPeople })).toBeAttached();
+  await page.waitForTimeout(200);
+  await expect(field).toBeFocused();
+});
+
 test("finding with the keyboard only", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/");
@@ -173,9 +217,11 @@ test("finding with the keyboard only", async ({ page, server, texts }) => {
   await expect(field).toBeHidden();
 
   await page.keyboard.press("Control+k");
+  await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(field).toBeHidden();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+K"); // with Caps Lock
+  await expect(field).toBeFocused();
   await page.keyboard.type(texts.signOut);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();

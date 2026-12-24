@@ -41,7 +41,7 @@ The limits are release requirements, so CI checks them instead of trusting peopl
 
 ## Tests
 
-The `Web` check opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it, the search and the dialogs come when somebody needs them. See [pull-requests.md](pull-requests.md).
+The `Web` check opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
