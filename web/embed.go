@@ -4,6 +4,7 @@ package web
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -21,10 +22,30 @@ func Handler() http.Handler {
 	return handler(built)
 }
 
+// compressed sends the .gz file that the build wrote beside a file. Over plain
+// HTTP, browsers accept nothing better than gzip.
+func compressed(built fs.FS, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/") + ".gz"
+		if _, err := fs.Stat(built, name); err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Vary", "Accept-Encoding")
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(strings.TrimSuffix(name, ".gz"))))
+		http.ServeFileFS(w, r, built, name)
+	})
+}
+
 // handler serves files from built. Addresses that are pages and not files get
 // index.html, because the interface chooses the page itself.
 func handler(built fs.FS) http.Handler {
-	files := http.FileServerFS(built)
+	files := compressed(built, http.FileServerFS(built))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if strings.HasPrefix(name, "assets/") {

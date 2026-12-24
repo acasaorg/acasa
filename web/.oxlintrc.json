@@ -5,6 +5,7 @@
   "options": { "typeAware": true },
   "rules": {
     "react/react-in-jsx-scope": "off",
+    "unicorn/require-post-message-target-origin": "off",
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
   },
   "ignorePatterns": ["src/api", "dist"]

@@ -1,0 +1,73 @@
+// Everything the pages ask the server.
+import { QueryClient, queryOptions } from "@tanstack/react-query";
+
+import { type Account, getMe, getSetup, type Metrics, type Problem } from "./api";
+import { client } from "./api/client.gen";
+
+client.setConfig({ throwOnError: true });
+
+/** Why a request failed. The code is one of the server's, or "offline". */
+export class Refused extends Error {
+  readonly code: string;
+  readonly wait: number;
+
+  constructor(code: string, wait = 0) {
+    super(code);
+    this.code = code;
+    this.wait = wait;
+  }
+}
+
+function isProblem(error: unknown): error is Problem {
+  return (
+    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+  );
+}
+
+/** Waits for an answer, and turns every kind of failure into a Refused. */
+export async function ask<T>(request: Promise<{ data?: T | undefined }>): Promise<T> {
+  try {
+    const { data } = await request;
+    if (data !== undefined) return data;
+  } catch (error) {
+    if (isProblem(error)) throw new Refused(error.code, error.retry_after_seconds);
+    // A TypeError is how fetch says that nobody answered.
+    throw new Refused(error instanceof TypeError ? "offline" : "internal_error");
+  }
+  throw new Refused("internal_error"); // a success always has a body
+}
+
+/** The person who is signed in, or null. */
+export const me = queryOptions<Account | null>({
+  queryKey: ["me"],
+  queryFn: async () => {
+    try {
+      return await ask(getMe());
+    } catch (error) {
+      if (error instanceof Refused && error.code === "signed_out") return null;
+      throw error;
+    }
+  },
+});
+
+export const setup = queryOptions({ queryKey: ["setup"], queryFn: () => ask(getSetup()) });
+
+/** The newest numbers. Only the live connection writes them. */
+export const metrics = queryOptions<Metrics | null>({
+  queryKey: ["metrics"],
+  queryFn: () => null,
+  staleTime: Infinity,
+});
+
+export const newQueries = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: {
+        // Changes arrive through the live connection, so nothing gets old by itself.
+        staleTime: Infinity,
+        retry: false,
+        networkMode: "always", // the server can be reachable without the internet
+      },
+      mutations: { networkMode: "always" },
+    },
+  });

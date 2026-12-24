@@ -1,0 +1,124 @@
+// A real server for each test: acasad, and acasa-hostd in its fake mode.
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { test as base, expect, type Page } from "@playwright/test";
+
+import en from "../src/texts/en.json" with { type: "json" };
+import ro from "../src/texts/ro.json" with { type: "json" };
+
+const programs = resolve(import.meta.dirname, "../../bin");
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((done) => {
+    probe.listen(0, "127.0.0.1", done);
+  });
+  const address = probe.address();
+  await new Promise((done) => {
+    probe.close(done);
+  });
+  if (typeof address !== "object" || !address) throw new Error("no free port");
+  return address.port;
+}
+
+/** Starts a program, and waits until it says that it is ready. */
+async function start(
+  name: string,
+  args: string[],
+): Promise<{ process: ChildProcess; output: string }> {
+  const child = spawn(join(programs, name), args, { stdio: ["ignore", "ignore", "pipe"] });
+  let output = "";
+  await new Promise<void>((done, fail) => {
+    child.on("error", fail);
+    child.on("exit", () => fail(new Error(`${name} stopped: ${output}`)));
+    child.stderr.on("data", (text: Buffer) => {
+      output += text.toString();
+      if (output.includes("is ready")) done();
+    });
+  });
+  return { process: child, output };
+}
+
+async function stop(child: ChildProcess | undefined) {
+  if (!child || child.exitCode !== null) return;
+  await new Promise<void>((done) => {
+    child.on("exit", () => done());
+    child.kill();
+  });
+}
+
+export class Server {
+  readonly owner = { name: "Ana", password: randomBytes(12).toString("hex") };
+  readonly url: string;
+  code = "";
+  private acasad: ChildProcess | undefined;
+  private hostd: ChildProcess | undefined;
+  private readonly folder: string;
+  private readonly port: number;
+
+  constructor(folder: string, port: number) {
+    this.folder = folder;
+    this.port = port;
+    this.url = `http://127.0.0.1:${port}`;
+  }
+
+  async start() {
+    const { process: child, output } = await start("acasa-hostd", [
+      "--fake",
+      "--socket",
+      join(this.folder, "h.sock"),
+      "--dir",
+      join(this.folder, "hostd"),
+    ]);
+    this.hostd = child;
+    this.code = /^[A-Z0-9]{4}(-[A-Z0-9]{4})+$/m.exec(output)?.[0] ?? "";
+    await this.switchOn();
+  }
+
+  async switchOn() {
+    const { process: child } = await start("acasad", [
+      "--listen",
+      `127.0.0.1:${this.port}`,
+      "--database",
+      join(this.folder, "acasa.db"),
+      "--host-socket",
+      join(this.folder, "h.sock"),
+    ]);
+    this.acasad = child;
+  }
+
+  switchOff = () => stop(this.acasad);
+
+  async stop() {
+    await this.switchOff();
+    await stop(this.hostd);
+    await rm(this.folder, { recursive: true });
+  }
+
+  /** Makes Ana the owner, and signs this browser in. */
+  async claim(page: Page) {
+    const answer = await page.request.post("/api/v1/setup", {
+      data: { code: this.code, ...this.owner },
+    });
+    expect(answer.ok()).toBe(true);
+  }
+}
+
+export const test = base.extend<{ server: Server; texts: typeof en }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
+  server: async ({}, use) => {
+    const server = new Server(await mkdtemp(join(tmpdir(), "acasa-e2e-")), await freePort());
+    await server.start();
+    await use(server);
+    await server.stop();
+  },
+  baseURL: async ({ server }, use) => use(server.url),
+  texts: async ({ locale }, use) => use(locale === "ro-RO" ? ro : en),
+});
+
+export { expect };

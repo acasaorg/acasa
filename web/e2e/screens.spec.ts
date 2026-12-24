@@ -1,0 +1,139 @@
+import { randomBytes } from "node:crypto";
+
+import { AxeBuilder } from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./server";
+
+/** Every page must pass this: readable for everybody, and never wider than the screen. */
+async function check(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`)).toEqual([]);
+  const tooWide = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(tooWide).toBe(0);
+}
+
+test("the first person sets the server up", async ({ page, server, texts }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.setupTitle })).toBeVisible();
+  await check(page);
+
+  const code = page.getByLabel(texts.setupCodeLabel);
+  await code.fill("aaaa-aaaa-aaaa");
+  await page.getByLabel(texts.nameLabel).fill("Ana");
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(server.owner.password);
+  await page.getByRole("button", { name: texts.setupButton }).click();
+  await expect(code).toHaveAccessibleDescription(texts.errorWrongSetupCode);
+  await check(page);
+
+  await code.fill(server.code.toLowerCase());
+  await page.getByRole("button", { name: texts.setupButton }).click();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await expect(page.getByText(texts.memoryTitle)).toBeVisible(); // through the live connection
+  await check(page);
+});
+
+test("signing in with the keyboard only", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: texts.signOut }).click();
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+  await check(page);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("ana");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("a wrong password");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(texts.errorWrongSignIn);
+
+  await page.getByLabel(texts.passwordLabel, { exact: true }).focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(server.owner.password);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+});
+
+test("a member chooses their own password first", async ({ page, server, texts }) => {
+  await server.claim(page);
+  const [first, own] = [randomBytes(8).toString("hex"), randomBytes(8).toString("hex")];
+  const member = await page.request.post("/api/v1/accounts", {
+    data: { name: "Ion", password: first },
+  });
+  expect(member.ok()).toBe(true);
+  await page.request.delete("/api/v1/session");
+
+  await page.goto("/");
+  await page.getByLabel(texts.nameLabel).fill("Ion");
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(first);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+  await expect(page.getByRole("heading", { name: texts.firstPasswordTitle })).toBeVisible();
+  await check(page);
+  await page.getByLabel(texts.oldPasswordLabel).fill(first);
+  await page.getByLabel(texts.newPasswordLabel).fill("too short");
+  await page.getByRole("button", { name: texts.passwordSave }).click();
+  await expect(page.getByLabel(texts.newPasswordLabel)).toHaveAccessibleDescription(
+    texts.errorPasswordTooShort,
+  );
+  await page.getByLabel(texts.newPasswordLabel).fill(own);
+  await page.getByRole("button", { name: texts.passwordSave }).click();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await expect(page.getByText(texts.memoryTitle)).toBeHidden(); // only for admins
+});
+
+test("the server goes away and comes back", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  await expect(page.getByText(texts.memoryTitle)).toBeVisible();
+  await server.switchOff();
+  await expect(page.getByRole("heading", { name: texts.homeOffline })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByText(texts.memoryTitle)).toBeVisible(); // the last known numbers
+  await check(page);
+  await server.switchOn();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+test("signing out in one tab signs out all of them", async ({ page, context, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/");
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(other.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  await page.getByRole("button", { name: texts.signOut }).click();
+  await expect(other.getByRole("heading", { name: texts.signInTitle })).toBeVisible({
+    timeout: 10_000,
+  });
+});
+
+test("ten tabs work at once", async ({ page, context, server, texts }) => {
+  await server.claim(page);
+  for (let i = 0; i < 10; i++) {
+    const tab = await context.newPage();
+    await tab.goto("/");
+    await expect(tab.getByText(texts.memoryTitle)).toBeVisible();
+  }
+});
+
+test("the first visit downloads less than 200 KB", async ({ page, server, texts }) => {
+  expect(server.code).not.toBe("");
+  const sizes: Promise<number>[] = [];
+  page.on("requestfinished", (request) => {
+    sizes.push(request.sizes().then((s) => s.responseBodySize + s.responseHeadersSize));
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: texts.setupTitle })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const total = (await Promise.all(sizes)).reduce((a, b) => a + b, 0);
+  console.log(`First visit: ${Math.round(total / 1000)} KB`);
+  expect(total).toBeLessThan(200_000);
+});
