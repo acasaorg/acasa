@@ -14,6 +14,10 @@ Replaces acasa with a newer version, and brings back the old one with its data w
 - After a restore, `acasa-hostd` compares its state with the real system before it acts.
 - Copy the database with `VACUUM INTO`, never as a raw file under WAL.
 - Apps keep running during the update.
+- **The systemd units belong to the release.** `/etc/systemd/system` has copies of them, so replacing them and `daemon-reload` are steps of their own in the journal, forwards and back.
+- **`installation.json` names the version that the data belongs to.** The update writes the new version there before the new programs start, and a rollback writes the old one back. Otherwise a later installation could refuse the right version or accept a wrong one.
+- `acasa install` and `acasa uninstall` refuse while an update is open.
+- `acasad` can write in its own folder, so a program with root rights never follows a link there.
 
 ## How it works
 
@@ -22,8 +26,8 @@ Replaces acasa with a newer version, and brings back the old one with its data w
 1. Verify the release signature and unpack it into `/var/lib/acasa/releases/<version>`.
 2. Stop `acasad` and `acasa-hostd`, so nothing is written after the copy.
 3. Copy `acasa.db` with `VACUUM INTO` to a new file name, and the state of `acasa-hostd` with it.
-4. Record the step in the update journal, switch the `current` symlink, and start `acasa-hostd` and `acasad`.
-5. Check health. On failure: stop both, delete `acasa.db`, `acasa.db-wal` and `acasa.db-shm`, restore the whole set, switch the symlink back, and start the old version.
+4. Record the step in the update journal, switch the `current` symlink, replace the units and the version in `installation.json`, and start `acasa-hostd` and `acasad`.
+5. Check health. On failure: stop both, delete `acasa.db`, `acasa.db-wal` and `acasa.db-shm`, restore the whole set, switch the symlink, the units and `installation.json` back, and start the old version.
 
 The gateway is part of `acasad`, so apps are unreachable for a few seconds during an update. The target is under 5 seconds. New connections wait in `acasad.socket` instead of failing. See [overview.md](overview.md).
 

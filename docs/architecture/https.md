@@ -15,7 +15,7 @@ When acasa is encrypted, when it isn't, and what the user is told about it.
 
 Passkeys, and installing the web app as a PWA on a phone, need valid HTTPS. `http://acasa.local` cannot provide it. Three things can add it: Tailscale, a future remote provider, or the user's own domain. CertMagic gets the certificates.
 
-The installer also creates the server's own certificate. The companion app trusts it through the [pairing](device-pairing.md) QR code. Browsers can't do that.
+The server also creates a certificate of its own, together with [pairing](device-pairing.md). The companion app trusts it through the QR code. Browsers can't do that.
 
 Browsers allow only a few connections to one plain HTTP address. That is why all tabs share one connection for live updates, or a seventh tab would freeze.
 
