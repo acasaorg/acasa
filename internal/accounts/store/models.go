@@ -13,14 +13,6 @@ type Account struct {
 	CreatedAt          int64
 }
 
-type Identity struct {
-	Provider  string
-	Subject   string
-	AccountID string
-	Secret    string
-	CreatedAt int64
-}
-
 type Session struct {
 	ID         string
 	TokenHash  []byte

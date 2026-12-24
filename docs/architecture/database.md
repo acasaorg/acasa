@@ -35,6 +35,7 @@ Copies are made in two places: before a [self-update](self-update.md), and for e
 | --- | --- |
 | Power cut | With `synchronous=FULL`, saved changes stay saved |
 | A migration fails | Nothing changes, and acasa doesn't start with that file |
+| The disk is full when a job ends | The end stays in memory, and is saved before the next job starts or when acasa stops. acasa starts anyway |
 | A new version fails after its migration | The updater restores the copy from before the update. There are no backward migrations |
 
 ## Why this way

@@ -99,7 +99,7 @@ func TestRequestsAndDescription(t *testing.T) {
 
 func TestDescriptionIsServed(t *testing.T) {
 	mux := http.NewServeMux()
-	o := Register(mux, nil)
+	o := Register(mux, Services{})
 	want, err := Description(o)
 	if err != nil {
 		t.Fatal(err)
