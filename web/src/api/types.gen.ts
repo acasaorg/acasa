@@ -25,6 +25,10 @@ export type Account = {
 };
 
 export type Event = {
+    /**
+     * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
+     */
+    account_id?: string;
     job?: Job;
     metrics?: Metrics;
     /**

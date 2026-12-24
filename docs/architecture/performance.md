@@ -1,6 +1,6 @@
 # Performance
 
-Status: Planned · Step 1 · Risk: Green · Code: web, .github/workflows
+Status: Partial · Step 1 · Risk: Green · Code: web, .github/workflows
 
 How fast acasa has to be, and how it stays that way. The limits are release requirements.
 
@@ -26,7 +26,8 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 
 - Load a page's data when the pointer or finger reaches its link, not after the click.
 - Live data arrives through server-sent events and updates the TanStack Query cache.
-- Browsers allow only a few connections to one plain HTTP address. All tabs share one live-update connection, or a seventh tab would freeze.
+- Browsers allow only a few connections to one plain HTTP address. All tabs share one live-update connection, or a seventh tab would freeze. A `SharedWorker` in `web/src/features/live` holds it. Where a browser has none, each tab connects by itself.
+- `acasad` sends scripts and styles compressed with gzip, which the build prepares. Browsers accept better ones only over HTTPS.
 - Show the last known state at once, then correct it. Use placeholders shaped like the content.
 - Only the current page's code is downloaded. The terminal, editor and charts load when first opened.
 
@@ -40,8 +41,8 @@ The limits are release requirements, so CI checks them instead of trusting peopl
 
 ## Tests
 
-The `Web` check, with Playwright and these limits, arrives in step 1. See [pull-requests.md](pull-requests.md).
+The `Web` check opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
-All measurements and the check that enforces them.
+All limits except the first download.

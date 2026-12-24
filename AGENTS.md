@@ -92,6 +92,8 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 - `make check`: format, lint, unit tests, generated files, docs links, in under a minute. Must pass before you say a task is done
 - `make build`: the web interface and all programs, into `bin/`
 - `make race`: Go tests with the race detector. Slower, also runs on GitHub
+- `make e2e`: the web interface in Chrome, against the real programs in fake mode. Also runs on GitHub
+- `make texts`: loads your local copy of `acasa-translations`
 - `make vm-test T=<name>`: one scenario in a VM. Arrives in step 1
 - `make generate`: OpenAPI, web client, Protobuf and SQL queries
 

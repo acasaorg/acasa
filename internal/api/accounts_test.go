@@ -365,3 +365,24 @@ func TestErrorsRepeatNothing(t *testing.T) {
 		}
 	}
 }
+
+// A shared browser: whoever signs in takes the place of the person before.
+func TestSigningInEndsTheSessionBefore(t *testing.T) {
+	s, ana, _, _ := family(t)
+	signIn := func(name, text string, cookies []*http.Cookie) []*http.Cookie {
+		t.Helper()
+		a := s.send(request{method: "POST", path: "/api/v1/session", body: fields("name", name, "password", text), cookies: cookies})
+		s.want(a, 200, "")
+		return a.Result().Cookies()
+	}
+	me := func(cookies []*http.Cookie) answer {
+		return s.send(request{method: "GET", path: "/api/v1/session", cookies: cookies})
+	}
+	first := signIn("Ana", anaPassword, nil)
+	s.want(s.send(request{method: "POST", path: "/api/v1/session", body: fields("name", "Ion", "password", "wrong wrong wrong"), cookies: first}), 403, "wrong_name_or_password")
+	s.want(me(first), 200, "") // nothing changed
+	second := signIn("Ion", otherPassword, first)
+	s.want(me(first), 401, "signed_out")
+	s.want(me(second), 200, "")
+	s.want(s.send(request{method: "GET", path: "/api/v1/session", token: ana}), 200, "") // her other devices stay
+}

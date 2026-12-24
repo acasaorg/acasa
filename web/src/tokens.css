@@ -1,0 +1,21 @@
+/* Written by "make generate" from design/tokens.json. */
+@theme {
+  --color-*: initial;
+  --color-wall: light-dark(#1f56b3, #12306b);
+  --color-on-wall: light-dark(#ffffff, #ffffff);
+  --color-page: light-dark(#ffffff, #0c1322);
+  --color-card: light-dark(#f1f4f9, #172136);
+  --color-line: light-dark(#d8dfeb, #2a3752);
+  --color-edge: light-dark(#76849e, #7183a5);
+  --color-ink: light-dark(#101b30, #eef2fa);
+  --color-soft: light-dark(#4c5a74, #a9b6cf);
+  --color-act: light-dark(#1f56b3, #8db5ff);
+  --color-on-act: light-dark(#ffffff, #0b1a38);
+  --color-warn: light-dark(#c4234f, #a81d43);
+  --color-problem: light-dark(#b81f49, #ff8fab);
+  --color-lamp: light-dark(#ffd977, #ffd977);
+  --radius-field: 14px;
+  --radius-tile: 22px;
+  --radius-panel: 24px;
+  --ease-house: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

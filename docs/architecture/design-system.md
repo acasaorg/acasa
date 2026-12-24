@@ -1,6 +1,6 @@
 # Design system
 
-Status: Planned · Step 0 · Risk: Green · Code: web, design/tokens.json
+Status: Partial · Step 1 · Risk: Green · Code: web, design/tokens.json
 
 The one idea behind every screen, and the rules that follow from it. For everyone who builds a part of the interface.
 
@@ -18,9 +18,18 @@ The one idea behind every screen, and the rules that follow from it. For everyon
 
 The speed limits are in [performance.md](performance.md).
 
+## The look
+
+**The server is a house.** On the home screen, its windows are lit while it answers, and dark when nobody does. The wall turns red when something needs the person. Everything else stays quiet, so that the house can speak.
+
+- **One colour carries the page:** the blue of the wall. Red is only for problems, and the yellow of the lamps only for light and focus.
+- **Type:** Onest, which has every Romanian letter. One large sentence on each page, and small text for the rest.
+- **Shape:** round buttons, softly rounded fields, thin lines between facts instead of boxes.
+- **A name for each colour says what it is for,** such as `act` for what can be pressed. `design/tokens.json` holds them all, with a value for light and one for dark. `make generate` writes `web/src/tokens.css` from it, and Tailwind knows only these colours.
+
 ## How it works
 
-**Design before code.** In step 0, make clickable versions of three screens with example data: home, installing an app, and the file manager. They decide type, colour, spacing, depth and motion for everything else. Write the result to `design/tokens.json` and to this doc.
+**Design before code.** A clickable trial with example data showed three screens: home, installing an app, and the file manager. The look above comes from it. People who don't run servers have not tried it yet, so it can still change.
 
 **What makes it feel modern**
 
@@ -40,8 +49,10 @@ A desktop with windows was rejected in favour of a home screen with apps and wid
 
 ## Tests
 
-In step 0, two people who don't run servers try the three screens on a phone and a laptop.
+- `web/src/tokens.test.ts` measures the contrast of every pair of colours, light and dark.
+- `web/e2e` opens every screen in a real browser, on a laptop and a phone size, in English and Romanian. It checks them with axe and signs in with the keyboard only.
+- Two people who don't run servers try the clickable screens on a phone and a laptop.
 
 ## Not yet
 
-The three screens, the tokens and every component. The web interface shows one empty page with the product name, in the browser's own colours.
+The command palette, apps, files, settings, and choosing a theme or language by hand. The "disk is almost full" message has no test in a browser. Its rule moves to the server with `acasa doctor`.
