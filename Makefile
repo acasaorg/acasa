@@ -53,7 +53,7 @@ generate: $(WEB_READY)
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-workflows check-secrets check-agent-block
+	check-generated check-queries check-links check-merged check-workflows check-secrets check-agent-block
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -99,6 +99,9 @@ check-queries:
 
 check-links:
 	lychee --offline --include-fragments --no-progress --exclude-path node_modules '**/*.md'
+# What git leaves in a file when two changes don't fit together.
+check-merged:
+	! git grep -nE '^(<{7}|>{7}|[|]{7}) '
 check-workflows:
 	actionlint
 	zizmor --offline --quiet .

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/acasaorg/acasa/db"
@@ -339,6 +340,23 @@ func TestSavingWithoutAnotherJob(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Error("the end is still not saved")
+}
+
+func TestSavingEveryFewMinutes(t *testing.T) {
+	path := newPath(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := start(t, path, Kind{Name: "quick", Run: func(context.Context, *Work) error { return nil }})
+		s.disk(true)
+		_, err := s.Start(t.Context(), "quick", "x", "", nil)
+		s.ok(err)
+		s.wait(Done)
+		s.disk(false)
+		time.Sleep(saveEvery + time.Second)
+		synctest.Wait()
+		if rows, err := s.read.ListRunningJobs(t.Context()); err != nil || len(rows) != 0 {
+			t.Errorf("%d ends are not saved, %v", len(rows), err)
+		}
+	})
 }
 
 func TestStopping(t *testing.T) {

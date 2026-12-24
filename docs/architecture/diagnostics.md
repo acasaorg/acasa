@@ -22,7 +22,7 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 **Metrics** come from procfs and cgroup v2, and are stored in `metrics.db`. See [database.md](database.md). `acasad` measures every 2 seconds and sends the numbers to open pages of admins. The average of each minute is kept for 48 hours, and of each 15 minutes for 90 days. `GET /api/v1/metrics` returns the past in at most about 400 steps.
 
-Old lines are deleted only after the clock has run for an hour without a jump, or one wrong hour could delete everything.
+Old lines are deleted only after the clock has run for an hour without a jump, or one wrong minute could delete everything. A clock that stays wrong for longer, for example with an empty battery and no internet, can still cost the past measurements. Nothing else depends on them.
 
 Only real disks and network cards count. Where acasa finds none, as in some containers, the value is missing. Containers, bridges, partitions and RAID would count the same bytes twice. "Disk used" is about the disk with acasa's own data, until [storage](storage.md) knows the others.
 
