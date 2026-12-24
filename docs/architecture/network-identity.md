@@ -26,7 +26,7 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 - **An app that is published for the internet never signs anybody in this way.** An empty ID, a tagged device, or anything that the provider can't check is no identity either.
 - **A device is never a person with the same ID.** The kind is part of what is stored.
 - A person or device has at most 20 sessions. The one that was used least recently ends first, because signing in costs nothing here.
-- **A first password doesn't link anybody,** because the admin who chose it knows it too. It also doesn't disturb sessions through a provider.
+- **A first password doesn't link anybody,** because the admin who chose it knows it too. Setting one ends all sessions, but whoever comes through a provider signs in again without it.
 - New people are always members, never admins. They see nothing until an admin gives them an app or a folder. That somebody can reach the address of a shared app doesn't open it either.
 
 ## How it works
@@ -60,9 +60,9 @@ Why, and the dangers of each, is in the [design note](../design/2026-12-24-more-
 
 The identity is a row in `identities`, like a password or a passkey. See [accounts.md](accounts.md). `internal/accounts/network.go` holds the rules. Only the gateway may tell it who is calling.
 
-**After `sudo acasa admin reset`,** the links of the old admin are gone too. Otherwise they could come back through the provider. As a second barrier, an admin account without a password can't be opened this way at all.
+**After `sudo acasa admin reset`,** the links of the old admin are gone too. Otherwise they could come back through the provider. As a second barrier, an admin account without a password can't be opened this way at all. If new people are let in, the old admin comes back as a new, empty member.
 
-**When a network gets a new realm,** the admin says whether it is the same network. If somebody was already linked in both, nothing changes until one of the two links is removed.
+**When a network gets a new realm,** the admin says whether it is the same network. If somebody was already linked in both, nothing changes until one of the two links is removed. If the admin deletes the second account for that, its person is refused and has to be allowed again.
 
 ## When it fails
 

@@ -32,6 +32,10 @@ const countUsableIdentities = `-- name: CountUsableIdentities :one
 SELECT count(*) FROM identities JOIN network_providers ON network_providers.provider = identities.provider
 WHERE identities.account_id = ? AND network_providers.enabled = 1
     AND substr(identities.subject, 1, length(network_providers.realm) + 1) = network_providers.realm || ' '
+    AND NOT EXISTS (
+        SELECT 1 FROM network_visitors AS refused_one
+        WHERE refused_one.provider = identities.provider AND refused_one.subject = identities.subject AND refused_one.refused = 1
+    )
 `
 
 func (q *Queries) CountUsableIdentities(ctx context.Context, accountID string) (int64, error) {

@@ -146,6 +146,7 @@ func TestOnlyAPermanentIDSignsIn(t *testing.T) {
 		"a space in realm": func(p *Peer) { p.Realm = "a b" },
 		"a very long ID":   func(p *Peer) { p.Subject = strings.Repeat("1", 1000) },
 		"passwords":        func(p *Peer) { p.Provider = "password" },
+		"a hidden letter":  func(p *Peer) { p.MustMatch = "maria\u200b" },
 	} {
 		p := maria()
 		change(&p)
@@ -595,6 +596,22 @@ func TestALinkThatDoesntWorkIsNoWayIn(t *testing.T) {
 	s.pass(firstPasswordLifetime + time.Hour)
 	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "headscale", atB.id(), false))
 	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "headscale", atA.id(), false))
+}
+
+func TestARefusedLinkIsNoWayIn(t *testing.T) {
+	s := open(t, Ask)
+	her, tablet := maria(), maria()
+	her.MustMatch, tablet.Subject, tablet.Kind = "maria", "tablet", Device
+	a, err := s.AddPeer(t.Context(), her, "")
+	s.ok(err)
+	_, err = s.AddPeer(t.Context(), tablet, a.ID)
+	s.ok(err)
+	her.MustMatch = "maria2"
+	_, err = s.enter(her)
+	s.want(ErrWaitForAdmin, err)
+	s.ok(s.refuse(her))
+	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "tailscale", tablet.id(), false))
+	s.inside(tablet)
 }
 
 func TestAnAdminTakesAnIdentityAway(t *testing.T) {

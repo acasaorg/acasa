@@ -126,7 +126,9 @@ func goodID(text string) bool {
 // check returns the peer with texts that are safe to show, or ErrNoIdentity.
 func (p Peer) check() (Peer, error) {
 	if !goodProvider(p.Provider) || !goodID(p.Realm) || !goodID(p.Subject) || p.Subject == "0" ||
-		(p.Kind != User && p.Kind != Device) || len(p.MustMatch) > maxPeerText || !utf8.ValidString(p.MustMatch) {
+		(p.Kind != User && p.Kind != Device) || len(p.MustMatch) > maxPeerText || !utf8.ValidString(p.MustMatch) ||
+		// An admin compares this with their own eyes.
+		strings.ContainsFunc(p.MustMatch, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return Peer{}, ErrNoIdentity
 	}
 	p.Name, p.Email = toShow(p.Name), toShow(p.Email)
@@ -692,7 +694,7 @@ func (s *Service) UnlinkIdentity(ctx context.Context, account, provider, id stri
 
 // wantWayIn returns ErrLastWayIn if nobody can sign in to an account now: a
 // provider that is off or has another network doesn't count, and neither does a
-// first password that is too old.
+// refused link or a first password that is too old.
 func (s *Service) wantWayIn(ctx context.Context, q *store.Queries, a store.Account) error {
 	p, err := q.GetPassword(ctx, a.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
