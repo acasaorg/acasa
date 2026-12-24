@@ -89,7 +89,11 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 	if err := s.syncAdminsLocked(ctx, ""); err != nil {
 		return "", err
 	}
-	return s.newSession(ctx, id, client)
+	p, err := s.read.GetPassword(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return s.newSession(ctx, id, p.Secret, client)
 }
 
 // finish is for changes in two programs. They must not stop in the middle

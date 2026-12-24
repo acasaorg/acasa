@@ -20,13 +20,13 @@ UPDATE accounts SET must_change_password = ? WHERE id = ?;
 -- name: DeleteAccount :execrows
 DELETE FROM accounts WHERE id = ?;
 
--- name: GetPasswordHash :one
-SELECT secret FROM identities WHERE provider = 'password' AND subject = ?;
+-- name: GetPassword :one
+SELECT secret, created_at FROM identities WHERE provider = 'password' AND subject = ?;
 
 -- name: SetPasswordHash :exec
 INSERT INTO identities (provider, subject, account_id, secret, created_at)
 VALUES ('password', sqlc.arg(account_id), sqlc.arg(account_id), sqlc.arg(secret), sqlc.arg(created_at))
-ON CONFLICT (provider, subject) DO UPDATE SET secret = excluded.secret;
+ON CONFLICT (provider, subject) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at;
 
 -- name: DeletePasswordHash :exec
 DELETE FROM identities WHERE provider = 'password' AND subject = ?;
@@ -38,10 +38,10 @@ VALUES (?, ?, ?, ?, ?, ?);
 -- name: GetSessionByToken :one
 SELECT sqlc.embed(sessions), sqlc.embed(accounts)
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
-WHERE token_hash = ? AND last_used_at > sqlc.arg(used_after);
+WHERE token_hash = ? AND last_used_at > sqlc.arg(used_after) AND sessions.created_at > sqlc.arg(created_after);
 
 -- name: ListSessions :many
-SELECT * FROM sessions WHERE account_id = ? AND last_used_at > sqlc.arg(used_after)
+SELECT * FROM sessions WHERE account_id = ? AND last_used_at > sqlc.arg(used_after) AND created_at > sqlc.arg(created_after)
 ORDER BY last_used_at DESC, id;
 
 -- name: TouchSession :exec
@@ -53,5 +53,5 @@ DELETE FROM sessions WHERE id = ? AND account_id = ?;
 -- name: DeleteSessionsExcept :exec
 DELETE FROM sessions WHERE account_id = ? AND id <> sqlc.arg(keep);
 
--- name: DeleteUnusedSessions :exec
-DELETE FROM sessions WHERE last_used_at <= ?;
+-- name: DeleteOldSessions :exec
+DELETE FROM sessions WHERE last_used_at <= sqlc.arg(used_before) OR created_at <= sqlc.arg(created_before);

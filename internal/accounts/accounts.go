@@ -102,12 +102,12 @@ func (s *Service) List(ctx context.Context) ([]Account, error) {
 
 // CreateMember adds somebody with a first password, which they must change when
 // they sign in.
-func (s *Service) CreateMember(ctx context.Context, name, firstPassword string) (Account, error) {
+func (s *Service) CreateMember(ctx context.Context, name, address, firstPassword string) (Account, error) {
 	shown, key, err := cleanName(name)
 	if err != nil {
 		return Account{}, err
 	}
-	hash, err := s.hashNew(ctx, firstPassword)
+	hash, err := s.hashNew(ctx, address, firstPassword)
 	if err != nil {
 		return Account{}, err
 	}
@@ -164,8 +164,8 @@ func wantOne(n int64, err error) error {
 }
 
 // SetFirstPassword is for a member who forgot theirs. It ends their sessions.
-func (s *Service) SetFirstPassword(ctx context.Context, id, firstPassword string) error {
-	hash, err := s.hashNew(ctx, firstPassword)
+func (s *Service) SetFirstPassword(ctx context.Context, id, address, firstPassword string) error {
+	hash, err := s.hashNew(ctx, address, firstPassword)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,8 @@ func setPassword(ctx context.Context, q *store.Queries, account, hash, keepSessi
 // ChangePassword replaces the caller's own password and ends their other
 // sessions. An admin's goes to acasa-hostd first, which checks the old one too.
 func (s *Service) ChangePassword(ctx context.Context, who Session, address, oldPassword, newPassword string) error {
-	if err := s.checkPassword(ctx, who.Account.Name, address, oldPassword); err != nil {
+	_, oldHash, err := s.checkPassword(ctx, who.Account.Name, address, oldPassword)
+	if err != nil {
 		return err
 	}
 	if oldPassword == newPassword {
@@ -227,11 +228,18 @@ func (s *Service) ChangePassword(ctx context.Context, who Session, address, oldP
 	if who.Account.Role == Admin {
 		return s.changeAdminPassword(ctx, who, oldPassword, newPassword)
 	}
-	hash, err := s.hashNew(ctx, newPassword)
+	hash, err := s.hashNew(ctx, address, newPassword)
 	if err != nil {
 		return err
 	}
 	return s.write(ctx, func(q *store.Queries) error {
+		p, err := q.GetPassword(ctx, who.Account.ID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && p.Secret != oldHash) { // an admin was faster
+			return ErrWrongPassword
+		}
+		if err != nil {
+			return err
+		}
 		if err := q.SetMustChangePassword(ctx, store.SetMustChangePasswordParams{MustChangePassword: 0, ID: who.Account.ID}); err != nil {
 			return err
 		}
@@ -239,8 +247,8 @@ func (s *Service) ChangePassword(ctx context.Context, who Session, address, oldP
 	})
 }
 
-func (s *Service) hashNew(ctx context.Context, text string) (string, error) {
-	release, err := s.guard.enter(ctx)
+func (s *Service) hashNew(ctx context.Context, address, text string) (string, error) {
+	release, err := s.guard.enter(ctx, address)
 	if err != nil {
 		return "", err
 	}
@@ -332,11 +340,11 @@ func (s *Service) syncAdminsLocked(ctx context.Context, keepSession string) erro
 
 // syncAdmin gets an empty hash for an account that is no admin any more.
 func (s *Service) syncAdmin(ctx context.Context, q *store.Queries, id, hash, keepSession string) error {
-	have, err := q.GetPasswordHash(ctx, id)
+	p, err := q.GetPassword(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if have == hash {
+	if p.Secret == hash {
 		return nil
 	}
 	if hash == "" {

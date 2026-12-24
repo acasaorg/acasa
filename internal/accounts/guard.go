@@ -3,7 +3,6 @@ package accounts
 import (
 	"context"
 	"crypto/rand"
-	"net/netip"
 	"sync"
 	"time"
 
@@ -19,11 +18,15 @@ const (
 
 	// Each check takes 64 MB of memory.
 	checksAtOnce = 2
-	queueTime    = 10 * time.Second
+	// One address can't fill the line for everybody.
+	checksPerAddress = 2
+	queueTime        = 10 * time.Second
 )
 
 // guard slows down guessing. It counts for each address and name, so nobody can
-// lock out somebody else.
+// lock out somebody else. It counts whole addresses, also with IPv6: at home,
+// all devices share the first half of theirs. Who changes their address all the
+// time isn't slowed down, and only a good password helps against that.
 type guard struct {
 	now    func() time.Time
 	nobody string // a hash that no password matches
@@ -31,6 +34,7 @@ type guard struct {
 
 	mu       sync.Mutex
 	counters map[attempt]counter
+	checking map[string]int // by address
 }
 
 type attempt struct{ address, name string }
@@ -48,16 +52,24 @@ func newGuard(now func() time.Time) *guard {
 	if err != nil {
 		panic(err) // 26 random characters are a good password
 	}
-	return &guard{now: now, nobody: nobody, slots: make(chan struct{}, checksAtOnce), counters: map[attempt]counter{}}
+	return &guard{now: now, nobody: nobody, slots: make(chan struct{}, checksAtOnce), counters: map[attempt]counter{}, checking: map[string]int{}}
 }
 
 // enter waits for a place to check or hash one password.
-func (g *guard) enter(ctx context.Context) (release func(), err error) {
+func (g *guard) enter(ctx context.Context, address string) (release func(), err error) {
+	if !g.count(address, 1) {
+		return nil, ErrBusy
+	}
+	defer func() {
+		if err != nil {
+			g.count(address, -1)
+		}
+	}()
 	timeout := time.NewTimer(queueTime)
 	defer timeout.Stop()
 	select {
 	case g.slots <- struct{}{}:
-		return func() { <-g.slots }, nil
+		return func() { <-g.slots; g.count(address, -1) }, nil
 	case <-timeout.C:
 		return nil, ErrBusy
 	case <-ctx.Done():
@@ -65,33 +77,30 @@ func (g *guard) enter(ctx context.Context) (release func(), err error) {
 	}
 }
 
-// network is the part of an address that belongs to one home: with IPv6,
-// everybody has more addresses than anyone can count.
-func network(address string) string {
-	ip, err := netip.ParseAddr(address)
-	if err != nil {
-		return address
+func (g *guard) count(address string, change int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := g.checking[address] + change
+	if n > checksPerAddress {
+		return false
 	}
-	ip = ip.Unmap().WithZone("")
-	if ip.Is6() {
-		if prefix, err := ip.Prefix(64); err == nil {
-			return prefix.String()
-		}
+	if g.checking[address] = n; n == 0 {
+		delete(g.checking, address)
 	}
-	return ip.String()
+	return true
 }
 
 func (g *guard) wait(address, name string) time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return max(0, g.counters[attempt{network(address), name}].until.Sub(g.now()))
+	return max(0, g.counters[attempt{address, name}].until.Sub(g.now()))
 }
 
 func (g *guard) wrong(address, name string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
-	key := attempt{network(address), name}
+	key := attempt{address, name}
 	if _, ok := g.counters[key]; !ok && len(g.counters) >= maxCounters {
 		g.forget(now)
 	}
@@ -126,5 +135,5 @@ func (g *guard) forget(now time.Time) {
 func (g *guard) right(address, name string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.counters, attempt{network(address), name})
+	delete(g.counters, attempt{address, name})
 }

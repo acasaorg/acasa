@@ -73,6 +73,20 @@ func (q *Queries) DeleteAccount(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteOldSessions = `-- name: DeleteOldSessions :exec
+DELETE FROM sessions WHERE last_used_at <= ?1 OR created_at <= ?2
+`
+
+type DeleteOldSessionsParams struct {
+	UsedBefore    int64
+	CreatedBefore int64
+}
+
+func (q *Queries) DeleteOldSessions(ctx context.Context, arg DeleteOldSessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOldSessions, arg.UsedBefore, arg.CreatedBefore)
+	return err
+}
+
 const deletePasswordHash = `-- name: DeletePasswordHash :exec
 DELETE FROM identities WHERE provider = 'password' AND subject = ?
 `
@@ -113,15 +127,6 @@ func (q *Queries) DeleteSessionsExcept(ctx context.Context, arg DeleteSessionsEx
 	return err
 }
 
-const deleteUnusedSessions = `-- name: DeleteUnusedSessions :exec
-DELETE FROM sessions WHERE last_used_at <= ?
-`
-
-func (q *Queries) DeleteUnusedSessions(ctx context.Context, lastUsedAt int64) error {
-	_, err := q.db.ExecContext(ctx, deleteUnusedSessions, lastUsedAt)
-	return err
-}
-
 const getAccount = `-- name: GetAccount :one
 SELECT id, name, name_key, role, must_change_password, created_at FROM accounts WHERE id = ?
 `
@@ -158,26 +163,32 @@ func (q *Queries) GetAccountByName(ctx context.Context, nameKey string) (Account
 	return i, err
 }
 
-const getPasswordHash = `-- name: GetPasswordHash :one
-SELECT secret FROM identities WHERE provider = 'password' AND subject = ?
+const getPassword = `-- name: GetPassword :one
+SELECT secret, created_at FROM identities WHERE provider = 'password' AND subject = ?
 `
 
-func (q *Queries) GetPasswordHash(ctx context.Context, subject string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPasswordHash, subject)
-	var secret string
-	err := row.Scan(&secret)
-	return secret, err
+type GetPasswordRow struct {
+	Secret    string
+	CreatedAt int64
+}
+
+func (q *Queries) GetPassword(ctx context.Context, subject string) (GetPasswordRow, error) {
+	row := q.db.QueryRowContext(ctx, getPassword, subject)
+	var i GetPasswordRow
+	err := row.Scan(&i.Secret, &i.CreatedAt)
+	return i, err
 }
 
 const getSessionByToken = `-- name: GetSessionByToken :one
 SELECT sessions.id, sessions.token_hash, sessions.account_id, sessions.client, sessions.created_at, sessions.last_used_at, accounts.id, accounts.name, accounts.name_key, accounts.role, accounts.must_change_password, accounts.created_at
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
-WHERE token_hash = ? AND last_used_at > ?
+WHERE token_hash = ? AND last_used_at > ? AND sessions.created_at > ?
 `
 
 type GetSessionByTokenParams struct {
-	TokenHash []byte
-	UsedAfter int64
+	TokenHash    []byte
+	UsedAfter    int64
+	CreatedAfter int64
 }
 
 type GetSessionByTokenRow struct {
@@ -186,7 +197,7 @@ type GetSessionByTokenRow struct {
 }
 
 func (q *Queries) GetSessionByToken(ctx context.Context, arg GetSessionByTokenParams) (GetSessionByTokenRow, error) {
-	row := q.db.QueryRowContext(ctx, getSessionByToken, arg.TokenHash, arg.UsedAfter)
+	row := q.db.QueryRowContext(ctx, getSessionByToken, arg.TokenHash, arg.UsedAfter, arg.CreatedAfter)
 	var i GetSessionByTokenRow
 	err := row.Scan(
 		&i.Session.ID,
@@ -240,17 +251,18 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, token_hash, account_id, client, created_at, last_used_at FROM sessions WHERE account_id = ? AND last_used_at > ?
+SELECT id, token_hash, account_id, client, created_at, last_used_at FROM sessions WHERE account_id = ? AND last_used_at > ? AND created_at > ?
 ORDER BY last_used_at DESC, id
 `
 
 type ListSessionsParams struct {
-	AccountID string
-	UsedAfter int64
+	AccountID    string
+	UsedAfter    int64
+	CreatedAfter int64
 }
 
 func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]Session, error) {
-	rows, err := q.db.QueryContext(ctx, listSessions, arg.AccountID, arg.UsedAfter)
+	rows, err := q.db.QueryContext(ctx, listSessions, arg.AccountID, arg.UsedAfter, arg.CreatedAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +326,7 @@ func (q *Queries) SetMustChangePassword(ctx context.Context, arg SetMustChangePa
 const setPasswordHash = `-- name: SetPasswordHash :exec
 INSERT INTO identities (provider, subject, account_id, secret, created_at)
 VALUES ('password', ?1, ?1, ?2, ?3)
-ON CONFLICT (provider, subject) DO UPDATE SET secret = excluded.secret
+ON CONFLICT (provider, subject) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at
 `
 
 type SetPasswordHashParams struct {

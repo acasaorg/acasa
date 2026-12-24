@@ -140,7 +140,7 @@ func (s *server) names() string {
 
 func (s *server) member(name string) Account {
 	s.t.Helper()
-	a, err := s.CreateMember(s.t.Context(), name, ionPassword)
+	a, err := s.CreateMember(s.t.Context(), name, home, ionPassword)
 	s.ok(err)
 	return a
 }
@@ -347,11 +347,11 @@ func TestMembers(t *testing.T) {
 		t.Errorf("got %+v", ion)
 	}
 	for _, name := range []string{"ion", " ION ", "ana"} {
-		_, err := s.CreateMember(ctx, name, otherPassword)
+		_, err := s.CreateMember(ctx, name, home, otherPassword)
 		s.want(ErrNameTaken, err)
 	}
 	for _, name := range []string{"", "a\nb", "a\u200bb", strings.Repeat("x", 65), "\xff"} {
-		_, err := s.CreateMember(ctx, name, otherPassword)
+		_, err := s.CreateMember(ctx, name, home, otherPassword)
 		s.want(ErrBadName, err)
 	}
 
@@ -373,7 +373,7 @@ func TestMembers(t *testing.T) {
 	s.want(ErrNotFound, s.Rename(ctx, rand.Text(), "Dan"))
 	s.want(nil, s.signIn("IONUȚ", otherPassword))
 
-	s.want(nil, s.SetFirstPassword(ctx, ion.ID, ionPassword))
+	s.want(nil, s.SetFirstPassword(ctx, ion.ID, home, ionPassword))
 	_, err = s.Authenticate(ctx, token)
 	s.want(ErrSignedOut, err)
 	token, session = s.session("ionuț", ionPassword)
@@ -393,7 +393,7 @@ func TestAdminsNeedAcasaHostd(t *testing.T) {
 	ctx := t.Context()
 	token, ana := s.session("Ana", anaPassword)
 	other, _ := s.session("Ana", anaPassword)
-	s.want(ErrIsAdmin, s.SetFirstPassword(ctx, ana.Account.ID, otherPassword))
+	s.want(ErrIsAdmin, s.SetFirstPassword(ctx, ana.Account.ID, home, otherPassword))
 	s.want(ErrIsAdmin, s.DeleteMember(ctx, ana.Account.ID))
 
 	s.want(ErrPasswordTooShort, s.ChangePassword(ctx, ana, home, anaPassword, "short"))
@@ -473,17 +473,17 @@ func TestWrongPasswordsWait(t *testing.T) {
 		}
 		return 0
 	}
-	const stranger, sameHome, elsewhere = "2001:db8:1:2::1", "2001:db8:1:2:ffff::9", "2001:db8:1:3::1"
+	const stranger, sameHome = "2001:db8:1:2::1", "2001:db8:1:2:ffff::9"
 	for _, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute} {
 		for wait(from(stranger, "Ana", otherPassword)) == 0 {
 			continue
 		}
-		err := from(sameHome, "ANA", anaPassword) // the right one, and a neighbouring address
+		err := from(stranger, "ANA", anaPassword) // also with the right one
 		s.want(ErrWait, err)
 		if got := wait(err).Round(time.Second); got != want {
 			t.Errorf("wait %v, want %v", got, want)
 		}
-		s.want(nil, from(elsewhere, "Ana", anaPassword))
+		s.want(nil, from(sameHome, "Ana", anaPassword))
 		s.want(nil, from(stranger, "Ion", ionPassword))
 		s.pass(want)
 	}
@@ -524,16 +524,27 @@ func TestTheCountersAreLimited(t *testing.T) {
 
 func TestPasswordsAreCheckedTwoAtATime(t *testing.T) {
 	g := newGuard(time.Now)
+	var leave []func()
 	for range checksAtOnce {
-		_, err := g.enter(t.Context())
+		release, err := g.enter(t.Context(), home)
 		if err != nil {
 			t.Fatal(err)
 		}
+		leave = append(leave, release)
+	}
+	if _, err := g.enter(t.Context(), home); !errors.Is(err, ErrBusy) {
+		t.Errorf("one address fills the line: %v", err)
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer stop()
-	if _, err := g.enter(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := g.enter(ctx, "10.0.0.1"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("got %v", err)
+	}
+	for _, release := range leave {
+		release()
+	}
+	if len(g.checking) != 0 {
+		t.Errorf("still counted: %v", g.checking)
 	}
 }
 
@@ -541,4 +552,40 @@ func TestLongClientNames(t *testing.T) {
 	if got := cleanClient(strings.Repeat("ș", 200) + "\xff"); len(got) > maxClient || !strings.HasPrefix(got, "ș") {
 		t.Errorf("got %d bytes", len(got))
 	}
+}
+
+func TestASessionEndsAfterAYear(t *testing.T) {
+	s := claimed(t)
+	token, _ := s.session("Ana", anaPassword)
+	for range 18 { // used every 20 days
+		s.pass(20 * 24 * time.Hour)
+		_, err := s.Authenticate(t.Context(), token)
+		s.want(nil, err)
+	}
+	s.pass(5 * 24 * time.Hour)
+	_, err := s.Authenticate(t.Context(), token)
+	s.want(ErrSignedOut, err)
+}
+
+func TestFirstPasswordsExpire(t *testing.T) {
+	s := claimed(t)
+	ion := s.member("Ion")
+	s.pass(firstPasswordLifetime)
+	s.want(ErrPasswordExpired, s.signIn("Ion", ionPassword))
+	s.want(ErrWrongPassword, s.signIn("Ion", otherPassword)) // says nothing about it
+	s.want(nil, s.SetFirstPassword(t.Context(), ion.ID, home, ionPassword))
+	_, session := s.session("Ion", ionPassword)
+	s.want(nil, s.ChangePassword(t.Context(), session, home, ionPassword, otherPassword))
+	s.pass(firstPasswordLifetime)
+	s.want(nil, s.signIn("Ion", otherPassword))
+}
+
+func TestAPasswordThatChangedDuringTheCheck(t *testing.T) {
+	s := claimed(t)
+	ion := s.member("Ion")
+	account, hash, err := s.checkPassword(t.Context(), "Ion", home, ionPassword)
+	s.ok(err)
+	s.ok(s.SetFirstPassword(t.Context(), ion.ID, home, otherPassword))
+	_, err = s.newSession(t.Context(), account, hash, phone)
+	s.want(ErrWrongPassword, err)
 }
