@@ -132,6 +132,7 @@ check-secrets:
 .PHONY: verify
 verify:
 	$(MAKE) check
+	$(MAKE) check-contracts
 	$(MAKE) race
 	$(MAKE) e2e
 	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
@@ -150,3 +151,20 @@ e2e: build
 .PHONY: race
 race:
 	CGO_ENABLED=1 go test -race ./...
+
+# Checks that api/openapi.json and proto/ make no breaking changes relative to BASE.
+BASE ?= origin/main
+export BASE
+.PHONY: check-contracts
+check-contracts:
+	@base_sha="$$(git rev-parse --verify --end-of-options "$${BASE}^{commit}")" || { echo "Base ref '$${BASE}' not found."; exit 1; }; \
+	merge_base="$$(git merge-base "$$base_sha" HEAD)" || { echo "Could not find merge-base for '$${BASE}'."; exit 1; }; \
+	failed=0; \
+	if git cat-file -e "$${merge_base}:api/openapi.json" 2>/dev/null; then \
+		tmp="$$(mktemp)"; \
+		trap 'rm -f "$$tmp"' EXIT; \
+		git show "$${merge_base}:api/openapi.json" > "$$tmp"; \
+		go run ./internal/api/openapi -breaking "$$tmp" api/openapi.json || failed=1; \
+	fi; \
+	buf breaking --against ".git#ref=$${merge_base}" || failed=1; \
+	exit "$$failed"
