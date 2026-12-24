@@ -63,6 +63,49 @@ test("an admin adds, renames, helps and removes somebody", async ({
   await expect(page.getByRole("heading", { name: texts.navPeople })).toBeFocused();
 });
 
+test("an open page follows what happens elsewhere", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/people");
+  await expect(page.getByText(server.owner.name).first()).toBeVisible();
+  const added = await page.request.post("/api/v1/accounts", {
+    data: { name: "Ion", password: randomBytes(12).toString("hex") },
+  });
+  expect(added.ok()).toBe(true);
+  await expect(page.getByText("Ion", { exact: true })).toBeVisible();
+  const { id } = await added.json();
+  expect((await page.request.delete(`/api/v1/accounts/${id}`)).ok()).toBe(true);
+  await expect(page.getByText("Ion", { exact: true })).toBeHidden();
+  await expect(page.getByRole("heading", { name: texts.navPeople })).toBeVisible();
+});
+
+test("the page of a removed person closes at once", async ({
+  page,
+  browser,
+  server,
+  texts,
+  locale,
+}) => {
+  await server.claim(page);
+  const [first, own] = [randomBytes(12).toString("hex"), randomBytes(12).toString("hex")];
+  const added = await page.request.post("/api/v1/accounts", {
+    data: { name: "Ion", password: first },
+  });
+  const { id } = await added.json();
+  const elsewhere = await browser.newContext({ baseURL: server.url, locale });
+  const theirs = await elsewhere.newPage();
+  await elsewhere.request.post("/api/v1/session", { data: { name: "Ion", password: first } });
+  const changed = await elsewhere.request.post("/api/v1/password/change", {
+    data: { old_password: first, new_password: own },
+  });
+  expect(changed.ok()).toBe(true);
+  await theirs.goto("/account");
+  await expect(theirs.getByRole("heading", { level: 1 })).toBeVisible();
+  expect((await page.request.delete(`/api/v1/accounts/${id}`)).ok()).toBe(true);
+  // Without the event, it would take up to 15 seconds.
+  await expect(theirs.getByRole("button", { name: texts.signInButton, exact: true })).toBeVisible();
+  await elsewhere.close();
+});
+
 test("the keyboard and the title follow to the next page", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/");

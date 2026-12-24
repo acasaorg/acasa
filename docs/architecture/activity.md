@@ -9,7 +9,7 @@ One calm timeline that shows what the server did and how it is doing.
 - One feed, not several logs.
 - It shows `acasa-hostd`'s append-only audit log read-only. Nothing in the interface can change or delete an entry.
 - Live data arrives through server-sent events. No polling.
-- **An event carries the whole new state, never a difference.** A slow browser then gets only the newest one, and nobody waits for it.
+- **An event carries the whole new state, never a difference.** Only `accounts` has none: everybody asks again, and gets what they may see. A slow browser then gets only the newest one, and nobody waits for it.
 - **A job never stays at 40% forever.** After a restart it runs again from the beginning, or is marked as interrupted. Each kind of job says which.
 - Only one job at a time works on the same thing, such as one app.
 - The input of a job never holds secrets, because it is saved.

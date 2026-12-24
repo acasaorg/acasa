@@ -123,6 +123,37 @@ func TestTabsShowTheSameProgress(t *testing.T) {
 	}
 }
 
+func TestTabsHearAboutPeople(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	admin, member := s.open(s.handler, ana), s.open(s.handler, ion)
+	admin.want("ready")
+	member.want("ready")
+	id := s.idOf(ion)
+	path := "/api/v1/accounts/" + id
+	for _, c := range []struct {
+		r      request
+		member bool // hears it too
+	}{
+		{request{method: "POST", path: "/api/v1/accounts", token: ana, body: fmt.Sprintf(`{"name": "Eva", "password": %q}`, "seven quiet windows")}, false},
+		{request{method: "PATCH", path: path, token: ana, body: `{"name": "Ionel"}`}, true},
+		{request{method: "POST", path: path + "/password/reset", token: ana, body: fmt.Sprintf(`{"password": %q}`, "nine quiet windows")}, true},
+		{request{method: "DELETE", path: path, token: ana}, true},
+	} {
+		if a := s.send(c.r); a.Code >= 300 {
+			t.Fatalf("%s: %s", c.r.method, a.Body)
+		}
+		admin.want("accounts")
+		if c.member {
+			member.want("accounts")
+			continue
+		}
+		// Nothing about the others came before this.
+		s.hub.Publish(live.Event{Key: "x", Data: jobs.Job{ID: "mark"}, Account: id})
+		member.want("job")
+		admin.want("job")
+	}
+}
+
 func (s *server) idOf(token string) string {
 	id, _ := s.send(request{method: "GET", path: "/api/v1/session", token: token}).json["id"].(string)
 	return id

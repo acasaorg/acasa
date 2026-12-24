@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/live"
 )
 
 // Setup says how far the server is.
@@ -99,6 +100,18 @@ func toAccount(a accounts.Account) Account {
 	return Account{ID: a.ID, Name: a.Name, Role: string(a.Role), MustChangePassword: a.MustChangePassword, CreatedAt: a.CreatedAt}
 }
 
+// accountsChanged has no names in it: whoever hears it asks again, and gets only
+// what they may see.
+type accountsChanged struct{}
+
+// changed tells every admin and the person themselves, unless it didn't work.
+func (r *routes) changed(id string, err error) error {
+	if err == nil {
+		r.Live.Publish(live.Event{Key: "accounts", Data: accountsChanged{}, Account: id})
+	}
+	return err
+}
+
 func addAccounts(r *routes) {
 	s := r.Accounts
 
@@ -148,7 +161,7 @@ func addAccounts(r *routes) {
 		Summary: "Change my password, and sign out everywhere else",
 	}, func(ctx context.Context, in *passwordInput) (*none, error) {
 		c := callerOf(ctx)
-		return nil, s.ChangePassword(ctx, c.session, c.address, in.Body.OldPassword, in.Body.NewPassword)
+		return nil, r.changed(c.session.Account.ID, s.ChangePassword(ctx, c.session, c.address, in.Body.OldPassword, in.Body.NewPassword))
 	})
 
 	add(r, signedIn, huma.Operation{
@@ -188,28 +201,28 @@ func addAccounts(r *routes) {
 		Summary: "Add a member", DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *memberInput) (*accountOutput, error) {
 		a, err := s.CreateMember(ctx, in.Body.Name, callerOf(ctx).address, in.Body.Password)
-		return &accountOutput{toAccount(a)}, err
+		return &accountOutput{toAccount(a)}, r.changed(a.ID, err)
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "rename-account", Method: http.MethodPatch, Path: "/api/v1/accounts/{id}",
 		Summary: "Change a name",
 	}, func(ctx context.Context, in *renameInput) (*none, error) {
-		return nil, s.Rename(ctx, in.ID, in.Body.Name)
+		return nil, r.changed(in.ID, s.Rename(ctx, in.ID, in.Body.Name))
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "reset-member", Method: http.MethodPost, Path: "/api/v1/accounts/{id}/password/reset",
 		Summary: "Give a member a new first password, and sign them out",
 	}, func(ctx context.Context, in *firstPasswordInput) (*none, error) {
-		return nil, s.SetFirstPassword(ctx, in.ID, callerOf(ctx).address, in.Body.Password)
+		return nil, r.changed(in.ID, s.SetFirstPassword(ctx, in.ID, callerOf(ctx).address, in.Body.Password))
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "delete-member", Method: http.MethodDelete, Path: "/api/v1/accounts/{id}",
 		Summary: "Delete a member, but not their files",
 	}, func(ctx context.Context, in *idInput) (*none, error) {
-		return nil, s.DeleteMember(ctx, in.ID)
+		return nil, r.changed(in.ID, s.DeleteMember(ctx, in.ID))
 	})
 }
 

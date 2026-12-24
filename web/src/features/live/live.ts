@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { me, metrics } from "../../server";
+import { me, metrics, people } from "../../server";
 import { Connection, type News, type Wish } from "./connection";
 
 /** Short breaks are normal, for example while the server restarts. */
@@ -78,6 +78,10 @@ export class Live {
       case "metrics":
         if ("metrics" in event && event.metrics)
           this.queries.setQueryData(metrics.queryKey, event.metrics);
+        break;
+      case "accounts":
+        void this.queries.invalidateQueries({ queryKey: me.queryKey });
+        void this.queries.invalidateQueries({ queryKey: people.queryKey });
         break;
       case "lost":
         this.worry ??= setTimeout(() => this.setLost(true), PATIENCE);

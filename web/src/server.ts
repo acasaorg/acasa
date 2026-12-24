@@ -1,7 +1,7 @@
 // Everything the pages ask the server.
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { type Account, getMe, getSetup, type Metrics, type Problem } from "./api";
+import { type Account, getMe, getSetup, listAccounts, type Metrics, type Problem } from "./api";
 import { client } from "./api/client.gen";
 
 client.setConfig({ throwOnError: true });
@@ -71,3 +71,6 @@ export const newQueries = () =>
       mutations: { networkMode: "always" },
     },
   });
+
+/** Everybody who has an account. Only admins may ask. */
+export const people = queryOptions({ queryKey: ["people"], queryFn: () => ask(listAccounts()) });

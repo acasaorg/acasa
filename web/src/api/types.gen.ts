@@ -32,7 +32,7 @@ export type Event = {
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. accounts: a person was added, changed or removed, so ask for the session and, as an admin, for the accounts again. Ignore an unknown value
      */
     type: string;
 };

@@ -31,7 +31,7 @@ type Job struct {
 
 // Event is one message of the live stream.
 type Event struct {
-	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value"`
+	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. accounts: a person was added, changed or removed, so ask for the session and, as an admin, for the accounts again. Ignore an unknown value"`
 	Account string   `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
 	Job     *Job     `json:"job,omitempty"`
 	Metrics *Metrics `json:"metrics,omitempty"`
@@ -149,6 +149,8 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 			case metrics.Sample:
 				m := toMetrics(data)
 				out = Event{Type: "metrics", Metrics: &m}
+			case accountsChanged:
+				out = Event{Type: "accounts"}
 			default:
 				continue
 			}
