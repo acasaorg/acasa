@@ -33,6 +33,66 @@
         ],
         "type": "object"
       },
+      "DoctorCheck": {
+        "properties": {
+          "code": {
+            "description": "Machine-readable status code, such as ok, unreachable, permission_denied or disk_low",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Structured key-value details for this check",
+            "type": "object"
+          },
+          "name": {
+            "description": "Subsystem name, such as acasad, hostd, installation, storage, database, network or system",
+            "type": "string"
+          },
+          "status": {
+            "description": "ok, warn, unknown or fail. Treat unknown values as unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "code"
+        ],
+        "type": "object"
+      },
+      "DoctorReport": {
+        "properties": {
+          "checked_at": {
+            "description": "When the checks ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "checks": {
+            "description": "One entry per checked subsystem",
+            "items": {
+              "$ref": "#/components/schemas/DoctorCheck"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "ok, warn, unknown or fail. Treat unknown values as unknown",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the running server",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at",
+          "status",
+          "version",
+          "checks"
+        ],
+        "type": "object"
+      },
       "Event": {
         "properties": {
           "account_id": {
@@ -726,6 +786,67 @@
           }
         },
         "summary": "Give a member a new first password, and sign them out",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/diag": {
+      "get": {
+        "description": "Returns a gzip-compressed tar archive safe to share in bug reports. Secrets, tokens, passwords and databases are never included.",
+        "operationId": "get-diag",
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Redacted diagnostic archive"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a redacted diagnostic bundle",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/doctor": {
+      "get": {
+        "operationId": "get-doctor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run built-in server health checks",
         "x-audience": "admins"
       }
     },
