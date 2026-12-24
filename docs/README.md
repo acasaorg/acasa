@@ -125,3 +125,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [More remote access providers](design/2026-12-24-more-remote-access-providers.md) | Tailscale Services, Headscale, WireGuard, Pangolin and NetBird: what each can publish, who it says is calling, and six dangers |
 | [Disk health and formatting](design/2026-12-25-disk-health-and-formatting.md) | Proposed: SMART through `acasa-hostd`, formatting one disk with proof, and why a disk of a ZFS pool is never offered |
 | [Device pairing and server certificate](design/2026-12-24-device-pairing.md) | Pinned self-signed TLS certificate, short-lived QR codes, and per-device tokens |
+| [Passkeys and plan-bound admin step-up](design/2026-12-24-passkeys-and-plan-signing.md) | Stdlib ES256/EdDSA WebAuthn assertion verifier, per-address HTTPS origin binding, and plan-digest-bound step-up challenges |
