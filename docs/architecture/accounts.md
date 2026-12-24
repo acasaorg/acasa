@@ -1,6 +1,6 @@
 # Accounts
 
-Status: Partial · Step 1 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 1 · Risk: Red · Code: internal/accounts, internal/accounts/access
 
 Who can sign in to acasa, how they prove who they are, and what they may see.
 
@@ -49,6 +49,7 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Tests
 
 - The tests in `internal/accounts` run against a real `acasa-hostd` with files of its own. They stop the setup in the middle, reset the server, and let strangers try at the same time.
+- `internal/accounts/access/access_test.go` verifies reserved Linux UID/GID allocation (systemd-safe `60514..61183` bounds, fail-closed `/etc/passwd` and `/etc/group` collision checks, persisted `HighWaterUID` monotonic non-reuse across restarts, `--`-terminated `useradd`/`groupadd` args, `/usr/sbin/nologin` shell, `acasa-filed@<user>.socket` naming), deny-by-default app and folder ACLs (segment-boundary matching preventing sibling-prefix leaks, longest-prefix specificity for overlapping read/write grants, NFC and `.acasa*` folder denial, `MustChangePassword` blocking), bound expiring step-up admin promotion/demotion rules (including self-demotion and zombie-admin guards), and `-race` concurrency.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
 - Changes here are red. See [pull-requests.md](pull-requests.md).
 
@@ -56,4 +57,4 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 - The screens. The requests work, and `api/openapi.json` lists them.
 - The rules for apps on the same address, which come with the gateway.
-- Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.
+- Passkeys, authenticator codes, API tokens, SQLite/API/`acasa-hostd` wiring for `internal/accounts/access` (Linux user creation, role promotion, and per-app/folder grant persistence).
