@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -63,6 +63,18 @@ export const resetMember = <ThrowOnError extends boolean = false>(options: Optio
         ...options.headers
     }
 });
+
+/**
+ * Download a redacted diagnostic bundle
+ *
+ * Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.
+ */
+export const getDiag = <ThrowOnError extends boolean = false>(options?: Options<GetDiagData, ThrowOnError>): RequestResult<GetDiagResponses, GetDiagErrors, ThrowOnError> => (options?.client ?? client).get<GetDiagResponses, GetDiagErrors, ThrowOnError>({ url: '/api/v1/diag', ...options });
+
+/**
+ * Run built-in server health checks
+ */
+export const getDoctor = <ThrowOnError extends boolean = false>(options?: Options<GetDoctorData, ThrowOnError>): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError> => (options?.client ?? client).get<GetDoctorResponses, GetDoctorErrors, ThrowOnError>({ url: '/api/v1/doctor', ...options });
 
 /**
  * Hear about every change
