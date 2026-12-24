@@ -92,10 +92,14 @@ func (s *Service) checkPassword(ctx context.Context, name, address, text string)
 		return "", "", ErrWrongPassword
 	}
 	s.guard.right(address, key)
-	if a.MustChangePassword != 0 && s.now().Sub(time.UnixMilli(p.CreatedAt)) >= firstPasswordLifetime {
+	if s.firstPasswordExpired(a, p.CreatedAt) {
 		return "", "", ErrPasswordExpired
 	}
 	return a.ID, hash, nil
+}
+
+func (s *Service) firstPasswordExpired(a store.Account, chosenAt int64) bool {
+	return a.MustChangePassword != 0 && s.now().Sub(time.UnixMilli(chosenAt)) >= firstPasswordLifetime
 }
 
 // newSession signs an account in whose password has this hash. Checking a
@@ -123,6 +127,13 @@ func (s *Service) createSession(ctx context.Context, q *store.Queries, account, 
 	})
 	if err != nil {
 		return "", err
+	}
+	if provider != "" {
+		// Unlike a password, this costs nothing, so it needs a limit.
+		err = q.DeleteSessionsBeyond(ctx, store.DeleteSessionsBeyondParams{Provider: provider, Subject: identity, Keep: maxPeerSessions - 1})
+		if err != nil {
+			return "", err
+		}
 	}
 	token = TokenPrefix + rand.Text() + rand.Text() // 256 bits
 	return token, q.CreateSession(ctx, store.CreateSessionParams{
@@ -193,6 +204,10 @@ func (s *Service) authenticate(ctx context.Context, token string, p *Peer) (Sess
 	}
 	session := sessionFromStore(row.Session)
 	session.Account = fromStore(row.Account)
+	if session.Provider != "" {
+		// That is about a password which this session didn't use.
+		session.Account.MustChangePassword = false
+	}
 	if now.Sub(session.LastUsedAt) >= touchEvery {
 		// A full disk must not keep people out, least of all the admin.
 		ctx, stop := context.WithTimeout(ctx, time.Second)

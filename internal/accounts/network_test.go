@@ -1,10 +1,20 @@
 package accounts
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/acasaorg/acasa/db"
+	"github.com/acasaorg/acasa/internal/accounts/store"
+	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/password"
 )
 
 const tailnet = "tailscale.com"
@@ -17,13 +27,36 @@ func maria() Peer {
 func open(t *testing.T, people NewPeople) *server {
 	t.Helper()
 	s := claimed(t)
-	s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: people, Realm: tailnet}, false)
+	s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: people, Realm: tailnet})
 	return s
 }
 
-func (s *server) choose(p NetworkProvider, same bool) {
+func (s *server) choose(p NetworkProvider) {
 	s.t.Helper()
-	s.ok(s.SetNetworkProvider(s.t.Context(), p, same))
+	s.ok(s.SetNetworkProvider(s.t.Context(), p, ""))
+}
+
+// revision is what an admin sees now.
+func (s *server) revision(p Peer) string {
+	s.t.Helper()
+	list, err := s.Visitors(s.t.Context())
+	s.ok(err)
+	for _, v := range list {
+		if v.Provider == p.Provider && v.ID == p.id() {
+			return v.Revision
+		}
+	}
+	return "nobody"
+}
+
+func (s *server) accept(p Peer, account string) (Account, error) {
+	s.t.Helper()
+	return s.AcceptVisitor(s.t.Context(), p.Provider, p.id(), s.revision(p), account)
+}
+
+func (s *server) refuse(p Peer) error {
+	s.t.Helper()
+	return s.RefuseVisitor(s.t.Context(), p.Provider, p.id(), s.revision(p))
 }
 
 func (s *server) enter(p Peer) (string, error) { return s.SignInPeer(s.t.Context(), p, phone) }
@@ -51,7 +84,7 @@ func TestNetworkSignInIsOffUntilAnAdminChooses(t *testing.T) {
 	s.want(ErrNetworkOff, err)
 
 	// One provider doesn't open another.
-	s.choose(NetworkProvider{Provider: "netbird", Enabled: true, NewPeople: LetIn, Realm: "home"}, false)
+	s.choose(NetworkProvider{Provider: "netbird", Enabled: true, NewPeople: LetIn, Realm: "home"})
 	_, err = s.enter(maria())
 	s.want(ErrNetworkOff, err)
 
@@ -62,7 +95,7 @@ func TestNetworkSignInIsOffUntilAnAdminChooses(t *testing.T) {
 		{Provider: "tailscale", NewPeople: LetIn},
 		{Provider: "tailscale", NewPeople: LetIn, Realm: "two words"},
 	} {
-		s.want(ErrBadChoice, s.SetNetworkProvider(t.Context(), bad, false))
+		s.want(ErrBadChoice, s.SetNetworkProvider(t.Context(), bad, ""))
 	}
 }
 
@@ -128,7 +161,7 @@ func TestOnlyAPermanentIDSignsIn(t *testing.T) {
 
 func TestASessionWorksOnlyForItsPersonAndProvider(t *testing.T) {
 	s := open(t, LetIn)
-	s.choose(NetworkProvider{Provider: "netbird", Enabled: true, NewPeople: LetIn, Realm: tailnet}, false)
+	s.choose(NetworkProvider{Provider: "netbird", Enabled: true, NewPeople: LetIn, Realm: tailnet})
 	token, _ := s.inside(maria())
 
 	_, err := s.Authenticate(t.Context(), token)
@@ -154,12 +187,12 @@ func TestASessionWorksOnlyForItsPersonAndProvider(t *testing.T) {
 func TestTurningItOffEndsSessions(t *testing.T) {
 	s := open(t, LetIn)
 	token, a := s.inside(maria())
-	s.choose(NetworkProvider{Provider: "tailscale", NewPeople: LetIn, Realm: tailnet}, false)
+	s.choose(NetworkProvider{Provider: "tailscale", NewPeople: LetIn, Realm: tailnet})
 	s.want(ErrSignedOut, s.still(token, maria()))
 	_, err := s.enter(maria())
 	s.want(ErrNetworkOff, err)
 
-	s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: Refuse, Realm: tailnet}, false)
+	s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: Refuse, Realm: tailnet})
 	s.want(ErrSignedOut, s.still(token, maria())) // an old session never comes back
 	if _, again := s.inside(maria()); again.ID != a.ID {
 		t.Error("she got another account")
@@ -169,7 +202,7 @@ func TestTurningItOffEndsSessions(t *testing.T) {
 func TestARebuiltNetworkSignsNobodyIn(t *testing.T) {
 	s := claimed(t)
 	first := NetworkProvider{Provider: "headscale", Enabled: true, NewPeople: LetIn, Realm: "old"}
-	s.choose(first, false)
+	s.choose(first)
 	old := Peer{Provider: "headscale", Realm: "old", Subject: "1", Kind: User, Name: "Maria"}
 	token, a := s.inside(old)
 
@@ -181,7 +214,7 @@ func TestARebuiltNetworkSignsNobodyIn(t *testing.T) {
 
 	second := first
 	second.Realm = "new"
-	s.choose(second, false)
+	s.choose(second)
 	if _, got := s.inside(stranger); got.ID == a.ID {
 		t.Fatal("user 1 of the new network is user 1 of the old one")
 	}
@@ -193,20 +226,21 @@ func TestARebuiltNetworkSignsNobodyIn(t *testing.T) {
 func TestTheSameNetworkWithANewRealm(t *testing.T) {
 	s := claimed(t)
 	choice := NetworkProvider{Provider: "headscale", Enabled: true, NewPeople: Ask, Realm: "old"}
-	s.choose(choice, false)
+	s.choose(choice)
 	p := Peer{Provider: "headscale", Realm: "old", Subject: "1", Kind: User, Name: "Maria"}
 	_, err := s.enter(p)
 	s.want(ErrWaitForAdmin, err)
-	a, err := s.AcceptVisitor(t.Context(), "headscale", p.id(), "")
+	a, err := s.accept(p, "")
 	s.ok(err)
 	refused := Peer{Provider: "headscale", Realm: "old", Subject: "2", Kind: User}
 	_, err = s.enter(refused)
 	s.want(ErrWaitForAdmin, err)
-	s.ok(s.RefuseVisitor(t.Context(), "headscale", refused.id()))
+	s.ok(s.refuse(refused))
 	token, _ := s.inside(p)
 
 	choice.Realm = "newer"
-	s.choose(choice, true)
+	s.want(ErrNetworkChanged, s.SetNetworkProvider(t.Context(), choice, "older"))
+	s.ok(s.SetNetworkProvider(t.Context(), choice, "old"))
 	s.want(ErrSignedOut, s.still(token, p))
 	p.Realm, refused.Realm = "newer", "newer"
 	if _, got := s.inside(p); got.ID != a.ID {
@@ -228,7 +262,7 @@ func TestAnIDThatPassedToSomebodyElse(t *testing.T) {
 		s.want(ErrIdentityChanged, err)
 		_, err = s.enter(p)
 		s.want(ErrWaitForAdmin, err) // although new people come in
-		got, err := s.AcceptVisitor(t.Context(), p.Provider, p.id(), "")
+		got, err := s.accept(p, "")
 		s.ok(err)
 		if got.ID == a.ID {
 			t.Error("got the account of Maria")
@@ -254,15 +288,15 @@ func TestAsk(t *testing.T) {
 		t.Fatalf("got %+v", list)
 	}
 
-	s.ok(s.RefuseVisitor(t.Context(), "tailscale", list[0].ID))
+	s.ok(s.refuse(maria()))
 	for _, people := range []NewPeople{Ask, LetIn, Refuse} {
-		s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: people, Realm: tailnet}, false)
+		s.choose(NetworkProvider{Provider: "tailscale", Enabled: true, NewPeople: people, Realm: tailnet})
 		_, err = s.enter(maria())
 		s.want(ErrNotInvited, err)
 		_, err = s.WhoIsPeer(t.Context(), maria())
 		s.want(ErrNotInvited, err)
 	}
-	a, err := s.AcceptVisitor(t.Context(), "tailscale", list[0].ID, "")
+	a, err := s.accept(maria(), "")
 	s.ok(err)
 	if _, got := s.inside(maria()); got.ID != a.ID {
 		t.Errorf("got %+v, want %+v", got, a)
@@ -270,7 +304,7 @@ func TestAsk(t *testing.T) {
 	if list, err := s.Visitors(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("got %+v and %v", list, err)
 	}
-	_, err = s.AcceptVisitor(t.Context(), "tailscale", list[0].ID, "")
+	_, err = s.accept(maria(), "")
 	s.want(ErrNotFound, err)
 }
 
@@ -311,19 +345,19 @@ func TestAnAdminCantLinkAnAccountWithAPassword(t *testing.T) {
 	_, err = s.enter(maria())
 	s.want(ErrWaitForAdmin, err)
 	for _, account := range []string{ion.ID, ana.Account.ID} {
-		_, err = s.AcceptVisitor(t.Context(), "tailscale", maria().id(), account)
+		_, err = s.accept(maria(), account)
 		s.want(ErrOwnerMustLink, err)
 	}
-	_, err = s.AcceptVisitor(t.Context(), "tailscale", maria().id(), "nobody")
+	_, err = s.accept(maria(), "nobody")
 	s.want(ErrNotFound, err)
 
 	// A second device goes to an account without a password.
-	a, err := s.AcceptVisitor(t.Context(), "tailscale", maria().id(), "")
+	a, err := s.accept(maria(), "")
 	s.ok(err)
 	tablet := Peer{Provider: "tailscale", Realm: tailnet, Subject: "tablet", Kind: Device}
 	_, err = s.enter(tablet)
 	s.want(ErrWaitForAdmin, err)
-	_, err = s.AcceptVisitor(t.Context(), "tailscale", tablet.id(), a.ID)
+	_, err = s.accept(tablet, a.ID)
 	s.ok(err)
 	if _, got := s.inside(tablet); got.ID != a.ID {
 		t.Errorf("got %+v", got)
@@ -347,16 +381,17 @@ func TestLinkingNeedsThePassword(t *testing.T) {
 	_, err = s.CreateMember(t.Context(), "Ion", home, ionPassword)
 	s.ok(err)
 	_, ion := s.session("Ion", ionPassword)
-	s.want(ErrLinkedElsewhere, s.LinkPeer(t.Context(), ion, maria(), home, ionPassword))
+	s.ok(s.ChangePassword(t.Context(), ion, home, ionPassword, otherPassword))
+	s.want(ErrLinkedElsewhere, s.LinkPeer(t.Context(), ion, maria(), home, otherPassword))
 
 	list, err := s.NetworkIdentities(t.Context(), a.ID)
 	s.ok(err)
 	if len(list) != 1 || list[0].Name != "Maria" {
 		t.Fatalf("got %+v", list)
 	}
-	s.want(ErrNotFound, s.UnlinkIdentity(t.Context(), ion.Account.ID, "tailscale", list[0].ID))
-	s.want(ErrNotFound, s.UnlinkIdentity(t.Context(), a.ID, "password", a.ID))
-	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "tailscale", list[0].ID))
+	s.want(ErrNotFound, s.UnlinkIdentity(t.Context(), ion.Account.ID, "tailscale", list[0].ID, false))
+	s.want(ErrNotFound, s.UnlinkIdentity(t.Context(), a.ID, "password", a.ID, false))
+	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "tailscale", list[0].ID, false))
 	s.want(ErrSignedOut, s.still(token, maria()))
 	s.ok(s.signIn("Ana", anaPassword))
 }
@@ -364,10 +399,10 @@ func TestLinkingNeedsThePassword(t *testing.T) {
 func TestTheLastWayInStays(t *testing.T) {
 	s := open(t, LetIn)
 	token, a := s.inside(maria())
-	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "tailscale", maria().id()))
+	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "tailscale", maria().id(), false))
 	s.ok(s.still(token, maria()))
 	s.ok(s.SetFirstPassword(t.Context(), a.ID, home, otherPassword))
-	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "tailscale", maria().id()))
+	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "tailscale", maria().id(), false))
 }
 
 func TestAResetAlsoEndsTheLinksOfTheOldAdmin(t *testing.T) {
@@ -386,4 +421,307 @@ func TestAResetAlsoEndsTheLinksOfTheOldAdmin(t *testing.T) {
 	s.want(ErrSignedOut, s.still(token, maria()))
 	_, err := s.enter(maria())
 	s.want(ErrNotInvited, err)
+}
+
+func TestAResetDuringAPasswordChange(t *testing.T) {
+	s := open(t, Refuse)
+	_, ana := s.session("Ana", anaPassword)
+	s.ok(s.LinkPeer(t.Context(), ana, maria(), home, anaPassword))
+	s.inside(maria())
+	s.reset()
+	// What ChangePassword does last, when the reset was faster.
+	s.ok(s.syncAdminsLocked(t.Context(), ana))
+	s.ok(s.syncAdmins(t.Context()))
+	_, err := s.enter(maria())
+	s.want(ErrNotInvited, err)
+	if list, err := s.NetworkIdentities(t.Context(), ana.Account.ID); err != nil || len(list) != 0 {
+		t.Errorf("got %+v and %v, want no link", list, err)
+	}
+}
+
+func TestAnAdminWithoutAPasswordStaysOut(t *testing.T) {
+	s := open(t, LetIn)
+	_, ana := s.session("Ana", anaPassword)
+	s.ok(s.LinkPeer(t.Context(), ana, maria(), home, anaPassword))
+	token, _ := s.inside(maria())
+	s.ok(s.write(t.Context(), func(q *store.Queries) error { return q.DeletePasswordHash(t.Context(), ana.Account.ID) }))
+	s.want(ErrSignedOut, s.still(token, maria()))
+	_, err := s.enter(maria())
+	s.want(ErrNotInvited, err)
+	_, err = s.WhoIsPeer(t.Context(), maria())
+	s.want(ErrNotInvited, err)
+}
+
+func TestADeviceIsNoPersonWithTheSameID(t *testing.T) {
+	s := open(t, LetIn)
+	token, a := s.inside(maria())
+	device := maria()
+	device.Kind, device.Name = Device, "TV"
+	s.want(ErrSignedOut, s.still(token, device))
+	_, err := s.enter(device)
+	s.want(ErrWaitForAdmin, err)
+	got, err := s.accept(device, "")
+	s.ok(err)
+	if got.ID == a.ID {
+		t.Error("the TV has the account of Maria")
+	}
+	if _, still := s.inside(maria()); still.ID != a.ID {
+		t.Error("Maria lost her account to the TV")
+	}
+}
+
+func TestAnAdminDecidesOnlyAboutWhatTheySaw(t *testing.T) {
+	s := open(t, Ask)
+	her := maria()
+	her.MustMatch = "maria"
+	_, err := s.enter(her)
+	s.want(ErrWaitForAdmin, err)
+	seen := s.revision(her)
+	thief := her
+	thief.MustMatch = "thief" // but still calls itself Maria
+	_, err = s.enter(thief)
+	s.want(ErrWaitForAdmin, err)
+	_, err = s.AcceptVisitor(t.Context(), "tailscale", her.id(), seen, "")
+	s.want(ErrVisitorChanged, err)
+	s.want(ErrVisitorChanged, s.RefuseVisitor(t.Context(), "tailscale", her.id(), seen))
+	list, err := s.Visitors(t.Context())
+	s.ok(err)
+	if len(list) != 1 || list[0].MustMatch != "thief" || list[0].LinkedTo != "" {
+		t.Fatalf("got %+v", list)
+	}
+
+	// The list also says whose ID it was.
+	a, err := s.accept(thief, "")
+	s.ok(err)
+	_, err = s.enter(her)
+	s.want(ErrWaitForAdmin, err)
+	if list, err = s.Visitors(t.Context()); err != nil || len(list) != 1 || list[0].LinkedTo != a.ID {
+		t.Errorf("got %+v and %v, want a link to %s", list, err, a.ID)
+	}
+}
+
+func TestRefusedCountsMoreThanALink(t *testing.T) {
+	s := open(t, LetIn)
+	p := maria()
+	p.MustMatch = "maria"
+	token, _ := s.inside(p)
+	changed := p
+	changed.MustMatch = "maria2"
+	_, err := s.enter(changed)
+	s.want(ErrWaitForAdmin, err)
+	s.ok(s.still(token, p)) // only waits
+	s.ok(s.refuse(changed))
+	s.want(ErrSignedOut, s.still(token, p))
+	for _, again := range []Peer{p, changed} {
+		_, err = s.enter(again)
+		s.want(ErrNotInvited, err)
+		_, err = s.WhoIsPeer(t.Context(), again)
+		s.want(ErrNotInvited, err)
+	}
+	s.ok(s.ForgetVisitor(t.Context(), "tailscale", p.id()))
+	s.inside(p)
+	s.want(ErrSignedOut, s.still(token, p))
+}
+
+func TestOneNetworkWithTwoLinks(t *testing.T) {
+	s := claimed(t)
+	choice := NetworkProvider{Provider: "headscale", Enabled: true, NewPeople: LetIn, Realm: "a"}
+	s.choose(choice)
+	atA := Peer{Provider: "headscale", Realm: "a", Subject: "1", Kind: User, Name: "Maria"}
+	refusedAtA := Peer{Provider: "headscale", Realm: "a", Subject: "2", Kind: User}
+	_, a := s.inside(atA)
+	_, gone := s.inside(refusedAtA)
+	s.ok(s.DeleteMember(t.Context(), gone.ID))
+
+	// First the admin says that it is another network, and then notices.
+	choice.Realm = "b"
+	s.choose(choice)
+	atB, refusedAtB := atA, refusedAtA
+	atB.Realm, refusedAtB.Realm = "b", "b"
+	_, b := s.inside(atB)
+	s.inside(refusedAtB)
+	choice.Realm = "a"
+	s.choose(choice)
+	choice.Realm = "b"
+	s.want(ErrLinkedTwice, s.SetNetworkProvider(t.Context(), choice, "a"))
+	if _, still := s.inside(atA); still.ID != a.ID {
+		t.Error("the failed change did something")
+	}
+
+	s.ok(s.DeleteMember(t.Context(), b.ID))
+	s.ok(s.ForgetVisitor(t.Context(), "headscale", atB.id()))
+	s.ok(s.unlinkAll(refusedAtB))
+	s.ok(s.SetNetworkProvider(t.Context(), choice, "a"))
+	if _, got := s.inside(atB); got.ID != a.ID {
+		t.Error("Maria didn't get her first account back")
+	}
+	_, err := s.enter(refusedAtB)
+	s.want(ErrNotInvited, err)
+}
+
+// unlinkAll takes away every link of an account, also the last way in.
+func (s *server) unlinkAll(p Peer) error {
+	a, err := s.WhoIsPeerAnywhere(p)
+	if err != nil {
+		return err
+	}
+	return s.write(s.t.Context(), func(q *store.Queries) error { return q.UnlinkAll(s.t.Context(), a) })
+}
+
+func (s *server) WhoIsPeerAnywhere(p Peer) (string, error) {
+	row, err := s.read.GetNetworkIdentity(s.t.Context(), store.GetNetworkIdentityParams{Provider: p.Provider, Subject: p.id()})
+	return row.Account.ID, err
+}
+
+func TestALinkThatDoesntWorkIsNoWayIn(t *testing.T) {
+	s := claimed(t)
+	choice := NetworkProvider{Provider: "headscale", Enabled: true, NewPeople: Ask, Realm: "a"}
+	s.choose(choice)
+	atA := Peer{Provider: "headscale", Realm: "a", Subject: "1", Kind: User, Name: "Maria"}
+	_, err := s.enter(atA)
+	s.want(ErrWaitForAdmin, err)
+	a, err := s.accept(atA, "")
+	s.ok(err)
+	choice.Realm = "b"
+	s.choose(choice)
+	atB := atA
+	atB.Realm = "b"
+	_, err = s.AddPeer(t.Context(), atB, a.ID)
+	s.ok(err)
+	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "headscale", atB.id(), false))
+
+	// A first password that is too old doesn't help either.
+	s.ok(s.SetFirstPassword(t.Context(), a.ID, home, otherPassword))
+	s.pass(firstPasswordLifetime + time.Hour)
+	s.want(ErrLastWayIn, s.UnlinkIdentity(t.Context(), a.ID, "headscale", atB.id(), false))
+	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "headscale", atA.id(), false))
+}
+
+func TestAnAdminTakesAnIdentityAway(t *testing.T) {
+	s := open(t, LetIn)
+	token, a := s.inside(maria())
+	s.ok(s.SetFirstPassword(t.Context(), a.ID, home, otherPassword))
+	s.ok(s.UnlinkIdentity(t.Context(), a.ID, "tailscale", maria().id(), true))
+	s.want(ErrSignedOut, s.still(token, maria()))
+	_, err := s.enter(maria())
+	s.want(ErrNotInvited, err) // although new people come in
+}
+
+func TestAPersonHasALimitOfSessions(t *testing.T) {
+	s := open(t, LetIn)
+	first, a := s.inside(maria())
+	var last string
+	for range maxPeerSessions {
+		s.pass(time.Second)
+		last, _ = s.inside(maria())
+	}
+	list, err := s.Sessions(t.Context(), a)
+	s.ok(err)
+	if len(list) != maxPeerSessions {
+		t.Errorf("got %d sessions, want %d", len(list), maxPeerSessions)
+	}
+	s.want(ErrSignedOut, s.still(first, maria()))
+	s.ok(s.still(last, maria()))
+}
+
+func TestAFirstPasswordDoesntDisturbTheProvider(t *testing.T) {
+	s := open(t, LetIn)
+	_, a := s.inside(maria())
+	s.ok(s.SetFirstPassword(t.Context(), a.ID, home, otherPassword))
+	if _, now := s.inside(maria()); now.MustChangePassword {
+		t.Error("she has to change a password that she doesn't use")
+	}
+	_, session := s.session("Maria", otherPassword)
+	if !session.Account.MustChangePassword {
+		t.Error("the first password goes on working")
+	}
+	s.pass(firstPasswordLifetime + time.Hour)
+	s.inside(maria())
+}
+
+func TestAFirstPasswordLinksNobody(t *testing.T) {
+	s := open(t, Refuse)
+	_, err := s.CreateMember(t.Context(), "Ion", home, ionPassword)
+	s.ok(err)
+	_, ion := s.session("Ion", ionPassword)
+	s.want(ErrFirstPassword, s.LinkPeer(t.Context(), ion, maria(), home, ionPassword))
+	s.ok(s.ChangePassword(t.Context(), ion, home, ionPassword, otherPassword))
+	s.ok(s.LinkPeer(t.Context(), ion, maria(), home, otherPassword))
+}
+
+func TestAnAdminAddsPeopleWhileNobodyMayAsk(t *testing.T) {
+	s := open(t, Refuse)
+	p := maria()
+	p.MustMatch = "maria"
+	a, err := s.AddPeer(t.Context(), p, "")
+	s.ok(err)
+	if _, got := s.inside(p); got.ID != a.ID || got.Role != Member {
+		t.Errorf("got %+v, want %+v", got, a)
+	}
+	_, err = s.AddPeer(t.Context(), p, "")
+	s.want(ErrLinkedElsewhere, err)
+	other := p
+	other.Realm = "elsewhere"
+	_, err = s.AddPeer(t.Context(), other, "")
+	s.want(ErrNetworkChanged, err)
+	_, ana := s.session("Ana", anaPassword)
+	other = p
+	other.Subject = "1002"
+	_, err = s.AddPeer(t.Context(), other, ana.Account.ID)
+	s.want(ErrOwnerMustLink, err)
+
+	// Somebody who had an account reaches the admin, although new people don't.
+	p.MustMatch = "maria2"
+	_, err = s.WhoIsPeer(t.Context(), p)
+	s.want(ErrIdentityChanged, err)
+	_, err = s.enter(p)
+	s.want(ErrWaitForAdmin, err)
+	_, err = s.accept(p, a.ID)
+	s.ok(err)
+	if _, got := s.inside(p); got.ID != a.ID {
+		t.Error("she lost her account")
+	}
+}
+
+func TestAnOlderDatabaseKeepsItsSessions(t *testing.T) {
+	older := fstest.MapFS{}
+	for _, name := range []string{"0001_accounts.sql", "0002_jobs.sql"} {
+		text, err := fs.ReadFile(db.Migrations(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[name] = &fstest.MapFile{Data: text}
+	}
+	path := filepath.Join(t.TempDir(), "acasa.db")
+	d, err := database.Open(t.Context(), path, older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = TokenPrefix + "from-before"
+	hash, err := password.Hash(ionPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	err = d.Write(t.Context(), func(tx *sql.Tx) error {
+		_, a := tx.ExecContext(t.Context(), "INSERT INTO accounts (id, name, name_key, role, must_change_password, created_at) VALUES ('ion', 'Ion', 'ion', 'member', 0, ?)", now)
+		_, b := tx.ExecContext(t.Context(), "INSERT INTO identities (provider, subject, account_id, secret, created_at) VALUES ('password', 'ion', 'ion', ?, ?)", hash, now)
+		_, c := tx.ExecContext(t.Context(), "INSERT INTO sessions (id, token_hash, account_id, client, created_at, last_used_at) VALUES ('s', ?, 'ion', 'phone', ?, ?)", hashToken(token), now, now)
+		return errors.Join(a, b, c)
+	})
+	if err = errors.Join(err, d.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	if d, err = database.Open(t.Context(), path, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	s := New(d, nil)
+	if session, err := s.Authenticate(t.Context(), token); err != nil || session.Account.ID != "ion" || session.Provider != "" {
+		t.Errorf("got %+v and %v", session, err)
+	}
+	if _, err := s.SignIn(t.Context(), "Ion", home, ionPassword, phone); err != nil {
+		t.Errorf("the old password doesn't work: %v", err)
+	}
 }

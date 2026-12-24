@@ -1,7 +1,7 @@
 -- Signing in through a remote access provider. docs/architecture/network-identity.md
 
--- For such an identity, provider is its name, subject is the realm, a space and
--- the ID in it, and secret is empty.
+-- For such an identity, provider is its name, subject is the realm, the kind and
+-- the ID, with spaces between them, and secret is empty.
 ALTER TABLE identities ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'user', 'device'));
 ALTER TABLE identities ADD COLUMN must_match TEXT NOT NULL DEFAULT ''; -- has to stay as it was when linked
 ALTER TABLE identities ADD COLUMN shown_name TEXT NOT NULL DEFAULT ''; -- only to show, never to match

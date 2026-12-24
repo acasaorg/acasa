@@ -9,12 +9,33 @@ import (
 	"context"
 )
 
-const countIdentities = `-- name: CountIdentities :one
-SELECT count(*) FROM identities WHERE account_id = ?
+const countCollidingIdentities = `-- name: CountCollidingIdentities :one
+SELECT count(*) FROM identities AS old JOIN identities AS new
+    ON new.provider = old.provider AND new.subject = CAST(?1 || substr(old.subject, length(?2) + 1) AS TEXT)
+WHERE old.provider = ?3 AND substr(old.subject, 1, length(?2) + 1) = ?2 || ' '
 `
 
-func (q *Queries) CountIdentities(ctx context.Context, accountID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countIdentities, accountID)
+type CountCollidingIdentitiesParams struct {
+	NewRealm string
+	OldRealm string
+	Provider string
+}
+
+func (q *Queries) CountCollidingIdentities(ctx context.Context, arg CountCollidingIdentitiesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCollidingIdentities, arg.NewRealm, arg.OldRealm, arg.Provider)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUsableIdentities = `-- name: CountUsableIdentities :one
+SELECT count(*) FROM identities JOIN network_providers ON network_providers.provider = identities.provider
+WHERE identities.account_id = ? AND network_providers.enabled = 1
+    AND substr(identities.subject, 1, length(network_providers.realm) + 1) = network_providers.realm || ' '
+`
+
+func (q *Queries) CountUsableIdentities(ctx context.Context, accountID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUsableIdentities, accountID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -162,6 +183,25 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 	return result.RowsAffected()
 }
 
+const deleteSessionsBeyond = `-- name: DeleteSessionsBeyond :exec
+DELETE FROM sessions WHERE sessions.provider = ?1 AND sessions.subject = ?2 AND sessions.id NOT IN (
+    SELECT newest.id FROM sessions AS newest
+    WHERE newest.provider = ?1 AND newest.subject = ?2
+    ORDER BY newest.last_used_at DESC, newest.created_at DESC LIMIT ?3
+)
+`
+
+type DeleteSessionsBeyondParams struct {
+	Provider string
+	Subject  string
+	Keep     int64
+}
+
+func (q *Queries) DeleteSessionsBeyond(ctx context.Context, arg DeleteSessionsBeyondParams) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionsBeyond, arg.Provider, arg.Subject, arg.Keep)
+	return err
+}
+
 const deleteSessionsExcept = `-- name: DeleteSessionsExcept :exec
 DELETE FROM sessions WHERE account_id = ? AND id <> ?
 `
@@ -191,6 +231,30 @@ func (q *Queries) DeleteVisitor(ctx context.Context, arg DeleteVisitorParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteVisitorsOf = `-- name: DeleteVisitorsOf :exec
+DELETE FROM network_visitors
+WHERE provider = ?1 AND substr(subject, 1, length(?2) + 1) = ?2 || ' '
+`
+
+type DeleteVisitorsOfParams struct {
+	Provider string
+	Realm    string
+}
+
+func (q *Queries) DeleteVisitorsOf(ctx context.Context, arg DeleteVisitorsOfParams) error {
+	_, err := q.db.ExecContext(ctx, deleteVisitorsOf, arg.Provider, arg.Realm)
+	return err
+}
+
+const deleteWaiting = `-- name: DeleteWaiting :exec
+DELETE FROM network_visitors WHERE provider = ? AND refused = 0
+`
+
+func (q *Queries) DeleteWaiting(ctx context.Context, provider string) error {
+	_, err := q.db.ExecContext(ctx, deleteWaiting, provider)
+	return err
 }
 
 const getAccount = `-- name: GetAccount :one
@@ -360,6 +424,40 @@ func (q *Queries) GetVisitor(ctx context.Context, arg GetVisitorParams) (Network
 		&i.ShownName,
 		&i.ShownEmail,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getVisitorAndLink = `-- name: GetVisitorAndLink :one
+SELECT network_visitors.provider, network_visitors.subject, network_visitors.refused, network_visitors.kind, network_visitors.must_match, network_visitors.shown_name, network_visitors.shown_email, network_visitors.created_at, COALESCE(identities.account_id, '') AS linked_to
+FROM network_visitors LEFT JOIN identities
+    ON identities.provider = network_visitors.provider AND identities.subject = network_visitors.subject
+WHERE network_visitors.provider = ? AND network_visitors.subject = ?
+`
+
+type GetVisitorAndLinkParams struct {
+	Provider string
+	Subject  string
+}
+
+type GetVisitorAndLinkRow struct {
+	NetworkVisitor NetworkVisitor
+	LinkedTo       string
+}
+
+func (q *Queries) GetVisitorAndLink(ctx context.Context, arg GetVisitorAndLinkParams) (GetVisitorAndLinkRow, error) {
+	row := q.db.QueryRowContext(ctx, getVisitorAndLink, arg.Provider, arg.Subject)
+	var i GetVisitorAndLinkRow
+	err := row.Scan(
+		&i.NetworkVisitor.Provider,
+		&i.NetworkVisitor.Subject,
+		&i.NetworkVisitor.Refused,
+		&i.NetworkVisitor.Kind,
+		&i.NetworkVisitor.MustMatch,
+		&i.NetworkVisitor.ShownName,
+		&i.NetworkVisitor.ShownEmail,
+		&i.NetworkVisitor.CreatedAt,
+		&i.LinkedTo,
 	)
 	return i, err
 }
@@ -543,27 +641,36 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 }
 
 const listVisitors = `-- name: ListVisitors :many
-SELECT provider, subject, refused, kind, must_match, shown_name, shown_email, created_at FROM network_visitors ORDER BY refused, created_at, provider, subject
+SELECT network_visitors.provider, network_visitors.subject, network_visitors.refused, network_visitors.kind, network_visitors.must_match, network_visitors.shown_name, network_visitors.shown_email, network_visitors.created_at, COALESCE(identities.account_id, '') AS linked_to
+FROM network_visitors LEFT JOIN identities
+    ON identities.provider = network_visitors.provider AND identities.subject = network_visitors.subject
+ORDER BY network_visitors.refused, network_visitors.created_at, network_visitors.provider, network_visitors.subject
 `
 
-func (q *Queries) ListVisitors(ctx context.Context) ([]NetworkVisitor, error) {
+type ListVisitorsRow struct {
+	NetworkVisitor NetworkVisitor
+	LinkedTo       string
+}
+
+func (q *Queries) ListVisitors(ctx context.Context) ([]ListVisitorsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listVisitors)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []NetworkVisitor
+	var items []ListVisitorsRow
 	for rows.Next() {
-		var i NetworkVisitor
+		var i ListVisitorsRow
 		if err := rows.Scan(
-			&i.Provider,
-			&i.Subject,
-			&i.Refused,
-			&i.Kind,
-			&i.MustMatch,
-			&i.ShownName,
-			&i.ShownEmail,
-			&i.CreatedAt,
+			&i.NetworkVisitor.Provider,
+			&i.NetworkVisitor.Subject,
+			&i.NetworkVisitor.Refused,
+			&i.NetworkVisitor.Kind,
+			&i.NetworkVisitor.MustMatch,
+			&i.NetworkVisitor.ShownName,
+			&i.NetworkVisitor.ShownEmail,
+			&i.NetworkVisitor.CreatedAt,
+			&i.LinkedTo,
 		); err != nil {
 			return nil, err
 		}
@@ -594,19 +701,24 @@ func (q *Queries) MoveIdentities(ctx context.Context, arg MoveIdentitiesParams) 
 	return err
 }
 
-const moveVisitors = `-- name: MoveVisitors :exec
-UPDATE network_visitors SET subject = CAST(?1 || substr(subject, length(?2) + 1) AS TEXT)
-WHERE provider = ?3 AND substr(subject, 1, length(?2) + 1) = ?2 || ' '
+const moveRefused = `-- name: MoveRefused :exec
+INSERT INTO network_visitors (provider, subject, refused, kind, must_match, shown_name, shown_email, created_at)
+SELECT old.provider, CAST(?1 || substr(old.subject, length(?2) + 1) AS TEXT),
+    1, old.kind, old.must_match, old.shown_name, old.shown_email, old.created_at
+FROM network_visitors AS old
+WHERE old.provider = ?3 AND old.refused = 1
+    AND substr(old.subject, 1, length(?2) + 1) = ?2 || ' '
+ON CONFLICT (provider, subject) DO UPDATE SET refused = 1
 `
 
-type MoveVisitorsParams struct {
+type MoveRefusedParams struct {
 	NewRealm string
 	OldRealm string
 	Provider string
 }
 
-func (q *Queries) MoveVisitors(ctx context.Context, arg MoveVisitorsParams) error {
-	_, err := q.db.ExecContext(ctx, moveVisitors, arg.NewRealm, arg.OldRealm, arg.Provider)
+func (q *Queries) MoveRefused(ctx context.Context, arg MoveRefusedParams) error {
+	_, err := q.db.ExecContext(ctx, moveRefused, arg.NewRealm, arg.OldRealm, arg.Provider)
 	return err
 }
 
