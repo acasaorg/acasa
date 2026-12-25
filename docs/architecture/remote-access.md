@@ -11,7 +11,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - Every app request goes provider → `acasad` gateway → app, so sign-in and access rules always apply.
 - Create a Tailscale node for an app only when that app is shared with someone outside the household.
 - **Tailscale Services are a choice for the household,** off by default, because they need a tagged node and an approval in Tailscale's console.
-- A provider that receives requests on a local port accepts them only from its own process or one that it started, and checks that for each connection. Otherwise any program on the server could claim to be anybody.
+- A provider that receives requests on a local port accepts them only from its own process or one that it started, and checks that for each connection. A connection that is already closed is refused, because its port may belong to another program by now. Otherwise any program on the server could claim to be anybody.
 - If the server already runs Tailscale, detect it and say so. acasa runs a node of its own beside it and publishes nothing through the other one, because it couldn't tell who is calling. Never install a second daemon silently.
 - We run no relay.
 
