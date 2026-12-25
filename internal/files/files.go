@@ -162,21 +162,33 @@ func (t *Tree) MakeFolder(folder string) error {
 	if err := unix.Mkdirat(int(parent.Fd()), name, 0o700); err != nil {
 		return translate(err)
 	}
+	if err := finish(parent, name); err != nil {
+		// A refusal means that nothing has changed. This removes only an empty folder.
+		_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+		return translate(err)
+	}
+	return nil
+}
+
+// finish gives a folder that was just made its rights, and writes it to the disk.
+func finish(parent *os.File, name string) error {
 	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return translate(err)
+		return err
 	}
 	made := os.NewFile(uintptr(fd), name)
 	defer func() { _ = made.Close() }()
-	err = like(made, parent, 0o700)
-	if err == nil {
-		err = errors.Join(flush(made), flush(parent))
+	// Whoever may write in the parent can put another folder in its place, also a private
+	// one of this person. With something inside, it isn't the new one, and stays as it is.
+	if _, err := made.ReadDir(1); err == nil {
+		return ErrNameTaken
+	} else if !errors.Is(err, io.EOF) {
+		return err
 	}
-	if err != nil {
-		// A refusal means that nothing has changed. This removes only an empty folder.
-		_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+	if err := like(made, parent, 0o700); err != nil {
+		return err
 	}
-	return translate(err)
+	return errors.Join(flush(made), flush(parent))
 }
 
 // like gives something new the group and the rights of the folder that it is

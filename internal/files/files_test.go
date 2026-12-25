@@ -326,3 +326,54 @@ func TestAGroupGetsNoRightsMeantForAnother(t *testing.T) {
 		t.Errorf("the own group got %v", info.Mode())
 	}
 }
+
+// Another member may write in a shared folder. In the moment after a folder is
+// made there, they can swap it for a private one of the same person, which
+// must not get the rights of the shared folder.
+func TestASwappedFolderKeepsItsRights(t *testing.T) {
+	tr, dir := tree(t)
+	must(t, os.Mkdir(dir+"/shared", 0o700))
+	must(t, os.Chmod(dir+"/shared", 0o777)) // whatever the umask is
+	must(t, os.Mkdir(dir+"/shared/private", 0o700))
+	write(t, dir+"/shared/private/letter", "x")
+	shared, err := os.Open(dir + "/shared")
+	must(t, err)
+	defer func() { _ = shared.Close() }()
+
+	var private unix.Stat_t
+	must(t, unix.Stat(dir+"/shared/private", &private))
+
+	stop := make(chan struct{})
+	var other sync.WaitGroup
+	other.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = unix.Renameat2(int(shared.Fd()), "private", int(shared.Fd()), "new", unix.RENAME_EXCHANGE)
+			}
+		}
+	})
+	defer other.Wait()
+	defer close(stop)
+	swapped := 0
+	for range 5000 {
+		_ = tr.MakeFolder("shared/new") // made before the swap, or refused
+		for _, name := range []string{"new", "private"} {
+			var now unix.Stat_t
+			if unix.Stat(dir+"/shared/"+name, &now) == nil && now.Ino == private.Ino && now.Mode&0o777 != 0o700 {
+				t.Fatalf("after %d swaps, the private folder has %o", swapped, now.Mode&0o777)
+			}
+		}
+		// Back to the start: only the private one, under its own name. This removes only empty folders.
+		_ = os.Remove(dir + "/shared/private")
+		_ = os.Remove(dir + "/shared/new")
+		if unix.Renameat2(int(shared.Fd()), "new", int(shared.Fd()), "private", unix.RENAME_NOREPLACE) == nil {
+			swapped++
+		}
+	}
+	if swapped == 0 {
+		t.Skip("nobody was fast enough")
+	}
+}
