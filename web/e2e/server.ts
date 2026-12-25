@@ -92,6 +92,7 @@ export class Server {
 
   async switchOn() {
     const { process: child } = await start("acasad", [
+      "--fake",
       "--listen",
       `127.0.0.1:${this.port}`,
       "--database",

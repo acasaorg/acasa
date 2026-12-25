@@ -184,7 +184,7 @@ func look(ctx context.Context, o *Options) error {
 	case err != nil:
 		problem("can't tell which system this is: %w", err)
 	case !system.Supported():
-		problem("%s isn't supported. acasa runs on Debian 13 and Ubuntu 24.04 or 26.04", system.Name)
+		problem("%s isn't supported. acasa runs on Debian 13 and Ubuntu 26.04", system.Name)
 	}
 	if !platform.HasSystemd() {
 		problem("systemd isn't running this server")

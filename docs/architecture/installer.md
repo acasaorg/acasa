@@ -4,11 +4,11 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa, install/units, intern
 
 One command that puts acasa on a server you already have, and another that takes it away again.
 
-Working today: `make release` builds an archive, and `sudo acasa install [--port 8080]` and `sudo acasa uninstall` from it are written. They passed the tests on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. There is no `install.sh` and no release to download.
+Working today: `make release` builds an archive, and `sudo acasa install [--port 8080]` and `sudo acasa uninstall` from it are written. They passed the tests on Debian 13 and Ubuntu 26.04. There is no `install.sh` and no release to download.
 
 ## Rules
 
-- **Supported in v1:** Debian 13, Ubuntu 24.04 and 26.04, on amd64 and arm64.
+- **Supported in v1:** Debian 13 and Ubuntu 26.04, on amd64 and arm64.
 - `install.sh` stays small. All real logic lives in Go, where it can be tested.
 - Never upgrade the user's OS packages or Docker without asking.
 - `acasa uninstall` removes acasa and leaves its data and the apps' data in place.

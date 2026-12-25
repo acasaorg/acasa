@@ -28,6 +28,7 @@ import (
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/service"
+	"github.com/acasaorg/acasa/internal/storage"
 	"github.com/acasaorg/acasa/web"
 )
 
@@ -37,6 +38,7 @@ func main() {
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
+	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
 	flag.Parse()
 
 	ctx, stop := service.Context()
@@ -53,6 +55,7 @@ func main() {
 
 type options struct {
 	listen, database, hostSocket string
+	fake                         bool
 	ready                        func() // for a test
 }
 
@@ -102,7 +105,11 @@ func run(ctx context.Context, o options) (err error) {
 		Live:          hub,
 		Metrics:       metrics.New(ctx, measurements, hub),
 		Network:       network.Inspect,
+		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
+	}
+	if o.fake {
+		features.Disks = storage.Example
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
@@ -128,7 +135,7 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
-	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
+	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String(), "fake", o.fake)
 	if o.ready != nil {
 		o.ready()
 	}

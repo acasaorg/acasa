@@ -4,6 +4,7 @@ package platform
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ import (
 // supported are the systems on which every version is tested.
 var supported = map[string][]string{
 	"debian": {"13"},
-	"ubuntu": {"24.04", "26.04"},
+	"ubuntu": {"26.04"},
 }
 
 // System is the distribution of a server.
@@ -68,6 +69,20 @@ func Systemctl(ctx context.Context, args ...string) error {
 // AddUsers creates the system users that a file in /etc/sysusers.d describes.
 func AddUsers(ctx context.Context, file string) error {
 	return run(ctx, "systemd-sysusers", file)
+}
+
+// Lsblk describes every disk and what is built on it, as JSON with sizes in bytes.
+// It only reads /sys, /proc and what udev knows, and opens no disk without root.
+func Lsblk(ctx context.Context, columns ...string) ([]byte, error) {
+	var problems bytes.Buffer
+	cmd := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--output", strings.Join(columns, ",")) //nolint:gosec // never a shell, and internal/storage names the columns
+	cmd.Stderr = &problems
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("lsblk: %w", err), errors.New(strings.TrimSpace(problems.String())))
+	}
+	return out, nil
 }
 
 // Running returns the ID of the current start of a unit, or an error when it

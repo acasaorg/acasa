@@ -104,5 +104,21 @@
   "brokenTitle": "Pagina aceasta nu mai merge.",
   "brokenText": "Poate că acasa a fost actualizată între timp. De obicei ajută să reîncarci pagina.",
   "loadAgain": "Reîncarcă",
-  "errorUpdating": "acasa se actualizează. Încearcă din nou peste un minut."
+  "errorUpdating": "acasa se actualizează. Încearcă din nou peste un minut.",
+  "navStorage": "Stocare",
+  "storageIntro": "Discurile serverului tău. Pagina aceasta doar le citește și nu le schimbă niciodată.",
+  "storageLoading": "Se citesc discurile",
+  "storageNone": "Nu am găsit niciun disc. Pe un server închiriat sau într-un container, acasa s-ar putea să nu le vadă.",
+  "storageProblem": "Discurile nu pot fi citite acum. Nimic de pe ele nu s-a schimbat.",
+  "diskSystem": "Serverul rulează de pe el",
+  "diskPool": "Face parte dintr-un grup de discuri administrat de {system}",
+  "diskLocked": "Criptat cu LUKS",
+  "diskInUse": "În folosință",
+  "diskUnclear": "Tratat ca fiind în folosință, pentru că acasa nu își poate da seama ce este pe el",
+  "diskData": "Are fișiere pe el",
+  "diskNothing": "Nu am găsit nimic pe el. Asta nu dovedește că este gol.",
+  "diskReadOnly": "Poate fi doar citit",
+  "diskNoModel": "Disc fără nume",
+  "diskSerial": "Număr de serie {serial}",
+  "diskLabels": "Etichetat {names}"
 }

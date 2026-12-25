@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd, internal
 
 Which programs acasa consists of, what each may do and how they talk to each other. Read this first.
 
-Working today: the five programs in `cmd/` start and stop, and the three servers answer a health check. `acasad` serves one empty page. Nothing else on this page is built.
+Working today: the five programs in `cmd/` start and stop, and the three servers answer a health check. `acasad` serves one empty page. `acasa-filed` answers its first requests, but nothing starts it yet. Nothing else on this page is built.
 
 ## Rules
 
@@ -47,7 +47,7 @@ Working today: the five programs in `cmd/` start and stop, and the three servers
 
 **`acasa-hostd`** accepts a fixed list of typed gRPC requests.
 
-**`acasa-filed`** does all file manager, upload, streaming and thumbnail work. systemd socket activation (`acasa-filed@.socket` and `acasa-filed@.service`, `User=%i`, `SocketGroup=acasa`, `SocketMode=0660`) spawns it on demand with zero custom `setuid` code. It exits after 15 minutes of inactivity. All path handling uses Go's `os.Root`.
+**`acasa-filed`** does all file manager, upload, streaming and thumbnail work. systemd socket activation (`acasa-filed@.socket` and `acasa-filed@.service`, `User=%i`, `SocketGroup=acasa`, `SocketMode=0660`) spawns it on demand with zero custom `setuid` code. It will exit after 15 minutes of inactivity. All path handling uses Go's `os.Root`.
 
 **Group changes.** Linux reads a program's group memberships only when it starts. When someone's folder access changes, `acasa-hostd` stops their `acasa-filed`, so the change applies immediately and not up to 15 minutes later.
 

@@ -47,7 +47,7 @@ dev: $(WEB_READY)
 	$(MAKE) -j3 dev-api dev-host dev-web
 
 dev-api:
-	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --database $(CURDIR)/.dev/acasa.db --host-socket .dev/hostd.sock
+	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --fake --database $(CURDIR)/.dev/acasa.db --host-socket .dev/hostd.sock
 
 dev-host:
 	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --dir .dev/hostd
@@ -75,7 +75,7 @@ texts:
 
 # One scenario on one system: make vm-test T=TestMachine VM=debian-13
 # All systems run at the same time. Each needs 1 GB of memory.
-VM := debian-13 ubuntu-24.04 ubuntu-26.04
+VM := debian-13 ubuntu-26.04
 T := .
 .PHONY: vm-test
 vm-test:
@@ -83,7 +83,7 @@ vm-test:
 	$(MAKE) release TEST_VERSION=v99.0.0
 	$(MAKE) release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
-	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
+	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
 	ACASA_VM="$*" go test ./test/vm -count=1 -timeout 50m -v -run '$(T)'
 
@@ -136,7 +136,7 @@ check-generated:
 	buf generate --output .dev/generated/proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
-		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
+		&& diff -ru -x redact.go -x redact_test.go internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
 		&& diff -ru -x redact.go -x redact_test.go sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
@@ -163,7 +163,7 @@ verify:
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
-SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand database doctor hostd \
+SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand database doctor files hostd \
 	installer jobs live metrics network notifications password platform release service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
