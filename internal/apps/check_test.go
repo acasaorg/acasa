@@ -1,0 +1,78 @@
+package apps
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+)
+
+const image = "docker.io/some/app:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+func example() App {
+	return App{ID: "some-app", Folder: "/srv/apps/some-app"}
+}
+
+// manifest is the part of app.yaml that the check needs.
+type manifest struct {
+	Data       []string
+	Exceptions []struct{ Service, Kind string }
+}
+
+func (m manifest) app() App {
+	app := example()
+	app.Data = m.Data
+	for _, e := range m.Exceptions {
+		app.Exceptions = append(app.Exceptions, Exception{Service: e.Service, Kind: e.Kind})
+	}
+	return app
+}
+
+type testCase struct {
+	Name, Refused, Compose string
+	App                    manifest
+}
+
+func cases(t testing.TB) (all []testCase) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/cases.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(raw, &all); err != nil {
+		t.Fatal(err)
+	}
+	for i := range all {
+		all[i].Compose = strings.ReplaceAll(all[i].Compose, "IMAGE", image)
+	}
+	return all
+}
+
+func code(err error) string {
+	var r *Refusal
+	if errors.As(err, &r) {
+		return r.Code
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func TestCases(t *testing.T) {
+	t.Setenv("HOME", "/etc") // nothing may come from the environment
+	t.Setenv("NOPE", "from the server")
+	for _, c := range cases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			file, err := Check(t.Context(), []byte(c.Compose), c.App.app())
+			if got := code(err); got != c.Refused {
+				t.Errorf("got %q, want %q: %v", got, c.Refused, err)
+			}
+			if err != nil && file != nil {
+				t.Error("a refused app has a file")
+			}
+		})
+	}
+}

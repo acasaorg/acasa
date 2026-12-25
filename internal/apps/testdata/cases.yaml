@@ -1,0 +1,266 @@
+# Good and bad Compose files for the catalogue. Two checks read this list and have
+# to agree: this package, and tools/check.ts in acasa-apps, which keeps a copy.
+#
+# name     what the case shows
+# refused  why it is refused. A case without this has to pass
+# app      parts of app.yaml that replace those of the example: service "app", web
+#          page on its port 80, no data, no other ports, no exceptions
+# compose  the file. IMAGE stands for an image with a version and a digest
+
+# ---- Fields ----
+
+- name: only an image
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: every field that is allowed
+  compose: |
+    services:
+      app:
+        image: IMAGE
+        command: ["serve", "--port=80"]
+        entrypoint: ["/entry"]
+        depends_on: {db: {condition: service_healthy}}
+        environment: {MODE: home, COUNT: 3, ON: "true", EMPTY: ""}
+        expose: ["80"]
+        init: true
+        labels: {some.label: text}
+        privileged: false
+        read_only: true
+        restart: unless-stopped
+        shm_size: 64m
+        stop_grace_period: 30s
+        tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
+        user: "1000:1000"
+      db:
+        image: IMAGE
+        healthcheck: {test: ["CMD", "true"], interval: 5s, timeout: 3s, retries: 3, start_period: 10s}
+- name: no services
+  refused: compose
+  compose: |
+    services: {}
+- name: an empty file
+  refused: field
+  compose: ""
+- name: another top-level part
+  refused: field
+  compose: |
+    name: vaultwarden
+    services: {app: {image: IMAGE}}
+- name: another file
+  refused: field
+  compose: |
+    include: [other.yaml]
+    services: {app: {image: IMAGE}}
+- name: an unknown field
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, provider: {type: evil}}}
+- name: an extension field
+  refused: field
+  compose: |
+    x-more: {privileged: true}
+    services: {app: {image: IMAGE}}
+- name: an extension field of a service
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, x-more: 1}}
+- name: another capital letter
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, Privileged: true}}
+- name: a field written with an escaped letter
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, "p\u0069d": host}}
+- name: a name that imitates the list
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE}}
+    services.*.image: x
+- name: a service from another file
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, extends: {file: other.yaml, service: base}}}
+- name: variables from a file
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, env_file: [./v.env]}}
+- name: labels from a file
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, label_file: [./l.env]}}
+- name: a config from a file of the server
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, configs: [c]}}
+    configs: {c: {file: /etc/passwd}}
+- name: a secret from a file of the server
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, secrets: [c]}}
+    secrets: {c: {file: /etc/shadow}}
+- name: an image that is built
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, build: .}}
+- name: a device
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, devices: ["/dev/sda:/dev/sda"]}}
+- name: more rights
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, cap_add: [SYS_ADMIN]}}
+- name: less protection
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, security_opt: ["apparmor:unconfined"]}}
+- name: the processes of the server
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, pid: host}}
+- name: the memory of other programs
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, ipc: host}}
+- name: the folders of another container
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, volumes_from: ["container:x"]}}
+- name: the socket of Docker as a switch
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, use_api_socket: true}}
+- name: a command around the start
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, pre_start: [{command: ["true"]}]}}
+- name: a name for the container
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, container_name: vaultwarden-vaultwarden-1}}
+- name: a network of another app
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, networks: [n]}}
+    networks: {n: {external: true, name: vaultwarden_default}}
+
+# ---- YAML ----
+
+- name: an alias
+  refused: yaml
+  compose: |
+    services:
+      app: {image: IMAGE, labels: &l {a: b}}
+      other: {image: IMAGE, labels: *l}
+- name: an anchor on a name
+  refused: yaml
+  compose: |
+    &s services: {app: {image: IMAGE}}
+- name: a merge
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, labels: {<<: {a: b}}}}
+- name: a merge in quotes
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, "<<": {privileged: true}}}
+- name: the same field twice
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, image: IMAGE}}
+- name: a type of its own
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, user: !reset null}}
+- name: a second document
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE}}
+    ---
+    services: {app: {pid: host}}
+- name: broken YAML
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE
+
+# ---- Variables ----
+
+- name: a dollar sign that is only text
+  compose: |
+    services: {app: {image: IMAGE, command: ["echo", "$$HOME $${HOME:-x} $$$$"], environment: {A: "costs $$5"}}}
+- name: a name that nothing defines
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "${NOPE}"}}}
+- name: a name with a value in reserve
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "${NOPE:-text}"}}}
+- name: a name without braces
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "$NOPE"}}}
+- name: three dollar signs
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "$$${NOPE}"}}}
+- name: a single dollar sign
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "costs $5"}}}
+- name: a variable in the name of a field
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, labels: {"k$$ey": v}}}
+- name: the data folder outside of volumes
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {A: "${APP_DATA}/db"}}}
+- name: variables as a list
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: ["A=1"]}}
+- name: a variable from the server
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: {HOME: }}}
+- name: a variable from the server, in a list
+  refused: variable
+  compose: |
+    services: {app: {image: IMAGE, environment: [HOME]}}
+
+# ---- Exceptions ----
+
+- name: all rights
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, privileged: true}}
+- name: all rights with an exception
+  app: {exceptions: [{service: app, kind: privileged, reason: Needs it}]}
+  compose: |
+    services: {app: {image: IMAGE, privileged: true}}
+- name: all rights with the exception of another service
+  app: {exceptions: [{service: db, kind: privileged, reason: Needs it}]}
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, privileged: true}, db: {image: IMAGE}}
+- name: all rights with another kind of exception
+  app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, privileged: true}}
+- name: the network of the server
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, network_mode: host}}
+- name: the network of the server with an exception
+  app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
+  compose: |
+    services: {app: {image: IMAGE, network_mode: host}}
+- name: the network of another container, also with an exception
+  app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, network_mode: "container:x"}}
+
