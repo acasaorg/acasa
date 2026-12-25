@@ -101,6 +101,21 @@ export type AlertList = {
     unread: number;
 };
 
+export type App = {
+    /**
+     * Its name in the catalogue, such as immich
+     */
+    id: string;
+    /**
+     * Where it opens: this port, on the address that you already use for the server
+     */
+    port: number;
+    /**
+     * open, closed while it can't be used, for example during an update, or no_port when another program has its port. Treat an unknown value like closed
+     */
+    state: string;
+};
+
 export type Change = {
     /**
      * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
@@ -855,6 +870,114 @@ export type MarkAlertReadResponses = {
 };
 
 export type MarkAlertReadResponse = MarkAlertReadResponses[keyof MarkAlertReadResponses];
+
+export type ListAppsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/apps';
+};
+
+export type ListAppsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAppsError = ListAppsErrors[keyof ListAppsErrors];
+
+export type ListAppsResponses = {
+    /**
+     * OK
+     */
+    200: Array<App>;
+};
+
+export type ListAppsResponse = ListAppsResponses[keyof ListAppsResponses];
+
+export type ListAppPeopleData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people';
+};
+
+export type ListAppPeopleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAppPeopleError = ListAppPeopleErrors[keyof ListAppPeopleErrors];
+
+export type ListAppPeopleResponses = {
+    /**
+     * OK
+     */
+    200: Array<string>;
+};
+
+export type ListAppPeopleResponse = ListAppPeopleResponses[keyof ListAppPeopleResponses];
+
+export type TakeAppData = {
+    body?: never;
+    path: {
+        id: string;
+        account: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people/{account}';
+};
+
+export type TakeAppErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TakeAppError = TakeAppErrors[keyof TakeAppErrors];
+
+export type TakeAppResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type TakeAppResponse = TakeAppResponses[keyof TakeAppResponses];
+
+export type GiveAppData = {
+    body?: never;
+    path: {
+        id: string;
+        account: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people/{account}';
+};
+
+export type GiveAppErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GiveAppError = GiveAppErrors[keyof GiveAppErrors];
+
+export type GiveAppResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type GiveAppResponse = GiveAppResponses[keyof GiveAppResponses];
 
 export type GetDiagData = {
     body?: never;

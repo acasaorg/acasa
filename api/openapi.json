@@ -181,6 +181,29 @@
         ],
         "type": "object"
       },
+      "App": {
+        "properties": {
+          "id": {
+            "description": "Its name in the catalogue, such as immich",
+            "type": "string"
+          },
+          "port": {
+            "description": "Where it opens: this port, on the address that you already use for the server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "open, closed while it can't be used, for example during an update, or no_port when another program has its port. Treat an unknown value like closed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "port",
+          "state"
+        ],
+        "type": "object"
+      },
       "Change": {
         "properties": {
           "action": {
@@ -1520,6 +1543,163 @@
         "x-audience": "signed-in"
       }
     },
+    "/api/v1/apps": {
+      "get": {
+        "operationId": "list-apps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/App"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the apps that I may open: all of them for an admin",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/apps/{id}/people": {
+      "get": {
+        "operationId": "list-app-people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the accounts of the members who may open an app. Admins may open all of them",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/apps/{id}/people/{account}": {
+      "delete": {
+        "operationId": "take-app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take an app away from a member, and end their open connections to it",
+        "x-audience": "admins"
+      },
+      "put": {
+        "operationId": "give-app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a member open an app",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/diag": {
       "get": {
         "description": "Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.",
@@ -2022,7 +2202,7 @@
           }
         },
         "summary": "Sign out",
-        "x-audience": "first-password"
+        "x-audience": "everybody"
       },
       "get": {
         "operationId": "get-me",

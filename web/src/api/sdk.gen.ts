@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, GiveAppData, GiveAppErrors, GiveAppResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListAppPeopleData, ListAppPeopleErrors, ListAppPeopleResponses, ListAppsData, ListAppsErrors, ListAppsResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, TakeAppData, TakeAppErrors, TakeAppResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -93,6 +93,26 @@ export const listAlertDeliveries = <ThrowOnError extends boolean = false>(option
  * Mark an alert as read
  */
 export const markAlertRead = <ThrowOnError extends boolean = false>(options: Options<MarkAlertReadData, ThrowOnError>): RequestResult<MarkAlertReadResponses, MarkAlertReadErrors, ThrowOnError> => (options.client ?? client).post<MarkAlertReadResponses, MarkAlertReadErrors, ThrowOnError>({ url: '/api/v1/alerts/{id}/read', ...options });
+
+/**
+ * List the apps that I may open: all of them for an admin
+ */
+export const listApps = <ThrowOnError extends boolean = false>(options?: Options<ListAppsData, ThrowOnError>): RequestResult<ListAppsResponses, ListAppsErrors, ThrowOnError> => (options?.client ?? client).get<ListAppsResponses, ListAppsErrors, ThrowOnError>({ url: '/api/v1/apps', ...options });
+
+/**
+ * List the accounts of the members who may open an app. Admins may open all of them
+ */
+export const listAppPeople = <ThrowOnError extends boolean = false>(options: Options<ListAppPeopleData, ThrowOnError>): RequestResult<ListAppPeopleResponses, ListAppPeopleErrors, ThrowOnError> => (options.client ?? client).get<ListAppPeopleResponses, ListAppPeopleErrors, ThrowOnError>({ url: '/api/v1/apps/{id}/people', ...options });
+
+/**
+ * Take an app away from a member, and end their open connections to it
+ */
+export const takeApp = <ThrowOnError extends boolean = false>(options: Options<TakeAppData, ThrowOnError>): RequestResult<TakeAppResponses, TakeAppErrors, ThrowOnError> => (options.client ?? client).delete<TakeAppResponses, TakeAppErrors, ThrowOnError>({ url: '/api/v1/apps/{id}/people/{account}', ...options });
+
+/**
+ * Let a member open an app
+ */
+export const giveApp = <ThrowOnError extends boolean = false>(options: Options<GiveAppData, ThrowOnError>): RequestResult<GiveAppResponses, GiveAppErrors, ThrowOnError> => (options.client ?? client).put<GiveAppResponses, GiveAppErrors, ThrowOnError>({ url: '/api/v1/apps/{id}/people/{account}', ...options });
 
 /**
  * Download a redacted diagnostic bundle
