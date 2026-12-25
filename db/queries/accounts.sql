@@ -50,6 +50,9 @@ UPDATE sessions SET last_used_at = ? WHERE id = ?;
 -- name: DeleteSession :execrows
 DELETE FROM sessions WHERE id = ? AND account_id = ?;
 
+-- name: DeleteSessionByToken :exec
+DELETE FROM sessions WHERE token_hash = ?;
+
 -- name: DeleteSessionsExcept :exec
 DELETE FROM sessions WHERE account_id = ? AND id <> sqlc.arg(keep);
 
