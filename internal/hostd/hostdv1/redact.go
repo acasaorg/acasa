@@ -15,7 +15,8 @@ import (
 // This file is written by hand. Go's Protobuf library ignores debug_redact, so
 // every message that holds a secret, also inside another message, needs the
 // three methods below, or fmt, slog and encoding/json print it. A test finds the
-// messages that lack them. String and protojson still show everything.
+// messages that lack them. String, prototext and
+// protojson still show everything, and so does a copy (%v of *m).
 
 // Format hides the secrets from fmt.
 func (x *ClaimServerRequest) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted(x)) }
@@ -117,7 +118,15 @@ func hide(m protoreflect.Message) {
 		switch {
 		case options.GetDebugRedact():
 			m.Set(f, protoreflect.ValueOfString("[secret]"))
-		case f.Message() == nil || f.IsMap():
+		case f.Message() == nil:
+		case f.IsMap():
+			if f.MapValue().Message() == nil {
+				return true
+			}
+			v.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
+				hide(v.Message())
+				return true
+			})
 		case f.IsList():
 			for i := range v.List().Len() {
 				hide(v.List().Get(i).Message())

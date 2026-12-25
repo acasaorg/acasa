@@ -9,18 +9,19 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 const secret = "seven-quiet-windows"
 
-// Goes through every message and every field, so a new secret can't be forgotten.
+// Goes through every message and every field, so a field marked with debug_redact can't
+// be forgotten. A secret that nobody marked is not found.
 func TestPrintingAMessageHidesItsSecrets(t *testing.T) {
 	found := 0
-	for i := range file_acasa_hostd_v1_hostd_proto_msgTypes {
-		mt := &file_acasa_hostd_v1_hostd_proto_msgTypes[i]
-		if mt.Desc == nil {
-			continue // the entries of a map have no type of their own
+	protoregistry.GlobalTypes.RangeMessages(func(mt protoreflect.MessageType) bool {
+		if mt.Descriptor().ParentFile().Package() != File_acasa_hostd_v1_hostd_proto.Package() {
+			return true
 		}
 		fields := mt.Descriptor().Fields()
 		for j := range fields.Len() {
@@ -50,10 +51,12 @@ func TestPrintingAMessageHidesItsSecrets(t *testing.T) {
 				t.Errorf("printing %s changed the message itself", mt.Descriptor().Name())
 			}
 		}
-	}
-	// Six of its own, and three messages that hold one of those.
-	if found < 9 {
-		t.Fatalf("only %d fields with a secret were found", found)
+		return true
+	})
+	// Seven marked with debug_redact, and four that hold a message with one. Change
+	// this number only for a new or removed secret, never for a lost mark.
+	if found != 11 {
+		t.Fatalf("%d fields with a secret were found, want 11", found)
 	}
 }
 
@@ -63,13 +66,16 @@ func fill(m protoreflect.Message, f protoreflect.FieldDescriptor) (found bool) {
 		m.Set(f, protoreflect.ValueOfString(secret))
 		return true
 	}
-	if f.Message() == nil || f.IsMap() {
+	if f.Message() == nil || f.IsMap() && f.MapValue().Message() == nil {
 		return false
 	}
 	var child protoreflect.Message
-	if f.IsList() {
+	switch {
+	case f.IsMap():
+		child = m.Mutable(f).Map().Mutable(f.MapKey().Default().MapKey()).Message()
+	case f.IsList():
 		child = m.Mutable(f).List().AppendMutable().Message()
-	} else {
+	default:
 		child = m.Mutable(f).Message()
 	}
 	for i := range child.Descriptor().Fields().Len() {

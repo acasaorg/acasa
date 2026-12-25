@@ -32,7 +32,7 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 **Changing a credential.** The change goes to `acasa-hostd` first, with proof of an existing credential. `acasad` updates its own copy only after `acasa-hostd` confirms.
 
-**Secrets in messages.** Go's Protobuf library prints fields marked `debug_redact`. So `internal/hostd/hostdv1/redact.go`, written by hand, hides them from `fmt`, `slog` and `encoding/json`, and a test fails when a message with a secret lacks it. `String()` and `protojson` still show everything, so never use them for a log or an error.
+**Secrets in messages.** Go's Protobuf library prints fields marked `debug_redact`. So `internal/hostd/hostdv1/redact.go`, written by hand, hides them from `fmt`, `slog` and `encoding/json`, and a test fails when a message with a secret lacks it. A new field with a secret needs the `debug_redact` mark, because the test finds only marked fields. `String()`, `prototext`, `protojson` and printing a copy (`*m`) still show everything, so never use them for a log or an error.
 
 **Audit log.** It is surfaced read-only in the Activity & Health timeline.
 
