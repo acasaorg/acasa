@@ -1,8 +1,10 @@
 # Notifications
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/notifications
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/notifications, internal/api
 
 Tells the user when something needs attention, also when the browser is closed.
+
+Working today: the alert inbox, delivery tracking, live `alert` server-sent events, and three built-in channels (email, ntfy, webhook) with admin channel management and test sends.
 
 ## Rules
 
@@ -12,8 +14,12 @@ Tells the user when something needs attention, also when the browser is closed.
 
 ## How it works
 
-Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa.
+Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`alerts`, `notification_channels` and `alert_deliveries` in `acasa.db`, retention one year).
 
+- `Notify` writes the alert to `acasa.db` first, publishes an `alert` event on `internal/live`, and dispatches to enabled channels whose minimum severity matches. A failing channel never removes or blocks the alert in the inbox.
+- Channel secrets (SMTP password, ntfy bearer token, webhook HMAC signing secret) are stored in a dedicated column, never returned by the API (only `has_secret`), and never logged. Updates preserve the existing secret unless a new value is sent or `clear_secret` is set, and refuse repointing a channel or dropping SMTP TLS while keeping the old secret.
+- URLs for `ntfy` and `webhook` must use `http` or `https` without embedded credentials, redirects are not followed, and header values are stripped of control characters. Webhooks sign payloads with `X-Acasa-Signature-256` when a secret is set.
+- SMTP supports `starttls` (default, or `tls` on port 465), `tls`, and explicit `none` (minimum TLS 1.2 when encrypted).
 - **UnifiedPush** comes with the Android app, in step 6.
 - **Pushover** comes later.
 - **A stateless push relay** is an option after 1.0, only if push on iOS becomes essential.
@@ -31,8 +37,11 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 ## Tests
 
-None yet. They are written with the feature.
+- `internal/notifications`: inbox persistence when delivery fails, severity filtering, account isolation, read/unread/delete/prune, channel secret lifecycle, test sends without inbox noise, webhook HMAC signing and redirect rejection, ntfy headers and CRLF stripping, SMTP plain and required STARTTLS, and config validation.
+- `internal/api/notifications_test.go`: admin vs member authorization, secret redaction, secret preservation/clearing, test send 200/502 responses, and SSE `alert` event visibility.
 
 ## Not yet
 
-Everything.
+- Localized Go alert texts from `acasa-translations` (currently emails and ntfy messages send a structured fallback with severity, code and sorted params; see [i18n.md](i18n.md)).
+- Web interface screens for the alert inbox and channel settings.
+- UnifiedPush, Pushover, and wiring features (backups, storage, updates) to raise alerts automatically.

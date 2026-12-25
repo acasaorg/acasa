@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/notifications"
 )
 
 // Problem is the body of every answer that isn't a success. The apps turn the
@@ -81,23 +82,29 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 // Only signed_out has the status 401, so an app can show the sign-in page for
 // every 401 without looking at the code.
 var statuses = map[string]int{
-	accounts.ErrSignedOut.Code:       http.StatusUnauthorized,
-	accounts.ErrWrongPassword.Code:   http.StatusForbidden,
-	accounts.ErrPasswordExpired.Code: http.StatusForbidden,
-	accounts.ErrWrongCode.Code:       http.StatusForbidden,
-	accounts.ErrNotFound.Code:        http.StatusNotFound,
-	accounts.ErrNameTaken.Code:       http.StatusConflict,
-	accounts.ErrIsAdmin.Code:         http.StatusConflict,
-	accounts.ErrClaimed.Code:         http.StatusConflict,
-	accounts.ErrWait.Code:            http.StatusTooManyRequests,
-	accounts.ErrBusy.Code:            http.StatusServiceUnavailable,
-	accounts.ErrDamaged.Code:         http.StatusServiceUnavailable,
-	accounts.ErrHostDown.Code:        http.StatusServiceUnavailable,
+	accounts.ErrSignedOut.Code:            http.StatusUnauthorized,
+	accounts.ErrWrongPassword.Code:        http.StatusForbidden,
+	accounts.ErrPasswordExpired.Code:      http.StatusForbidden,
+	accounts.ErrWrongCode.Code:            http.StatusForbidden,
+	accounts.ErrNotFound.Code:             http.StatusNotFound,
+	accounts.ErrNameTaken.Code:            http.StatusConflict,
+	accounts.ErrIsAdmin.Code:              http.StatusConflict,
+	accounts.ErrClaimed.Code:              http.StatusConflict,
+	accounts.ErrWait.Code:                 http.StatusTooManyRequests,
+	accounts.ErrBusy.Code:                 http.StatusServiceUnavailable,
+	accounts.ErrDamaged.Code:              http.StatusServiceUnavailable,
+	accounts.ErrHostDown.Code:             http.StatusServiceUnavailable,
+	notifications.ErrChannelNotFound.Code: http.StatusNotFound,
+	notifications.ErrAlertNotFound.Code:   http.StatusNotFound,
+	notifications.ErrInvalidChannel.Code:  http.StatusUnprocessableEntity,
+	notifications.ErrInvalidAlert.Code:    http.StatusUnprocessableEntity,
+	notifications.ErrDeliveryFailed.Code:  http.StatusBadGateway,
 }
 
 // problem translates the error of a feature.
 func problem(err error) error {
 	var e *accounts.Error
+	var ne *notifications.Error
 	switch {
 	case err == nil:
 		return nil
@@ -107,6 +114,12 @@ func problem(err error) error {
 			status = http.StatusUnprocessableEntity // something in the request isn't good enough
 		}
 		return &Problem{status: status, Code: e.Code, RetryAfterSeconds: int(math.Ceil(e.Wait.Seconds()))}
+	case errors.As(err, &ne):
+		status, ok := statuses[ne.Code]
+		if !ok {
+			status = http.StatusUnprocessableEntity
+		}
+		return &Problem{status: status, Code: ne.Code}
 	case errors.Is(err, context.Canceled): // the app went away, and nobody reads this
 		return &Problem{status: http.StatusServiceUnavailable, Code: "canceled"}
 	}
