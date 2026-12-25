@@ -329,8 +329,14 @@ func (t *Tree) Move(from, to string) error {
 	return errors.Join(flush(dest), flush(source))
 }
 
-// parent opens the folder that a path is in, and returns the last name of the path.
+// parent opens the folder that a path is in, and returns the last name of the
+// path. Something is changed there, so it must be exactly what was asked for.
 func (t *Tree) parent(p string) (*os.File, string, error) {
+	// JSON replaces everything that isn't valid UTF-8 with RuneError. The path
+	// can then lead to another file, which is really called that.
+	if strings.ContainsRune(p, utf8.RuneError) {
+		return nil, "", ErrBadName
+	}
 	p, err := clean(p)
 	if err != nil {
 		return nil, "", err
@@ -396,10 +402,9 @@ func clean(p string) (string, error) {
 	return path.Clean(p), nil
 }
 
-// newName refuses names that no app could show or ask for again.
+// newName refuses names that no app could show.
 func newName(name string) error {
-	// RuneError stands for everything that isn't valid UTF-8, also after JSON has replaced it.
-	if strings.ContainsRune(name, utf8.RuneError) || strings.ContainsFunc(name, unicode.IsControl) {
+	if strings.ContainsFunc(name, unicode.IsControl) {
 		return ErrBadName
 	}
 	return nil

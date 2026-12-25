@@ -23,6 +23,7 @@ var (
 	ErrNotAFile    = &Error{"not_a_file"}
 	ErrIntoItself  = &Error{"into_itself"}
 	ErrOtherDisk   = &Error{"other_disk"} // or another subvolume: a move would be a copy
+	ErrBusy        = &Error{"busy"}       // another program holds the file for a moment
 	ErrDiskFull    = &Error{"disk_full"}
 	ErrReadOnly    = &Error{"read_only"}
 	ErrNotPossible = &Error{"not_possible"} // this file system, or this folder, can't do it safely
@@ -59,6 +60,8 @@ func translate(err error) error {
 		return ErrNotAFolder
 	case syscall.EISDIR, syscall.ENXIO:
 		return ErrNotAFile
+	case syscall.EAGAIN: // a lease, for example of Samba
+		return ErrBusy
 	case syscall.EXDEV:
 		return ErrOtherDisk
 	case syscall.ENOSPC, syscall.EDQUOT:

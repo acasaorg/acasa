@@ -44,6 +44,7 @@ func TestRequests(t *testing.T) {
 		{"GET", "/files/list?path=nowhere", ``, 404, `{"code":"not_found"}`},
 		// Without a refusal, these would be answered for the top folder.
 		{"GET", "/files/list?path=100%", ``, 400, `{"code":"bad_request"}`},
+		{"GET", "/files/list?paht=New", ``, 400, `{"code":"bad_request"}`},
 		{"GET", "/files/list?path=New;b", ``, 400, `{"code":"bad_request"}`},
 		{"GET", "/files/content?path=100%", ``, 400, `{"code":"bad_request"}`},
 	} {
@@ -59,7 +60,7 @@ func TestListWithADamagedDate(t *testing.T) {
 	tr, dir := tree(t)
 	write(t, dir+"/a", "12")
 	must(t, os.Chtimes(dir+"/a", time.Time{}, time.Date(12000, 1, 1, 0, 0, 0, 0, time.UTC)))
-	w := ask(t, Routes(tr), "GET", "/files/list", "")
+	w := ask(t, Routes(tr), "GET", "/files/list?path=", "")
 	var got listing
 	must(t, json.Unmarshal(w.Body.Bytes(), &got))
 	if len(got.Entries) != 1 || got.Entries[0].Size != 2 || got.Entries[0].Changed == 0 {
@@ -96,6 +97,7 @@ func TestPartsOfAFile(t *testing.T) {
 	must(t, err)
 	write(t, dir+"/film.mp4", "abcdefghij")
 	must(t, os.Chtimes(dir+"/film.mp4", time.Time{}, info.ModTime()))
+	time.Sleep(2 * settled) // or it has no version, and nothing would be compared
 	part = ask(t, h, "GET", "/files/content?path=film.mp4", "", "Range", "bytes=2-4", "If-Range", tag)
 	if part.Code != 200 || part.Body.String() != "abcdefghij" {
 		t.Errorf("a changed file: got %d %q", part.Code, part.Body)

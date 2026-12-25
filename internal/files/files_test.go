@@ -406,6 +406,20 @@ func TestAnAccessListGivesTheGroupNothing(t *testing.T) {
 	}
 }
 
+// A lease is how Samba gets to know that somebody else wants a file.
+func TestAFileThatIsHeld(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/a", "x")
+	f, err := os.OpenFile(dir+"/a", os.O_RDWR, 0)
+	must(t, err)
+	defer func() { _ = f.Close() }()
+	if _, err := unix.FcntlInt(f.Fd(), unix.F_SETLEASE, unix.F_WRLCK); err != nil {
+		t.Skip("no leases here: ", err)
+	}
+	_, _, err = tr.Read("a")
+	wants(t, "read", err, ErrBusy)
+}
+
 // Somebody can put a pipe in the place of a file after the worker has looked.
 func TestReadNeverWaitsForASwappedPipe(t *testing.T) {
 	tr, dir := tree(t)
@@ -481,12 +495,17 @@ func TestAReplacedLetterIsNoName(t *testing.T) {
 	tr, dir := tree(t)
 	h := Routes(tr)
 	write(t, dir+"/a", "x")
-	for target, body := range map[string]string{
-		"/files/folders": "{\"path\":\"b\xff\"}",
-		"/files/move":    `{"from":"a","to":"b\ud800"}`,
+	write(t, dir+"/b\uFFFD", "another file, which is really called that")
+	write(t, dir+"/c\uFFFD/d", "x")
+	for _, c := range [][2]string{
+		{"/files/folders", "{\"path\":\"b\xff\"}"},
+		{"/files/folders", "{\"path\":\"c\xff/e\"}"},
+		{"/files/move", `{"from":"a","to":"b\ud800"}`},
+		{"/files/move", "{\"from\":\"b\xff\",\"to\":\"e\"}"},
+		{"/files/move", "{\"from\":\"c\xff/d\",\"to\":\"e\"}"},
 	} {
-		if w := ask(t, h, "POST", target, body); w.Code != 422 {
-			t.Errorf("%s: got %d", target, w.Code)
+		if w := ask(t, h, "POST", c[0], c[1]); w.Code != 422 {
+			t.Errorf("%s %q: got %d", c[0], c[1], w.Code)
 		}
 	}
 }

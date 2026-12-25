@@ -151,10 +151,10 @@ func etag(info fs.FileInfo) string {
 // the top folder would follow instead of one about a folder called "100%".
 func query(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
+	if err != nil || !q.Has("path") {
 		answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
 	}
-	return q, err == nil
+	return q, err == nil && q.Has("path")
 }
 
 func read(w http.ResponseWriter, r *http.Request, in any) bool {
@@ -189,6 +189,7 @@ var statuses = map[*Error]int{
 	ErrNameTaken:  http.StatusConflict,
 	ErrOtherDisk:  http.StatusConflict,
 	ErrIntoItself: http.StatusConflict,
+	ErrBusy:       http.StatusConflict,
 	ErrDiskFull:   http.StatusInsufficientStorage,
 }
 
