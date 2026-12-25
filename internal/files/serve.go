@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,6 +36,21 @@ type entry struct {
 	Changed int64 `json:"changed_unix_ms"`
 }
 
+type searchResultJSON struct {
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Damaged bool   `json:"damaged,omitempty"`
+	Kind    Kind   `json:"kind"`
+	Link    bool   `json:"link,omitempty"`
+	Size    int64  `json:"size"`
+	Changed int64  `json:"changed_unix_ms"`
+}
+
+type searchListing struct {
+	Results []searchResultJSON `json:"results"`
+	More    bool               `json:"more"`
+}
+
 // Routes answers acasad. Who asks is already settled: the socket belongs to one person.
 func Routes(t *Tree) http.Handler {
 	mux := http.NewServeMux()
@@ -57,6 +73,42 @@ func Routes(t *Tree) http.Handler {
 			out.Entries[i] = entry{e.Name, e.Damaged, e.Kind, e.Link, e.Size, 0}
 			if !e.Changed.IsZero() {
 				out.Entries[i].Changed = e.Changed.UnixMilli()
+			}
+		}
+		answer(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("GET /files/search", func(w http.ResponseWriter, r *http.Request) {
+		q, ok := query(w, r)
+		if !ok {
+			return
+		}
+		if !q.Has("q") {
+			answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+			return
+		}
+		limit := 0
+		if q.Has("limit") {
+			n, err := strconv.Atoi(q.Get("limit"))
+			if err != nil || n <= 0 {
+				answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+				return
+			}
+			limit = n
+		}
+		results, more, err := t.Search(r.Context(), q.Get("path"), q.Get("q"), limit)
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		out := searchListing{Results: make([]searchResultJSON, len(results)), More: more}
+		for i, res := range results {
+			out.Results[i] = searchResultJSON{res.Path, res.Name, res.Damaged, res.Kind, res.Link, res.Size, 0}
+			if !res.Changed.IsZero() {
+				out.Results[i].Changed = res.Changed.UnixMilli()
 			}
 		}
 		answer(w, http.StatusOK, out)
