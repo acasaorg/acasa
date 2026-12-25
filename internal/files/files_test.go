@@ -378,6 +378,26 @@ func TestASwappedFolderKeepsItsRights(t *testing.T) {
 	}
 }
 
+// The hidden folder can be swapped too, for one that others can enter. They could
+// then swap what is made in it.
+func TestAFolderIsOnlyMadeWhereNobodyElseCanEnter(t *testing.T) {
+	_, dir := tree(t)
+	parent, err := os.Open(dir)
+	must(t, err)
+	defer func() { _ = parent.Close() }()
+	for mode, want := range map[fs.FileMode]error{0o700: nil, 0o710: ErrNotPossible, 0o701: ErrNotPossible, 0o770: ErrNotPossible} {
+		hidden := fmt.Sprintf("%o", mode)
+		must(t, os.Mkdir(dir+"/"+hidden, 0o700))
+		must(t, os.Chmod(dir+"/"+hidden, mode))
+		if err := makeInside(parent, hidden, "new"+hidden); !errors.Is(err, want) {
+			t.Errorf("%o: got %v, want %v", mode, err, want)
+		}
+		if _, err := os.Stat(dir + "/new" + hidden); (err == nil) != (want == nil) {
+			t.Errorf("%o: the new folder: %v", mode, err)
+		}
+	}
+}
+
 // With an access list, the group in the mode is the most that anybody on the
 // list can have, and not what the group has.
 func TestAnAccessListGivesTheGroupNothing(t *testing.T) {

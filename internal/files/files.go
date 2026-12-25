@@ -203,23 +203,31 @@ func (t *Tree) MakeFolder(folder string) error {
 	}
 	remove := func() { _ = unix.Unlinkat(int(parent.Fd()), hidden, unix.AT_REMOVEDIR) } // only an empty folder
 	defer remove()
-	inner, err := openFolder(parent, hidden)
-	if err != nil {
-		return translate(err)
-	}
-	defer func() { _ = inner.Close() }()
-	if err := private(inner); err != nil {
-		return translate(err)
-	}
-	if err := unix.Mkdirat(int(inner.Fd()), "new", 0o700); err != nil {
-		return translate(err)
-	}
-	if err := finish(inner, parent, name); err != nil {
-		_ = unix.Unlinkat(int(inner.Fd()), "new", unix.AT_REMOVEDIR)
+	if err := makeInside(parent, hidden, name); err != nil {
 		return translate(err)
 	}
 	remove()
 	return flush(parent)
+}
+
+// makeInside makes a folder in the hidden one, and moves it to its place in parent.
+func makeInside(parent *os.File, hidden, name string) error {
+	inner, err := openFolder(parent, hidden)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = inner.Close() }()
+	if err := private(inner); err != nil {
+		return err
+	}
+	if err := unix.Mkdirat(int(inner.Fd()), "new", 0o700); err != nil {
+		return err
+	}
+	if err := finish(inner, parent, name); err != nil {
+		_ = unix.Unlinkat(int(inner.Fd()), "new", unix.AT_REMOVEDIR)
+		return err
+	}
+	return nil
 }
 
 // finish gives the folder "new" in inner its rights, and moves it to its place.
