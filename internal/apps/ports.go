@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -21,14 +22,18 @@ type Port struct {
 	Protocol string // tcp or udp
 }
 
-// taken are the ports of SSH, of acasa itself and of the gateway.
-func taken(port uint16) bool {
-	return port == 22 || port == 80 || port == 443 || port >= 8100 && port <= 8999
+// taken are the usual ports of SSH and acasa, those of the gateway, and the ones
+// that this server really uses.
+func (app App) taken(port uint16) bool {
+	return port == 22 || port == 80 || port == 443 || port >= 8100 && port <= 8999 || slices.Contains(app.ServerPorts, port)
 }
 
 // publish adds the ports of app.yaml. A Compose file can't have any.
 func publish(p *types.Project, app App) error {
-	if app.Web.Port == 0 || app.Web.Host < 1024 || taken(app.Web.Host) {
+	if len(app.ServerPorts) == 0 { // acasa itself always has one
+		return refuse("app", "the ports of this server are missing")
+	}
+	if app.Web.Port == 0 || app.Web.Host < 1024 || app.taken(app.Web.Host) {
 		return refuse("port", "the web page can't use the port %d", app.Web.Host)
 	}
 	if err := open(p, app.Web.Service, types.ServicePortConfig{
@@ -43,7 +48,7 @@ func publish(p *types.Project, app App) error {
 	seen := map[number]bool{{app.Web.Host, "tcp"}: true}
 	for _, port := range app.Ports {
 		n := number{port.Number, port.Protocol}
-		if port.Number == 0 || taken(port.Number) || seen[n] || port.Protocol != "tcp" && port.Protocol != "udp" {
+		if port.Number == 0 || app.taken(port.Number) || seen[n] || port.Protocol != "tcp" && port.Protocol != "udp" {
 			return refuse("port", "the port %d/%s can't be used", port.Number, port.Protocol)
 		}
 		if port.Service == app.Web.Service && port.Number == app.Web.Port && port.Protocol == "tcp" {

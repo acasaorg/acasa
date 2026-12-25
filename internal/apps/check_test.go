@@ -13,7 +13,10 @@ import (
 const image = "docker.io/some/app:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func example() App {
-	return App{ID: "some-app", Folder: "/srv/apps/some-app", Web: Web{Service: "app", Port: 80, Host: 20000}}
+	return App{
+		ID: "some-app", Folder: "/srv/apps/some-app", ServerPorts: []uint16{8080, 2222},
+		Web: Web{Service: "app", Port: 80, Host: 20000},
+	}
 }
 
 // manifest is the part of app.yaml that the check needs.
