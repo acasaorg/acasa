@@ -194,7 +194,9 @@ func (s *Service) run(ctx context.Context, w *jobs.Work) (err error) {
 	restarted := false
 	for lastAnswer := time.Now(); ; {
 		now, err := s.Host.GetUpdate(ctx, &hostdv1.GetUpdateRequest{})
-		if err == nil {
+		// The updater writes how it ended before it has cleaned up. Until then, the
+		// update is still open, and nobody could start another one.
+		if err == nil && now.GetState() != hostdv1.UpdateState_UPDATE_STATE_INSTALLING {
 			// After GetUpdate, so that an update that has just ended is in it.
 			var history went
 			if history, err = s.history.read(ctx, s.Host); err == nil {
