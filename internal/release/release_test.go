@@ -36,6 +36,7 @@ func newRelease(t *testing.T, text string) string {
 		t.Fatal(err)
 	}
 	if err := errors.Join(os.Remove(filepath.Join(root, "bin/acasa")), CopyFile(self, filepath.Join(root, "bin/acasa"), 0o700),
+		CopyFile(self, filepath.Join(root, "bin/acasa-updater"), 0o700),
 		os.WriteFile(filepath.Join(root, versionFile), []byte("v1.0.0\n"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +94,17 @@ func TestVersion(t *testing.T) {
 		"a path as version": func(r string) error { return os.WriteFile(filepath.Join(r, versionFile), []byte("v1.0.0/../x"), 0o600) },
 		"a unit without our mark": func(r string) error {
 			return os.WriteFile(filepath.Join(r, "units/acasa-extra.timer"), []byte("[Timer]\n"), 0o600)
+		},
+		"the updater is a script": func(r string) error {
+			return os.WriteFile(filepath.Join(r, "bin/acasa-updater"), []byte("#!/bin/sh\n"), 0o600)
+		},
+		"acasad for another processor": func(r string) error {
+			text, err := os.ReadFile(filepath.Join(r, "bin/acasa"))
+			if err == nil {
+				text[18]++ // the processor in the header of a program
+				err = os.WriteFile(filepath.Join(r, "bin/acasad"), text, 0o600)
+			}
+			return err
 		},
 		"not a program": func(r string) error { return os.WriteFile(filepath.Join(r, "bin/acasa"), []byte("text"), 0o600) },
 	} {

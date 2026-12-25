@@ -22,6 +22,9 @@ import (
 // power cut would.
 var Changed = func() {}
 
+// Space runs before every write into a file. Tests use it for a full disk.
+var Space = func() error { return nil }
+
 // MakeFolder also repairs the owner and the rights of an existing folder. A
 // link in its place is refused, because it could lead anywhere.
 func MakeFolder(path string, mode os.FileMode, uid, gid int) error {
@@ -104,7 +107,9 @@ func write(path string, from io.Reader, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, from)
+	if err = Space(); err == nil {
+		_, err = io.Copy(f, from)
+	}
 	if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
@@ -221,7 +226,9 @@ func Reserve(path string, size int64) error {
 		return err
 	}
 	// Random, because some disks keep zeros without any space.
-	_, err = io.CopyN(f, rand.Reader, size)
+	if err = Space(); err == nil {
+		_, err = io.CopyN(f, rand.Reader, size)
+	}
 	return errors.Join(err, f.Sync(), f.Close())
 }
 

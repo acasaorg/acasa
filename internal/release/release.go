@@ -39,6 +39,7 @@ type Paths struct {
 	Command    string
 	Lock       string // held while an update runs
 	Alone      string // held while a command of "acasa" changes the installation
+	Runtime    string // units until the next start of the server
 	Private    string // while it exists, only this server reaches acasad
 }
 
@@ -62,9 +63,10 @@ func At(root string) Paths {
 		Command:    filepath.Join(root, "usr/local/bin/acasa"),
 		Lock:       filepath.Join(root, "run/acasa-updater.lock"),
 		Alone:      filepath.Join(root, "run/acasa-install.lock"),
-		// In /run, so a power cut removes it.
-		// systemd sorts these by name, so this one comes after port.conf.
-		Private: filepath.Join(root, "run/systemd/system/acasad.socket.d/private.conf"),
+		Runtime:    filepath.Join(root, "run/systemd/system"),
+		// In /run, so a power cut removes it. systemd sorts these by name, so this
+		// one comes after port.conf, and after what an administrator has added.
+		Private: filepath.Join(root, "run/systemd/system/acasad.socket.d/zzz-acasa-private.conf"),
 	}
 }
 
@@ -78,7 +80,9 @@ const (
 	RecoverUnit = "acasa-recover.service"
 )
 
-// What every release has. A newer one may have more.
+// What every release has. A newer one may have more. acasa-filed isn't here: it
+// has no use yet, and going back must never fail because of a program that
+// nothing needs.
 var (
 	programs = []string{"acasa", "acasa-hostd", "acasa-updater", "acasad"}
 	units    = []string{"acasad.service", "acasad.socket", "acasa-hostd.service", UpdateUnit, RecoverUnit}
@@ -128,17 +132,32 @@ func Version(release string) (string, error) {
 	if err := marked(release); err != nil {
 		return "", err
 	}
-	return version, forThisProcessor(filepath.Join(release, "bin/acasa"))
+	return version, forThisProcessor(filepath.Join(release, "bin"))
 }
 
-func forThisProcessor(program string) error {
-	f, err := elf.Open(program)
+// forThisProcessor looks at every program in a folder. A script fits everywhere,
+// but the command and the updater have to be programs.
+func forThisProcessor(folder string) error {
+	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	if want := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[runtime.GOARCH]; f.Machine != want {
-		return fmt.Errorf("it is for another processor (%s)", f.Machine)
+	want := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[runtime.GOARCH]
+	for _, e := range entries {
+		f, err := elf.Open(filepath.Join(folder, e.Name()))
+		var format *elf.FormatError
+		if (errors.As(err, &format) || errors.Is(err, io.EOF)) && e.Name() != "acasa" && e.Name() != "acasa-updater" {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		if f.Machine != want {
+			return fmt.Errorf("%s is for another processor (%s)", e.Name(), f.Machine)
+		}
 	}
 	return nil
 }
