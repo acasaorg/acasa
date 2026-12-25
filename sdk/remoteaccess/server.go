@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package remoteaccess
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
+)
+
+type publishedTarget struct {
+	audience v1alpha1.Audience
+	protocol v1alpha1.Protocol
+}
+
+type server struct {
+	v1alpha1.UnimplementedRemoteAccessProviderServer
+
+	provider Provider
+
+	mu           sync.Mutex
+	publications map[string]publishedTarget
+}
+
+func newServer(provider Provider) *server {
+	return &server{provider: provider, publications: map[string]publishedTarget{}}
+}
+
+func (s *server) capabilities(ctx context.Context) (*v1alpha1.GetCapabilitiesResponse, error) {
+	caps, err := s.provider.GetCapabilities(ctx, &v1alpha1.GetCapabilitiesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	if caps == nil {
+		return nil, status.Error(codes.Internal, "provider returned no capabilities")
+	}
+	if caps.GetProvider() == "" {
+		return nil, status.Error(codes.Internal, "provider returned an empty name")
+	}
+	if schema := caps.GetSettingsSchema(); schema != "" && !json.Valid([]byte(schema)) {
+		return nil, status.Error(codes.Internal, "provider returned an invalid settings schema")
+	}
+	return caps, nil
+}
+
+func (s *server) GetCapabilities(ctx context.Context, _ *v1alpha1.GetCapabilitiesRequest) (*v1alpha1.GetCapabilitiesResponse, error) {
+	return s.capabilities(ctx)
+}
+
+func (s *server) SetGatewayToken(ctx context.Context, req *v1alpha1.SetGatewayTokenRequest) (*v1alpha1.SetGatewayTokenResponse, error) {
+	if req.GetToken() == "" {
+		return nil, status.Error(codes.InvalidArgument, "gateway token must not be empty")
+	}
+	return s.provider.SetGatewayToken(ctx, req)
+}
+
+func (s *server) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*v1alpha1.ConnectResponse, error) {
+	if !json.Valid([]byte(req.GetSettings())) {
+		return nil, status.Error(codes.InvalidArgument, "settings must be valid JSON")
+	}
+	return s.provider.Connect(ctx, req)
+}
+
+func (s *server) Disconnect(ctx context.Context, req *v1alpha1.DisconnectRequest) (*v1alpha1.DisconnectResponse, error) {
+	return s.provider.Disconnect(ctx, req)
+}
+
+func (s *server) WatchStatus(req *v1alpha1.WatchStatusRequest, stream grpc.ServerStreamingServer[v1alpha1.WatchStatusResponse]) error {
+	return s.provider.WatchStatus(stream.Context(), req, func(res *v1alpha1.WatchStatusResponse) error {
+		if res == nil || res.GetState() == v1alpha1.State_STATE_UNSPECIFIED {
+			return status.Error(codes.Internal, "provider sent a status without a state")
+		}
+		return stream.Send(res)
+	})
+}
+
+func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
+	if req.GetId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "publication id must not be empty")
+	}
+	if req.GetProtocol() == v1alpha1.Protocol_PROTOCOL_UNSPECIFIED {
+		return nil, status.Error(codes.InvalidArgument, "protocol must not be unspecified")
+	}
+	if req.GetAudience() == v1alpha1.Audience_AUDIENCE_UNSPECIFIED {
+		return nil, status.Error(codes.InvalidArgument, "audience must not be unspecified")
+	}
+	caps, err := s.capabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !hasProtocol(caps.GetProtocols(), req.GetProtocol()) {
+		return nil, status.Error(codes.InvalidArgument, "provider does not support this protocol")
+	}
+	if !hasAudience(caps.GetAudiences(), req.GetAudience()) {
+		return nil, status.Error(codes.InvalidArgument, "provider does not support this audience")
+	}
+	res, err := s.provider.Publish(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.publications[req.GetId()] = publishedTarget{
+		audience: req.GetAudience(),
+		protocol: req.GetProtocol(),
+	}
+	s.mu.Unlock()
+	if res == nil {
+		res = &v1alpha1.PublishResponse{}
+	}
+	return res, nil
+}
+
+func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
+	res, err := s.provider.Unpublish(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	delete(s.publications, req.GetId())
+	s.mu.Unlock()
+	if res == nil {
+		res = &v1alpha1.UnpublishResponse{}
+	}
+	return res, nil
+}
+
+func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerRequest) (*v1alpha1.IdentifyPeerResponse, error) {
+	s.mu.Lock()
+	pub, known := s.publications[req.GetPublicationId()]
+	s.mu.Unlock()
+	if !known || pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
+	}
+	res, err := s.provider.IdentifyPeer(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		return nil, status.Error(codes.Internal, "provider returned no identity")
+	}
+	return sanitizeIdentity(res, pub.audience == v1alpha1.Audience_AUDIENCE_INTERNET), nil
+}
+
+func (s *server) MakeDevice(ctx context.Context, req *v1alpha1.MakeDeviceRequest) (*v1alpha1.MakeDeviceResponse, error) {
+	if err := s.requireDeviceManagement(ctx); err != nil {
+		return nil, err
+	}
+	if req.GetNumber() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "device number must not be zero")
+	}
+	return s.provider.MakeDevice(ctx, req)
+}
+
+func (s *server) SetDevices(ctx context.Context, req *v1alpha1.SetDevicesRequest) (*v1alpha1.SetDevicesResponse, error) {
+	if err := s.requireDeviceManagement(ctx); err != nil {
+		return nil, err
+	}
+	if err := validateDevices(req.GetDevices()); err != nil {
+		return nil, err
+	}
+	res, err := s.provider.SetDevices(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		res = &v1alpha1.SetDevicesResponse{}
+	}
+	return res, nil
+}
+
+func (s *server) requireDeviceManagement(ctx context.Context) error {
+	caps, err := s.capabilities(ctx)
+	if err != nil {
+		return err
+	}
+	if !caps.GetManagesDevices() {
+		return status.Error(codes.Unimplemented, "provider does not manage devices")
+	}
+	return nil
+}
+
+func hasAudience(values []v1alpha1.Audience, wanted v1alpha1.Audience) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func hasProtocol(values []v1alpha1.Protocol, wanted v1alpha1.Protocol) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func validateDevices(devices []*v1alpha1.Device) error {
+	subjects := make(map[string]bool, len(devices))
+	numbers := make(map[uint32]bool, len(devices))
+	for _, device := range devices {
+		if device == nil {
+			return status.Error(codes.InvalidArgument, "device is missing")
+		}
+		if device.GetSubject() == "" {
+			return status.Error(codes.InvalidArgument, "device subject must not be empty")
+		}
+		if device.GetNumber() == 0 {
+			return status.Error(codes.InvalidArgument, "device number must not be zero")
+		}
+		if subjects[device.GetSubject()] {
+			return status.Error(codes.InvalidArgument, "device subject is listed twice")
+		}
+		if numbers[device.GetNumber()] {
+			return status.Error(codes.InvalidArgument, "device number is listed twice")
+		}
+		subjects[device.GetSubject()] = true
+		numbers[device.GetNumber()] = true
+	}
+	return nil
+}
+
+// sanitizeIdentity enforces the contract rules on every identity: empty or
+// zero IDs are no identity, names never sign in, and an internet publication
+// never returns an identity that signs in.
+func sanitizeIdentity(res *v1alpha1.IdentifyPeerResponse, internet bool) *v1alpha1.IdentifyPeerResponse {
+	out := &v1alpha1.IdentifyPeerResponse{
+		Kind:        res.GetKind(),
+		Subject:     res.GetSubject(),
+		DisplayName: res.GetDisplayName(),
+		Email:       res.GetEmail(),
+		Realm:       res.GetRealm(),
+		MustMatch:   res.GetMustMatch(),
+	}
+	switch out.Kind {
+	case v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
+		trimmedSubject := strings.TrimSpace(out.Subject)
+		if trimmedSubject == "" || trimmedSubject == "0" || strings.TrimSpace(out.Realm) == "" {
+			return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+		}
+		if internet {
+			if out.DisplayName != "" || out.Email != "" {
+				return &v1alpha1.IdentifyPeerResponse{
+					Kind:        v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY,
+					DisplayName: out.DisplayName,
+					Email:       out.Email,
+				}
+			}
+			return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+		}
+	case v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY:
+		out.Subject, out.Realm, out.MustMatch = "", "", ""
+	default:
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+	}
+	return out
+}

@@ -33,11 +33,246 @@
         ],
         "type": "object"
       },
+      "Alert": {
+        "properties": {
+          "code": {
+            "description": "Stable code that apps translate into the user's language",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for translating the alert; never secrets",
+            "type": "object"
+          },
+          "read_at": {
+            "description": "When the alert was marked as read",
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "description": "Urgency of the alert",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "code",
+          "params",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "AlertDelivery": {
+        "properties": {
+          "attempted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "error_code": {
+            "description": "Redacted reason when delivery failed",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "sent",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "state",
+          "attempted_at"
+        ],
+        "type": "object"
+      },
+      "AlertList": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "type": "array"
+          },
+          "unread": {
+            "description": "Total number of unread alerts visible to this caller",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alerts",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "CreateChannelRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/NotificationChannelConfig"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "email",
+              "ntfy",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "min_severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "description": "Optional SMTP password, ntfy bearer token, or webhook HMAC secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "enabled",
+          "config"
+        ],
+        "type": "object"
+      },
+      "DoctorCheck": {
+        "properties": {
+          "code": {
+            "description": "Machine-readable status code, such as ok, unreachable, permission_denied or disk_low",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Structured key-value details for this check",
+            "type": "object"
+          },
+          "name": {
+            "description": "Subsystem name, such as acasad, hostd, installation, storage, database, network or system",
+            "type": "string"
+          },
+          "status": {
+            "description": "ok, warn, unknown or fail. Treat unknown values as unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "code"
+        ],
+        "type": "object"
+      },
+      "DoctorReport": {
+        "properties": {
+          "checked_at": {
+            "description": "When the checks ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "checks": {
+            "description": "One entry per checked subsystem",
+            "items": {
+              "$ref": "#/components/schemas/DoctorCheck"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "ok, warn, unknown or fail. Treat unknown values as unknown",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the running server",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at",
+          "status",
+          "version",
+          "checks"
+        ],
+        "type": "object"
+      },
+      "EmailChannelConfig": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tls_mode": {
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "Event": {
         "properties": {
           "account_id": {
             "description": "ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it",
             "type": "string"
+          },
+          "alert": {
+            "$ref": "#/components/schemas/Alert"
           },
           "job": {
             "$ref": "#/components/schemas/Job"
@@ -46,7 +281,7 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. Ignore an unknown value",
             "type": "string"
           }
         },
@@ -348,6 +583,98 @@
         ],
         "type": "object"
       },
+      "NotificationChannel": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/NotificationChannelConfig"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "True when a password, token, or signing secret is stored",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "email",
+              "ntfy",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "last_error_code": {
+            "type": "string"
+          },
+          "last_sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "min_severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "enabled",
+          "min_severity",
+          "config",
+          "has_secret",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelConfig": {
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailChannelConfig"
+          },
+          "ntfy": {
+            "$ref": "#/components/schemas/NtfyChannelConfig"
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/WebhookChannelConfig"
+          }
+        },
+        "type": "object"
+      },
+      "NtfyChannelConfig": {
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "topic"
+        ],
+        "type": "object"
+      },
       "PasswordInputBody": {
         "properties": {
           "new_password": {
@@ -528,6 +855,66 @@
         },
         "required": [
           "account"
+        ],
+        "type": "object"
+      },
+      "TestChannelResult": {
+        "properties": {
+          "status": {
+            "enum": [
+              "sent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "UpdateChannelRequest": {
+        "properties": {
+          "clear_secret": {
+            "description": "When true, removes the stored secret",
+            "type": "boolean"
+          },
+          "config": {
+            "$ref": "#/components/schemas/NotificationChannelConfig"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "min_severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "description": "When non-empty, replaces the stored secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "config"
+        ],
+        "type": "object"
+      },
+      "WebhookChannelConfig": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       }
@@ -729,6 +1116,245 @@
         "x-audience": "admins"
       }
     },
+    "/api/v1/alerts": {
+      "get": {
+        "operationId": "list-alerts",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the alert inbox: all alerts for an admin, their own for a member",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/alerts/read-all": {
+      "post": {
+        "operationId": "mark-all-alerts-read",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark all visible alerts as read",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/alerts/{id}": {
+      "delete": {
+        "operationId": "delete-alert",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an alert from the inbox",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/alerts/{id}/deliveries": {
+      "get": {
+        "operationId": "list-alert-deliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertDelivery"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List delivery outcomes for an alert across notification channels",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/alerts/{id}/read": {
+      "post": {
+        "operationId": "mark-alert-read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alert"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark an alert as read",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/diag": {
+      "get": {
+        "description": "Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.",
+        "operationId": "get-diag",
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Redacted diagnostic archive"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a redacted diagnostic bundle",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/doctor": {
+      "get": {
+        "operationId": "get-doctor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run built-in server health checks",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "description": "Server-sent events, each with one Event as JSON in its data. The connection stays open. After it breaks, connect again.",
@@ -892,6 +1518,193 @@
           }
         },
         "summary": "See how the server is connected to the network",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/notifications/channels": {
+      "get": {
+        "operationId": "list-notification-channels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationChannel"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List configured notification channels without their secrets",
+        "x-audience": "admins"
+      },
+      "post": {
+        "operationId": "create-notification-channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a notification channel (email, ntfy, or webhook)",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/notifications/channels/{id}": {
+      "delete": {
+        "operationId": "delete-notification-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a notification channel",
+        "x-audience": "admins"
+      },
+      "put": {
+        "operationId": "update-notification-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update a notification channel; omit secret to keep the stored one",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/notifications/channels/{id}/test": {
+      "post": {
+        "operationId": "test-notification-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestChannelResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a test alert through a notification channel",
         "x-audience": "admins"
       }
     },

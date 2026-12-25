@@ -2,7 +2,7 @@ import { useIntl } from "react-intl";
 
 type Look = "fine" | "problem" | "dark";
 
-const walls: Record<Look, string> = { fine: "#3f7ddf", problem: "#e9517a", dark: "#3f7ddf" };
+const walls: Record<Look, string> = { fine: "#8d8d8d", problem: "#d94f4f", dark: "#6e6e6e" };
 
 function Window({ x, y, lit }: { x: number; y: number; lit: boolean }) {
   return (
@@ -10,12 +10,12 @@ function Window({ x, y, lit }: { x: number; y: number; lit: boolean }) {
       <path d="M-5-5h62v84h-62z" fill="#fff" />
       <path
         d="M0 0h52v74H0z"
-        fill={lit ? "#ffd977" : "#8fb2ea"}
+        fill={lit ? "#f8b5cb" : "#a2a2a2"}
         className="transition-[fill] duration-500"
       />
-      {lit && <path d="M0 0h52v14H0z" fill="#e9a93c" opacity=".45" />}
+      {lit && <path d="M0 0h52v14H0z" fill="#d98aa5" opacity=".45" />}
       <path d="M26 0v74M0 34h52" stroke="#fff" strokeWidth="5" />
-      <path d="M-9 79h70v7h-70z" fill="#c9d6ec" />
+      <path d="M-9 79h70v7h-70z" fill="#a2a2a2" />
     </g>
   );
 }
@@ -23,8 +23,8 @@ function Window({ x, y, lit }: { x: number; y: number; lit: boolean }) {
 function Flowers({ x }: { x: number }) {
   return (
     <g transform={`translate(${x} 0)`}>
-      <path d="M0 263h62v11H0z" fill="#8a4b32" />
-      <g fill="#de3d68">
+      <path d="M0 263h62v11H0z" fill="#303030" />
+      <g fill="#f8b5cb">
         <circle cx="8" cy="257" r="7" />
         <circle cx="22" cy="252" r="8" />
         <circle cx="38" cy="255" r="8" />
@@ -46,15 +46,15 @@ export function House({ look }: { look: Look }) {
       className="block w-full"
     >
       <circle cx="440" cy="70" r="34" fill="#fff" opacity=".9" />
-      <path d="M0 340c90-60 170-40 260-20s180 0 260-30v110H0z" fill="#0b2a63" opacity=".35" />
+      <path d="M0 340c90-60 170-40 260-20s180 0 260-30v110H0z" fill="#1f1f1f" opacity=".45" />
       <path d="M60 150h400v250H60z" fill={walls[look]} />
-      <path d="M330 150h130v250H330z" fill="#0b2a63" opacity=".16" />
-      <path d="M60 150h400v20H60z" fill="#0b2a63" opacity=".22" />
-      <path d="M30 156 104 46h312l74 110z" fill="#a4512f" />
-      <path d="M330 46h86l74 110H360z" fill="#7d3a20" />
+      <path d="M330 150h130v250H330z" fill="#303030" opacity=".24" />
+      <path d="M60 150h400v20H60z" fill="#303030" opacity=".28" />
+      <path d="M30 156 104 46h312l74 110z" fill="#636363" />
+      <path d="M330 46h86l74 110H360z" fill="#474747" />
       <path d="M30 150h460v12H30z" fill="#fff" />
       <path d="M350 24h34v62h-34z" fill="#fff" />
-      <path d="M344 18h46v12h-46z" fill="#c9d6ec" />
+      <path d="M344 18h46v12h-46z" fill="#a2a2a2" />
       {[92, 190, 288, 386].map((x) => (
         <Window key={x} x={x} y={182} lit={lit} />
       ))}
@@ -63,9 +63,13 @@ export function House({ look }: { look: Look }) {
       <Window x={92} y={296} lit={lit} />
       <Window x={386} y={296} lit={lit} />
       <path d="M206 290h108v110H206z" fill="#fff" />
-      <path d="M214 298h92v102h-92z" fill="#123a80" />
-      <path d="M226 312h30v34h-30zM264 312h30v34h-30z" fill={lit ? "#ffd977" : "#8fb2ea"} />
-      <circle cx="294" cy="362" r="5" fill="#ffd977" />
+      <path d="M214 298h92v102h-92z" fill="#303030" />
+      <path
+        d="M226 312h30v34h-30zM264 312h30v34h-30z"
+        fill={lit ? "#f8b5cb" : "#a2a2a2"}
+        className="transition-[fill] duration-500"
+      />
+      <circle cx="294" cy="362" r="5" fill="#f8b5cb" />
     </svg>
   );
 }

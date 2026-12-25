@@ -69,6 +69,12 @@ func program(script string) string {
 func TestUpdate(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, system string) {
 		m, old := withOwner(t, system)
+		const override = unitsDir + "acasad.socket.d/override.conf" // as "systemctl edit" does
+		m.run("mkdir -p $(dirname " + override + ") && printf '[Socket]\\nBacklog=64\\n' > " + override + " && systemctl daemon-reload")
+		keepsOverride := func() {
+			m.want("cat "+override, "[Socket]\nBacklog=64")
+			m.want("systemctl show --property=Backlog acasad.socket", "Backlog=64")
+		}
 
 		// Nothing changes while something is wrong.
 		for archive, says := range map[string]string{
@@ -78,6 +84,7 @@ func TestUpdate(t *testing.T) {
 			m.change("half", "rm bin/acasa-hostd"):                     "whole release",
 			m.change("path", "echo v99.0.0/../x > version"):            "not a version",
 			m.change("more", "echo x > bin/sshd"):                      "doesn't belong",
+			m.change("unmarked", "sed -i 1d units/acasad.service"):     "doesn't begin with",
 		} {
 			if out, err := m.try("acasa update " + archive); err == nil || !strings.Contains(out, says) {
 				t.Errorf("%s: %v", archive, err)
@@ -86,7 +93,7 @@ func TestUpdate(t *testing.T) {
 		if out, err := m.try("sudo -u tester acasa update /root/v99.0.0.tar.gz"); err == nil || !strings.Contains(out, "sudo") {
 			t.Errorf("without root: %v", err)
 		}
-		if out, err := m.try("flock /run/acasa-command.lock acasa update /root/v99.0.0.tar.gz"); err == nil || !strings.Contains(out, "another command") {
+		if out, err := m.try("flock /run/acasa-install.lock acasa update /root/v99.0.0.tar.gz"); err == nil || !strings.Contains(out, "another command") {
 			t.Errorf("two commands at once: %v", err)
 		}
 		m.is(old)
@@ -125,6 +132,7 @@ exit 1`), "acasa-hostd")},
 		m.want("journalctl --boot --unit acasa-hostd --grep '^it still has space' --quiet || true", "")
 		m.restart()
 		m.is(old)
+		keepsOverride()
 		inLog := func(result string) string {
 			return "grep '\"update-acasa\"' " + home + "/hostd/audit.jsonl | grep -c '\"result\":\"" + result + "\"' || true"
 		}
@@ -132,11 +140,22 @@ exit 1`), "acasa-hostd")},
 
 		// A good one, with one more program and unit.
 		archive := m.change("good", `cp bin/acasa bin/acasa-extra
-printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service
-printf '[Service]\nExecStart=/usr/bin/sleep infinity\n' > units/acasa-each@.service
-printf '[Slice]\nMemoryLow=1M\n' > units/acasa-apps.slice
-printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > units/acasa-job.service
-printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/acasa-job.timer`)
+printf '# Managed by acasa.\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service
+printf '# Managed by acasa.\n[Service]\nExecStart=/usr/bin/sleep infinity\n' > units/acasa-each@.service
+printf '# Managed by acasa.\n[Slice]\nMemoryLow=1M\n' > units/acasa-apps.slice
+printf '# Managed by acasa.\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > units/acasa-job.service
+printf '# Managed by acasa.\n[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/acasa-job.timer`)
+		// It brings a unit whose name somebody else uses already.
+		for _, folder := range []string{unitsDir, "/usr/lib/systemd/system/"} {
+			path := folder + "acasa-extra.service"
+			m.run("printf '[Service]\\nExecStart=/usr/bin/sleep infinity\\n' > " + path + " && systemctl daemon-reload && systemctl start acasa-extra")
+			if out, err := m.try("acasa update " + archive); err == nil || !strings.Contains(out, path+" belongs to another service") {
+				t.Errorf("a foreign unit: %v", err)
+			}
+			m.is(old)
+			m.want("cat "+path+"; systemctl is-active acasa-extra", "[Service]\nExecStart=/usr/bin/sleep infinity\nactive")
+			m.run("systemctl stop acasa-extra && rm " + path + " && systemctl daemon-reload")
+		}
 		start := time.Now()
 		m.run("acasa update " + archive)
 		t.Logf("a good update takes %v", time.Since(start).Round(time.Second))
@@ -153,12 +172,13 @@ printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/
 		m.want("systemctl list-units --all --no-legend 'acasa-extra*' 'acasa-each*' 'acasa-job*'; ls /etc/systemd/system/acasa-e* /etc/systemd/system/*/acasa-[ej]* 2>/dev/null || true", "")
 		m.restart()
 		m.is("v99.1.0")
+		keepsOverride()
 		m.want(inLog("failed"), fmt.Sprint(wentBack))
 		m.want(inLog("done"), "2")
 		m.want("systemctl --failed --no-legend", "")
 
 		m.run("acasa uninstall")
-		m.want("ls -d "+home+"/updater /etc/systemd/system/acasa* 2>/dev/null || true", "")
+		m.want("ls -d "+home+"/updater /etc/systemd/system/acasa* 2>/dev/null || true", unitsDir+"acasad.socket.d")
 	})
 }
 

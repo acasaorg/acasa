@@ -47,6 +47,9 @@ func Update(ctx context.Context, archive string, out io.Writer) error {
 		err := fmt.Errorf("this is acasa %s, and %s is installed already", to, from)
 		return errors.Join(err, release.RemoveAll(release.Staged(target)))
 	}
+	if err := noForeignUnits(at.Current, release.Staged(target)); err != nil {
+		return errors.Join(err, release.RemoveAll(release.Staged(target)))
+	}
 	if err := release.Place(target); err != nil {
 		return err
 	}

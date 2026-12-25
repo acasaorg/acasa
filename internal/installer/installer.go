@@ -63,7 +63,7 @@ func Install(ctx context.Context, o Options) error {
 	} else if s.Version != "" && s.Version != o.Version {
 		say(fmt.Sprintf("This server has data of acasa %s. After this, only %s or newer can read it", s.Version, o.Version))
 	}
-	if err := release.RemoveNewFiles(at.Home, at.Updater, at.Units, filepath.Dir(at.PortFile), filepath.Dir(at.UsersFile)); err != nil {
+	if err := removeNewFiles(); err != nil {
 		return err
 	}
 	say("Creating the user and the folders")
@@ -101,7 +101,7 @@ func Install(ctx context.Context, o Options) error {
 	if err := at.SaveState(release.State{Version: o.Version}); err != nil {
 		return err
 	}
-	before, err := at.InstalledUnits()
+	before, _, err := at.InstalledUnits()
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	}
 	for _, unit := range units.All() {
-		if err := release.CopyFile(filepath.Join(target, "units", unit), filepath.Join(at.Units, unit), 0o644); err != nil {
+		if err := at.PlaceUnit(target, unit); err != nil {
 			return err
 		}
 	}
@@ -211,21 +211,45 @@ func look(ctx context.Context, o *Options) error {
 	} else if others, found := groupMembers(string(groups), string(users), release.Account); len(others) > 0 {
 		// They could talk to acasa-hostd, which runs as root.
 		problem("the group %s must be for acasa alone. Take these out of it: %s", release.Account, strings.Join(others, ", "))
-	} else if found && err != nil {
-		problem("this server has a group %s already, and acasa needs that name for itself", release.Account)
+	} else if found && err != nil && !halfUser() {
+		problem("this server has a group %s already, and acasa needs that name for itself. If nobody needs the group, remove it with: groupdel %s", release.Account, release.Account)
 	}
 	if ours, err := at.CommandIsOurs(); err != nil {
 		problem("can't read %s: %w", at.Command, err)
 	} else if !ours {
 		problem("%s belongs to another program. Move it away first", at.Command)
 	}
+	if ours, err := at.UsersFileIsOurs(); err != nil {
+		problem("can't read %s: %w", at.UsersFile, err)
+	} else if !ours {
+		problem("%s belongs to somebody else. Move it away first", at.UsersFile)
+	}
+	if ours, err := release.IsOurs(at.PortFile); err != nil {
+		problem("can't read %s: %w", at.PortFile, err)
+	} else if !ours {
+		problem("%s belongs to another service. Move it away first", at.PortFile)
+	}
+	if err := noForeignUnits(o.Release); err != nil {
+		problems = append(problems, err)
+	}
+	for _, folder := range []string{at.Home, at.Releases, at.Core, at.Hostd, at.Updater, at.Config} {
+		if info, err := os.Lstat(folder); err == nil && !info.IsDir() {
+			problem("%s must be a folder, not a link or file", folder)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problem("can't read %s: %w", folder, err)
+		}
+	}
+	space := filepath.Dir(at.Home)
+	if info, err := os.Lstat(at.Home); err == nil && info.IsDir() {
+		space = at.Home // it can be a disk of its own
+	}
 	var disk unix.Statfs_t
-	if err := unix.Statfs(filepath.Dir(at.Home), &disk); err != nil {
+	if err := unix.Statfs(space, &disk); err != nil {
 		problem("can't read how much space is free: %w", err)
 	} else if free := disk.Bavail * uint64(disk.Bsize); free < needed { //nolint:gosec // a block size is never negative
-		problem("%s has only %d MB of free space, and acasa needs 1 GB", filepath.Dir(at.Home), free>>20)
+		problem("%s has only %d MB of free space, and acasa needs 1 GB", space, free>>20)
 	} else if disk.Flags&unix.ST_NOEXEC != 0 {
-		problem("no program may run from %s, because it is mounted with noexec", filepath.Dir(at.Home))
+		problem("no program may run from %s, because it is mounted with noexec", space)
 	}
 	before, err := at.Port()
 	if o.Port == 0 {
@@ -272,6 +296,31 @@ func alone() (unlock func(), err error) {
 	return unlock, err
 }
 
+// noForeignUnits refuses to replace or hide what somebody else has made.
+func noForeignUnits(releases ...string) error {
+	foreign, err := at.ForeignUnits(releases...)
+	if err != nil {
+		return fmt.Errorf("can't read the units of this server: %w", err)
+	}
+	var problems []error
+	for _, path := range foreign {
+		problems = append(problems, fmt.Errorf("%s belongs to another service. Move it away first", path))
+	}
+	return errors.Join(problems...)
+}
+
+// halfUser says whether an earlier run was interrupted while the system created
+// the group and the user. Then the group is acasa's own.
+func halfUser() bool {
+	_, err := os.Lstat(at.UsersFile)
+	ours, readErr := at.UsersFileIsOurs()
+	return err == nil && readErr == nil && ours
+}
+
+func removeNewFiles() error {
+	return release.RemoveNewFiles(at.Home, at.Releases, at.Updater, at.Units, filepath.Dir(at.PortFile), filepath.Dir(at.UsersFile), filepath.Dir(at.Command))
+}
+
 func noOpenUpdate() error {
 	if j, err := release.OpenUpdate(at.Updater); err != nil || j != nil {
 		return errors.Join(errors.New("an update is running or was interrupted. Restart the server, and it finishes or goes back"), err)
@@ -300,11 +349,7 @@ func groupMembers(groups, users, name string) (others []string, found bool) {
 }
 
 func addUser(ctx context.Context) (uid, gid int, err error) {
-	line := fmt.Sprintf("# The user of acasad. It can't sign in.\nu %s - \"acasa\" %s\n", release.Account, at.Core)
-	if err := os.MkdirAll(filepath.Dir(at.UsersFile), 0o755); err != nil { //nolint:gosec // everybody may read it
-		return 0, 0, err
-	}
-	if err := release.WriteFile(at.UsersFile, []byte(line), 0o644); err != nil {
+	if err := at.SaveUsersFile(); err != nil {
 		return 0, 0, err
 	}
 	if err := platform.AddUsers(ctx, at.UsersFile); err != nil {
@@ -365,10 +410,10 @@ func address(ctx context.Context, port int) string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-// eachUnit asks systemd to do something with every unit that is there. The port
-// goes first, or the next visitor would start acasad again.
+// eachUnit asks systemd to do something with every unit of acasa. The port goes
+// first, or the next visitor would start acasad again.
 func eachUnit(ctx context.Context, action ...string) error {
-	units, err := at.InstalledUnits()
+	units, _, err := at.InstalledUnits()
 	if err != nil {
 		return err
 	}
@@ -404,7 +449,7 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if err := errors.Join(eachUnit(ctx, "stop"), eachUnit(ctx, "disable")); err != nil {
 		return err
 	}
-	units, err := at.InstalledUnits()
+	units, others, err := at.InstalledUnits()
 	if err != nil {
 		return err
 	}
@@ -413,10 +458,31 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
-	if err := os.RemoveAll(filepath.Dir(at.PortFile)); err != nil {
+	stays := func(path string) { _, _ = fmt.Fprintf(out, "This stays, because it isn't acasa's: %s\n", path) }
+	for _, unit := range others {
+		stays(filepath.Join(at.Units, unit))
+	}
+	if ours, err := release.IsOurs(at.PortFile); err != nil {
+		return err
+	} else if ours {
+		if err := release.Remove(at.PortFile); err != nil {
+			return err
+		}
+	} else {
+		stays(at.PortFile)
+	}
+	if err := release.RemoveEmpty(filepath.Dir(at.PortFile)); err != nil {
 		return err
 	}
+	if _, err := os.Lstat(filepath.Dir(at.PortFile)); err == nil { // for example from "systemctl edit"
+		stays(filepath.Dir(at.PortFile))
+	}
 	if err := platform.Systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	// The programs can be on another disk. If they were gone first, a power cut
+	// could leave units that start nothing, for ever.
+	if err := release.Flush("/etc"); err != nil {
 		return err
 	}
 	s, err := at.LoadState()
@@ -437,11 +503,13 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if ours, err := at.CommandIsOurs(); err != nil {
 		return err
 	} else if ours {
-		if err := errors.Join(release.Remove(at.Command+".new"), release.Remove(at.Command)); err != nil {
+		if err := release.Remove(at.Command); err != nil {
 			return err
 		}
+	} else {
+		stays(at.Command)
 	}
-	if err := release.RemoveNewFiles(at.Home, at.Updater, at.Units, filepath.Dir(at.PortFile), filepath.Dir(at.UsersFile)); err != nil {
+	if err := removeNewFiles(); err != nil {
 		return err
 	}
 	if err := release.Flush(at.Home, "/etc", filepath.Dir(at.Command)); err != nil {

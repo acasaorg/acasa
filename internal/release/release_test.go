@@ -25,7 +25,7 @@ func newRelease(t *testing.T, text string) string {
 			t.Fatal(err)
 		}
 		for _, name := range names {
-			if err := os.WriteFile(filepath.Join(root, folder, name), []byte(text+name), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(root, folder, name), []byte(managed+"\n"+text+name), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -91,7 +91,10 @@ func TestVersion(t *testing.T) {
 		},
 		"no program":        func(r string) error { return os.Remove(filepath.Join(r, "bin/acasad")) },
 		"a path as version": func(r string) error { return os.WriteFile(filepath.Join(r, versionFile), []byte("v1.0.0/../x"), 0o600) },
-		"not a program":     func(r string) error { return os.WriteFile(filepath.Join(r, "bin/acasa"), []byte("text"), 0o600) },
+		"a unit without our mark": func(r string) error {
+			return os.WriteFile(filepath.Join(r, "units/acasa-extra.timer"), []byte("[Timer]\n"), 0o600)
+		},
+		"not a program": func(r string) error { return os.WriteFile(filepath.Join(r, "bin/acasa"), []byte("text"), 0o600) },
 	} {
 		release := newRelease(t, "")
 		if err := damage(release); err != nil {
@@ -447,6 +450,98 @@ func TestCommandIsOurs(t *testing.T) {
 		if got, err := p.CommandIsOurs(); err != nil || got != c.want {
 			t.Errorf("%s: %v, %v", c.name, got, err)
 		}
+	}
+}
+
+func TestIsOurs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acasad.service")
+	file := func(text string) func() error { return func() error { return os.WriteFile(path, []byte(text), 0o600) } }
+	for _, c := range []struct {
+		name string
+		make func() error
+		want bool
+	}{
+		{"nothing", func() error { return nil }, true},
+		{"ours", file(managed + "\n[Unit]\n"), true},
+		{"another one", file("[Unit]\n"), false},
+		{"empty", file(""), false},
+		{"it only mentions us", file("[Unit]\n" + managed + "\n"), false},
+		{"longer", file(managed + ".\n"), false},
+		{"a masked unit", func() error { return os.Symlink("/dev/null", path) }, false},
+		{"a folder", func() error { return os.Mkdir(path, 0o700) }, false},
+	} {
+		if err := errors.Join(os.RemoveAll(path), c.make()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := IsOurs(path); err != nil || got != c.want {
+			t.Errorf("%s: %v, %v", c.name, got, err)
+		}
+	}
+}
+
+func TestForeignUnits(t *testing.T) {
+	p, from := At(t.TempDir()), newRelease(t, "")
+	extra := filepath.Join(from, "units/acasa-extra.service")
+	if err := errors.Join(os.MkdirAll(p.Units, 0o700), os.MkdirAll(p.OtherUnits[1], 0o700),
+		os.WriteFile(extra, []byte(managed+"\n"), 0o600), p.PlaceUnit(from, "acasad.socket")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.ForeignUnits(from); err != nil || got != nil {
+		t.Error(got, err)
+	}
+	inUnits, inPackage := filepath.Join(p.Units, "acasa-extra.service"), filepath.Join(p.OtherUnits[1], RecoverUnit)
+	for _, path := range []string{inUnits, inPackage, filepath.Join(p.Units, "acasa-other.service")} {
+		if err := os.WriteFile(path, []byte("[Service]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := p.ForeignUnits(from); err != nil || !slices.Equal(got, []string{inUnits, inPackage}) {
+		t.Error(got, err)
+	}
+	if err := p.PlaceUnit(from, "acasa-extra.service"); err != nil {
+		t.Error(err)
+	}
+	if text, err := os.ReadFile(inUnits); err != nil || string(text) != "[Service]\n" {
+		t.Errorf("somebody else's unit is now %q, %v", text, err)
+	}
+}
+
+func TestUsersFile(t *testing.T) {
+	p := At(t.TempDir())
+	if err := p.SaveUsersFile(); err != nil {
+		t.Fatal(err)
+	}
+	if ours, err := p.UsersFileIsOurs(); err != nil || !ours {
+		t.Error("our own file isn't ours", err)
+	}
+	if err := os.WriteFile(p.UsersFile, []byte("u acasa 555\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ours, err := p.UsersFileIsOurs(); err != nil || ours {
+		t.Error("another file is ours", err)
+	}
+}
+
+func TestLinkAndRemoveEmpty(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, "acasa")
+	if err := errors.Join(os.WriteFile(path+".new", []byte("mine"), 0o600), Link("x", path), Link("y", path)); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := os.Readlink(path); err != nil || to != "y" {
+		t.Error(to, err)
+	}
+	if err := errors.Join(Remove(path), RemoveEmpty(folder)); err != nil {
+		t.Error(err)
+	}
+	if text, err := os.ReadFile(path + ".new"); err != nil || string(text) != "mine" {
+		t.Errorf("somebody else's file is now %q, %v", text, err)
+	}
+	if err := errors.Join(Remove(path+".new"), RemoveEmpty(folder), RemoveEmpty(folder)); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Lstat(folder); err == nil {
+		t.Error("the empty folder is still there")
 	}
 }
 

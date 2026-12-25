@@ -22,21 +22,24 @@ import (
 // Paths says where everything is. docs/design/2026-12-24-installation.md has the
 // owners, the rights and the reasons.
 type Paths struct {
-	Home      string // everything that changes
-	Releases  string
-	Current   string // a link to the release that runs
-	Core      string // the only folder that acasad can write to
-	Hostd     string
-	Updater   string
-	State     string // which version the data belongs to
-	Config    string
-	Units     string
-	PortFile  string
-	UsersFile string
-	Command   string
-	Lock      string // held while an update runs
-	Alone     string // held while a command of "acasa" changes the installation
-	Private   string // while it exists, only this server reaches acasad
+	Home     string // everything that changes
+	Releases string
+	Current  string // a link to the release that runs
+	Core     string // the only folder that acasad can write to
+	Hostd    string
+	Updater  string
+	State    string // which version the data belongs to
+	Config   string
+	Units    string
+	// OtherUnits have the units of packages. One of acasa with the same name would
+	// hide it.
+	OtherUnits []string
+	PortFile   string
+	UsersFile  string
+	Command    string
+	Lock       string // held while an update runs
+	Alone      string // held while a command of "acasa" changes the installation
+	Private    string // while it exists, only this server reaches acasad
 }
 
 // At returns the paths below a folder. It is "/" on a server, and another one
@@ -44,20 +47,21 @@ type Paths struct {
 func At(root string) Paths {
 	home, units := filepath.Join(root, "var/lib/acasa"), filepath.Join(root, "etc/systemd/system")
 	return Paths{
-		Home:      home,
-		Releases:  filepath.Join(home, "releases"),
-		Current:   filepath.Join(home, "releases/current"),
-		Core:      filepath.Join(home, "core"),
-		Hostd:     filepath.Join(home, "hostd"),
-		Updater:   filepath.Join(home, "updater"),
-		State:     filepath.Join(home, "installation.json"),
-		Config:    filepath.Join(root, "etc/acasa"),
-		Units:     units,
-		PortFile:  filepath.Join(units, "acasad.socket.d/port.conf"),
-		UsersFile: filepath.Join(root, "etc/sysusers.d/acasa.conf"),
-		Command:   filepath.Join(root, "usr/local/bin/acasa"),
-		Lock:      filepath.Join(root, "run/acasa-updater.lock"),
-		Alone:     filepath.Join(root, "run/acasa-command.lock"),
+		Home:       home,
+		Releases:   filepath.Join(home, "releases"),
+		Current:    filepath.Join(home, "releases/current"),
+		Core:       filepath.Join(home, "core"),
+		Hostd:      filepath.Join(home, "hostd"),
+		Updater:    filepath.Join(home, "updater"),
+		State:      filepath.Join(home, "installation.json"),
+		Config:     filepath.Join(root, "etc/acasa"),
+		Units:      units,
+		OtherUnits: []string{filepath.Join(root, "usr/local/lib/systemd/system"), filepath.Join(root, "usr/lib/systemd/system")},
+		PortFile:   filepath.Join(units, "acasad.socket.d/port.conf"),
+		UsersFile:  filepath.Join(root, "etc/sysusers.d/acasa.conf"),
+		Command:    filepath.Join(root, "usr/local/bin/acasa"),
+		Lock:       filepath.Join(root, "run/acasa-updater.lock"),
+		Alone:      filepath.Join(root, "run/acasa-install.lock"),
 		// In /run, so a power cut removes it.
 		// systemd sorts these by name, so this one comes after port.conf.
 		Private: filepath.Join(root, "run/systemd/system/acasad.socket.d/private.conf"),
@@ -120,6 +124,9 @@ func Version(release string) (string, error) {
 	version := strings.TrimSpace(string(text))
 	if !versionText.MatchString(version) {
 		return "", fmt.Errorf("%q is not a version", version)
+	}
+	if err := marked(release); err != nil {
+		return "", err
 	}
 	return version, forThisProcessor(filepath.Join(release, "bin/acasa"))
 }
@@ -313,7 +320,7 @@ func (p Paths) PlaceUpdater(release string) error {
 		return err
 	}
 	for _, unit := range []string{UpdateUnit, RecoverUnit} {
-		if err := CopyFile(filepath.Join(release, "units", unit), filepath.Join(p.Units, unit), 0o644); err != nil {
+		if err := p.PlaceUnit(release, unit); err != nil {
 			return err
 		}
 	}

@@ -63,6 +63,7 @@ func newServer(t *testing.T, broken bool) *server {
 
 // unitText makes a unit that starts with the server, except for templates and jobs.
 func unitText(name, version string) string {
+	version = "# Managed by acasa.\n# " + version
 	switch {
 	case strings.Contains(name, "@"):
 		return version + "\n[Install]\nDefaultInstance=x\n"
@@ -411,6 +412,42 @@ func TestWhatNobodyCanDelete(t *testing.T) {
 	block(s, "acasa.db", "acasa.db-wal", "acasa.db-shm", "acasa.db-journal", fresh)
 	s.must(s.updater().Recover(t.Context()))
 	s.done(oldVersion)
+}
+
+// Somebody else's file can come after the command has looked.
+func TestForeignUnits(t *testing.T) {
+	const foreign = "[Service]\nExecStart=/usr/bin/true\n"
+	for _, path := range []string{"/etc/systemd/system/acasa-fresh.socket", "/usr/lib/systemd/system/acasad.service", "/usr/lib/systemd/system/acasa-job.timer"} {
+		s := newServer(t, false)
+		path = filepath.Join(s.p.Home, "../../..", path)
+		s.write(path, foreign)
+		s.must(s.updater().Run(t.Context()))
+		if r, err := release.LastUpdate(s.p.Updater); err != nil || r == nil || r.Worked || !strings.Contains(r.Reason, path) {
+			t.Errorf("%s: the result is %+v, %v", path, r, err)
+		}
+		if s.read(path) != foreign {
+			t.Errorf("%s has changed", path)
+		}
+		s.whole(oldVersion)
+	}
+
+	// It came in the middle, so the way back is the only one.
+	for _, unit := range []string{"acasad.service", "acasa-fresh.socket"} { // in both versions, and only in the new one
+		s := newServer(t, false)
+		for n := 0; s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
+			s = newServer(t, false)
+			cut(t, n, func() error { return s.updater().Run(t.Context()) })
+		}
+		s.write(s.p.Units+"/"+unit, foreign)
+		s.must(s.updater().Recover(t.Context()))
+		s.whole(oldVersion)
+		if s.read(s.p.Units+"/"+unit) != foreign {
+			t.Errorf("%s has changed", unit)
+		}
+		if got := s.read(s.p.Units + "/acasa-hostd.service"); got != unitText("acasa-hostd.service", oldVersion) {
+			t.Errorf("acasa-hostd.service is %q", got)
+		}
+	}
 }
 
 func TestOneUpdateAtATime(t *testing.T) {

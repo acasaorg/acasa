@@ -114,6 +114,47 @@ func write(path string, from io.Reader, mode os.FileMode) error {
 // Program is where the command leads.
 func (p Paths) Program() string { return filepath.Join(p.Current, "bin/acasa") }
 
+// managed is the first line of every file that acasa gives to systemd. Whoever
+// replaces or removes one looks for it, also in another version of acasa, so it
+// can never change.
+const managed = "# Managed by acasa."
+
+// usersLine is the same for the description of the Linux user.
+const usersLine = "# The user of acasad. It can't sign in."
+
+// IsOurs says whether a file for systemd is acasa's, or isn't there. A link is
+// never acasa's.
+func IsOurs(path string) (bool, error) { return startsWith(path, managed) }
+
+// UsersFileIsOurs is IsOurs for the description of the Linux user.
+func (p Paths) UsersFileIsOurs() (bool, error) { return startsWith(p.UsersFile, usersLine) }
+
+// SaveUsersFile describes the Linux user of acasad.
+func (p Paths) SaveUsersFile() error {
+	if err := os.MkdirAll(filepath.Dir(p.UsersFile), 0o755); err != nil { //nolint:gosec // everybody may read it
+		return err
+	}
+	return WriteFile(p.UsersFile, fmt.Appendf(nil, "%s\nu %s - \"acasa\" %s\n", usersLine, Account, p.Core), 0o644)
+}
+
+func startsWith(path, line string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return false, err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW, 0) //nolint:gosec // our own paths
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	start, err := io.ReadAll(io.LimitReader(f, 4096))
+	first, _, _ := strings.Cut(string(start), "\n")
+	return strings.TrimSuffix(first, "\r") == line, err
+}
+
 // CommandIsOurs says whether the command is acasa's own link, or isn't there.
 func (p Paths) CommandIsOurs() (bool, error) {
 	info, err := os.Lstat(p.Command)
@@ -129,14 +170,14 @@ func (p Paths) CommandIsOurs() (bool, error) {
 
 // Link replaces a link as a whole.
 func Link(to, path string) error {
-	part := path + ".new"
-	if err := Remove(part); err != nil {
-		return err
-	}
+	part := filepath.Join(filepath.Dir(path), newFiles+rand.Text())
 	if err := os.Symlink(to, part); err != nil {
 		return err
 	}
-	return Replace(part, path)
+	if err := Replace(part, path); err != nil {
+		return errors.Join(err, Remove(part))
+	}
+	return nil
 }
 
 // Replace is on the disk when it returns. So after a power cut, no later step is
@@ -159,6 +200,14 @@ func Remove(path string) error {
 		return err
 	}
 	Changed()
+	return nil
+}
+
+// RemoveEmpty removes a folder, unless somebody has put something into it.
+func RemoveEmpty(folder string) error {
+	if err := os.Remove(folder); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, unix.ENOTEMPTY) && !errors.Is(err, unix.EEXIST) {
+		return err
+	}
 	return nil
 }
 
@@ -344,7 +393,7 @@ func (p Paths) SavePort(port int) error {
 }
 
 func listenOn(address string) []byte {
-	return fmt.Appendf(nil, "[Socket]\n%s\n%s%s\n", portLine, portLine, address)
+	return fmt.Appendf(nil, "%s\n[Socket]\n%s\n%s%s\n", managed, portLine, portLine, address)
 }
 
 // OnlyHere lets nobody but this server reach acasad, until the file is removed

@@ -20,9 +20,13 @@ func TestStoppingLeavesSlicesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"acasad.service", "acasad.socket", "acasa-filed@.service", "acasa.slice"} {
-		if err := errors.Join(os.WriteFile(filepath.Join(units, name), nil, 0o600), os.WriteFile(filepath.Join(at.Units, name), nil, 0o600)); err != nil {
+		if err := errors.Join(os.WriteFile(filepath.Join(units, name), nil, 0o600), os.WriteFile(filepath.Join(at.Units, name), []byte("# Managed by acasa.\n"), 0o600)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Somebody else's with a name of ours. Nothing may stop or disable it.
+	if err := os.WriteFile(filepath.Join(at.Units, "acasa-hostd.service"), []byte("[Service]\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	fake := "#!/bin/sh\necho \"$@\" >> " + log + "\n"
 	if err := os.WriteFile(filepath.Join(folder, "systemctl"), []byte(fake), 0o700); err != nil { //nolint:gosec // a program

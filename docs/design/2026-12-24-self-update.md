@@ -42,8 +42,8 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 
 ## Forward
 
-1. **Look, and change nothing:** root, a finished installation, no open update, and enough free space: 500 MB for the new release, and twice `acasa.db`.
-2. **Unpack** into `releases/<version>.partial`, up to 500 MB on the disk, compare the checksum at the end of the archive, and check that it is a whole release for this processor and newer than the installed one. Flush, and rename to `releases/<version>`.
+1. **Look, and change nothing:** root, a finished installation, no open update, no other command of acasa at the same time, and enough free space: 500 MB for the new release, and twice `acasa.db`.
+2. **Unpack** into `releases/<version>.partial`, up to 500 MB on the disk, compare the checksum at the end of the archive, and check that it is a whole release for this processor and newer than the installed one. Refuse if a unit of either release has the name of somebody else's, see [which files are acasa's own](2026-12-24-installation.md#which-files-are-acasas-own). Flush, and rename to `releases/<version>`.
 3. **Open the journal** with `asked`. From now on, `acasa-hostd` refuses every change of an admin. Start `acasa-update.service`.
 4. Check that `core`, `hostd` and `updater` are on the same disk and Btrfs subvolume, so that the copies can be moved back. **Write `copy`.**
 5. **Stop** every unit of the old release: `acasad.socket`, `acasad`, `acasa-hostd`, and whatever comes later.
@@ -60,6 +60,7 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 
 **The old version also decides what it starts.** Later that can't be corrected any more on servers that have it, so these rules must fit future releases:
 
+- It refuses a release with a unit that doesn't start with the line `# Managed by acasa.`. Without the line, no later version could replace or remove the unit.
 - It copies every unit, but enables and starts only those with an `[Install]` section that aren't templates.
 - `acasad.service`, `acasad.socket` and `acasa-hostd.service` must keep running. Any other unit may have nothing to do and end, but must not fail or crash again and again.
 - A job that a timer starts has no `[Install]` section.
@@ -134,6 +135,7 @@ Only root on the server for now, with a file that they downloaded or built thems
 | Two commands at once | The second is refused. A lock in `/run` covers the time before the journal exists |
 | The command is killed after `asked`, before the updater runs | Changes of admins are refused until the next `acasa update`, which cleans up and starts anew, or until a restart of the server |
 | `acasa install` or `uninstall` meanwhile | Refused |
+| Somebody puts their own unit with a name of acasa's there meanwhile | Before the switch, the update stops and the old version stays. After it, the file is left alone, and the journal of the updater says so |
 
 ## What was rejected
 
@@ -165,5 +167,6 @@ In a VM on every supported system, with an owner who can still sign in afterward
 - an updater that is killed again and again: nobody can reach the new version, and a restart of the server brings the old one back
 - a disk that is full at the moment of going back
 - a server with another port than 80
+- somebody else's unit with the name of a new one, and an administrator's own drop-in: both are as before
 - an older version, an incomplete archive, an archive with a link in it, and a user who isn't root: nothing has changed
 - `acasa-hostd` refuses a new admin password while the update is open, and the audit log shows an update that went back exactly once

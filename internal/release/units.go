@@ -2,7 +2,9 @@ package release
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,12 +90,73 @@ func ToStop(names []string) []string {
 	return names
 }
 
+// marked checks that acasa will know the units of a release again.
+func marked(release string) error {
+	us, err := UnitsOf(release)
+	if err != nil {
+		return err
+	}
+	for _, name := range append(us.All(), UpdateUnit, RecoverUnit) {
+		if ours, err := IsOurs(filepath.Join(release, "units", name)); err != nil {
+			return err
+		} else if !ours {
+			return fmt.Errorf("%s doesn't begin with %q", name, managed)
+		}
+	}
+	return nil
+}
+
+// ForeignUnits returns the files that are in the way of these releases, because
+// somebody else has made them.
+func (p Paths) ForeignUnits(releases ...string) ([]string, error) {
+	names := slices.Clone(units)
+	for _, release := range releases {
+		us, err := UnitsOf(release)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, us.All()...)
+	}
+	slices.Sort(names)
+	var foreign []string
+	for _, name := range slices.Compact(names) {
+		path := filepath.Join(p.Units, name)
+		if ours, err := IsOurs(path); err != nil {
+			return nil, err
+		} else if !ours {
+			foreign = append(foreign, path)
+		}
+		for _, folder := range p.OtherUnits {
+			path := filepath.Join(folder, name)
+			if _, err := os.Lstat(path); err == nil {
+				foreign = append(foreign, path)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+		}
+	}
+	return foreign, nil
+}
+
+// PlaceUnit gives a unit of a release to systemd. It never replaces a file of
+// somebody else. The commands refuse to start with one there, so it is new.
+func (p Paths) PlaceUnit(release, name string) error {
+	path := filepath.Join(p.Units, name)
+	if ours, err := IsOurs(path); err != nil {
+		return err
+	} else if !ours {
+		slog.Warn("a unit stays as it is, because it isn't acasa's", "path", path)
+		return nil
+	}
+	return CopyFile(filepath.Join(release, "units", name), path, 0o644)
+}
+
 // InstalledUnits returns the units of acasa that systemd has, the port first.
-// Other units can have a name like acasa's, and belong to somebody else.
-func (p Paths) InstalledUnits() ([]string, error) {
+// Others have the name of one, and belong to somebody else.
+func (p Paths) InstalledUnits() (ours, others []string, err error) {
 	us, err := UnitsOf(p.Current)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names := us.All()
 	for _, name := range units { // also when the release is damaged
@@ -105,10 +168,20 @@ func (p Paths) InstalledUnits() ([]string, error) {
 		return isService(b) - isService(a)
 	})
 	slices.Reverse(names)
-	return slices.DeleteFunc(names, func(name string) bool {
-		_, err := os.Lstat(filepath.Join(p.Units, name))
-		return errors.Is(err, fs.ErrNotExist)
-	}), nil
+	for _, name := range names {
+		path := filepath.Join(p.Units, name)
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if own, err := IsOurs(path); err != nil {
+			return nil, nil, err
+		} else if own {
+			ours = append(ours, name)
+		} else {
+			others = append(others, name)
+		}
+	}
+	return ours, others, nil
 }
 
 func isService(name string) int {

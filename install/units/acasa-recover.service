@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: brings the old version back if an update was interrupted
 Documentation=https://github.com/acasaorg/acasa

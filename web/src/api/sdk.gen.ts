@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, EndSessionData, EndSessionErrors, EndSessionResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetMeData, GetMeErrors, GetMeResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -65,6 +65,43 @@ export const resetMember = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
+ * List the alert inbox: all alerts for an admin, their own for a member
+ */
+export const listAlerts = <ThrowOnError extends boolean = false>(options?: Options<ListAlertsData, ThrowOnError>): RequestResult<ListAlertsResponses, ListAlertsErrors, ThrowOnError> => (options?.client ?? client).get<ListAlertsResponses, ListAlertsErrors, ThrowOnError>({ url: '/api/v1/alerts', ...options });
+
+/**
+ * Mark all visible alerts as read
+ */
+export const markAllAlertsRead = <ThrowOnError extends boolean = false>(options?: Options<MarkAllAlertsReadData, ThrowOnError>): RequestResult<MarkAllAlertsReadResponses, MarkAllAlertsReadErrors, ThrowOnError> => (options?.client ?? client).post<MarkAllAlertsReadResponses, MarkAllAlertsReadErrors, ThrowOnError>({ url: '/api/v1/alerts/read-all', ...options });
+
+/**
+ * Delete an alert from the inbox
+ */
+export const deleteAlert = <ThrowOnError extends boolean = false>(options: Options<DeleteAlertData, ThrowOnError>): RequestResult<DeleteAlertResponses, DeleteAlertErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAlertResponses, DeleteAlertErrors, ThrowOnError>({ url: '/api/v1/alerts/{id}', ...options });
+
+/**
+ * List delivery outcomes for an alert across notification channels
+ */
+export const listAlertDeliveries = <ThrowOnError extends boolean = false>(options: Options<ListAlertDeliveriesData, ThrowOnError>): RequestResult<ListAlertDeliveriesResponses, ListAlertDeliveriesErrors, ThrowOnError> => (options.client ?? client).get<ListAlertDeliveriesResponses, ListAlertDeliveriesErrors, ThrowOnError>({ url: '/api/v1/alerts/{id}/deliveries', ...options });
+
+/**
+ * Mark an alert as read
+ */
+export const markAlertRead = <ThrowOnError extends boolean = false>(options: Options<MarkAlertReadData, ThrowOnError>): RequestResult<MarkAlertReadResponses, MarkAlertReadErrors, ThrowOnError> => (options.client ?? client).post<MarkAlertReadResponses, MarkAlertReadErrors, ThrowOnError>({ url: '/api/v1/alerts/{id}/read', ...options });
+
+/**
+ * Download a redacted diagnostic bundle
+ *
+ * Returns a gzip-compressed tar archive of allow-listed diagnostics. Databases, credentials, setup codes and identifying network addresses are omitted; inspect before publishing.
+ */
+export const getDiag = <ThrowOnError extends boolean = false>(options?: Options<GetDiagData, ThrowOnError>): RequestResult<GetDiagResponses, GetDiagErrors, ThrowOnError> => (options?.client ?? client).get<GetDiagResponses, GetDiagErrors, ThrowOnError>({ url: '/api/v1/diag', ...options });
+
+/**
+ * Run built-in server health checks
+ */
+export const getDoctor = <ThrowOnError extends boolean = false>(options?: Options<GetDoctorData, ThrowOnError>): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError> => (options?.client ?? client).get<GetDoctorResponses, GetDoctorErrors, ThrowOnError>({ url: '/api/v1/doctor', ...options });
+
+/**
  * Hear about every change
  *
  * Server-sent events, each with one Event as JSON in its data. The connection stays open. After it breaks, connect again.
@@ -92,6 +129,45 @@ export const getPastMetrics = <ThrowOnError extends boolean = false>(options?: O
  * See how the server is connected to the network
  */
 export const getHostNetwork = <ThrowOnError extends boolean = false>(options?: Options<GetHostNetworkData, ThrowOnError>): RequestResult<GetHostNetworkResponses, GetHostNetworkErrors, ThrowOnError> => (options?.client ?? client).get<GetHostNetworkResponses, GetHostNetworkErrors, ThrowOnError>({ url: '/api/v1/network', ...options });
+
+/**
+ * List configured notification channels without their secrets
+ */
+export const listNotificationChannels = <ThrowOnError extends boolean = false>(options?: Options<ListNotificationChannelsData, ThrowOnError>): RequestResult<ListNotificationChannelsResponses, ListNotificationChannelsErrors, ThrowOnError> => (options?.client ?? client).get<ListNotificationChannelsResponses, ListNotificationChannelsErrors, ThrowOnError>({ url: '/api/v1/notifications/channels', ...options });
+
+/**
+ * Add a notification channel (email, ntfy, or webhook)
+ */
+export const createNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<CreateNotificationChannelData, ThrowOnError>): RequestResult<CreateNotificationChannelResponses, CreateNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<CreateNotificationChannelResponses, CreateNotificationChannelErrors, ThrowOnError>({
+    url: '/api/v1/notifications/channels',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a notification channel
+ */
+export const deleteNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<DeleteNotificationChannelData, ThrowOnError>): RequestResult<DeleteNotificationChannelResponses, DeleteNotificationChannelErrors, ThrowOnError> => (options.client ?? client).delete<DeleteNotificationChannelResponses, DeleteNotificationChannelErrors, ThrowOnError>({ url: '/api/v1/notifications/channels/{id}', ...options });
+
+/**
+ * Update a notification channel; omit secret to keep the stored one
+ */
+export const updateNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<UpdateNotificationChannelData, ThrowOnError>): RequestResult<UpdateNotificationChannelResponses, UpdateNotificationChannelErrors, ThrowOnError> => (options.client ?? client).put<UpdateNotificationChannelResponses, UpdateNotificationChannelErrors, ThrowOnError>({
+    url: '/api/v1/notifications/channels/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a test alert through a notification channel
+ */
+export const testNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<TestNotificationChannelData, ThrowOnError>): RequestResult<TestNotificationChannelResponses, TestNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<TestNotificationChannelResponses, TestNotificationChannelErrors, ThrowOnError>({ url: '/api/v1/notifications/channels/{id}/test', ...options });
 
 /**
  * Change my password, and sign out everywhere else

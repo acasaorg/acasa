@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: replaces acasa with a newer version, or brings the old one back
 Documentation=https://github.com/acasaorg/acasa

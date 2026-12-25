@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: web interface and API
 Documentation=https://github.com/acasaorg/acasa

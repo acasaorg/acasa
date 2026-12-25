@@ -116,6 +116,12 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err != nil {
 		return err
 	}
+	// The command has looked already. This is for a file that came since.
+	if foreign, err := p.ForeignUnits(from, to); err != nil {
+		return err
+	} else if len(foreign) > 0 {
+		return fmt.Errorf("this belongs to another service: %s", strings.Join(foreign, ", "))
+	}
 	if err := oneDisk(p.Core, p.Hostd, p.Updater); err != nil {
 		return err
 	}
@@ -301,7 +307,7 @@ func (u Updater) removeCopies() error {
 			return err
 		}
 	}
-	if err := release.RemoveNewFiles(p.Home, p.Updater, p.Units, filepath.Dir(p.PortFile)); err != nil {
+	if err := release.RemoveNewFiles(p.Home, p.Releases, p.Updater, p.Units, filepath.Dir(p.PortFile)); err != nil {
 		slog.Warn("a file that was left over stays", "error", err)
 	}
 	return nil
@@ -420,7 +426,15 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 	}
 	for _, unit := range others.All() {
 		path := filepath.Join(p.Units, unit)
-		if _, err := os.Lstat(path); slices.Contains(units.All(), unit) || errors.Is(err, fs.ErrNotExist) {
+		if there, err := exists(path); err != nil {
+			return err
+		} else if !there || slices.Contains(units.All(), unit) {
+			continue
+		}
+		if ours, err := release.IsOurs(path); err != nil {
+			return err
+		} else if !ours {
+			slog.Warn("a unit stays as it is, because it isn't acasa's", "path", path)
 			continue
 		}
 		if err := u.System.Disable(ctx, unit); err != nil {
@@ -431,7 +445,7 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 		}
 	}
 	for _, unit := range units.All() {
-		if err := release.CopyFile(filepath.Join(p.Release(version), "units", unit), filepath.Join(p.Units, unit), 0o644); err != nil {
+		if err := p.PlaceUnit(p.Release(version), unit); err != nil {
 			return err
 		}
 	}
