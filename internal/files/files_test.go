@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -56,7 +57,7 @@ func TestListSaysWhatEverythingIs(t *testing.T) {
 	must(t, os.Symlink("/etc", dir+"/outside"))
 	must(t, os.Symlink("nowhere", dir+"/broken"))
 
-	entries, more, err := tr.List("")
+	entries, more, err := tr.List(t.Context(), "")
 	must(t, err)
 	if more {
 		t.Error("more, for a small folder")
@@ -79,11 +80,11 @@ func TestListSaysWhatEverythingIs(t *testing.T) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 
-	empty, _, err := tr.List("Holiday")
+	empty, _, err := tr.List(t.Context(), "Holiday")
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Errorf("empty folder: %v, %v", empty, err)
 	}
-	_, _, err = tr.List("photo.jpg")
+	_, _, err = tr.List(t.Context(), "photo.jpg")
 	wants(t, "a file as a folder", err, ErrNotAFolder)
 }
 
@@ -96,7 +97,7 @@ func TestListStaysInTheOpenFolder(t *testing.T) {
 	defer func() { _ = tr.Close() }()
 	must(t, os.Rename(base+"/real", base+"/moved")) //nolint:forbidigo // nothing is there
 	write(t, base+"/real/a", "somebody else's")
-	entries, _, err := tr.List("")
+	entries, _, err := tr.List(t.Context(), "")
 	must(t, err)
 	if len(entries) != 1 || entries[0].Size != 5 {
 		t.Errorf("got %+v", entries)
@@ -115,7 +116,7 @@ func TestNothingLeadsOutside(t *testing.T) {
 	for _, p := range []string{"abs/key", "rel/key", "abs", "loop"} {
 		_, _, err := tr.Read(p)
 		wants(t, "read "+p, err, ErrOutside)
-		_, _, err = tr.List(p)
+		_, _, err = tr.List(t.Context(), p)
 		wants(t, "list "+p, err, ErrOutside)
 		wants(t, "make in "+p, tr.MakeFolder(p+"/new"), ErrOutside)
 		wants(t, "move into "+p, tr.Move("mine", p+"/mine"), ErrOutside)
@@ -124,7 +125,7 @@ func TestNothingLeadsOutside(t *testing.T) {
 	for _, p := range []string{"/etc/passwd", "../key", "a/../../key", "..", "nul\x00", ".acasa-uploads", "a/.acasa-uploads/b"} {
 		_, _, err := tr.Read(p)
 		wants(t, "read "+p, err, ErrBadName)
-		_, _, err = tr.List(p)
+		_, _, err = tr.List(t.Context(), p)
 		wants(t, "list "+p, err, ErrBadName)
 		wants(t, "make "+p, tr.MakeFolder(p), ErrBadName)
 		wants(t, "move to "+p, tr.Move("mine", p), ErrBadName)
@@ -146,7 +147,7 @@ func TestReadNeverWaitsForAPipe(t *testing.T) {
 	go func() {
 		_, _, err := tr.Read("pipe")
 		done <- err
-		_, _, err = tr.List("pipe")
+		_, _, err = tr.List(t.Context(), "pipe")
 		done <- err
 	}()
 	for _, want := range []*Error{ErrNotAFile, ErrNotAFolder} {
@@ -241,6 +242,9 @@ func TestNewFolderIsLikeItsParent(t *testing.T) {
 			t.Errorf("in a folder with %v, the new one has %v", mode, got)
 		}
 		wants(t, "again", tr.MakeFolder(name+"/new"), ErrNameTaken)
+		if left, err := os.ReadDir(dir + "/" + name); err != nil || len(left) != 1 {
+			t.Errorf("left behind: %v, %v", left, err)
+		}
 	}
 	wants(t, "no parent", tr.MakeFolder("missing/new"), ErrNotFound)
 }
@@ -295,7 +299,7 @@ func TestNoLinkLeadsToAcasasOwnFolders(t *testing.T) {
 	write(t, dir+"/mine", "x")
 	must(t, os.Symlink(".acasa-uploads/1000", dir+"/Photos"))
 	must(t, os.Symlink(".acasa-uploads/1000/part", dir+"/photo.jpg"))
-	_, _, err := tr.List("Photos")
+	_, _, err := tr.List(t.Context(), "Photos")
 	wants(t, "list", err, ErrBadName)
 	_, _, err = tr.Read("photo.jpg")
 	wants(t, "read", err, ErrBadName)
@@ -375,6 +379,76 @@ func TestASwappedFolderKeepsItsRights(t *testing.T) {
 	}
 	if swapped == 0 {
 		t.Skip("nobody was fast enough")
+	}
+}
+
+// Somebody can put a pipe in the place of a file after the worker has looked.
+func TestReadNeverWaitsForASwappedPipe(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/a", "x")
+	must(t, unix.Mkfifo(dir+"/pipe", 0o644))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20_000 {
+			if f, _, err := tr.Read("a"); err == nil {
+				_ = f.Close()
+			}
+		}
+	}()
+	late := time.After(20 * time.Second)
+	for {
+		select {
+		case <-done:
+			return
+		case <-late:
+			t.Fatal("it waits for the pipe")
+		default:
+			_ = unix.Renameat2(unix.AT_FDCWD, dir+"/a", unix.AT_FDCWD, dir+"/pipe", unix.RENAME_EXCHANGE)
+		}
+	}
+}
+
+func TestListHasLimits(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/file", "x")
+	must(t, os.Symlink("file", dir+"/link"))
+
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if _, _, err := tr.List(gone, ""); !errors.Is(err, context.Canceled) {
+		t.Errorf("nobody waits for the answer: %v", err)
+	}
+
+	before := linkTime
+	t.Cleanup(func() { linkTime = before })
+	linkTime = 0
+	entries, _, err := tr.List(t.Context(), "")
+	must(t, err)
+	for _, e := range entries {
+		if e.Link != (e.Kind == Other) {
+			t.Errorf("links took too long: %+v", e)
+		}
+	}
+
+	most := maxEntries
+	t.Cleanup(func() { maxEntries = most })
+	for limit, want := range map[int]bool{1: true, 2: false} {
+		maxEntries = limit
+		entries, more, err := tr.List(t.Context(), "")
+		if err != nil || len(entries) != limit || more != want {
+			t.Errorf("at most %d: %d, %t, %v", limit, len(entries), more, err)
+		}
+	}
+
+	// The others wait until one is done, or until nobody wants the answer.
+	for range cap(tr.lists) {
+		tr.lists <- struct{}{}
+	}
+	short, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if _, _, err := tr.List(short, ""); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("too many at once: %v", err)
 	}
 }
 

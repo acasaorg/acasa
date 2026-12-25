@@ -43,7 +43,11 @@ func Routes(t *Tree) http.Handler {
 		if !ok {
 			return
 		}
-		entries, more, err := t.List(q.Get("path"))
+		entries, more, err := t.List(r.Context(), q.Get("path"))
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable) // nobody waits for it anymore
+			return
+		}
 		if err != nil {
 			refuse(w, err)
 			return

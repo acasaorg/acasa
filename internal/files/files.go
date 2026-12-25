@@ -4,6 +4,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,11 +24,21 @@ import (
 // ours starts the names that acasa keeps for itself, such as the staging folder of uploads.
 const ours = ".acasa-"
 
-// maxEntries limits how much memory one folder can take.
-const maxEntries = 100_000
+// What one listing may take. Somebody else can fill a shared folder with
+// entries, and with links that each lead through hundreds of folders.
+var ( // smaller in a test
+	maxEntries = 100_000
+	linkTime   = time.Second // for all links together
+)
+
+// maxLists is how many listings run at once. A full one takes some 90 MB.
+const maxLists = 4
 
 // Tree is the folder that holds everything a person can reach.
-type Tree struct{ root *os.Root }
+type Tree struct {
+	root  *os.Root
+	lists chan struct{} // holds one for each listing that runs
+}
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
 func Open(folder string) (*Tree, error) {
@@ -35,7 +46,7 @@ func Open(folder string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{root}, nil
+	return &Tree{root, make(chan struct{}, maxLists)}, nil
 }
 
 // Close ends all access.
@@ -63,46 +74,71 @@ type Entry struct {
 }
 
 // List returns what is in a folder, in no order. more says that the folder
-// holds more than one answer can carry.
-func (t *Tree) List(folder string) (entries []Entry, more bool, err error) {
+// holds more than one answer can carry. Links that take too long to follow are
+// Other. It ends early when ctx does.
+func (t *Tree) List(ctx context.Context, folder string) (entries []Entry, more bool, err error) {
 	name, err := clean(folder)
 	if err != nil {
 		return nil, false, err
+	}
+	select {
+	case t.lists <- struct{}{}:
+		defer func() { <-t.lists }()
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
 	}
 	dir, err := t.folder(name)
 	if err != nil {
 		return nil, false, err
 	}
 	defer func() { _ = dir.Close() }()
-	found, err := dir.ReadDir(maxEntries + 1)
-	if err != nil && !errors.Is(err, io.EOF) { // io.EOF is an empty folder
-		return nil, false, translate(err)
-	}
-	if len(found) > maxEntries {
-		found, more = found[:maxEntries], true
-	}
-	entries = make([]Entry, 0, len(found))
-	for _, d := range found {
-		if strings.HasPrefix(d.Name(), ours) {
-			continue
+
+	entries = []Entry{}
+	left := linkTime
+	for seen := 0; ; {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
 		}
-		info, err := d.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // deleted in the meantime
+		found, err := dir.ReadDir(min(1000, maxEntries-seen+1))
+		if errors.Is(err, io.EOF) {
+			return entries, false, nil
 		}
-		e := Entry{Name: d.Name(), Damaged: !utf8.ValidString(d.Name()), Kind: Other, Link: d.Type() == fs.ModeSymlink}
-		if err == nil && e.Link {
-			info, err = t.root.Stat(path.Join(name, d.Name()))
+		if err != nil {
+			return nil, false, translate(err)
 		}
-		if err == nil {
-			e.Kind, e.Changed = kind(info), info.ModTime()
-			if e.Kind == File {
-				e.Size = info.Size()
+		for _, d := range found {
+			if seen++; seen > maxEntries {
+				return entries, true, nil
 			}
+			if strings.HasPrefix(d.Name(), ours) {
+				continue
+			}
+			info, err := d.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // deleted in the meantime
+			}
+			e := Entry{Name: d.Name(), Damaged: !utf8.ValidString(d.Name()), Kind: Other, Link: d.Type() == fs.ModeSymlink}
+			if err == nil && e.Link {
+				if err := ctx.Err(); err != nil {
+					return nil, false, err
+				}
+				if left <= 0 {
+					entries = append(entries, e)
+					continue
+				}
+				start := time.Now()
+				info, err = t.root.Stat(path.Join(name, d.Name()))
+				left -= time.Since(start)
+			}
+			if err == nil {
+				e.Kind, e.Changed = kind(info), info.ModTime()
+				if e.Kind == File {
+					e.Size = info.Size()
+				}
+			}
+			entries = append(entries, e)
 		}
-		entries = append(entries, e)
 	}
-	return entries, more, nil
 }
 
 func kind(info fs.FileInfo) Kind {
