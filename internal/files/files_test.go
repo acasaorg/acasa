@@ -163,6 +163,43 @@ func TestReadNeverWaitsForAPipe(t *testing.T) {
 	wants(t, "missing", err, ErrNotFound)
 }
 
+// Somebody can put a pipe in the place of a file after the worker has looked.
+func TestReadNeverWaitsForAPipeThatAppears(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/a", "x")
+	must(t, unix.Mkfifo(dir+"/b", 0o644))
+	stop, swapped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(swapped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = unix.Renameat2(unix.AT_FDCWD, dir+"/a", unix.AT_FDCWD, dir+"/b", unix.RENAME_EXCHANGE)
+			}
+		}
+	}()
+	defer func() { close(stop); <-swapped }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20_000 {
+			if f, _, err := tr.Read("a"); err == nil {
+				_ = f.Close()
+			} else if !errors.Is(err, ErrNotAFile) {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("it waits for the pipe")
+	}
+}
+
 func TestMoveNeverReplaces(t *testing.T) {
 	tr, dir := tree(t)
 	write(t, dir+"/new", "new")
