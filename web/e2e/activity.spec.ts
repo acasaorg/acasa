@@ -74,11 +74,16 @@ test("entries of a newer version, and hostile ones", async ({ page, server, text
         details: { account: "A".repeat(26), "claimed-admin": "B".repeat(26) },
       }),
       entry("change-4", "start", "damaged"),
+      entry("change-3", "approve-update", "refused", {
+        details: { version: "1.2.0", "claimed-admin": "B".repeat(26), more: "in English" },
+      }),
+      entry("change-2", "approve-update", "refused", { details: { problem: "in English" } }),
+      entry("change-1", "start-update", "done", { details: { version: "1.3.0" } }),
       { id: "photo-1", at: "2026-12-23T10:00:00.000Z" },
     ],
   }));
   await page.goto("/activity");
-  await expect(rows(page)).toHaveCount(7);
+  await expect(rows(page)).toHaveCount(10);
   await expect(row(page, "rotate-keys")).toContainText("postponed");
   await expect(row(page, attack)).toBeVisible();
   await expect(row(page, "wwww")).not.toContainText("w".repeat(81));
@@ -91,6 +96,12 @@ test("entries of a newer version, and hostile ones", async ({ page, server, text
   );
   await expect(row(page, texts.activityStartDamaged)).toBeVisible();
   await expect(row(page, "photo-1")).toBeVisible();
+  const approval = row(page, texts.activityUpdateApproved.replace("{version}", "1.2.0"));
+  await expect(approval).toContainText(texts.activityMore);
+  await expect(page.getByText(texts.activityMore)).toHaveCount(1);
+  await expect(row(page, texts.activityUpdateList)).toContainText(texts.activityRefused);
+  await expect(row(page, texts.activityUpdateStart.replace("{version}", "1.3.0"))).toBeVisible();
+  await expect(page.getByText("in English")).toBeHidden();
   await expect(page.getByText("not shown")).toBeHidden();
   await expect(page).not.toHaveTitle("broken");
   await check(page);

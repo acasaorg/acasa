@@ -177,6 +177,7 @@ function By({ by, nameOf }: { by: string; nameOf: NameOf }) {
 function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
   const { action, result, details = {} } = change;
   const name = nameOf(details["account"]);
+  const version = harmless(details["version"] ?? "");
   switch (action) {
     case "claim-server":
       return <FormattedMessage id="activitySetup" />;
@@ -190,6 +191,15 @@ function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
       return <FormattedMessage id="activityAdminsReset" />;
     case "start":
       if (result === "damaged") return <FormattedMessage id="activityStartDamaged" />;
+      break;
+    case "approve-update":
+      return version ? (
+        <FormattedMessage id="activityUpdateApproved" values={{ version }} />
+      ) : (
+        <FormattedMessage id="activityUpdateList" />
+      );
+    case "start-update":
+      if (version) return <FormattedMessage id="activityUpdateStart" values={{ version }} />;
       break;
     case "update-acasa": {
       const { from, to } = details;
@@ -215,7 +225,7 @@ const Unknown = ({ what }: { what: string }) => (
 /** Nothing for a change that simply worked. */
 function ChangeEnd({ change, nameOf }: { change: Change; nameOf: NameOf }): ReactNode {
   const { action, result, details = {} } = change;
-  const { from, "claimed-admin": claimed } = details;
+  const { from, more, "claimed-admin": claimed } = details;
   switch (result) {
     case "done":
       return null;
@@ -238,6 +248,11 @@ function ChangeEnd({ change, nameOf }: { change: Change; nameOf: NameOf }): Reac
               <FormattedMessage id="activityWrongFor" values={{ name: nameOf(claimed) }} />
             </>
           )}
+          {more && (
+            <span className="block text-soft">
+              <FormattedMessage id="activityMore" />
+            </span>
+          )}
         </>
       );
     case "damaged":
@@ -248,13 +263,16 @@ function ChangeEnd({ change, nameOf }: { change: Change; nameOf: NameOf }): Reac
   return <FormattedMessage id="activityResult" values={{ result: harmless(result) }} />;
 }
 
-// No kind of task exists yet. Each brings its own words later.
-const JobTitle = ({ job: { kind, subject } }: { job: Job }) => (
-  <FormattedMessage
-    id="activityTask"
-    values={{ kind: harmless(kind), subject: harmless(subject) }}
-  />
-);
+// Each kind of task brings its own words.
+const JobTitle = ({ job: { kind, subject } }: { job: Job }) =>
+  kind === "update-acasa" ? (
+    <FormattedMessage id="activityTaskUpdate" />
+  ) : (
+    <FormattedMessage
+      id="activityTask"
+      values={{ kind: harmless(kind), subject: harmless(subject) }}
+    />
+  );
 
 function jobEnd({ state }: Job): ReactNode {
   switch (state) {

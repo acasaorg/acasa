@@ -25,8 +25,8 @@ The first kind of job is `update-acasa`, see [self-update.md](self-update.md). I
 **The timeline** combines the audit log with system events: app updates, snapshots, test restores of backups, scrubs and device pairings. The page "Activity" and `GET /api/v1/activity` show it to admins. `internal/activity` reads both sources whenever somebody asks, and keeps no copy.
 
 - **An entry of the timeline is one thing that happened.** The audit log has two entries for a change, its start and its end. Here they have one ID, and the newest counts.
-- **A page begins where the one before ended,** in each source by itself. So nothing is missing or shown twice when entries arrive meanwhile, or when the clock of the server jumps.
-- `acasad` hears about new changes through `WatchAuditEntries` and passes them on as `activity` events. After a break it sends one without an entry, and open pages ask again.
+- **A page begins where the one before ended,** in each source by itself. So nothing is missing or shown twice when entries arrive meanwhile, or when the clock of the server jumps. The numbers in the audit log decide what is new, not the time.
+- `acasad` hears about new changes through `WatchAuditEntries` and passes them on as `activity` events. After a break it sends one without an entry. Open pages then forget what they heard live, because the end of a change may be missing there, and ask again.
 - **Long logs:** `acasa-hostd` remembers where each entry is in the file, so a page never reads all of it. It cuts long texts, so that a page always fits into one answer.
 - **Text in an entry is never trusted.** The page leaves out characters that nobody sees or that turn the text around, and cuts what is too long. An action or result that it doesn't know appears by its technical name, below a general text.
 - **A member doesn't see the timeline.** Their own jobs are in `GET /api/v1/jobs`. A page for them comes with the first job that a member can start.
@@ -40,7 +40,9 @@ A rollback of acasa itself is a new entry in the audit log, because that log is 
 - **`acasad` stops in the middle of a job:** see the rules. After a power cut, the last known progress is missing, but not the job.
 - **The end of a job can't be saved,** for example on a full disk: open tabs still show it, but after a restart the job counts as interrupted or runs again.
 - **`acasa-hostd` doesn't answer:** the page shows the jobs, and says that the changes are missing. An older page fails instead, because nobody would notice a gap in the middle.
-- **Lines of the audit log are damaged:** the page says how many, and shows the rest.
+- **Lines of the audit log are damaged:** the page says how many, and shows the rest. Numbers only grow, so a line with a wrong number counts as damaged too.
+- **Somebody tries many wrong passwords:** `acasa-hostd` records at most 100 refusals in 24 hours. The page says below the last one that others may be missing.
+- **The end of an update can't be written,** for example on a full disk: `acasa-hostd` tries again with each page, without reading the whole log each time.
 - **`acasad` missed something while it was stopped:** the audit log belongs to `acasa-hostd`, so its entries are still there.
 
 ## Why this way
@@ -52,7 +54,8 @@ People want one place that answers "what happened?". Separate logs for updates, 
 - `internal/jobs`: stopping in the middle, the state after a power cut, a new version that no longer knows a kind of job, a job that crashes, and two jobs for the same app.
 - `internal/live`: somebody who doesn't read, and who sees what.
 - `internal/activity`: both sources in order for every size of page, a clock that jumps, 1300 entries, a missing `acasa-hostd`, and a new connection.
-- `internal/hostd`: 100,000 entries, and a log that somebody else changes.
+- `internal/hostd`: 100,000 entries, a log that somebody else changes, wrong numbers, half a line, and a full disk.
+- `web/src/features/live/live.test.ts` and `timeline.test.ts`: a change whose end nobody heard, and a clock that goes back.
 - `internal/api/activity_test.go`: who may see it, also live.
 - `web/e2e/activity.spec.ts`: the page on a laptop and at 320 px, hostile texts, and entries of a newer version.
 - `TestActivity` in a virtual machine: a power cut, a change while a page is open, `acasa-hostd` stopped, and a very long log.
