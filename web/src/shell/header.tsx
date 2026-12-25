@@ -55,13 +55,13 @@ export function Header() {
       <p className="mr-auto text-xl font-bold">{brand.name}</p>
       <nav
         aria-label={intl.formatMessage({ id: "navLabel" })}
-        className="fixed inset-x-0 bottom-0 z-1 flex justify-around border-t border-line bg-page px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] text-ink wide:static wide:border-0 wide:bg-transparent wide:p-0 wide:text-on-wall"
+        className="fixed inset-x-0 bottom-0 z-1 flex flex-wrap border-t border-line bg-page px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] text-ink wide:static wide:border-0 wide:bg-transparent wide:p-0 wide:text-on-wall"
       >
         {pagesFor(person).map(({ to, text }) => (
           <Link
             key={to}
             to={to}
-            className="flex min-h-12 flex-1 items-center justify-center rounded-full px-4 text-center font-medium hover:underline aria-[current=page]:bg-card aria-[current=page]:text-act wide:min-h-11 wide:whitespace-nowrap"
+            className="flex min-h-12 flex-1 items-center justify-center rounded-full px-1 text-center text-sm font-medium hover:underline aria-[current=page]:bg-card aria-[current=page]:text-act wide:min-h-11 wide:px-4 wide:text-base wide:whitespace-nowrap"
           >
             <FormattedMessage id={text} />
           </Link>

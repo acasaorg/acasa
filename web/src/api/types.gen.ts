@@ -77,6 +77,55 @@ export type CreateChannelRequest = {
     secret?: string;
 };
 
+export type Disk = {
+    /**
+     * Such as sata, usb or nvme. Show unknown values as given
+     */
+    connection?: string;
+    /**
+     * What was recognised on the disk and its partitions
+     */
+    contents: Array<DiskContents>;
+    model?: string;
+    /**
+     * What the system calls it now, such as sda. It can change with every restart, so never use it to remember a disk
+     */
+    name: string;
+    /**
+     * Only for the use pool: zfs, mdadm, lvm, luks, bcache, ceph or btrfs. Show unknown values as given
+     */
+    pool?: string;
+    read_only: boolean;
+    serial?: string;
+    /**
+     * 0 when the disk doesn't say it
+     */
+    size_bytes: number;
+    /**
+     * True when the disk counts as in use only because the server can't tell
+     */
+    unclear: boolean;
+    /**
+     * system: the server runs from it. pool: it belongs to something that another system manages, named in pool. in_use: it is mounted or used in another way, or unclear. data: it holds files, and nothing seems to use them. nothing_found: nothing was recognised on it, which doesn't prove that it is empty. Treat unknown values as in_use
+     */
+    use: string;
+};
+
+export type DiskContents = {
+    /**
+     * The name that somebody gave it
+     */
+    label?: string;
+    /**
+     * As the system calls it, such as ext4 or zfs_member
+     */
+    type: string;
+};
+
+export type Disks = {
+    disks: Array<Disk>;
+};
+
 export type DoctorCheck = {
     /**
      * Machine-readable status code, such as ok, unreachable, permission_denied or disk_low
@@ -742,6 +791,31 @@ export type GetDiagResponses = {
 };
 
 export type GetDiagResponse = GetDiagResponses[keyof GetDiagResponses];
+
+export type ListDisksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/disks';
+};
+
+export type ListDisksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDisksError = ListDisksErrors[keyof ListDisksErrors];
+
+export type ListDisksResponses = {
+    /**
+     * OK
+     */
+    200: Disks;
+};
+
+export type ListDisksResponse = ListDisksResponses[keyof ListDisksResponses];
 
 export type GetDoctorData = {
     body?: never;
