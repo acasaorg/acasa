@@ -382,3 +382,38 @@
   compose: |
     services: {app: {image: IMAGE, network_mode: "container:x"}}
 
+# ---- Labels and memory ----
+
+- name: a label that belongs to Compose
+  refused: label
+  compose: |
+    services: {app: {image: IMAGE, labels: {com.docker.compose.project: vaultwarden}}}
+- name: a label that belongs to Compose, in a list
+  refused: label
+  compose: |
+    services: {app: {image: IMAGE, labels: ["com.docker.compose.project=vaultwarden"]}}
+- name: a folder in memory without a limit
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp"]}}
+- name: a folder in memory that is too large
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=10g"]}}
+- name: a folder in memory with a second size
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=1m,size=10g"]}}
+- name: a folder in memory that can start programs
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=1m,exec"]}}
+- name: a folder in memory in place of the whole container
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/:size=1m"]}}
+- name: too much shared memory
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, shm_size: 2g}}
+
