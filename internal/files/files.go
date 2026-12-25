@@ -280,7 +280,8 @@ func like(made, parent *os.File) error {
 		if errors.Is(err, unix.EPERM) {
 			// Somebody who may write here isn't always in the group. It keeps their own
 			// group then, and that one must not get rights that were meant for another.
-			mode &^= 0o070 | fs.ModeSetgid
+			// The members of the other group are like everybody else now, and must not get more either.
+			mode &^= fs.ModeSetgid | (0o007 &^ (mode >> 3)) | 0o070
 		} else if err != nil {
 			return err
 		}

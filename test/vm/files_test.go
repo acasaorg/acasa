@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"path"
+	"strings"
 	"testing"
 )
 
@@ -40,30 +41,34 @@ func TestFileWorker(t *testing.T) {
 		m.put("../../bin/acasa-filed", "/usr/local/bin/acasa-filed")
 		m.run(`chmod 755 /usr/local/bin/acasa-filed
 			command -v mkfs.btrfs >/dev/null || { apt-get update && apt-get install -y btrfs-progs; } >/dev/null 2>&1
-			useradd --create-home maria; useradd --create-home ion
-			groupadd family; groupadd board; gpasswd --add maria family; gpasswd --add ion family
+			groupadd people; groupadd family; groupadd board
+			useradd --create-home --gid people maria; useradd --create-home --gid people ion
+			 gpasswd --add maria family; gpasswd --add ion family
 			mkdir -p /srv/ext4 /srv/btrfs
 			mkfs.btrfs --quiet /dev/disk/by-id/virtio-extra0
 			mount /dev/disk/by-id/virtio-extra0 /srv/btrfs
 			btrfs subvolume create /srv/btrfs/Family
 			mkdir /srv/ext4/Family`)
-		for _, folder := range []string{"/srv/ext4", "/srv/btrfs"} {
+		folders := []string{"/srv/ext4", "/srv/btrfs"}
+		for _, folder := range folders {
 			t.Run(path.Base(folder), func(t *testing.T) {
 				outer := m.t
 				m.t = t
 				defer func() { m.t = outer }()
 				m.run("cd " + folder + ` && chmod 755 .
 					chown root:family Family; chmod 2770 Family
-					install -d -m 700 -o maria -g maria maria; install -d -m 700 -o ion -g ion ion
-					install -d -m 770 -o maria -g board Board
-					echo hers > maria/plan.txt; chown maria: maria/plan.txt
-					echo his > ion/letter.txt; chown ion: ion/letter.txt; chmod 644 ion/letter.txt
+					install -d -m 700 -o maria -g people maria; install -d -m 700 -o ion -g people ion
+					install -d -m 757 -o maria -g board Board
+					echo hers > maria/plan.txt; chown maria:people maria/plan.txt
+					echo his > ion/letter.txt; chown ion:people ion/letter.txt; chmod 644 ion/letter.txt
 					ln -s ../ion Family/Photos; ln -s /etc Family/Settings; sync`)
 				maria, ion := startWorker(m, "maria", folder), startWorker(m, "ion", folder)
 
-				// Nobody else can use a worker.
-				if out, err := m.try("sudo -u ion curl -sS --unix-socket " + maria.socket + " http://worker/health"); err == nil {
-					t.Errorf("ion reached the worker of maria: %s", out)
+				// Nobody else can use a worker, also not somebody with the same main group.
+				connect := " python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' " + maria.socket
+				m.run("sudo -u maria" + connect)
+				if out, err := m.try("sudo -u ion" + connect); err == nil || !strings.Contains(out, "PermissionError") {
+					t.Errorf("ion and the worker of maria: %v, %s", err, out)
 				}
 
 				// The kernel refuses, also through a link of somebody else.
@@ -83,9 +88,10 @@ func TestFileWorker(t *testing.T) {
 				ion.answers("204", "folders", `{"path":"Family/Trip/Tickets"}`)
 				ion.answers(`{"code":"name_taken"} 409`, "folders", `{"path":"Family/Trip"}`)
 				m.want("cd "+folder+"/Family && stat -c '%U:%G %a' Trip Trip/Tickets", "maria:family 2770\nion:family 2770")
-				// She isn't in the group board, so her own group must not get its rights.
+				// She isn't in the group board. Her own group must not get its rights, and its
+				// members must not get more than they had, now that they are like everybody else.
 				maria.answers("204", "folders", `{"path":"Board/Notes"}`)
-				m.want("stat -c '%U:%G %a' "+folder+"/Board/Notes", "maria:maria 700")
+				m.want("stat -c '%U:%G %a' "+folder+"/Board/Notes", "maria:people 705")
 
 				// A move into the shared folder. Between subvolumes, nothing changes.
 				if folder == "/srv/btrfs" {
@@ -100,11 +106,30 @@ func TestFileWorker(t *testing.T) {
 		}
 
 		// What was answered is there, also when the power goes right after the last answer.
-		m.powerCut()
+		cut := func(request, body string) {
+			var workers []worker
+			for _, folder := range folders {
+				workers = append(workers, startWorker(m, "maria", folder))
+			}
+			m.run("sync")
+			for _, w := range workers {
+				w.answers("204", request, body)
+			}
+			m.powerCut()
+			m.run("mountpoint -q /srv/btrfs || mount /dev/disk/by-id/virtio-extra0 /srv/btrfs")
+		}
+		m.powerCut() // ends the workers
 		m.run("mountpoint -q /srv/btrfs || mount /dev/disk/by-id/virtio-extra0 /srv/btrfs")
-		for _, folder := range []string{"/srv/ext4", "/srv/btrfs"} {
-			m.want("cd "+folder+" && cat maria/plan.txt ion/old.txt && ls ion && stat -c '%U:%G %a' Family/Trip Family/Trip/Tickets Board/Notes",
-				"hers\nhis\nold.txt\nmaria:family 2770\nion:family 2770\nmaria:maria 700")
+		for _, folder := range folders {
+			m.want("cat "+folder+"/maria/plan.txt "+folder+"/ion/old.txt", "hers\nhis")
+		}
+		cut("folders", `{"path":"Family/Late"}`)
+		for _, folder := range folders {
+			m.want("stat -c '%U:%G %a' "+folder+"/Family/Late", "maria:family 2770")
+		}
+		cut("move", `{"from":"maria/plan.txt","to":"maria/later.txt"}`)
+		for _, folder := range folders {
+			m.want("ls "+folder+"/maria && cat "+folder+"/maria/later.txt", "later.txt\nhers")
 		}
 	})
 }
