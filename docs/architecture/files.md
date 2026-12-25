@@ -4,7 +4,7 @@ Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume. Nothing starts it yet, and `acasad` doesn't use it.
+Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume, and `internal/files.Client` talks to a worker over its Unix socket (`Health`, `List`, `MakeFolder`, `Move`, and header-isolated `StreamContent`). Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
 
 ## Rules
 
@@ -62,7 +62,7 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, and files with scripts.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, and the Unix-socket `Client` (`Health`, `List`, `MakeFolder`, `Move`, refusal error mapping, `Range`/`ETag` streaming, HTML sandbox preservation, and `Cookie`/`Authorization` isolation).
 - `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. They have the same main group. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after a new folder and right after a move.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 
