@@ -293,6 +293,9 @@ func TestWeightedConcurrencyNormal2AndOver12MPExclusive(t *testing.T) {
 	)
 	smallImg := makeOpaquePNG(100, 100)
 
+	var normalEntered atomic.Int32
+	bothNormals := make(chan struct{})
+	releaseNormals := make(chan struct{})
 	gen, err := NewGenerator(Config{
 		SourceDir: srcDir,
 		CacheDir:  cacheDir,
@@ -312,6 +315,8 @@ func TestWeightedConcurrencyNormal2AndOver12MPExclusive(t *testing.T) {
 				if cur != 1 {
 					violation.Store(true)
 				}
+				time.Sleep(25 * time.Millisecond)
+				activeLarge.Add(-1)
 			} else {
 				if activeLarge.Load() > 0 || cur > 2 {
 					violation.Store(true)
@@ -322,10 +327,10 @@ func TestWeightedConcurrencyNormal2AndOver12MPExclusive(t *testing.T) {
 						break
 					}
 				}
-			}
-			time.Sleep(40 * time.Millisecond)
-			if isLarge {
-				activeLarge.Add(-1)
+				if normalEntered.Add(1) == 2 {
+					close(bothNormals)
+				}
+				<-releaseNormals
 			}
 			activeTotal.Add(-1)
 			return smallImg, nil
@@ -336,9 +341,10 @@ func TestWeightedConcurrencyNormal2AndOver12MPExclusive(t *testing.T) {
 	}
 	defer func() { _ = gen.Close() }()
 
-	// Launch a + b together first so we assert maxNormalCon == 2, plus big24mp concurrently.
+	// Launch a + b together first so FIFO ordering never places big24mp between them;
+	// once both are active concurrently, launch big24mp to verify exclusive waiting.
 	var wg sync.WaitGroup
-	for _, name := range []string{"a.heic", "b.heic", "big24mp.heic"} {
+	for _, name := range []string{"a.heic", "b.heic"} {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()
@@ -347,6 +353,21 @@ func TestWeightedConcurrencyNormal2AndOver12MPExclusive(t *testing.T) {
 			}
 		}(name)
 	}
+	select {
+	case <-bothNormals:
+	case <-time.After(5 * time.Second):
+		close(releaseNormals)
+		t.Fatal("timed out waiting for two normal thumbnails to run concurrently")
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if _, err := gen.Get(context.Background(), "big24mp.heic", 200); err != nil {
+			t.Errorf("Get(big24mp.heic): %v", err)
+		}
+	}()
+	time.Sleep(15 * time.Millisecond)
+	close(releaseNormals)
 	wg.Wait()
 
 	if violation.Load() {
