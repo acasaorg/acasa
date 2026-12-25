@@ -18,7 +18,9 @@ One calm timeline that shows what the server did and how it is doing.
 
 **Jobs.** Long work, such as an update or a backup, is a job in `acasa.db`: its kind, what it works on, and how it ended. Its progress is only in memory until it ends, because saving it would write to the disk several times a second. Jobs are kept for a year. A member sees their own jobs, an admin sees all.
 
-**Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. The stream ends at most 15 seconds after the person is signed out.
+The first kind of job is `update-acasa`, see [self-update.md](self-update.md). It runs again after a restart, because the restart is a part of it.
+
+**Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. `updating` says that acasa is about to be replaced, and everybody hears it. The stream ends at most 15 seconds after the person is signed out.
 
 **The timeline** combines the audit log with system events: app updates, snapshots, test restores of backups, scrubs and device pairings.
 
@@ -42,4 +44,4 @@ People want one place that answers "what happened?". Separate logs for updates, 
 
 ## Not yet
 
-The timeline itself, and the first kind of job. Both come with the features that need them.
+The timeline itself.

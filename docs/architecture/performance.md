@@ -20,7 +20,7 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 - These are starting values. Correct them after step 1 with real measurements, then only make them stricter.
 - Never raise a limit to make a check pass.
 - Show the result of safe actions immediately and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
-- No polling, no refresh button and no full-page spinner.
+- No polling, no refresh button and no full-page spinner. The only exception is an open page while [acasa is replaced](self-update.md).
 
 ## How it works
 

@@ -31,6 +31,7 @@ Working today: `make release` builds an archive, and `sudo acasa install [--port
 - `acasad` gets its port from systemd, and both services tell systemd when they are ready.
 - The setup code proves who owns a fresh server. See [accounts.md](accounts.md).
 - The server's own certificate arrives with [device pairing](device-pairing.md).
+- `acasa uninstall` also removes an archive that waits for an update.
 - Releases unpack into `/var/lib/acasa/releases/<version>`, with a `current` symlink. See [self-update.md](self-update.md).
 
 Keeping `internal/platform` isolated lets Arch Linux and CachyOS Server join after 1.0 without touching core code.
