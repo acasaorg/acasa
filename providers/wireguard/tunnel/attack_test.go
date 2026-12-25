@@ -53,54 +53,142 @@ func ping() []byte {
 	return p
 }
 
-// The network device of the library panics here.
+// The network device of the library panics here. Each phone waits for an answer
+// before it sends more, so that this test needs little memory.
 func TestCloseWhilePacketsArrive(t *testing.T) {
-	t.Parallel()
-	for range 10 {
-		key, _ := newKey(t)
-		tunnel, err := Open(Config{PrivateKey: key, Network: network})
-		ok(t, err)
-		var list []Device
-		var keys []PrivateKey
-		for i := range 12 {
-			k, public := newKey(t)
-			keys = append(keys, k)
-			list = append(list, Device{Key: public, Number: uint8(i + 1), Apps: []uint8{films}})
-		}
-		ok(t, tunnel.SetDevices(list))
-		stop := make(chan struct{})
-		var busy sync.WaitGroup
-		for i, k := range keys {
-			raw := rawPhone(t, tunnel, k)
-			// To a port where nobody listens, so each one gets an answer.
-			segment := header.TCP(make([]byte, header.TCPMinimumSize))
-			segment.Encode(&header.TCPFields{SrcPort: 1000, DstPort: 81, DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagSyn, WindowSize: 1000})
-			from, to := tunnel.address(1, uint8(i+1)), tunnel.AppAddress(films)
-			sum := header.PseudoHeaderChecksum(header.TCPProtocolNumber, tcpip.AddrFrom4(from.As4()), tcpip.AddrFrom4(to.As4()), header.TCPMinimumSize)
-			segment.SetChecksum(^segment.CalculateChecksum(sum))
-			p := packet(from, to, header.TCPProtocolNumber, segment)
-			busy.Go(func() {
-				for {
-					select {
-					case <-raw.Inbound:
-					case raw.Outbound <- append([]byte(nil), p...):
-					case <-stop:
-						return
-					}
-				}
-			})
-		}
-		time.Sleep(100 * time.Millisecond)
-		closed := make(chan struct{})
-		go func() { tunnel.Close(); close(closed) }()
-		select {
-		case <-closed:
-		case <-time.After(10 * time.Second):
-			t.Fatal("Close hangs")
-		}
-		close(stop)
-		busy.Wait()
+	for range 40 { // the panic needs bad luck
+		t.Run("", closeWhilePacketsArrive) // each one closes its phones
 	}
+}
+
+func closeWhilePacketsArrive(t *testing.T) {
+	const phones = 3
+	key, _ := newKey(t)
+	tunnel, err := Open(Config{PrivateKey: key, Network: network})
+	ok(t, err)
+	var list []Device
+	var keys []PrivateKey
+	for i := range phones {
+		k, public := newKey(t)
+		keys = append(keys, k)
+		list = append(list, Device{Key: public, Number: uint8(i + 1), Apps: []uint8{films}})
+	}
+	ok(t, tunnel.SetDevices(list))
+	stop := make(chan struct{})
+	answers := make(chan struct{}, 1)
+	var busy sync.WaitGroup
+	for i, k := range keys {
+		raw := rawPhone(t, tunnel, k)
+		// To a port where nobody listens, so each one gets an answer.
+		p := syn(tunnel.address(1, uint8(i+1)), tunnel.AppAddress(films), 81)
+		busy.Go(func() {
+			for {
+				select {
+				case raw.Outbound <- append([]byte(nil), p...):
+				case <-stop:
+					return
+				}
+				select {
+				case <-raw.Inbound:
+					select {
+					case answers <- struct{}{}:
+					default:
+					}
+				case <-time.After(10 * time.Millisecond):
+				case <-stop:
+					return
+				}
+				time.Sleep(200 * time.Microsecond)
+			}
+		})
+	}
+	select {
+	case <-answers: // so packets really come and go
+	case <-time.After(10 * time.Second):
+		t.Fatal("no phone got an answer")
+	}
+	closed := make(chan struct{})
+	go func() { tunnel.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close hangs")
+	}
+	close(stop)
+	busy.Wait()
+}
+
+func syn(from, to netip.Addr, port uint16) []byte {
+	segment := header.TCP(make([]byte, header.TCPMinimumSize))
+	segment.Encode(&header.TCPFields{SrcPort: 1000, DstPort: port, DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagSyn, WindowSize: 1000})
+	sum := header.PseudoHeaderChecksum(header.TCPProtocolNumber, tcpip.AddrFrom4(from.As4()), tcpip.AddrFrom4(to.As4()), header.TCPMinimumSize)
+	segment.SetChecksum(^segment.CalculateChecksum(sum))
+	return packet(from, to, header.TCPProtocolNumber, segment)
+}
+
+// The app closes each connection at once, but the phone never reads.
+func TestClosedConnectionsCountUntilTheyEnd(t *testing.T) {
+	t.Parallel()
+	tunnel := open(t)
+	tunnel.unread = 3 * time.Second
+	maria, public := newKey(t)
+	device := Device{Key: public, Number: 1, Apps: []uint8{films}}
+	ok(t, tunnel.SetDevices([]Device{device}))
+	ln := listen(t, tunnel, films)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_ = c.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+				fill(c)
+				_ = c.Close()
+			}()
+		}
+	}()
+	from := tunnel.phone(t, maria, 1)
+	const tries = 20 // each keeps some memory on both sides
+	for range tries {
+		_, err := dial(tunnel, from, films, 10*time.Second)
+		ok(t, err)
+	}
+	time.Sleep(time.Second)
+	if n := tunnel.remembered(); n != tries {
+		t.Errorf("the tunnel remembers %d connections, want %d", n, tries)
+	}
+	eventually(t, func() bool { return tunnel.inMemory() == 0 }) // after unread
+
+	// Removing the device doesn't wait for that.
+	tunnel.unread = time.Hour
+	for range tries {
+		_, err := dial(tunnel, from, films, 10*time.Second)
+		ok(t, err)
+	}
+	time.Sleep(time.Second)
+	ok(t, tunnel.SetDevices(nil))
+	if n := tunnel.inMemory(); n != 0 {
+		t.Errorf("%d connections of a removed device are still in memory", n)
+	}
+}
+
+func (t *Tunnel) remembered() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.conns)
+}
+
+// inMemory counts the connections in the network stack.
+func (t *Tunnel) inMemory() (n int) {
+	for _, e := range t.link.stack.RegisteredEndpoints() {
+		if known, isEndpoint := e.(tcpip.Endpoint); isEndpoint {
+			if _, err := known.GetRemoteAddress(); err == nil {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func TestNothingArrivesAfterAnAppIsLost(t *testing.T) {
@@ -123,12 +211,8 @@ func TestNothingArrivesAfterAnAppIsLost(t *testing.T) {
 	if n := sent(t, tunnel) - before; n > 2000 {
 		t.Errorf("%d bytes went out after the phone lost the app", n)
 	}
-	for _, e := range tunnel.link.stack.RegisteredEndpoints() {
-		if info, isConn := e.(tcpip.Endpoint); isConn {
-			if _, err := info.GetRemoteAddress(); err == nil {
-				t.Error("the connection is still in memory")
-			}
-		}
+	if n := tunnel.inMemory(); n != 0 {
+		t.Errorf("%d connections are still in memory", n)
 	}
 }
 
