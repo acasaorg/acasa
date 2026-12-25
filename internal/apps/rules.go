@@ -136,7 +136,7 @@ func checkProject(p *types.Project, app App) error {
 		}
 		for i := range s.Volumes {
 			v := &s.Volumes[i]
-			if v.Type != types.VolumeTypeBind || v.Bind == nil || path.Clean(v.Target) != v.Target || v.Target == "/" {
+			if v.Type != types.VolumeTypeBind || v.Bind == nil || !harmless(v.Target) {
 				return refuse("volume", "%q can't have a folder at %q", name, v.Target)
 			}
 			// Docker would quietly make a missing folder, also when a disk is missing.
@@ -159,11 +159,21 @@ func checkProject(p *types.Project, app App) error {
 	return nil
 }
 
+// harmless refuses a place in the container over which nothing may lie: all of it,
+// and the folders where the kernel shows itself. Containers have escaped that way.
+func harmless(target string) bool {
+	if !path.IsAbs(target) || path.Clean(target) != target {
+		return false
+	}
+	top, _, _ := strings.Cut(target[1:], "/")
+	return !slices.Contains([]string{"", "proc", "sys", "dev"}, top)
+}
+
 // checkTmpfs accepts "/path:size=64m" and harmless options. Without a size, it
 // could take half of the server's memory. It returns the size.
 func checkTmpfs(entry string) (uint64, error) {
 	target, options, _ := strings.Cut(entry, ":")
-	if !path.IsAbs(target) || path.Clean(target) != target || target == "/" {
+	if !harmless(target) {
 		return 0, refuse("memory", "%q isn't a path for tmpfs", target)
 	}
 	sizes, total := 0, uint64(0)
