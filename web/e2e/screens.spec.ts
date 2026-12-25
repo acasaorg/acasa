@@ -314,7 +314,7 @@ test("an app can't put somebody into another account", async ({ page, server, te
 test("signing out holds, whatever an app added", async ({ page, server, texts }) => {
   const { visitApp } = await badApp(page, server, texts);
   await page.getByRole("link", { name: texts.navAccount }).click();
-  await expect(page.getByText(texts.deviceThis)).toBeVisible();
+  await expect(page.getByText(texts.deviceThis, { exact: true })).toBeVisible();
   await visitApp();
   await signOut(page, texts);
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
