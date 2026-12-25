@@ -24,6 +24,59 @@ export type Account = {
     role: string;
 };
 
+export type Alert = {
+    /**
+     * Stable code that apps translate into the user's language
+     */
+    code: string;
+    created_at: string;
+    id: string;
+    /**
+     * Values for translating the alert; never secrets
+     */
+    params: {
+        [key: string]: string;
+    };
+    /**
+     * When the alert was marked as read
+     */
+    read_at?: string;
+    /**
+     * Urgency of the alert
+     */
+    severity: 'info' | 'warning' | 'critical';
+};
+
+export type AlertDelivery = {
+    attempted_at: string;
+    channel_id: string;
+    /**
+     * Redacted reason when delivery failed
+     */
+    error_code?: string;
+    state: 'sent' | 'failed';
+};
+
+export type AlertList = {
+    alerts: Array<Alert>;
+    /**
+     * Total number of unread alerts visible to this caller
+     */
+    unread: number;
+};
+
+export type CreateChannelRequest = {
+    config: NotificationChannelConfig;
+    enabled: boolean;
+    kind: 'email' | 'ntfy' | 'webhook';
+    min_severity?: 'info' | 'warning' | 'critical';
+    name: string;
+    /**
+     * Optional SMTP password, ntfy bearer token, or webhook HMAC secret
+     */
+    secret?: string;
+};
+
 export type DoctorCheck = {
     /**
      * Machine-readable status code, such as ok, unreachable, permission_denied or disk_low
@@ -64,15 +117,25 @@ export type DoctorReport = {
     version: string;
 };
 
+export type EmailChannelConfig = {
+    from: string;
+    host: string;
+    port: number;
+    tls_mode?: 'starttls' | 'tls' | 'none';
+    to: Array<string>;
+    username?: string;
+};
+
 export type Event = {
     /**
      * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
      */
     account_id?: string;
+    alert?: Alert;
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. Ignore an unknown value
      */
     type: string;
 };
@@ -245,6 +308,34 @@ export type NetworkInterface = {
     state: string;
 };
 
+export type NotificationChannel = {
+    config: NotificationChannelConfig;
+    created_at: string;
+    enabled: boolean;
+    /**
+     * True when a password, token, or signing secret is stored
+     */
+    has_secret: boolean;
+    id: string;
+    kind: 'email' | 'ntfy' | 'webhook';
+    last_error_code?: string;
+    last_sent_at?: string;
+    min_severity: 'info' | 'warning' | 'critical';
+    name: string;
+    updated_at: string;
+};
+
+export type NotificationChannelConfig = {
+    email?: EmailChannelConfig;
+    ntfy?: NtfyChannelConfig;
+    webhook?: WebhookChannelConfig;
+};
+
+export type NtfyChannelConfig = {
+    server: string;
+    topic: string;
+};
+
 export type PasswordInputBody = {
     /**
      * At least 12 characters
@@ -338,6 +429,29 @@ export type SignedIn = {
      * Only when the request asked for it. Send it as Authorization: Bearer
      */
     token?: string;
+};
+
+export type TestChannelResult = {
+    status: 'sent';
+};
+
+export type UpdateChannelRequest = {
+    /**
+     * When true, removes the stored secret
+     */
+    clear_secret?: boolean;
+    config: NotificationChannelConfig;
+    enabled: boolean;
+    min_severity?: 'info' | 'warning' | 'critical';
+    name: string;
+    /**
+     * When non-empty, replaces the stored secret
+     */
+    secret?: string;
+};
+
+export type WebhookChannelConfig = {
+    url: string;
 };
 
 export type ListAccountsData = {
@@ -470,6 +584,139 @@ export type ResetMemberResponses = {
 };
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
+
+export type ListAlertsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+    };
+    url: '/api/v1/alerts';
+};
+
+export type ListAlertsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAlertsError = ListAlertsErrors[keyof ListAlertsErrors];
+
+export type ListAlertsResponses = {
+    /**
+     * OK
+     */
+    200: AlertList;
+};
+
+export type ListAlertsResponse = ListAlertsResponses[keyof ListAlertsResponses];
+
+export type MarkAllAlertsReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/alerts/read-all';
+};
+
+export type MarkAllAlertsReadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MarkAllAlertsReadError = MarkAllAlertsReadErrors[keyof MarkAllAlertsReadErrors];
+
+export type MarkAllAlertsReadResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkAllAlertsReadResponse = MarkAllAlertsReadResponses[keyof MarkAllAlertsReadResponses];
+
+export type DeleteAlertData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}';
+};
+
+export type DeleteAlertErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAlertError = DeleteAlertErrors[keyof DeleteAlertErrors];
+
+export type DeleteAlertResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAlertResponse = DeleteAlertResponses[keyof DeleteAlertResponses];
+
+export type ListAlertDeliveriesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}/deliveries';
+};
+
+export type ListAlertDeliveriesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAlertDeliveriesError = ListAlertDeliveriesErrors[keyof ListAlertDeliveriesErrors];
+
+export type ListAlertDeliveriesResponses = {
+    /**
+     * OK
+     */
+    200: Array<AlertDelivery>;
+};
+
+export type ListAlertDeliveriesResponse = ListAlertDeliveriesResponses[keyof ListAlertDeliveriesResponses];
+
+export type MarkAlertReadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}/read';
+};
+
+export type MarkAlertReadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MarkAlertReadError = MarkAlertReadErrors[keyof MarkAlertReadErrors];
+
+export type MarkAlertReadResponses = {
+    /**
+     * OK
+     */
+    200: Alert;
+};
+
+export type MarkAlertReadResponse = MarkAlertReadResponses[keyof MarkAlertReadResponses];
 
 export type GetDiagData = {
     body?: never;
@@ -650,6 +897,137 @@ export type GetHostNetworkResponses = {
 };
 
 export type GetHostNetworkResponse = GetHostNetworkResponses[keyof GetHostNetworkResponses];
+
+export type ListNotificationChannelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/channels';
+};
+
+export type ListNotificationChannelsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListNotificationChannelsError = ListNotificationChannelsErrors[keyof ListNotificationChannelsErrors];
+
+export type ListNotificationChannelsResponses = {
+    /**
+     * OK
+     */
+    200: Array<NotificationChannel>;
+};
+
+export type ListNotificationChannelsResponse = ListNotificationChannelsResponses[keyof ListNotificationChannelsResponses];
+
+export type CreateNotificationChannelData = {
+    body: CreateChannelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/channels';
+};
+
+export type CreateNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateNotificationChannelError = CreateNotificationChannelErrors[keyof CreateNotificationChannelErrors];
+
+export type CreateNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: NotificationChannel;
+};
+
+export type CreateNotificationChannelResponse = CreateNotificationChannelResponses[keyof CreateNotificationChannelResponses];
+
+export type DeleteNotificationChannelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}';
+};
+
+export type DeleteNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteNotificationChannelError = DeleteNotificationChannelErrors[keyof DeleteNotificationChannelErrors];
+
+export type DeleteNotificationChannelResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteNotificationChannelResponse = DeleteNotificationChannelResponses[keyof DeleteNotificationChannelResponses];
+
+export type UpdateNotificationChannelData = {
+    body: UpdateChannelRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}';
+};
+
+export type UpdateNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateNotificationChannelError = UpdateNotificationChannelErrors[keyof UpdateNotificationChannelErrors];
+
+export type UpdateNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: NotificationChannel;
+};
+
+export type UpdateNotificationChannelResponse = UpdateNotificationChannelResponses[keyof UpdateNotificationChannelResponses];
+
+export type TestNotificationChannelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}/test';
+};
+
+export type TestNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestNotificationChannelError = TestNotificationChannelErrors[keyof TestNotificationChannelErrors];
+
+export type TestNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: TestChannelResult;
+};
+
+export type TestNotificationChannelResponse = TestNotificationChannelResponses[keyof TestNotificationChannelResponses];
 
 export type ChangePasswordData = {
     body: PasswordInputBody;

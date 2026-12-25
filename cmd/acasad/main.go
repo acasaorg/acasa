@@ -26,6 +26,7 @@ import (
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
+	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
@@ -92,10 +93,11 @@ func run(ctx context.Context, o options) (err error) {
 			HostSocket:   socket,
 			SelfHealthy:  true,
 		},
-		Jobs:    jobs.New(store, hub), // the first kind of job comes with its feature
-		Live:    hub,
-		Metrics: metrics.New(ctx, measurements, hub),
-		Network: network.Inspect,
+		Jobs:          jobs.New(store, hub), // the first kind of job comes with its feature
+		Live:          hub,
+		Metrics:       metrics.New(ctx, measurements, hub),
+		Network:       network.Inspect,
+		Notifications: notifications.New(store, hub),
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
@@ -116,6 +118,8 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { features.Metrics.Run(ctx) })
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
+	defer features.Notifications.Close()
+	features.Notifications.Prune(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
