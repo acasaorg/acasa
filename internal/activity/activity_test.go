@@ -38,7 +38,7 @@ func (h *fakeHost) add(minute int, action, result string, startedAs int64) {
 	}
 	h.log = append(h.log, &hostdv1.AuditEntry{
 		Number: number, Time: timestamppb.New(noon.Add(time.Duration(minute) * time.Minute)),
-		Action: action, Result: result, StartedAs: startedAs, Version: "9.0.0",
+		Action: action, Result: result, StartedAs: startedAs, Version: "9.0.0", ProvenBy: "ion",
 	})
 }
 
