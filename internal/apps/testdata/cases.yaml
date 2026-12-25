@@ -417,3 +417,49 @@
   compose: |
     services: {app: {image: IMAGE, shm_size: 2g}}
 
+# ---- Ports ----
+
+- name: a port in the Compose file
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE, ports: ["80:80"]}}
+- name: another kind of port
+  app:
+    ports:
+      - {service: app, port: 53, protocol: udp, purpose: DNS}
+      - {service: app, port: 53, protocol: tcp, purpose: DNS}
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: the same port twice
+  app:
+    ports:
+      - {service: app, port: 53, protocol: udp, purpose: DNS}
+      - {service: db, port: 53, protocol: udp, purpose: DNS}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}, db: {image: IMAGE}}
+- name: a port of the gateway
+  app: {ports: [{service: app, port: 8100, protocol: tcp, purpose: Its page}]}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: the port of acasa
+  app: {ports: [{service: app, port: 80, protocol: tcp, purpose: Its page}]}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: the web page past the gateway
+  app: {web: {service: app, port: 3000}, ports: [{service: app, port: 3000, protocol: tcp, purpose: Its page}]}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: a port of a service that isn't there
+  app: {ports: [{service: db, port: 53, protocol: udp, purpose: DNS}]}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: a web page of a service that isn't there
+  app: {web: {service: db, port: 80}}
+  refused: port
+  compose: |
+    services: {app: {image: IMAGE}}
