@@ -8,8 +8,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,7 +92,7 @@ const strangers = ""
 // change, but still starts and says what is wrong.
 func New(dir, version string) *Server {
 	s := &Server{
-		version: version, now: time.Now, audit: newAuditLog(filepath.Join(dir, auditFile)), stopping: make(chan struct{}),
+		version: version, now: time.Now, audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
 	}
 	if err := s.audit.open(); err != nil {
@@ -499,12 +502,31 @@ func (s *Server) ListAuditEntries(_ context.Context, req *hostdv1.ListAuditEntri
 	}, nil
 }
 
+// A page of the log has to fit into one answer of 4 MB, whatever stands in it.
+const (
+	maxText    = 256 // bytes. Only the message of an error is ever longer
+	maxDetails = 10
+)
+
+func shorten(text string) string {
+	if len(text) <= maxText {
+		return text
+	}
+	return strings.ToValidUTF8(text[:maxText], "") + "…"
+}
+
 func toWire(entries []entry) []*hostdv1.AuditEntry {
 	out := make([]*hostdv1.AuditEntry, len(entries))
 	for i, e := range entries {
+		about := map[string]string{}
+		for _, key := range slices.Sorted(maps.Keys(e.Details)) {
+			if len(about) < maxDetails {
+				about[shorten(key)] = shorten(e.Details[key])
+			}
+		}
 		out[i] = &hostdv1.AuditEntry{
-			Number: e.Number, Time: timestamppb.New(e.Time), Version: e.Version, StartedAs: e.StartedAs,
-			Action: e.Action, Result: e.Result, ProvenBy: e.ProvenBy, Details: e.Details,
+			Number: e.Number, Time: timestamppb.New(e.Time), Version: shorten(e.Version), StartedAs: e.StartedAs,
+			Action: shorten(e.Action), Result: shorten(e.Result), ProvenBy: shorten(e.ProvenBy), Details: about,
 		}
 	}
 	return out
