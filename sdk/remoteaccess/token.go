@@ -130,6 +130,10 @@ func StripForwardHeaders(h http.Header) {
 			lower == "x-client-ip" ||
 			lower == "true-client-ip" ||
 			lower == "cf-connecting-ip" ||
+			lower == "cf-connecting-ipv6" ||
+			lower == "x-cluster-client-ip" ||
+			lower == "fastly-client-ip" ||
+			lower == "forwarded-for" ||
 			lower == "x-original-forwarded-for" ||
 			lower == "proxy-authorization" {
 			delete(h, key)
