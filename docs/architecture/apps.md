@@ -54,7 +54,9 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and the headers with which well-known proxies name a person, such as `Remote-User`. The list is in `internal/gateway/headers.go`.
 
-**An app must never use sign-in by a header,** unless acasa itself sets that header, and today it sets none.
+**An app must never use sign-in by a header,** unless acasa itself sets that header, and today it sets none. The list above can't be complete, because an app can choose any name for such a header. A visitor who writes a name that isn't in the list would be whoever they want in that app. The review of an app for the catalogue has to check this.
+
+**Trusted proxy:** an app that asks how many proxies it is behind gets one, the gateway. Its address comes from the app's own container network, because `acasad` reaches the app through `127.0.0.1` on the server. An app that wants a list of addresses gets only that one, or as long as acasa doesn't know it, the range that Docker uses first. Never all private networks: then every device at home counts as a proxy, and all visitors look the same. The [note about the address](../design/2026-12-25-app-address.md) shows this with Nextcloud. The app reads the visitor from `X-Forwarded-For`.
 
 ### Cookies
 
@@ -68,7 +70,19 @@ Browsers keep cookies by host name and path, never by port, also with HTTPS. All
 | Replace it in a script | **Protected** while it is there: browsers keep scripts away from `HttpOnly` cookies. A script can push it out with many others | Only `HttpOnly` ones are protected, in the same way |
 | Add another one with the same name, for a longer path or a whole domain | acasa never guesses between two people, see the known limit below | **Not protected.** Most apps take the first one |
 
-**What a remote access provider must do** when it publishes several apps: give each app a host name or address of its own (never acasa's, never different ports or paths of one name).
+- **So a bad app can take over what its visitors do in other apps.** It receives their sessions there. To use one, somebody also needs acasa's permission for that other app, because the gateway asks for acasa's session first. A member who has it could work there as the visitor. Until this is solved, the review for the catalogue is the only protection between apps.
+- **`Domain` passes unchanged.** On `acasa.home.example`, an app can set cookies for all of `home.example`, also for servers that aren't acasa.
+- Two apps that use the same cookie name, such as `session`, sign people out of each other, also without bad intent.
+
+How to solve it is [proposed](../design/2026-12-25-app-names-and-cookies.md) and waits for the owner.
+
+**What a remote access provider must do** when it publishes several apps:
+
+- Give each app a host name or address of its own, never acasa's, and never different ports of one name. They share the cookies as above.
+- Never publish apps as paths of one name. They would share everything, not only cookies.
+- Names below one parent, such as `photos.example.org` and `notes.example.org`, keep apps from receiving each other's cookies, as long as those have no `Domain`. An app can still set cookies for the whole parent.
+
+Nothing checks this yet: `Through` doesn't know the published name.
 
 ### Where the rest connects
 
