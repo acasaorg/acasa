@@ -304,8 +304,16 @@ func validateDevices(devices []*v1alpha1.Device) error {
 	return nil
 }
 
+// isAddressOrName finds IDs that aren't permanent: somebody else can get the
+// same email address or name later.
+func isAddressOrName(subject string, res *v1alpha1.IdentifyPeerResponse) bool {
+	return strings.Contains(subject, "@") ||
+		strings.EqualFold(subject, strings.TrimSpace(res.GetEmail())) ||
+		strings.EqualFold(subject, strings.TrimSpace(res.GetDisplayName()))
+}
+
 // sanitizeIdentity enforces the contract rules on every identity: empty or
-// zero IDs are no identity, names never sign in, and an internet publication
+// zero IDs are no identity, addresses and names never sign in, and an internet publication
 // never returns an identity that signs in.
 func sanitizeIdentity(res *v1alpha1.IdentifyPeerResponse, internet bool) *v1alpha1.IdentifyPeerResponse {
 	out := &v1alpha1.IdentifyPeerResponse{
@@ -322,7 +330,7 @@ func sanitizeIdentity(res *v1alpha1.IdentifyPeerResponse, internet bool) *v1alph
 		if trimmedSubject == "" || trimmedSubject == "0" || strings.TrimSpace(out.Realm) == "" {
 			return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
 		}
-		if internet {
+		if internet || isAddressOrName(trimmedSubject, out) {
 			if out.DisplayName != "" || out.Email != "" {
 				return &v1alpha1.IdentifyPeerResponse{
 					Kind:        v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY,
