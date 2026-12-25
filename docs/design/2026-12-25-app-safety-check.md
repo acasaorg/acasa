@@ -15,7 +15,7 @@ Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57]
 - **The file is checked twice, and the folders before every start.** Docker looks a folder up again after each restart, also when it starts an app by itself after a reboot. `CheckFolders` can't run then. That is safe only as long as an app can't change the folder above its own.
 - **Volumes of Docker are refused,** because they lie outside the folder that a rollback and a backup hold.
 - **`$` is only `$$`, `${APP_DATA}` at the start of a folder, or a name that `acasa-hostd` gives, in a value of `environment`.** `environment` is always a map. This fits the proposed secrets, and today `acasa-hostd` gives no names.
-- **Ports come only from `app.yaml`.** The web page listens on `127.0.0.1`. The others are open for the network under the same number, never 22, 80, 443 or 8100 to 8999.
+- **Ports come only from `app.yaml`.** The web page listens on `127.0.0.1`. The others are open for the network under the same number, never 22, 80, 443 or 8100 to 8999. Acasa and SSH can use other ports, so `acasa-hostd` passes the real ones, and they are refused too.
 - **Everything is counted before `compose-go` reads the file.** It walks every way through `depends_on` and ignores a time limit: 41 services in 5.5 KB took 7 seconds, and 61 would take hours.
 - **Limits that no other doc has:** 32 KiB for the file, 16 services, 32 entries of `depends_on`, 256 variables, 256 MiB for each `tmpfs`, which needs a size, 512 MiB of shared memory for each service, and 1 GiB for both kinds together. They are easy to raise when an app shows that it needs more.
 
