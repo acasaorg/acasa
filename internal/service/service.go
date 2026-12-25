@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/activation"
 	"github.com/coreos/go-systemd/v22/daemon"
+	"golang.org/x/sys/unix"
 )
 
 // StopTimeout is how long open requests may take to finish after a stop signal.
@@ -29,10 +31,10 @@ func Context() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 }
 
-// ListenUnix listens on path for the owner and group only. It removes a socket
+// ListenUnix listens on path, which never has more rights than mode. It removes a socket
 // left behind by a crash, but never one that still answers, and never a file
 // that is not a socket.
-func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
+func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listener, error) {
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -55,16 +57,104 @@ func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
 		}
 	}
 
-	var lc net.ListenConfig
+	// Linux makes the file with the rights of the socket itself, without those that the
+	// umask forbids. So nobody else can connect before chmod has given the rest.
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+		var chmodErr error
+		err := c.Control(func(fd uintptr) { chmodErr = unix.Fchmod(int(fd), uint32(mode.Perm())) })
+		return errors.Join(err, chmodErr)
+	}}
 	ln, err := lc.Listen(ctx, "unix", path)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o660); err != nil { //nolint:gosec // the group is how acasad reaches the socket
+	if err := os.Chmod(path, mode); err != nil {
 		_ = ln.Close()
 		return nil, err
 	}
 	return ln, nil
+}
+
+// OnlyFrom closes every connection that doesn't come from one of these Linux
+// users, whatever the rights of the socket are.
+func OnlyFrom(ln net.Listener, uids ...int) net.Listener { return checked{ln, uids} }
+
+type checked struct {
+	net.Listener
+	uids []int
+}
+
+// Accept implements net.Listener.
+func (l checked) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		uid, err := peer(conn)
+		if err == nil && slices.Contains(l.uids, uid) {
+			return conn, nil
+		}
+		slog.Warn("a connection was refused", "uid", uid, "error", err)
+		_ = conn.Close()
+	}
+}
+
+// sendTimeout is how long a client may take to read one piece of an answer.
+var sendTimeout = 2 * time.Minute // shorter in a test
+
+// piece is small enough that also a very slow connection takes it in time.
+const piece = 64 << 10
+
+// EndStuck closes connections whose client stops reading. The answer would stay
+// in memory otherwise. There is no limit for a whole answer, so a slow client
+// can read for hours.
+func EndStuck(ln net.Listener) net.Listener { return unstuck{ln} }
+
+type unstuck struct{ net.Listener }
+
+// Accept implements net.Listener.
+func (l unstuck) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return timedConn{conn}, nil
+}
+
+type timedConn struct{ net.Conn }
+
+// Write implements net.Conn.
+func (c timedConn) Write(b []byte) (int, error) {
+	sent := 0
+	for {
+		if err := c.SetWriteDeadline(time.Now().Add(sendTimeout)); err != nil {
+			return sent, err
+		}
+		n, err := c.Conn.Write(b[sent:min(sent+piece, len(b))])
+		if sent += n; err != nil || sent == len(b) {
+			return sent, err
+		}
+	}
+}
+
+// peer returns the Linux user that opened a connection. The kernel says so.
+func peer(conn net.Conn) (int, error) {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return -1, errors.New("not a Unix socket")
+	}
+	raw, err := unixConn.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	var cred *unix.Ucred
+	var credErr error
+	err = raw.Control(func(fd uintptr) { cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED) })
+	if err := errors.Join(err, credErr); err != nil {
+		return -1, err
+	}
+	return int(cred.Uid), nil
 }
 
 // Inherited returns the port that systemd holds for this program, or nil when

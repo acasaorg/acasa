@@ -924,7 +924,7 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 func startTestHostd(t *testing.T, dir, version string) string {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "hostd.sock")
-	ln, err := service.ListenUnix(t.Context(), socket)
+	ln, err := service.ListenUnix(t.Context(), socket, 0o660)
 	if err != nil {
 		t.Fatalf("ListenUnix: %v", err)
 	}
