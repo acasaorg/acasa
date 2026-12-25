@@ -126,7 +126,7 @@ check-generated:
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru -x redact.go -x redact_test.go internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
-		&& diff -ru sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
+		&& diff -ru -x redact.go -x redact_test.go sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 # Compares the committed queries with what sqlc would write.
@@ -139,7 +139,7 @@ check-links:
 check-merged:
 	! git grep -nE '^(<{7}|>{7}|[|]{7}) '
 check-secrets:
-	betterleaks git --redact .
+	betterleaks git --redact --ignore-file .betterleaksignore .
 
 # Everything that a pull request has to pass, on your own computer. Some minutes.
 .PHONY: verify

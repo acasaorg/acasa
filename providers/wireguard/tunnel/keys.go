@@ -21,7 +21,8 @@ func (k PublicKey) String() string { return base64.StdEncoding.EncodeToString(k[
 // ParsePublicKey reads what String wrote.
 func ParsePublicKey(text string) (PublicKey, error) {
 	raw, err := base64.StdEncoding.Strict().DecodeString(text)
-	if err != nil || len(raw) != len(PublicKey{}) {
+	// The decoder skips line breaks, so one key could have two texts.
+	if err != nil || len(raw) != len(PublicKey{}) || strings.ContainsAny(text, "\r\n") {
 		return PublicKey{}, errors.New("not a WireGuard key")
 	}
 	return PublicKey(raw), nil

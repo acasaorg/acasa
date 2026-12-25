@@ -367,6 +367,11 @@ func TestWrongInputIsRefused(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", name, err, ErrBadDevice)
 		}
 	}
+	for _, text := range []string{"", a.String() + "\n", "\r" + a.String(), " " + a.String()} {
+		if _, err := ParsePublicKey(text); err == nil {
+			t.Errorf("the key %q was taken", text)
+		}
+	}
 	for _, host := range []string{"", "home.example\nPostUp = reboot", "a b", "a/b"} {
 		if _, err := tunnel.DeviceSettings(key, 1, host, 1); err == nil {
 			t.Errorf("the host %q was taken", host)

@@ -27,8 +27,10 @@ var (
 // GatewayToken keeps the shared gateway secret in memory only. A new token
 // replaces the old one. It is safe for concurrent use.
 type GatewayToken struct {
-	mu    sync.RWMutex
-	token []byte
+	mu sync.RWMutex
+	// A function, because fmt prints everything in private fields, but never
+	// calls a function there.
+	token func() []byte
 }
 
 // Set replaces the gateway token. An empty token is refused.
@@ -39,9 +41,9 @@ func (g *GatewayToken) Set(token string) error {
 	next := []byte(token)
 	g.mu.Lock()
 	if g.token != nil {
-		clear(g.token)
+		clear(g.token())
 	}
-	g.token = next
+	g.token = func() []byte { return next }
 	g.mu.Unlock()
 	return nil
 }
@@ -51,7 +53,7 @@ func (g *GatewayToken) Set(token string) error {
 func (g *GatewayToken) Clear() {
 	g.mu.Lock()
 	if g.token != nil {
-		clear(g.token)
+		clear(g.token())
 	}
 	g.token = nil
 	g.mu.Unlock()
@@ -61,17 +63,17 @@ func (g *GatewayToken) Clear() {
 func (g *GatewayToken) Has() bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	return len(g.token) > 0
+	return g.token != nil
 }
 
 // Check compares a token with the configured one in constant time.
 func (g *GatewayToken) Check(token string) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	if len(g.token) == 0 || token == "" {
+	if g.token == nil || token == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare(g.token, []byte(token)) == 1
+	return subtle.ConstantTimeCompare(g.token(), []byte(token)) == 1
 }
 
 // ForwardHeaders removes untrusted forwarding and identity headers from h,
@@ -79,11 +81,12 @@ func (g *GatewayToken) Check(token string) bool {
 // before a token has been set.
 func (g *GatewayToken) ForwardHeaders(h http.Header, peerRef string) error {
 	g.mu.RLock()
-	token := string(g.token)
-	g.mu.RUnlock()
-	if token == "" {
+	if g.token == nil {
+		g.mu.RUnlock()
 		return ErrNoGatewayToken
 	}
+	token := string(g.token())
+	g.mu.RUnlock()
 	StripForwardHeaders(h)
 	h.Set(HeaderGatewayToken, token)
 	if peerRef == "" {
@@ -113,10 +116,11 @@ func (g *GatewayToken) VerifyForwardHeaders(h http.Header) (peerRef string, ok b
 }
 
 // StripForwardHeaders removes headers from outside that could pretend to be a
-// proxy, a signed-in identity or acasad itself.
+// proxy, a signed-in identity or acasad itself. An underscore counts as a dash,
+// because many app servers read both as the same header.
 func StripForwardHeaders(h http.Header) {
 	for key := range h {
-		lower := strings.ToLower(key)
+		lower := strings.ReplaceAll(strings.ToLower(key), "_", "-")
 		if lower == "forwarded" ||
 			lower == "x-forwarded" ||
 			strings.HasPrefix(lower, "x-forwarded-") ||
