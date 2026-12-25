@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/accounts"
@@ -74,9 +75,9 @@ type Service struct {
 }
 
 type port struct {
-	stop   context.CancelFunc
-	ended  chan struct{}
-	failed bool // the lock of the service guards it
+	stop  context.CancelFunc
+	ended chan struct{}
+	ours  atomic.Bool // false while it waits for the port, which another program may have
 }
 
 // NewService returns a Service without open ports. Apps listen wherever acasa
@@ -97,11 +98,13 @@ func (s *Service) write(ctx context.Context, fn func(*store.Queries) error) erro
 
 // Start opens the ports of all apps. A door that was closed when acasad stopped
 // stays closed. Problems go to the log only, because acasa itself has to start.
+//
+// When ctx ends, the ports close at once, without waiting for Stop.
 func (s *Service) Start(ctx context.Context) {
+	context.AfterFunc(ctx, s.stop)
 	rows, err := s.read.ListApps(ctx)
 	if err != nil {
 		slog.Error("the apps can't be read, so none is open", "error", err)
-	context.AfterFunc(ctx, s.stop)
 	}
 	for _, row := range rows {
 		target, err := netip.ParseAddrPort(row.Target)
@@ -136,13 +139,13 @@ func (s *Service) Add(ctx context.Context, app string, target netip.AddrPort) (A
 	if err := reachable(app, target); err != nil {
 		return App{}, err
 	}
+	if p := target.Port(); p >= s.first && p <= s.last || p == s.acasa.Port() {
+		return App{}, fmt.Errorf("the app %q can't be behind port %d, which belongs to acasa", app, p)
+	}
 	row, err := s.read.GetApp(ctx, app)
 	var ln net.Listener
 	if errors.Is(err, sql.ErrNoRows) {
 		row.Port, ln, err = s.freePort(ctx)
-	if p := target.Port(); p >= s.first && p <= s.last || p == s.acasa.Port() {
-		return App{}, fmt.Errorf("the app %q can't be behind port %d, which belongs to acasa", app, p)
-	}
 	} else if err == nil && row.Target == "" {
 		// It was removed before. If its port is taken now, startPort keeps trying.
 		ln, _ = s.listen(ctx, uint16(row.Port)) //nolint:gosec // from freePort
@@ -198,25 +201,27 @@ func (s *Service) startPort(app string, number uint16, ln net.Listener) {
 	}
 	ctx, stop := context.WithCancel(s.ctx)
 	p := &port{stop: stop, ended: make(chan struct{})}
+	p.ours.Store(ln != nil)
 	s.ports[app] = p
 	s.wg.Go(func() {
 		defer close(p.ended)
 		defer stop()
+		said := false
 		for ctx.Err() == nil {
 			var err error
 			if ln == nil {
 				ln, err = s.listen(ctx, number)
 			}
-			s.mu.Lock()
-			known := p.failed
-			p.failed = err != nil
-			s.mu.Unlock()
 			if err == nil {
+				said = false
+				p.ours.Store(true)
 				err = s.serve(ctx, app, ln) // closes it
+				p.ours.Store(false)
 				ln = nil
 			}
 			if err != nil && ctx.Err() == nil {
-				if !known {
+				if !said {
+					said = true
 					slog.Error("the port of an app can't be used, so acasad keeps trying", "app", app, "port", number, "error", err)
 				}
 				select {
@@ -334,7 +339,7 @@ func (s *Service) toApp(row store.App) App {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch p := s.ports[row.ID]; {
-	case p == nil || p.failed:
+	case p == nil || !p.ours.Load():
 		app.State = NoPort
 	case row.Open == 1:
 		app.State = Open
