@@ -15,9 +15,9 @@ const (
 )
 
 // withRelease starts a system and unpacks what "make release" built.
-func withRelease(t *testing.T, system string) *machine {
+func withRelease(t *testing.T, system string, disks ...int64) *machine {
 	t.Helper()
-	m := boot(t, system)
+	m := boot(t, system, disks...)
 	m.put("../../dist/acasa-linux-amd64.tar.gz", "/root/acasa.tar.gz")
 	m.run("tar -C /root -xzf /root/acasa.tar.gz")
 	return m
@@ -100,6 +100,7 @@ func TestInstall(t *testing.T) {
 
 		m.restart()
 		m.signsIn(name, phrase)
+		m.want("journalctl --boot _PID=1 --grep 'ordering cycle' --quiet || true", "")
 		if out := m.run("acasa install"); codePattern.MatchString(out) {
 			t.Error("a server with an owner gets a setup code")
 		}
@@ -111,7 +112,7 @@ func TestInstall(t *testing.T) {
 
 		m.run("mkdir -p /etc/systemd/system/acasad.socket.d && printf '[Socket]\\nBacklog=256\\n' > /etc/systemd/system/acasad.socket.d/override.conf")
 		m.run("acasa uninstall")
-		m.want("ls /usr/local/bin/acasa "+home+"/releases /etc/systemd/system/acasad.service /etc/systemd/system/acasad.socket /etc/systemd/system/acasa-hostd.service /etc/systemd/system/acasad.socket.d/port.conf 2>/dev/null || true", "")
+		m.want("ls /usr/local/bin/acasa "+home+"/releases /etc/systemd/system/acasa*.service /etc/systemd/system/acasad.socket /etc/systemd/system/acasad.socket.d/port.conf 2>/dev/null || true", "")
 		m.want("cat /etc/systemd/system/acasad.socket.d/override.conf", "[Socket]\nBacklog=256")
 		m.run("rm /etc/systemd/system/acasad.socket.d/override.conf && rmdir /etc/systemd/system/acasad.socket.d")
 		m.want("systemctl list-units --all --no-legend 'acasa*'", "")

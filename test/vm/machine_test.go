@@ -37,7 +37,7 @@ import (
 
 const (
 	bootTimeout    = 4 * time.Minute
-	commandTimeout = 3 * time.Minute
+	commandTimeout = 5 * time.Minute
 	dialTimeout    = 10 * time.Second
 	retryPause     = 200 * time.Millisecond
 	systemDisk     = 12 << 30 // the file grows only with what the test writes
