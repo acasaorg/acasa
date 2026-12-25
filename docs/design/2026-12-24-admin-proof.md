@@ -21,6 +21,7 @@ gRPC over a Unix socket that belongs to `root:acasa` with mode `0660`, in a fold
 | `ConfirmPlan` | A proof | Takes the ID and one proof. Runs the plan |
 | `ResetAdmins` | Root on the server | Removes all admin credentials and returns a new setup code. For `sudo acasa admin reset` |
 | `ListAuditEntries` | Nothing | Reads the audit log, a page at a time |
+| `WatchAuditEntries` | Nothing | Sends every new entry. Added on 25 December with the [timeline](../architecture/activity.md) |
 
 The actions are a `oneof` in the contract: `AddAdmin`, `ChangePassword` and `RemoveAdmin`. A new action is a new entry in that list, and so a red change. There is no text field that `acasa-hostd` interprets.
 
