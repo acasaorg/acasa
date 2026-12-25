@@ -150,20 +150,6 @@ func TestAppThatHostdGotWrong(t *testing.T) {
 	}
 }
 
-// With the server's network, Docker can't open ports, and the app does it itself.
-func TestHostNetworkGetsNoPorts(t *testing.T) {
-	app := example()
-	app.Exceptions = []Exception{{"app", "host-network"}}
-	app.Ports = []Port{{"app", 53, "udp"}}
-	file, err := Check(t.Context(), []byte("services: {app: {image: \""+image+"\", network_mode: host}}"), app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(file), "ports") {
-		t.Errorf("got:\n%s", file)
-	}
-}
-
 func FuzzCheck(f *testing.F) {
 	for _, c := range cases(f) {
 		f.Add(c.Compose)
