@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 
 import type { Page } from "@playwright/test";
 
@@ -209,4 +210,27 @@ test("the first visit downloads less than 200 KB", async ({ page, server, texts 
   const total = (await Promise.all(sizes)).reduce((a, b) => a + b, 0);
   console.log(`First visit: ${Math.round(total / 1000)} KB`);
   expect(total).toBeLessThan(200_000);
+});
+
+test("signing in leads on to the app that somebody wanted", async ({ page, server, texts }) => {
+  const app = createServer((_, answer) => answer.end("the photos"));
+  await new Promise<void>((done) => {
+    app.listen(0, "127.0.0.1", done);
+  });
+  const address = app.address();
+  if (typeof address !== "object" || !address) throw new Error("no free port");
+  const { port } = address;
+  await page.route("**/api/v1/apps", (route) =>
+    route.fulfill({ json: [{ id: "photos", port, state: "open" }] }),
+  );
+  await server.claim(page);
+  await page.request.delete("/api/v1/session");
+
+  await page.goto("/?app=photos");
+  await page.getByLabel(texts.nameLabel).fill("Ana");
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(server.owner.password);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+  await expect(page.getByText("the photos")).toBeVisible();
+  expect(new URL(page.url()).port).toBe(String(port));
+  app.close();
 });

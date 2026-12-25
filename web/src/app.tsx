@@ -3,6 +3,7 @@ import { lazy, Suspense, use, useEffect } from "react";
 import { FormattedMessage, IntlProvider } from "react-intl";
 
 import { FirstPassword, Outside } from "./features/accounts/door";
+import { continueToApp } from "./features/apps/continue";
 import type { Live } from "./features/live/live";
 import { me } from "./server";
 import { useChoice } from "./settings";
@@ -38,6 +39,9 @@ function Door({ live }: { live: Live }) {
   useEffect(() => {
     if (inside) live.start(inside);
   }, [live, inside]);
+  useEffect(() => {
+    if (inside) void continueToApp();
+  }, [inside]);
 
   if (person === undefined) return error ? <NoServer /> : <Waiting />;
   if (person === null) {
