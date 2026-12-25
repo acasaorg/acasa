@@ -83,6 +83,7 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 // every 401 without looking at the code.
 var statuses = map[string]int{
 	accounts.ErrSignedOut.Code:            http.StatusUnauthorized,
+	accounts.ErrTooManyCookies.Code:       http.StatusBadRequest,
 	accounts.ErrWrongPassword.Code:        http.StatusForbidden,
 	accounts.ErrPasswordExpired.Code:      http.StatusForbidden,
 	accounts.ErrWrongCode.Code:            http.StatusForbidden,

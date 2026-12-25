@@ -187,6 +187,15 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 	return result.RowsAffected()
 }
 
+const deleteSessionByToken = `-- name: DeleteSessionByToken :exec
+DELETE FROM sessions WHERE token_hash = ?
+`
+
+func (q *Queries) DeleteSessionByToken(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionByToken, tokenHash)
+	return err
+}
+
 const deleteSessionsBeyond = `-- name: DeleteSessionsBeyond :exec
 DELETE FROM sessions WHERE sessions.provider = ?1 AND sessions.subject = ?2 AND sessions.id NOT IN (
     SELECT newest.id FROM sessions AS newest
