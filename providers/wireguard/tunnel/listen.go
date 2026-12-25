@@ -39,6 +39,8 @@ func (t *Tunnel) Listen(app uint8, port uint16) (net.Listener, error) {
 	if l.endpoint, err = t.link.stack.NewEndpoint(tcp.ProtocolNumber, ipv4.ProtocolNumber, &l.events); err != nil {
 		return nil, stackError("a new listener", err)
 	}
+	// Allow immediate rebind when a publication restarts on the same port.
+	l.endpoint.SocketOptions().SetReuseAddress(true)
 	err = l.endpoint.Bind(tcpip.FullAddress{NIC: nic, Addr: tcpip.AddrFrom4(l.address.Addr().As4()), Port: port})
 	if err == nil {
 		err = l.endpoint.Listen(backlog)

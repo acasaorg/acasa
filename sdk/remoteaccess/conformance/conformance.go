@@ -472,7 +472,14 @@ func testDevices(t *testing.T, client *remoteaccess.Client) {
 	if made.GetSubject() == "" || made.GetSettings() == "" {
 		t.Fatalf("MakeDevice returned incomplete data: %v", made)
 	}
-	second := "key-" + rand.Text()
+	made2, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made2.GetSubject() == "" {
+		t.Fatalf("second MakeDevice returned incomplete data: %v", made2)
+	}
+	second := made2.GetSubject()
 	devices := []*v1alpha1.Device{
 		{Subject: made.GetSubject(), Number: 7, PublicationIds: []string{"one"}},
 		{Subject: second, Number: 8},
