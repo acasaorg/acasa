@@ -1,10 +1,10 @@
 # Notifications
 
-Status: Partial · Step 5 · Risk: Yellow · Code: internal/notifications, internal/api
+Status: Partial · Step 5 · Risk: Yellow · Code: internal/notifications, internal/api, web/src/features/notifications
 
 Tells the user when something needs attention, also when the browser is closed.
 
-Working today: the alert inbox, delivery tracking, live `alert` server-sent events, three built-in channels (email, ntfy, webhook) with admin channel management, per-channel language (`en`/`ro`, stored in channel config with English default), shared localized alert texts from `acasa-translations` (via `internal/texts`) with header/HTML/link sanitization, and test sends.
+Working today: the alert inbox, delivery tracking, live `alert` server-sent events, three built-in channels (email, ntfy, webhook) with admin channel management, per-channel language (`en`/`ro`, stored in channel config with English default), shared localized alert texts from `acasa-translations` (via `internal/texts`) with header/HTML/link sanitization, test sends, and web screens for the inbox (`/alerts`), header unread badge, and admin channel management (`/alerts/channels`).
 
 ## Rules
 
@@ -40,8 +40,8 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 - `internal/notifications`: inbox persistence when delivery fails, severity filtering, account isolation, read/unread/delete/prune, channel secret lifecycle, test sends without inbox noise, webhook HMAC signing and redirect rejection, ntfy headers and CRLF stripping, SMTP plain and required STARTTLS, config validation, localized English/Romanian alert formatting (including Romanian 1/2/20 plurals, unknown codes, missing values, header/HTML/link sanitization), and legacy channels without a configured language.
 - `internal/api/notifications_test.go`: admin vs member authorization, secret redaction, secret preservation/clearing, test send 200/502 responses, and SSE `alert` event visibility.
+- `web/src/features/notifications/messages.test.ts` and `web/e2e/notifications.spec.ts`: live alerts in two open tabs, member isolation, secret redaction in DOM and API responses, destination-change secret guidance, test send success and failure reasons, keyboard-only navigation, narrow phone width, and WCAG AA accessibility.
 
 ## Not yet
 
-- Web interface screens for the alert inbox and channel settings.
 - UnifiedPush, Pushover, and wiring features (doctor, backups, storage, updates) to raise alerts automatically.
