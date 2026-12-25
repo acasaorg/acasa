@@ -1,8 +1,10 @@
 # App updates
 
-Status: Planned · Step 3 · Risk: Red · Code: internal/updates, internal/apps
+Status: Partial · Step 3 · Risk: Red · Code: internal/updates/appupdate, internal/apps
 
 Updates an app and, when something goes wrong, brings back both its code and its data. For everyone who doesn't want to think about updates.
+
+Working today: `internal/updates/appupdate` implements deterministic staged rollout bucketing (5% / 25% / 70% plus urgent security-fix bypass and bad-version refusal), fsynced crash-safe update journals, the strict six-step update and automatic rollback state machine (including 2x free-space guard and online warm copy for restic on non-Btrfs disks, closed-door health verification, 7-day immutable rollback retention and pruning, manual rollback lost-data planning, and crash recovery at every step). Not yet wired to Docker, Btrfs/restic commands, or `acasa-hostd`.
 
 How an update is tested and released before a server sees it is in `acasa-apps`: [testing](https://github.com/acasaorg/acasa-apps/blob/main/docs/testing-an-update.md) and [rollout](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
 
@@ -55,4 +57,5 @@ Stopping the app before the snapshot costs a short interruption. A snapshot of a
 
 ## Not yet
 
-Everything.
+- Wiring `internal/updates/appupdate` to Docker/Compose (`AppRuntime`), Btrfs/restic commands (`Snapshotter`), `acasa-hostd`, and the app gateway door.
+- VM power-cut tests at every update and rollback step.
