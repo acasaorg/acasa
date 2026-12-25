@@ -140,6 +140,17 @@ func RunAs(ctx context.Context, name, program string, args ...string) error {
 	return output(cmd)
 }
 
+// Version asks one of acasa's own programs for its name and version.
+func Version(ctx context.Context, program string) (string, error) {
+	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	out, err := exec.CommandContext(ctx, program, "version").Output() //nolint:gosec // our own program, and never a shell
+	if err != nil {
+		return "", fmt.Errorf("%s version: %w", program, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func run(ctx context.Context, program string, args ...string) error {
 	return output(exec.CommandContext(ctx, program, args...)) //nolint:gosec // only the programs above, and never a shell
 }

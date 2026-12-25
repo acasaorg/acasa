@@ -19,7 +19,8 @@ ReadWritePaths=/var/lib/acasa /etc/systemd/system /run
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 PrivateDevices=yes
-PrivateTmp=yes
+# In memory, unlike with PrivateTmp. That needs a new folder, and the disk can be full.
+TemporaryFileSystem=/tmp:mode=1777 /var/tmp:mode=1777
 ProtectHome=yes
 ProtectClock=yes
 ProtectKernelLogs=yes

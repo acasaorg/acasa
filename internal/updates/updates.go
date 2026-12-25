@@ -28,10 +28,16 @@ type System interface {
 	Enable(ctx context.Context, units ...string) error
 	Disable(ctx context.Context, units ...string) error
 	Reload(ctx context.Context) error
+	// StartLater doesn't wait, for units that wait for the updater themselves.
+	StartLater(ctx context.Context, units ...string) error
+	// Version asks a program for its name and version.
+	Version(ctx context.Context, program string) (string, error)
+	// State is what acasa-hostd says about the admins, through acasad.
+	State(ctx context.Context, port int) (string, error)
 	// CopyDatabase runs a program as the user of acasad.
 	CopyDatabase(ctx context.Context, acasad, database, to string) error
-	// Works watches a version that has just started.
-	Works(ctx context.Context, version string, port int, units []string) error
+	// Works watches a version that has just started. It must still know the admins.
+	Works(ctx context.Context, version, state string, port int, units []string) error
 }
 
 // Updater is one run of acasa-updater.
@@ -129,6 +135,14 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err != nil {
 		return err
 	}
+	before, err := u.stateBefore(ctx)
+	if err != nil {
+		return err
+	}
+	// Now, because acasa still runs, and nothing has to go back yet.
+	if err := u.tryUpdater(ctx, j.To); err != nil {
+		return fmt.Errorf("the updater of %s doesn't work: %w", j.To, err)
+	}
 
 	if err := u.step(j, release.Copy); err != nil {
 		return err
@@ -157,7 +171,7 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err := u.System.Start(ctx, units.Starting()...); err != nil {
 		return err
 	}
-	if err := u.System.Works(ctx, j.To, port, units.Starting()); err != nil {
+	if err := u.System.Works(ctx, j.To, before, port, units.Starting()); err != nil {
 		return err
 	}
 	return u.step(j, release.Keep)
@@ -193,7 +207,7 @@ func (u Updater) copyData(ctx context.Context, acasad string) error {
 			return err
 		}
 	}
-	return release.Flush(p.Home, p.Units)
+	return release.Flush(p.Home, p.Updater, p.Units)
 }
 
 // oneDisk makes sure that the copies can be moved back.
@@ -238,6 +252,9 @@ func (u Updater) step(j *release.Journal, step release.Step) error {
 
 // finish ends an update from any step. Everything in it can run again after
 // another crash. With start, the programs run afterwards.
+//
+// The disk can be full, so it first deletes what nobody needs any more. After
+// that, only what acasa can't run without may stop it.
 func (u Updater) finish(ctx context.Context, j release.Journal, start bool) error {
 	p := u.Paths
 	switch j.Step {
@@ -259,28 +276,52 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 	default:
 		return fmt.Errorf("the journal has the unknown step %q, so nothing changes", j.Step)
 	}
-	if err := u.end(j, false); err != nil {
+	u.removeCopies()
+	u.end(j, false)
+	u.clearCore()
+	units, err := release.UnitsOf(p.Release(j.From))
+	if err != nil {
 		return err
 	}
-	u.clearCore()
 	var startErr error
 	if start {
-		units, err := release.UnitsOf(p.Release(j.From))
-		if err != nil {
-			return err
-		}
 		// Its files are as before. So if it doesn't start, no updater can help.
-		startErr = u.System.Start(ctx, units.Starting()...)
-	}
-	if err := u.removeCopies(); err != nil {
-		return errors.Join(startErr, err)
+		startErr = u.System.Start(ctx, u.ours(units)...)
+	} else {
+		u.startLater(ctx, units)
 	}
 	for _, path := range []string{p.Release(j.To), release.Staged(p.Release(j.To))} {
-		if err := release.RemoveAll(path); err != nil {
-			return errors.Join(startErr, err)
-		}
+		warn("a part of the new version stays", release.RemoveAll(path))
 	}
-	return errors.Join(startErr, release.Flush(p.Home), j.Close(p.Updater))
+	warn("can't flush the disk", release.Flush(p.Home, p.Updater))
+	closeErr := j.Close(p.Updater)
+	if !start {
+		warn("the update stays open until the next start of the server", closeErr)
+		return nil
+	}
+	return errors.Join(startErr, closeErr)
+}
+
+// startLater is for units that weren't there when the server started, because the
+// other version doesn't have them. systemd adds nothing to a start that is
+// already going on.
+func (u Updater) startLater(ctx context.Context, units release.Units) {
+	warn("a unit starts only with the next start of the server", u.System.StartLater(ctx, u.ours(units)...))
+}
+
+// ours returns what starts with the server, without the files of somebody else
+// that came in the middle of the update.
+func (u Updater) ours(units release.Units) []string {
+	return slices.DeleteFunc(units.Starting(), func(unit string) bool {
+		ours, err := release.IsOurs(filepath.Join(u.Paths.Units, unit))
+		return err == nil && !ours
+	})
+}
+
+func warn(what string, err error) {
+	if err != nil {
+		slog.Warn(what, "error", err)
+	}
 }
 
 // clearCore deletes half a copy while acasad is stopped. If acasad ran, it could
@@ -293,24 +334,20 @@ func (u Updater) clearCore() {
 	}
 }
 
-func (u Updater) removeCopies() error {
+// removeCopies also frees the reserves. A copy that stays does no harm: the next
+// update replaces it.
+func (u Updater) removeCopies() {
 	p := u.Paths
+	for _, folder := range []string{p.Updater, p.Units} {
+		warn("a reserve stays", release.RemoveAll(filepath.Join(folder, reserve)))
+	}
 	// It came from acasad, so it can be anything.
-	if err := release.Clear(filepath.Join(p.Updater, database)); err != nil {
-		return err
+	warn("the copy of the database stays", release.Clear(filepath.Join(p.Updater, database)))
+	warn("the copy of the admins stays", release.RemoveAll(filepath.Join(p.Updater, state)))
+	for _, unit := range []string{release.RecoverUnit, release.UpdateUnit} {
+		warn("a unit of the trial stays until the next start", release.Remove(filepath.Join(p.Runtime, trialName(unit))))
 	}
-	for _, path := range []string{
-		filepath.Join(p.Updater, state),
-		filepath.Join(p.Updater, reserve), filepath.Join(p.Units, reserve),
-	} {
-		if err := release.RemoveAll(path); err != nil {
-			return err
-		}
-	}
-	if err := release.RemoveNewFiles(p.Home, p.Releases, p.Updater, p.Units, filepath.Dir(p.PortFile)); err != nil {
-		slog.Warn("a file that was left over stays", "error", err)
-	}
-	return nil
+	warn("a file that was left over stays", release.RemoveNewFiles(p.Home, p.Releases, p.Updater, p.Units, filepath.Dir(p.PortFile)))
 }
 
 func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) error {
@@ -377,9 +414,7 @@ func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) e
 	if err := u.use(ctx, j.From, j.To); err != nil {
 		return err
 	}
-	if err := u.end(*j, false); err != nil {
-		return err
-	}
+	u.end(*j, false)
 	return u.step(j, release.Undone)
 }
 
@@ -455,33 +490,43 @@ func (u Updater) use(ctx context.Context, version, other string) error {
 	if err := u.System.Enable(ctx, units.Starting()...); err != nil {
 		return err
 	}
-	return release.Flush(p.Home, p.Units)
+	return release.Flush(p.Home, p.Updater, p.Units)
 }
 
 // keep cleans up behind an update that worked.
 func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error {
 	p := u.Paths
-	if err := u.end(j, true); err != nil {
-		return err
-	}
-	var startErr error
+	u.removeCopies()
+	u.end(j, true)
 	if start {
-		if startErr = u.open(ctx, j.To); ctx.Err() != nil {
+		startErr := u.open(ctx, j.To)
+		if ctx.Err() != nil {
 			return startErr
 		}
-	} else if err := release.Remove(p.Private); err != nil { // it is there when no restart came before
+		return errors.Join(startErr, u.replaceUpdater(ctx, j))
+	}
+	if err := release.Remove(p.Private); err != nil { // it is there when no restart came before
 		return err
 	}
-	if !start {
-		u.clearCore()
-	}
-	if err := u.removeCopies(); err != nil {
+	u.clearCore()
+	units, err := release.UnitsOf(p.Release(j.To))
+	if err != nil {
 		return err
 	}
+	u.startLater(ctx, units)
+	// The new version is whole and has proved itself, so it starts in any case.
+	warn("the update stays open until the next start of the server", u.replaceUpdater(ctx, j))
+	return nil
+}
+
+// replaceUpdater is the end of an update that worked. The journal stays until
+// the updater and its units are the new ones.
+func (u Updater) replaceUpdater(ctx context.Context, j release.Journal) error {
+	p := u.Paths
 	if err := p.RemoveOtherReleases(j.To); err != nil {
 		return err
 	}
-	// The updater replaces itself last. Linux keeps the running one until it ends.
+	// Linux keeps the running one until it ends.
 	if err := p.PlaceUpdater(p.Release(j.To)); err != nil {
 		return err
 	}
@@ -491,10 +536,10 @@ func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error 
 	if err := u.System.Enable(ctx, release.RecoverUnit); err != nil {
 		return err
 	}
-	if err := release.Flush(p.Home, p.Units); err != nil {
+	if err := release.Flush(p.Home, p.Updater, p.Units); err != nil {
 		return err
 	}
-	return errors.Join(startErr, j.Close(p.Updater))
+	return j.Close(p.Updater)
 }
 
 // open lets everybody in again.
@@ -516,9 +561,13 @@ func (u Updater) open(ctx context.Context, version string) error {
 	return u.System.Start(ctx, units.Starting()...)
 }
 
-func (u Updater) end(j release.Journal, worked bool) error {
+// end says how the update ended. It is only a message, so acasa also runs when
+// there is no space for it.
+func (u Updater) end(j release.Journal, worked bool) {
 	r := release.Result{ID: j.ID, From: j.From, To: j.To, Worked: worked, Reason: j.Reason, Time: u.Now().UTC()}
-	return r.Save(u.Paths.Updater)
+	if err := r.Save(u.Paths.Updater); err != nil {
+		slog.Error("can't save how the update ended", "worked", worked, "reason", j.Reason, "error", err)
+	}
 }
 
 func oneLine(text string) string {
@@ -535,8 +584,22 @@ type Check struct {
 	For   time.Duration
 }
 
+// What acasa-hostd says about the admins. These words are part of the API.
+const (
+	stateReady   = "ready"   // there are admins
+	stateWaiting = "waiting" // for the first one
+	stateDamaged = "damaged"
+)
+
+// State asks acasad.
+func (c Check) State(ctx context.Context, port int) (string, error) {
+	var setup struct{ State string }
+	err := c.Get(ctx, fmt.Sprintf("http://127.0.0.1:%d/api/v1/setup", port), &setup)
+	return setup.State, err
+}
+
 // Works returns why the version doesn't work.
-func (c Check) Works(ctx context.Context, version string, port int, units []string) error {
+func (c Check) Works(ctx context.Context, version, state string, port int, units []string) error {
 	starts := map[string]string{}
 	var others []string
 	for _, unit := range units {
@@ -560,9 +623,13 @@ func (c Check) Works(ctx context.Context, version string, port int, units []stri
 		if health.Version != version {
 			return fmt.Errorf("acasad says that it is %q", health.Version)
 		}
-		var setup struct{ State string }
-		if err := c.Get(ctx, base+"setup", &setup); err != nil {
+		now, err := c.State(ctx, port)
+		if err != nil {
 			return fmt.Errorf("acasad doesn't reach acasa-hostd: %w", err)
+		}
+		// It may repair what was damaged before, and nothing else.
+		if now != state && (state != stateDamaged || now != stateReady) {
+			return fmt.Errorf("the admins were %q before, and are %q now", state, now)
 		}
 		for unit, id := range starts {
 			if now, err := c.Start(ctx, unit); err != nil || now != id {

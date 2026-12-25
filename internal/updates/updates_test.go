@@ -19,7 +19,12 @@ const oldVersion, newVersion = "v1.0.0", "v1.1.0"
 type server struct {
 	t       *testing.T
 	p       release.Paths
-	broken  bool // the new version doesn't work
+	broken  bool   // the new version doesn't work
+	state   string // what the old version says about the admins
+	after   string // what the new one says
+	silent  bool   // the old version doesn't answer
+	updater string // what the new updater says
+	refused string // the unit of the new updater that fails
 	running []string
 
 	savedLater bool // the old version is back, and somebody has changed something
@@ -29,8 +34,8 @@ const savedLater = "saved later"
 
 func newServer(t *testing.T, broken bool) *server {
 	t.Helper()
-	s := &server{t: t, p: release.At(t.TempDir()), broken: broken}
-	for _, folder := range []string{s.p.Core, s.p.Hostd + "/state", s.p.Updater, s.p.Units, filepath.Dir(s.p.Lock)} {
+	s := &server{t: t, p: release.At(t.TempDir()), broken: broken, state: "ready", after: "ready", updater: "acasa-updater " + newVersion}
+	for _, folder := range []string{s.p.Core, s.p.Hostd + "/state", s.p.Updater, s.p.Units, s.p.Runtime, filepath.Dir(s.p.Lock)} {
 		s.must(os.MkdirAll(folder, 0o700))
 	}
 	for version, units := range map[string]string{
@@ -38,7 +43,7 @@ func newServer(t *testing.T, broken bool) *server {
 		newVersion: "acasad.service acasad.socket acasa-hostd.service acasa-fresh.socket acasa-filed@.service acasa-filed@.socket acasa-job.service acasa-job.timer",
 	} {
 		for _, unit := range append(strings.Fields(units), release.UpdateUnit, release.RecoverUnit) {
-			s.write(s.p.Release(version)+"/units/"+unit, unitText(unit, version))
+			s.write(s.p.Release(version)+"/units/"+unit, s.unitText(unit, version))
 		}
 		for _, program := range []string{"acasa", "acasa-filed", "acasa-hostd", "acasa-updater", "acasad"} {
 			s.write(s.p.Release(version)+"/bin/"+program, version)
@@ -49,7 +54,7 @@ func newServer(t *testing.T, broken bool) *server {
 	units, err := release.UnitsOf(s.p.Release(oldVersion))
 	s.must(err)
 	for _, unit := range append(units.All(), release.UpdateUnit, release.RecoverUnit) {
-		s.write(s.p.Units+"/"+unit, unitText(unit, oldVersion))
+		s.write(s.p.Units+"/"+unit, s.unitText(unit, oldVersion))
 	}
 	s.write(s.p.Updater+"/acasa-updater", oldVersion)
 	s.write(s.p.Core+"/acasa.db", oldVersion)
@@ -62,9 +67,13 @@ func newServer(t *testing.T, broken bool) *server {
 }
 
 // unitText makes a unit that starts with the server, except for templates and jobs.
-func unitText(name, version string) string {
+func (s *server) unitText(name, version string) string {
 	version = "# Managed by acasa.\n# " + version
 	switch {
+	case name == release.UpdateUnit:
+		return version + "\n[Service]\nExecStart=" + s.p.Updater + "/acasa-updater run\n"
+	case name == release.RecoverUnit:
+		return version + "\n[Service]\nExecStart=" + s.p.Updater + "/acasa-updater recover\n[Install]\n"
 	case strings.Contains(name, "@"):
 		return version + "\n[Install]\nDefaultInstance=x\n"
 	case name == "acasa-job.service":
@@ -108,6 +117,9 @@ func (s *server) Stop(_ context.Context, units ...string) error {
 
 // Start lets the version that is in place change the data.
 func (s *server) Start(_ context.Context, units ...string) error {
+	if strings.HasPrefix(units[0], trial) {
+		return s.startTrial(units)
+	}
 	version := s.version()
 	s.whole(version)
 	j, err := release.OpenUpdate(s.p.Updater)
@@ -117,7 +129,7 @@ func (s *server) Start(_ context.Context, units ...string) error {
 		s.t.Errorf("%s starts, and only this server reaches it: %v", version, private)
 	}
 	for _, unit := range units {
-		if s.read(s.p.Units+"/"+unit) != unitText(unit, version) || strings.Contains(unit, "@") || unit == "acasa-job.service" {
+		if s.read(s.p.Units+"/"+unit) != s.unitText(unit, version) || strings.Contains(unit, "@") || unit == "acasa-job.service" {
 			s.t.Errorf("%s starts from another version, or never should", unit)
 		}
 	}
@@ -145,6 +157,57 @@ func (s *server) Start(_ context.Context, units ...string) error {
 	return nil
 }
 
+// startTrial runs the new updater, while the old version goes on.
+func (s *server) startTrial(units []string) error {
+	if len(units) != 2 || s.version() != oldVersion || !slices.Contains(s.running, "acasad.service") {
+		s.t.Errorf("%v are tried while %v run", units, s.running)
+	}
+	program := s.p.Release(newVersion) + "/bin/acasa-updater"
+	for _, unit := range units {
+		text := s.read(s.p.Runtime + "/" + unit)
+		if strings.Contains(text, s.p.Updater) || !strings.Contains(text, "ExecStart="+program+" recover\n") && !strings.Contains(text, "ExecStart="+program+" version\n") {
+			s.t.Errorf("%s tries %q", unit, text)
+		}
+		if unit == s.refused {
+			return errors.New("it doesn't start")
+		}
+	}
+	return nil
+}
+
+func (s *server) Version(_ context.Context, program string) (string, error) {
+	if program != s.p.Release(newVersion)+"/bin/acasa-updater" {
+		s.t.Errorf("asks %s", program)
+	}
+	if s.updater == "" {
+		return "", errors.New("exit status 1")
+	}
+	return s.updater, nil
+}
+
+func (s *server) State(_ context.Context, port int) (string, error) {
+	if s.silent {
+		return "", errors.New("connection refused")
+	}
+	if port != release.DefaultPort || s.version() != oldVersion {
+		s.t.Errorf("asks %s on port %d", s.version(), port)
+	}
+	return s.state, nil
+}
+
+// StartLater is systemd at the start of a server. What was there runs anyway.
+func (s *server) StartLater(_ context.Context, units ...string) error {
+	version := s.version()
+	s.whole(version)
+	for _, unit := range units {
+		if s.read(s.p.Units+"/"+unit) != s.unitText(unit, version) {
+			s.t.Errorf("%s starts from another version", unit)
+		}
+	}
+	s.running = append(s.running, units...)
+	return nil
+}
+
 func (s *server) Enable(context.Context, ...string) error  { return nil }
 func (s *server) Disable(context.Context, ...string) error { return nil }
 func (s *server) Reload(context.Context) error             { return nil }
@@ -159,11 +222,23 @@ func (s *server) CopyDatabase(_ context.Context, acasad, database, to string) er
 	return nil
 }
 
-func (s *server) Works(_ context.Context, _ string, _ int, units []string) error {
+func (s *server) Works(ctx context.Context, version, state string, port int, units []string) error {
 	if want := []string{"acasa-hostd.service", "acasad.service", "acasa-fresh.socket", "acasa-job.timer", "acasad.socket"}; !slices.Equal(units, want) {
 		s.t.Errorf("watches %v", units)
 	}
-	return nil
+	return Check{
+		Get: func(_ context.Context, _ string, to any) error {
+			switch to := to.(type) {
+			case *struct{ Version string }:
+				to.Version = version
+			case *struct{ State string }:
+				to.State = s.after
+			}
+			return nil
+		},
+		Start: func(context.Context, string) (string, error) { return "", nil },
+		Fails: func(context.Context, string) error { return nil },
+	}.Works(ctx, version, state, port, units)
 }
 
 func (s *server) version() string {
@@ -198,7 +273,7 @@ func (s *server) done(version string) {
 	s.must(err)
 	for _, e := range entries {
 		installed = append(installed, e.Name())
-		if got := s.read(s.p.Units + "/" + e.Name()); got != unitText(e.Name(), version) {
+		if got := s.read(s.p.Units + "/" + e.Name()); got != s.unitText(e.Name(), version) {
 			s.t.Errorf("%s is from %s", e.Name(), got)
 		}
 	}
@@ -220,6 +295,9 @@ func (s *server) done(version string) {
 			s.t.Errorf("%s has %v", folder, got)
 		}
 	}
+	if names, err := filepath.Glob(s.p.Runtime + "/" + trial + "*"); err != nil || len(names) > 0 {
+		s.t.Errorf("the trial left %v, %v", names, err)
+	}
 	left(s.p.Releases, "current", version)
 	left(s.p.Updater, "acasa-updater", "result.json")
 	if s.savedLater && s.read(s.p.Core+"/acasa.db-wal") != savedLater {
@@ -238,12 +316,47 @@ func (s *server) done(version string) {
 	}
 }
 
-func (s *server) updater() Updater { return Updater{Paths: s.p, System: s, Now: time.Now, Reserve: 1} }
+// restart is a start of the server. systemd decides at once what will start, and
+// lets it wait for Recover. Whatever Recover brings back later isn't part of it.
+func (s *server) restart() error {
+	s.running = nil
+	var there []string
+	entries, err := os.ReadDir(s.p.Units)
+	s.must(err)
+	for _, e := range entries {
+		there = append(there, e.Name())
+	}
+	if err := s.run().Recover(s.t.Context()); err != nil {
+		return err
+	}
+	units, err := release.UnitsOf(s.p.Release(s.version()))
+	s.must(err)
+	for _, unit := range units.Starting() {
+		if slices.Contains(there, unit) && !slices.Contains(s.running, unit) {
+			s.running = append(s.running, unit)
+		}
+	}
+	return nil
+}
+
+// allRun checks that also those units run that only this version has.
+func (s *server) allRun() {
+	s.t.Helper()
+	units, err := release.UnitsOf(s.p.Release(s.version()))
+	s.must(err)
+	for _, unit := range units.Starting() {
+		if !slices.Contains(s.running, unit) {
+			s.t.Errorf("%s doesn't run, only %v", unit, s.running)
+		}
+	}
+}
+
+func (s *server) run() Updater { return Updater{Paths: s.p, System: s, Now: time.Now, Reserve: 1} }
 
 func TestUpdate(t *testing.T) {
 	for _, broken := range []bool{false, true} {
 		s := newServer(t, broken)
-		s.must(s.updater().Run(t.Context()))
+		s.must(s.run().Run(t.Context()))
 		s.done(map[bool]string{false: newVersion, true: oldVersion}[broken])
 		if len(s.running) == 0 {
 			t.Error("nothing runs")
@@ -284,15 +397,13 @@ func cut(t *testing.T, n int, run func() error) (wasCut bool) {
 func TestPowerCutsEverywhere(t *testing.T) {
 	kinds := map[string]func(s *server) error{
 		"the server starts again": func(s *server) error {
-			s.running = nil
-			s.must(os.RemoveAll(filepath.Dir(s.p.Private))) // /run is new after a start
-			return s.updater().Recover(t.Context())
+			s.must(errors.Join(os.RemoveAll(s.p.Runtime), os.MkdirAll(s.p.Runtime, 0o700))) // /run is new after a start
+			return s.restart()
 		},
 		"somebody runs recover": func(s *server) error {
-			s.running = nil
-			return s.updater().Recover(t.Context())
+			return s.restart()
 		},
-		"systemd starts it again": func(s *server) error { return s.updater().Run(t.Context()) },
+		"systemd starts it again": func(s *server) error { return s.run().Run(t.Context()) },
 	}
 	for name, again := range kinds {
 		for _, broken := range []bool{false, true} {
@@ -301,7 +412,7 @@ func TestPowerCutsEverywhere(t *testing.T) {
 				second, last := 0, false
 				for ; ; second++ {
 					s := newServer(t, broken)
-					if !cut(t, first, func() error { return s.updater().Run(t.Context()) }) {
+					if !cut(t, first, func() error { return s.run().Run(t.Context()) }) {
 						last = true
 						break
 					}
@@ -318,6 +429,7 @@ func TestPowerCutsEverywhere(t *testing.T) {
 						t.Fatal("no result")
 					}
 					s.done(map[bool]string{true: newVersion, false: oldVersion}[r.Worked])
+					s.allRun()
 					if r.Worked && broken {
 						t.Error("the broken version stays")
 					}
@@ -356,11 +468,11 @@ func TestWhatTheUpdaterCantKnow(t *testing.T) {
 		var s *server
 		for n := 0; s == nil || s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
 			s = newServer(t, false)
-			cut(t, n, func() error { return s.updater().Run(t.Context()) })
+			cut(t, n, func() error { return s.run().Run(t.Context()) })
 		}
 		damage(s)
 		before := s.read(s.p.Core + "/acasa.db")
-		if err := s.updater().Recover(t.Context()); err == nil {
+		if err := s.run().Recover(t.Context()); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 		if s.read(s.p.Core+"/acasa.db") != before || s.version() != newVersion || s.read(s.p.Updater+"/journal.json") == "nothing" {
@@ -395,22 +507,22 @@ func TestWhatNobodyCanDelete(t *testing.T) {
 	s := newServer(t, false)
 	block(s, fresh)
 	s.write(s.p.Units+"/.acasa-new-1", "left over")
-	s.must(s.updater().Run(t.Context()))
+	s.must(s.run().Run(t.Context()))
 	s.done(newVersion)
 
 	// A left-over file that can't be deleted must not keep the update open.
 	s = newServer(t, false)
 	s.write(s.p.Home+"/.acasa-new-1/x", "in the way")
-	s.must(s.updater().Run(t.Context()))
+	s.must(s.run().Run(t.Context()))
 	s.done(newVersion)
 
 	s = newServer(t, false)
 	for n := 0; s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
 		s = newServer(t, false)
-		cut(t, n, func() error { return s.updater().Run(t.Context()) })
+		cut(t, n, func() error { return s.run().Run(t.Context()) })
 	}
 	block(s, "acasa.db", "acasa.db-wal", "acasa.db-shm", "acasa.db-journal", fresh)
-	s.must(s.updater().Recover(t.Context()))
+	s.must(s.run().Recover(t.Context()))
 	s.done(oldVersion)
 }
 
@@ -421,7 +533,7 @@ func TestForeignUnits(t *testing.T) {
 		s := newServer(t, false)
 		path = filepath.Join(s.p.Home, "../../..", path)
 		s.write(path, foreign)
-		s.must(s.updater().Run(t.Context()))
+		s.must(s.run().Run(t.Context()))
 		if r, err := release.LastUpdate(s.p.Updater); err != nil || r == nil || r.Worked || !strings.Contains(r.Reason, path) {
 			t.Errorf("%s: the result is %+v, %v", path, r, err)
 		}
@@ -436,15 +548,15 @@ func TestForeignUnits(t *testing.T) {
 		s := newServer(t, false)
 		for n := 0; s.read(s.p.Core+"/acasa.db") != newVersion; n++ { // until it has started
 			s = newServer(t, false)
-			cut(t, n, func() error { return s.updater().Run(t.Context()) })
+			cut(t, n, func() error { return s.run().Run(t.Context()) })
 		}
 		s.write(s.p.Units+"/"+unit, foreign)
-		s.must(s.updater().Recover(t.Context()))
+		s.must(s.run().Recover(t.Context()))
 		s.whole(oldVersion)
 		if s.read(s.p.Units+"/"+unit) != foreign {
 			t.Errorf("%s has changed", unit)
 		}
-		if got := s.read(s.p.Units + "/acasa-hostd.service"); got != unitText("acasa-hostd.service", oldVersion) {
+		if got := s.read(s.p.Units + "/acasa-hostd.service"); got != s.unitText("acasa-hostd.service", oldVersion) {
 			t.Errorf("acasa-hostd.service is %q", got)
 		}
 	}
@@ -452,18 +564,18 @@ func TestForeignUnits(t *testing.T) {
 
 func TestOneUpdateAtATime(t *testing.T) {
 	s := newServer(t, false)
-	unlock, free, err := release.Lock(s.updater().Paths.Lock)
+	unlock, free, err := release.Lock(s.run().Paths.Lock)
 	if err != nil || !free {
 		t.Fatal(free, err)
 	}
-	if err := s.updater().Recover(t.Context()); err != nil || s.version() != oldVersion {
+	if err := s.run().Recover(t.Context()); err != nil || s.version() != oldVersion {
 		t.Errorf("recover in the middle of an update: %v", err)
 	}
-	if err := s.updater().Run(t.Context()); err == nil {
+	if err := s.run().Run(t.Context()); err == nil {
 		t.Error("two updates at once")
 	}
 	unlock()
-	s.must(s.updater().Run(t.Context()))
+	s.must(s.run().Run(t.Context()))
 	s.done(newVersion)
 }
 
@@ -507,8 +619,106 @@ func TestWorks(t *testing.T) {
 				return nil
 			},
 		}
-		if err := check.Works(t.Context(), newVersion, 80, []string{"acasad.service", "acasa-extra.service"}); (err == nil) != c.works {
+		if err := check.Works(t.Context(), newVersion, "", 80, []string{"acasad.service", "acasa-extra.service"}); (err == nil) != c.works {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The next start of the server depends on it, and then the old one is gone.
+func TestTheNewUpdaterMustWork(t *testing.T) {
+	for name, damage := range map[string]func(s *server){
+		"it crashes":        func(s *server) { s.updater = "" },
+		"another version":   func(s *server) { s.updater = "acasa-updater v9.9.9" },
+		"recover can't run": func(s *server) { s.refused = trialName(release.RecoverUnit) },
+		"update can't run":  func(s *server) { s.refused = trialName(release.UpdateUnit) },
+		"it starts another": func(s *server) {
+			s.write(s.p.Release(newVersion)+"/units/"+release.RecoverUnit, "# Managed by acasa.\n[Service]\nExecStart=/usr/bin/true\n")
+		},
+	} {
+		s := newServer(t, false)
+		damage(s)
+		s.must(s.run().Run(t.Context()))
+		s.done(oldVersion)
+		s.allRun()
+		if t.Failed() {
+			t.Fatal(name)
+		}
+	}
+}
+
+// A version that has lost the admins still answers.
+func TestTheAdminsMustStay(t *testing.T) {
+	for _, c := range []struct {
+		before, after string
+		silent, works bool
+	}{
+		{"ready", "ready", false, true},
+		{"ready", "damaged", false, false},
+		{"ready", "waiting", false, false},
+		{"ready", "", false, false},
+		{"waiting", "waiting", false, true},
+		{"waiting", "ready", false, false},
+		{"damaged", "damaged", false, true},
+		{"damaged", "ready", false, true},
+		{"damaged", "waiting", false, false},
+		{"", "ready", true, true}, // the file of the admins is there
+		{"", "waiting", true, false},
+		{"", "damaged", true, false},
+	} {
+		s := newServer(t, false)
+		s.state, s.after, s.silent = c.before, c.after, c.silent
+		s.must(s.run().Run(t.Context()))
+		s.done(map[bool]string{true: newVersion, false: oldVersion}[c.works])
+		if t.Failed() {
+			t.Fatalf("%+v", c)
+		}
+	}
+}
+
+// Without any space, a version whose files are untouched, or back, still starts.
+func TestFullDisk(t *testing.T) {
+	defer func() { release.Space = func() error { return nil } }()
+	for _, step := range []release.Step{release.Asked, release.Copy, release.Undone, release.Keep} {
+		for _, again := range []bool{false, true} { // systemd starts it again, or the server starts
+			s := newServer(t, step == release.Undone)
+			for n := 0; ; n++ {
+				if !cut(t, n, func() error { return s.run().Run(t.Context()) }) {
+					t.Fatalf("no cut in %s", step)
+				}
+				if j, err := release.OpenUpdate(s.p.Updater); err == nil && j != nil && j.Step == step && (step != release.Copy || s.read(s.p.Updater+"/"+reserve) != "nothing") {
+					break
+				}
+				s = newServer(t, step == release.Undone)
+			}
+			s.running = nil
+			version := s.version()
+			release.Space = func() error { return errors.New("no space left on device") }
+			var err error
+			if again {
+				err = s.run().Run(t.Context())
+			} else {
+				err = s.run().Recover(t.Context())
+			}
+			release.Space = func() error { return nil }
+			// Only the new updater doesn't fit, and Run may say so.
+			if err != nil && (step != release.Keep || !again) {
+				t.Errorf("%s: %v", step, err)
+			}
+			s.whole(version)
+			s.allRun()
+
+			// The next start finds space, and ends what is left.
+			s.must(s.run().Recover(t.Context()))
+			if _, err := os.Lstat(s.p.Updater + "/journal.json"); err == nil {
+				t.Errorf("%s: the update is still open", step)
+			}
+			if s.read(s.p.Updater+"/acasa-updater") != version {
+				t.Errorf("%s: the updater is from another version", step)
+			}
+			if t.Failed() {
+				t.Fatalf("%s, again: %v", step, again)
+			}
 		}
 	}
 }

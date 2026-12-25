@@ -95,14 +95,26 @@ func (linux) Disable(ctx context.Context, units ...string) error {
 
 func (linux) Reload(ctx context.Context) error { return platform.Systemctl(ctx, "daemon-reload") }
 
+func (linux) StartLater(ctx context.Context, units ...string) error {
+	return platform.Systemctl(ctx, append([]string{"start", "--no-block"}, units...)...)
+}
+
+func (linux) Version(ctx context.Context, program string) (string, error) {
+	return platform.Version(ctx, program)
+}
+
+func (linux) State(ctx context.Context, port int) (string, error) {
+	return updates.Check{Get: get}.State(ctx, port)
+}
+
 func (linux) CopyDatabase(ctx context.Context, acasad, database, to string) error {
 	ctx, stop := context.WithTimeout(ctx, copyTime)
 	defer stop()
 	return platform.RunAs(ctx, release.Account, acasad, "--database", database, "--copy-database", to)
 }
 
-func (linux) Works(ctx context.Context, version string, port int, units []string) error {
-	return updates.Check{Get: get, Start: platform.Running, Fails: platform.Fails, For: watchTime}.Works(ctx, version, port, units)
+func (linux) Works(ctx context.Context, version, state string, port int, units []string) error {
+	return updates.Check{Get: get, Start: platform.Running, Fails: platform.Fails, For: watchTime}.Works(ctx, version, state, port, units)
 }
 
 func get(ctx context.Context, url string, to any) error {

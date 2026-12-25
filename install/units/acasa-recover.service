@@ -16,7 +16,9 @@ Before=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/var/lib/acasa/updater/acasa-updater recover
+# Without an open update there is nothing to repair. Then acasa must start even if
+# the updater itself is damaged, so it isn't asked.
+ExecStart=/bin/sh -c 'if [ -e /var/lib/acasa/updater/journal.json ]; then exec /var/lib/acasa/updater/acasa-updater recover; fi'
 UMask=0077
 
 ProtectSystem=strict
@@ -24,7 +26,7 @@ ReadWritePaths=/var/lib/acasa /etc/systemd/system /run
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
 PrivateDevices=yes
-PrivateTmp=yes
+# No PrivateTmp: it needs a new folder, and the disk can be full.
 ProtectHome=yes
 ProtectClock=yes
 ProtectKernelLogs=yes
