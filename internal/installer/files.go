@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,7 +154,7 @@ const newFiles = ".acasa-new-"
 
 // removeNewFiles removes what a power cut left behind.
 func removeNewFiles() error {
-	for _, folder := range []string{home, unitsDir, filepath.Dir(portFile), filepath.Dir(usersFile)} {
+	for _, folder := range []string{home, unitsDir, filepath.Dir(portFile), filepath.Dir(usersFile), filepath.Dir(command)} {
 		left, err := filepath.Glob(filepath.Join(folder, newFiles+"*"))
 		if err != nil {
 			return err
@@ -180,6 +181,31 @@ func write(path string, from io.Reader, mode os.FileMode) error {
 	return replace(f.Name(), path)
 }
 
+const managedMarker = "# Managed by acasa."
+
+// isOurUnit says whether a systemd unit or drop-in file carries acasa's marker,
+// or isn't there at all. Symlinks and other special files are never ours.
+func isOurUnit(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return false, err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW, 0) //nolint:gosec // our unit paths
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	head, err := io.ReadAll(io.LimitReader(f, 4096))
+	if err != nil {
+		return false, err
+	}
+	first, _, _ := strings.Cut(string(head), "\n")
+	return strings.TrimRight(first, "\r") == managedMarker, nil
+}
+
 // isOurs says whether the command is acasa's own link, or isn't there at all.
 func isOurs(path string) (bool, error) {
 	info, err := os.Lstat(path)
@@ -194,14 +220,14 @@ func isOurs(path string) (bool, error) {
 }
 
 func link(to, path string) error {
-	part := path + ".new"
-	if err := remove(part); err != nil {
-		return err
-	}
+	part := filepath.Join(filepath.Dir(path), newFiles+rand.Text())
 	if err := os.Symlink(to, part); err != nil {
 		return err
 	}
-	return replace(part, path)
+	if err := replace(part, path); err != nil {
+		return errors.Join(err, remove(part))
+	}
+	return nil
 }
 
 // replace is on the disk when it returns. So after a power cut, no later step is
@@ -219,6 +245,16 @@ func replace(from, to string) error {
 
 func remove(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func removeEmptyDir(path string) error {
+	if err := os.Remove(path); err != nil &&
+		!errors.Is(err, fs.ErrNotExist) &&
+		!errors.Is(err, unix.ENOTEMPTY) &&
+		!errors.Is(err, unix.EEXIST) {
 		return err
 	}
 	return nil
@@ -322,7 +358,7 @@ func savePort(port int) error {
 		return err
 	}
 	// The empty line removes the port of the unit itself.
-	return writeFile(portFile, fmt.Appendf(nil, "[Socket]\n%s\n%s%d\n", portLine, portLine, port), 0o644)
+	return writeFile(portFile, fmt.Appendf(nil, "%s\n[Socket]\n%s\n%s%d\n", managedMarker, portLine, portLine, port), 0o644)
 }
 
 func readPort() (int, error) {

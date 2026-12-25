@@ -6,7 +6,7 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 ## Rules
 
-- The diagnostic bundle is redacted, so it is safe to share. No secrets, tokens or sign-in links.
+- The diagnostic bundle uses an allow-list of non-identifying fields and passes every file through redaction as a second net. Databases, credentials, setup codes, raw IP/MAC addresses, DNS servers, gateways and hostnames are omitted. `acasa diag` lists every included file and reminds the user to inspect it before publishing.
 - Host networking is read-only in v1. acasa never changes the server's IP address or firewall.
 - "Usage statistics" are CPU, memory, disk and network per app and for the server. They never leave the server.
 - Only admins see the measurements of the whole server.
@@ -14,9 +14,9 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 ## How it works
 
-**`acasa doctor`** runs built-in health checks: disk SMART and mounts, Btrfs status, permissions, systemd units, the Docker daemon, remote reachability and pending updates. They are available through the command line and the API.
+**`acasa doctor`** runs built-in health checks in `internal/doctor` through `acasa doctor` and `GET /api/v1/doctor` (admins only). It resolves the installed port from `acasad.socket.d/port.conf` (defaulting to port 80) and checks `acasad`, `acasa-hostd` (socket, setup state, audit log, version match), core installation paths (`DataDir`, `core`, `hostd`, `releases/current`, `installation.json`, `ConfigDir`, `hostd.sock`), owners and modes, `core` read-write status and `DataDir` `noexec` plus capped disk thresholds, database file type (`O_NOFOLLOW|O_NONBLOCK`), privacy and SQLite header integrity, host networking, and system clock and memory. Checks for disks/SMART, Btrfs, systemd units, Docker, remote reachability and pending updates join with those features.
 
-**`acasa diag`** makes the redacted bundle with one click or one command. The bug report form asks for its output.
+**`acasa diag`** builds a `.tar.gz` diagnostic bundle through `acasa diag` and `GET /api/v1/diag` (admins only) containing an allow-listed `doctor.json` (check names, statuses, codes, and non-path detail fields; summaries, mount points and filesystem paths are omitted), an allow-listed `network.json` summary (interface kind, state, speed, address counts by type, and whether gateway, DNS and mDNS are present), an allow-listed `installation.json` (`version` and `finished` only; omitted with a note if unparseable or carrying an invalid version), recent `audit.jsonl` entries (`action`, `result`, `version` only) and `summary.json`. Every file passes through `internal/doctor.Redact` as a second net; databases, credentials and setup codes are never included. `acasa diag` prints the included file list and a reminder before publishing (to stderr when `--output -` streams the archive to stdout). When run with `sudo`, `acasa diag` gives the output file to `SUDO_UID`.
 
 **Host networking** is a read-only status view in `internal/network` (`GET /api/v1/network`, admins only): interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname. Missing files or sensors leave their fields out instead of failing the rest.
 
@@ -30,7 +30,7 @@ Only real disks and network cards count. Where acasa finds none, as in some cont
 
 - **Docker, a disk or the internet is down:** the check says so. The command itself still works.
 - **`metrics.db` is damaged:** acasa sets it aside and starts a new one. Without any file, the live numbers still work.
-- **`acasad` doesn't start:** `acasa doctor` should still run from the command line. Confirm this when it is built.
+- **`acasad` doesn't start:** `acasa doctor` and `acasa diag` still run from the command line and report that `acasad` is unreachable.
 
 ## Why this way
 
@@ -42,8 +42,10 @@ One set of checks serves the command line, the interface and AI assistants, so a
 
 `internal/network` reads recorded `/proc`, `/sys`, `/etc` and `/run` files covering interfaces, link speed, IPv4 and IPv6 gateways, DNS (including systemd-resolved stub fallback), mDNS hostname (only when Avahi is running), and missing files. `internal/api` checks that only admins can read `GET /api/v1/network`.
 
+`internal/doctor` and `cmd/acasa` test a healthy server, a fresh server waiting for setup, each subsystem broken once, `EACCES` returning `unknown` instead of `ok`, running when `acasad` and `acasa-hostd` are down, and searching a diagnostic bundle for planted secrets. `internal/api` checks that only admins can read `GET /api/v1/doctor` and `GET /api/v1/diag`.
+
 Step 1 is done when `acasa doctor` reports green on fresh Debian and Ubuntu VMs.
 
 ## Not yet
 
-`acasa doctor`, `acasa diag`, and metrics per app, which come with the first app. `cmd/acasa` only checks that it starts.
+Checks for parts that don't exist yet (disk SMART, Btrfs, systemd units, Docker, remote reachability, pending updates), and metrics per app, which come with the first app.

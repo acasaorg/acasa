@@ -89,7 +89,7 @@ func (s *Service) Claim(ctx context.Context, code, name, newPassword, client str
 		return "", fromHost(err)
 	}
 	noteIncomplete(claimed.GetAuditIncomplete())
-	if err := s.syncAdminsLocked(ctx, ""); err != nil {
+	if err := s.syncAdminsLocked(ctx, Session{}); err != nil {
 		return "", err
 	}
 	p, err := s.read.GetPassword(ctx, id)
@@ -159,7 +159,7 @@ func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassw
 		return fromHost(err)
 	}
 	noteIncomplete(done.GetAuditIncomplete())
-	return s.syncAdminsLocked(ctx, who.ID)
+	return s.syncAdminsLocked(ctx, who)
 }
 
 // noteIncomplete is not an error: the change is made, and the status of the

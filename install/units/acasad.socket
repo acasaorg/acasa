@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: the port of the web interface
 Documentation=https://github.com/acasaorg/acasa

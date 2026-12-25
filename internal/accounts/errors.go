@@ -37,6 +37,7 @@ var (
 	ErrSamePassword     = &Error{Code: "password_same"}
 	ErrWrongPassword    = &Error{Code: "wrong_name_or_password"}
 	ErrWait             = &Error{Code: "too_many_attempts"}
+	ErrFirstPassword    = &Error{Code: "must_change_password"}
 	ErrPasswordExpired  = &Error{Code: "first_password_expired"}
 	ErrBusy             = &Error{Code: "busy"}
 	ErrSignedOut        = &Error{Code: "signed_out"}

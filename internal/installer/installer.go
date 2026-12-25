@@ -39,6 +39,7 @@ const (
 	usersFile = "/etc/sysusers.d/acasa.conf"
 	command   = "/usr/local/bin/acasa"
 	program   = current + "/bin/acasa" // where the command leads
+	lockFile  = "/run/acasa-install.lock"
 
 	account     = "acasa" // the Linux user of acasad
 	defaultPort = 80
@@ -64,6 +65,14 @@ type Options struct {
 // run again, so after a power cut the same command finishes the work.
 func Install(ctx context.Context, o Options) error {
 	unix.Umask(0o022) // acasad reads most of these files, whatever the caller's umask is
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root. Use: sudo acasa install")
+	}
+	unlock, err := lockInstall()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := look(ctx, &o); err != nil {
 		return err
 	}
@@ -200,20 +209,44 @@ func look(ctx context.Context, o *Options) error {
 		// They could talk to acasa-hostd, which runs as root.
 		problem("the group %s must be for acasa alone. Take these out of it: %s", account, strings.Join(others, ", "))
 	} else if found && err != nil {
-		problem("this server has a group %s already, and acasa needs that name for itself", account)
+		problem("this server has a group %s already without a user. If a previous install was interrupted, remove it with: groupdel %s", account, account)
 	}
 	if ours, err := isOurs(command); err != nil {
 		problem("can't read %s: %w", command, err)
 	} else if !ours {
 		problem("%s belongs to another program. Move it away first", command)
 	}
+	for _, unit := range units {
+		path := filepath.Join(unitsDir, unit)
+		if ours, err := isOurUnit(path); err != nil {
+			problem("can't read %s: %w", path, err)
+		} else if !ours {
+			problem("%s belongs to another service. Move it away first", path)
+		}
+	}
+	if ours, err := isOurUnit(portFile); err != nil {
+		problem("can't read %s: %w", portFile, err)
+	} else if !ours {
+		problem("%s belongs to another service. Move it away first", portFile)
+	}
+	for _, folder := range []string{home, releases, core, hostdDir, config} {
+		if info, err := os.Lstat(folder); err == nil && !info.IsDir() {
+			problem("%s must be a folder, not a link or file", folder)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problem("can't read %s: %w", folder, err)
+		}
+	}
+	spacePath := filepath.Dir(home)
+	if info, err := os.Lstat(home); err == nil && info.IsDir() {
+		spacePath = home
+	}
 	var disk unix.Statfs_t
-	if err := unix.Statfs(filepath.Dir(home), &disk); err != nil {
+	if err := unix.Statfs(spacePath, &disk); err != nil {
 		problem("can't read how much space is free: %w", err)
 	} else if free := disk.Bavail * uint64(disk.Bsize); free < needed { //nolint:gosec // a block size is never negative
-		problem("%s has only %d MB of free space, and acasa needs 1 GB", filepath.Dir(home), free>>20)
+		problem("%s has only %d MB of free space, and acasa needs 1 GB", spacePath, free>>20)
 	} else if disk.Flags&unix.ST_NOEXEC != 0 {
-		problem("no program may run from %s, because it is mounted with noexec", filepath.Dir(home))
+		problem("no program may run from %s, because it is mounted with noexec", spacePath)
 	}
 	before, err := readPort()
 	if o.Port == 0 {
@@ -359,11 +392,19 @@ func address(ctx context.Context, port int) string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-// eachUnit asks systemd to do something with every unit that is there. The port
-// goes first, or the next visitor would start acasad again.
+// eachUnit asks systemd to do something with every acasa unit that is there.
+// The port goes first, or the next visitor would start acasad again.
 func eachUnit(ctx context.Context, action ...string) error {
 	for _, unit := range []string{"acasad.socket", "acasad.service", "acasa-hostd.service"} {
-		if _, err := os.Lstat(filepath.Join(unitsDir, unit)); errors.Is(err, fs.ErrNotExist) {
+		path := filepath.Join(unitsDir, unit)
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		ours, err := isOurUnit(path)
+		if err != nil {
+			return err
+		}
+		if !ours {
 			continue
 		}
 		if err := platform.Systemctl(ctx, append(action, unit)...); err != nil {
@@ -373,12 +414,35 @@ func eachUnit(ctx context.Context, action ...string) error {
 	return nil
 }
 
+func lockInstall() (func(), error) {
+	f, err := os.OpenFile(lockFile, os.O_CREATE|os.O_RDWR|unix.O_CLOEXEC, 0o600) //nolint:gosec // fixed lock path
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil { //nolint:gosec // a file number always fits
+		_ = f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errors.New("another acasa install or uninstall is already running")
+		}
+		return nil, err
+	}
+	return func() {
+		_ = unix.Flock(int(f.Fd()), unix.LOCK_UN) //nolint:gosec // a file number always fits
+		_ = f.Close()
+	}, nil
+}
+
 // Uninstall removes the programs and keeps every piece of data. The command
 // itself goes last, so after a power cut it can run again.
 func Uninstall(ctx context.Context, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("this needs root. Use: sudo acasa uninstall")
 	}
+	unlock, err := lockInstall()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if _, err := os.Lstat(home); errors.Is(err, fs.ErrNotExist) {
 		return errors.New("acasa isn't installed on this server")
 	}
@@ -389,14 +453,34 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	for _, unit := range units {
-		if err := remove(filepath.Join(unitsDir, unit)); err != nil {
+		path := filepath.Join(unitsDir, unit)
+		if ours, err := isOurUnit(path); err != nil {
+			return err
+		} else if !ours {
+			_, _ = fmt.Fprintf(out, "leaving %s alone because it doesn't belong to acasa\n", path)
+			continue
+		}
+		if err := remove(path); err != nil {
 			return err
 		}
 	}
-	if err := os.RemoveAll(filepath.Dir(portFile)); err != nil {
+	if ours, err := isOurUnit(portFile); err != nil {
+		return err
+	} else if ours {
+		if err := remove(portFile); err != nil {
+			return err
+		}
+	} else {
+		_, _ = fmt.Fprintf(out, "leaving %s alone because it doesn't belong to acasa\n", portFile)
+	}
+	if err := removeEmptyDir(filepath.Dir(portFile)); err != nil {
 		return err
 	}
 	if err := platform.Systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	// Persist unit removal on /etc before deleting programs under /var.
+	if err := flush("/etc"); err != nil {
 		return err
 	}
 	s, err := loadState()
@@ -414,9 +498,11 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	if ours, err := isOurs(command); err != nil {
 		return err
 	} else if ours {
-		if err := errors.Join(remove(command+".new"), remove(command)); err != nil {
+		if err := remove(command); err != nil {
 			return err
 		}
+	} else {
+		_, _ = fmt.Fprintf(out, "leaving %s alone because it belongs to another program\n", command)
 	}
 	if err := removeNewFiles(); err != nil {
 		return err
