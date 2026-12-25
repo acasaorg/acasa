@@ -498,11 +498,86 @@ func TestAnAuditLogThatSomebodyElseChanges(t *testing.T) {
 	numbers(2, 2)
 	add()
 	numbers(2, 2, 3)
+	l = &auditLog{path: file} // after a restart
+	numbers(2, 2, 3)
+
+	// The disk is full in the middle of a line, and has space again.
+	full, err := os.Open(file) // can't be written
+	if err != nil {
+		t.Fatal(err)
+	}
+	add()
+	works := l.file
+	l.file = full
+	if _, err := l.add(entry{Action: "test"}); err == nil {
+		t.Error("a write that failed counts as done")
+	}
+	if _, err := works.WriteString(`{"number":5`); err != nil {
+		t.Fatal(err)
+	}
+	l.file = works
+	add()
+	numbers(3, 2, 3, 4, 5)
+	l = &auditLog{path: file}
+	numbers(3, 2, 3, 4, 5)
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := l.list(0, 0, 1); err == nil {
 		t.Error("a log that is gone looks empty")
+	}
+}
+
+// Pages follow the numbers. One wrong digit must neither hide its entry in silence
+// nor any other, and never use up the numbers.
+func TestADamagedNumber(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, want []int64
+		next       int64
+	}{
+		"too large":              {[]int64{1, 2, 40, 5, 6, 7}, []int64{1, 2, 5, 6, 7}, 8},
+		"too small":              {[]int64{1, 2, 3, 1, 5, 6}, []int64{1, 2, 3, 5, 6}, 7},
+		"the first":              {[]int64{90, 2, 3}, []int64{2, 3}, 4},
+		"twice":                  {[]int64{1, 2, 2, 3}, []int64{1, 2, 3}, 4},
+		"none":                   {[]int64{1, 0, 3}, []int64{1, 3}, 4},
+		"the largest, and last":  {[]int64{1, 2, math.MaxInt64}, []int64{1, 2}, 3},
+		"below the largest":      {[]int64{1, 2, math.MaxInt64 - 1}, []int64{1, 2}, 3},
+		"a line deleted by root": {[]int64{1, 2, 9, 10}, []int64{1, 2, 9, 10}, 11},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), auditFile)
+			var text strings.Builder
+			for _, n := range c.file {
+				fmt.Fprintf(&text, `{"number":%d,"action":"test","result":"done"}`+"\n", n)
+			}
+			if err := os.WriteFile(file, []byte(text.String()), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			l := &auditLog{path: file}
+			if n, err := l.add(entry{Action: "test", Result: resultDone}); err != nil || n != c.next {
+				t.Errorf("the next number is %d, %v, want %d", n, err, c.next)
+			}
+			for range 2 {
+				var got []int64
+				damaged := 0
+				for before := int64(math.MaxInt64); ; {
+					page, bad, err := l.list(0, before, 1)
+					if err != nil {
+						t.Fatal(err)
+					}
+					damaged = bad
+					if len(page) == 0 {
+						break
+					}
+					before = page[0].Number
+					got = append([]int64{before}, got...)
+				}
+				if want := append(slices.Clone(c.want), c.next); !slices.Equal(got, want) || damaged != len(c.file)-len(c.want) {
+					t.Errorf("got %v and %d damaged, want %v", got, damaged, want)
+				}
+				l = &auditLog{path: file} // after a restart
+			}
+		})
 	}
 }
 
@@ -601,6 +676,11 @@ func TestAuditLogSurvivesDamage(t *testing.T) {
 		again.want("", err)
 		if res.GetDamagedLines() != 2 || res.GetEntries()[0].GetNumber() != 4 {
 			t.Errorf("%s: %d damaged lines, first number %d", name, res.GetDamagedLines(), res.GetEntries()[0].GetNumber())
+		}
+		// Whoever wrote the entries knows where they are. Only a restart shows
+		// whether they stand on lines of their own.
+		if got := again.again().log(); !slices.Equal(got, want) {
+			t.Errorf("%s, after another restart: got %q", name, got)
 		}
 	}
 }
