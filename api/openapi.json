@@ -33,6 +33,62 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "properties": {
+          "damaged_lines": {
+            "description": "So many lines of the server's own log can't be read",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEntry"
+            },
+            "type": "array"
+          },
+          "host_unavailable": {
+            "description": "The changes are missing, because a part of the server doesn't answer. An event with the type activity says when it is worth asking again",
+            "type": "boolean"
+          },
+          "older": {
+            "description": "Send it as before to get the next page. Missing at the end",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "ActivityEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who confirmed it or started it: the ID of an account, setup-code, or root for a command on the server. An account may be gone. New values appear over time. Missing when nobody did, or for a job of acasa itself",
+            "type": "string"
+          },
+          "change": {
+            "$ref": "#/components/schemas/Change",
+            "description": "Something that only the admins or root may do. An entry has this, or job, or something that a newer server knows"
+          },
+          "id": {
+            "description": "Stays the same while something goes on. When an older page brings an ID again, that is an older state: ignore it",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ],
+        "type": "object"
+      },
       "Alert": {
         "properties": {
           "code": {
@@ -122,6 +178,35 @@
         "required": [
           "alerts",
           "unread"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "properties": {
+          "action": {
+            "description": "Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Such as account, for the account that it is about",
+            "type": "object"
+          },
+          "result": {
+            "description": "started, as long as the end isn't known, or done, failed, refused, locked or damaged. Treat an unknown one like an unknown action",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of acasa that wrote this",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "result",
+          "version"
         ],
         "type": "object"
       },
@@ -355,6 +440,9 @@
             "description": "ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it",
             "type": "string"
           },
+          "activity": {
+            "$ref": "#/components/schemas/ActivityEntry"
+          },
           "alert": {
             "$ref": "#/components/schemas/Alert"
           },
@@ -365,7 +453,7 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value",
             "type": "string"
           }
         },
@@ -1197,6 +1285,60 @@
           }
         },
         "summary": "Give a member a new first password, and sign them out",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "list-activity",
+        "parameters": [
+          {
+            "description": "The value older of the page before",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "The value older of the page before",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what happened on the server: changes by admins and all jobs",
         "x-audience": "admins"
       }
     },
