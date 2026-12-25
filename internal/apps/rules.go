@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -13,6 +14,9 @@ import (
 const (
 	appData      = "APP_DATA"
 	dockerSocket = "/var/run/docker.sock"
+
+	maxSharedMemory = 512 << 20
+	maxTmpfs        = 256 << 20
 )
 
 var (
@@ -89,6 +93,19 @@ func checkProject(p *types.Project, app App) error {
 		if s.NetworkMode != "" && (s.NetworkMode != "host" || !excused("host-network")) {
 			return refuse("exception", "%q wants another network, and app.yaml has no exception", name)
 		}
+		for label := range s.Labels {
+			if strings.HasPrefix(label, "com.docker.") {
+				return refuse("label", "the label %q belongs to Docker", label)
+			}
+		}
+		if s.ShmSize < 0 || s.ShmSize > maxSharedMemory {
+			return refuse("memory", "%q wants more than %d bytes of shared memory", name, maxSharedMemory)
+		}
+		for _, folder := range s.Tmpfs {
+			if err := checkTmpfs(folder); err != nil {
+				return err
+			}
+		}
 		for i := range s.Volumes {
 			v := &s.Volumes[i]
 			if v.Type != types.VolumeTypeBind || v.Bind == nil || path.Clean(v.Target) != v.Target || v.Target == "/" {
@@ -118,4 +135,43 @@ func checkProject(p *types.Project, app App) error {
 		}
 	}
 	return nil
+}
+
+// checkTmpfs accepts "/path:size=64m" and harmless options. Without a size, it
+// could take half of the server's memory.
+func checkTmpfs(entry string) error {
+	target, options, _ := strings.Cut(entry, ":")
+	if !path.IsAbs(target) || path.Clean(target) != target || target == "/" {
+		return refuse("memory", "%q isn't a path for tmpfs", target)
+	}
+	sizes := 0
+	for option := range strings.SplitSeq(options, ",") {
+		key, value, _ := strings.Cut(option, "=")
+		switch key {
+		case "rw", "ro", "noexec", "nosuid", "nodev", "mode":
+		case "size":
+			sizes++
+			if n, ok := bytesOf(value); !ok || n > maxTmpfs {
+				return refuse("memory", "tmpfs can have up to %d bytes", maxTmpfs)
+			}
+		default:
+			return refuse("memory", "the option %q of tmpfs isn't allowed", option)
+		}
+	}
+	if sizes != 1 {
+		return refuse("memory", "tmpfs at %q needs one size, such as %s:size=64m", target, target)
+	}
+	return nil
+}
+
+func bytesOf(size string) (uint64, bool) {
+	unit := 0
+	if size != "" {
+		unit = strings.IndexByte("kmg", size[len(size)-1]) + 1
+	}
+	if unit > 0 {
+		size = size[:len(size)-1]
+	}
+	n, err := strconv.ParseUint(size, 10, 32) // so it can't overflow
+	return n << (10 * unit), err == nil && n > 0
 }
