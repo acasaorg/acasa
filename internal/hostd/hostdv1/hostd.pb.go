@@ -1450,10 +1450,13 @@ func (*ResetAdminsRequest) Descriptor() ([]byte, []int) {
 type ResetAdminsResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SetupCode string                 `protobuf:"bytes,1,opt,name=setup_code,json=setupCode,proto3" json:"setup_code,omitempty"`
-	// The change is made, but its result is missing in the audit log.
+	// The change is made, but it is missing in the audit log, or a part of it.
 	AuditIncomplete bool `protobuf:"varint,2,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The change is made, although the journal of an update can't be understood.
+	// Whoever repairs that by hand can bring the old admins back.
+	UpdateJournalDamaged bool `protobuf:"varint,3,opt,name=update_journal_damaged,json=updateJournalDamaged,proto3" json:"update_journal_damaged,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ResetAdminsResponse) Reset() {
@@ -1496,6 +1499,13 @@ func (x *ResetAdminsResponse) GetSetupCode() string {
 func (x *ResetAdminsResponse) GetAuditIncomplete() bool {
 	if x != nil {
 		return x.AuditIncomplete
+	}
+	return false
+}
+
+func (x *ResetAdminsResponse) GetUpdateJournalDamaged() bool {
+	if x != nil {
+		return x.UpdateJournalDamaged
 	}
 	return false
 }
@@ -1892,11 +1902,12 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\astarted\x18\x01 \x01(\bR\astarted\"\x15\n" +
 	"\x13CancelUpdateRequest\"\x16\n" +
 	"\x14CancelUpdateResponse\"\x14\n" +
-	"\x12ResetAdminsRequest\"d\n" +
+	"\x12ResetAdminsRequest\"\x9a\x01\n" +
 	"\x13ResetAdminsResponse\x12\"\n" +
 	"\n" +
 	"setup_code\x18\x01 \x01(\tB\x03\x80\x01\x01R\tsetupCode\x12)\n" +
-	"\x10audit_incomplete\x18\x02 \x01(\bR\x0fauditIncomplete\"]\n" +
+	"\x10audit_incomplete\x18\x02 \x01(\bR\x0fauditIncomplete\x124\n" +
+	"\x16update_journal_damaged\x18\x03 \x01(\bR\x14updateJournalDamaged\"]\n" +
 	"\x17ListAuditEntriesRequest\x12\x14\n" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +

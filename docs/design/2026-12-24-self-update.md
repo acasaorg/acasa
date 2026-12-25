@@ -114,6 +114,7 @@ This makes an update some seconds longer. acasa and its apps can't be reached fo
 2. Look at `step` in `updater/journal.json` and at the table above. In `switch` and `undo`, `updater/acasa.db` and `updater/state` are the old data, if they are there. Never delete them.
 3. If the reason can be removed, such as a disk that isn't there or is read-only, do that and restart the server.
 4. Otherwise put the data and the version that belong together in place by hand. Only then delete `journal.json`, and run `sudo acasa install` with that version. It repairs the programs and the units.
+5. If `sudo acasa admin reset` ran in the meantime and you put `updater/state` back, the old admins are back too. Run the reset again.
 
 ## `acasad` can write in its own folder
 

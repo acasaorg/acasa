@@ -1,6 +1,8 @@
 package hostd
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -15,12 +17,30 @@ const actionUpdate = "update-acasa"
 func (s *Server) notDuringUpdate() error {
 	j, err := release.OpenUpdate(s.updater)
 	if err != nil {
-		return internal(err)
+		return internal(fmt.Errorf("nobody knows whether an update is open. %s can't be used: %w. This says more: journalctl -u %s -u %s",
+			release.JournalPath(s.updater), err, release.UpdateUnit, release.RecoverUnit))
 	}
 	if j != nil {
 		return errUpdateOpen()
 	}
 	return nil
+}
+
+// unlessUpdating is for the way back in, which a damaged journal must not close
+// for good. The updater holds a lock while it runs, and can still go back then. If
+// it doesn't run, it can't: it would have to read the journal first.
+func (s *Server) unlessUpdating() (journalDamaged bool, err error) {
+	if _, err := release.OpenUpdate(s.updater); !errors.Is(err, release.ErrDamaged) {
+		return false, s.notDuringUpdate()
+	}
+	running, err := release.Locked(s.updateLock)
+	if err != nil {
+		return false, internal(fmt.Errorf("nobody knows whether an update is running: %w", err))
+	}
+	if running {
+		return false, errUpdateOpen()
+	}
+	return true, nil
 }
 
 func errUpdateOpen() error {

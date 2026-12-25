@@ -156,6 +156,28 @@ func TestState(t *testing.T) {
 	}
 }
 
+func TestLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	look := func(want bool) {
+		t.Helper()
+		if got, err := Locked(path); err != nil || got != want {
+			t.Errorf("got %v, %v, want %v", got, err, want)
+		}
+	}
+	look(false) // nothing has run since the server started
+	unlock, free, err := Lock(path)
+	if err != nil || !free {
+		t.Fatal(free, err)
+	}
+	look(true)
+	unlock()
+	look(false)
+	if unlock, free, err = Lock(path); err != nil || !free { // looking keeps nobody out
+		t.Fatal(free, err)
+	}
+	unlock()
+}
+
 func TestPort(t *testing.T) {
 	p := At(t.TempDir())
 	for _, port := range []int{DefaultPort, 8080, DefaultPort} {

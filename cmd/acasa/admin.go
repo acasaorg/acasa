@@ -138,7 +138,10 @@ func resetAdmins(ctx context.Context, socket string, stdout, stderr io.Writer) e
 		return fmt.Errorf("admin passwords were reset, but the setup code could not be written (%w); run sudo acasa admin reset again to generate a new code", err)
 	}
 	if resp.GetAuditIncomplete() {
-		_, _ = fmt.Fprintln(stderr, "warning: the reset succeeded, but its result could not be written to the audit log")
+		_, _ = fmt.Fprintln(stderr, "warning: the reset succeeded, but it could not be written to the audit log, /var/lib/acasa/hostd/audit.jsonl. Until that file can be written again, admins cannot be added, changed or removed. This says why: journalctl -u acasa-hostd")
+	}
+	if resp.GetUpdateJournalDamaged() {
+		_, _ = fmt.Fprintln(stderr, "warning: the reset succeeded, but the journal of an update, /var/lib/acasa/updater/journal.json, is damaged. Repair it before you restart the server, because acasa will not start with it. If you put back the old data by hand, the old admins come back with it: then run sudo acasa admin reset again. This says more: sudo acasa doctor")
 	}
 	return nil
 }

@@ -47,6 +47,16 @@ The code has 12 characters from an alphabet without `0`, `O`, `1`, `I`, `L` and 
 1. Write a new `setup.json`, then delete the credentials. After a crash in between, the old admins still count, and the reset can be repeated.
 2. `WatchAdmins` sends an empty list. `acasad` removes the passwords of all admins and ends their sessions at once, so an intruder is signed out.
 3. The owner claims the server again. With the name of an existing admin, they keep that account with its files and apps.
+4. **After a break-in, the owner looks through the list of members.** A reset removes only admins. Somebody who was an admin can have added a member, who stays signed in and can still sign in. Remove everybody who doesn't belong there.
+
+**What the reset doesn't wait for,** because nothing else would help then. The same goes for the claim with the code that it returns. Every other change is still refused:
+
+| Broken | What happens |
+| --- | --- |
+| The audit log can't be written | The change is made. The answer and the system's log say that it is missing |
+| The journal of an update is damaged, and the updater doesn't run | The change is made, and the answer says so. The updater can't go back with such a journal, but a person who repairs it by hand can put the old admins back. Then reset again. acasa doesn't start after a restart of the server until the journal is repaired, see [self-update](2026-12-24-self-update.md) |
+
+**It is still refused** while an update is open or its program runs, because going back would bring the old admins back. The lock in `/run` says whether it runs. It is also refused when the journal can't even be read, for example because of a broken disk: it may be readable again later. The message names the file. When the setup files themselves can't be written, for example on a full disk, there is no new code and the old admins stay.
 
 ## Plans
 
@@ -86,7 +96,7 @@ What `setup.json` and `admin-credentials.json` mean together:
 | Any or none | Can't be read, has no admin, or has a newer format | **Damaged** |
 | Missing or can't be read | Doesn't exist | **Damaged** |
 
-**Damaged means that every plan and every claim is refused.** It never means "not set up yet", or deleting one file would hand the server to whoever comes first. `acasa-hostd` still starts, says what is wrong, and shows the audit log. The same goes for an audit log that can't be written: every change is refused until it can. The way out is a backup or `sudo acasa admin reset`.
+**Damaged means that every plan and every claim is refused.** It never means "not set up yet", or deleting one file would hand the server to whoever comes first. `acasa-hostd` still starts, says what is wrong, and shows the audit log. The same goes for an audit log that can't be written: every change is refused until it can. The way out is a backup or `sudo acasa admin reset`, which works in both cases. A log that can't be written has to be repaired as well, before other admins can be added.
 
 The installer's command refuses to make a code when credentials exist, in any condition.
 
@@ -95,7 +105,7 @@ A file is replaced as a whole: write a new one, flush it, move it over the old o
 ## Audit log
 
 - An entry has a number, a time, the acasa version, an action, a result, who gave the proof, and details such as the plan and the account that it is about.
-- **Two entries for each change:** one before it starts and one with its result. If the first can't be written, for example on a full disk, nothing changes. If only the second can't be written, the change is made, the answer says so, and the missing entry is in the system's log. A start without a result also remains after a power cut.
+- **Two entries for each change:** one before it starts and one with its result. If the first can't be written, for example on a full disk, nothing changes, except for the [way back in](#the-way-back-in). If only the second can't be written, the change is made, the answer says so, and the missing entry is in the system's log. A start without a result also remains after a power cut.
 - Refused proofs, the start of a lock and a start with damaged files are recorded too. In a refused proof, the account is only claimed, and the entry says so.
 - **Nobody can fill the disk with refusals.** At most 5 in a minute for each admin, 5 for all strangers together, and 100 in a day for everybody. The hundredth says that more may be missing.
 - Passwords, codes and hashes are never recorded.

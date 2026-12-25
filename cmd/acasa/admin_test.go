@@ -130,6 +130,10 @@ func TestAdminResetWithRealHostd(t *testing.T) {
 		names  string
 	}{
 		"nothing": {},
+		"journal of an update": {func(dir string) error {
+			updater := filepath.Join(filepath.Dir(dir), "updater")
+			return errors.Join(os.Mkdir(updater, 0o700), os.WriteFile(filepath.Join(updater, "journal.json"), []byte("{"), 0o600))
+		}, "journal.json"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, socket, client := realHostd(t)
