@@ -6,6 +6,7 @@ import {
   type ActivityEntry,
   getMe,
   getSetup,
+  getUpdates,
   listAccounts,
   type Metrics,
   type Problem,
@@ -80,6 +81,9 @@ export const metrics = queryOptions<Metrics | null>({
   queryFn: () => null,
   staleTime: Infinity,
 });
+
+/** What an admin may know about new versions of acasa. */
+export const updates = queryOptions({ queryKey: ["updates"], queryFn: () => ask(getUpdates()) });
 
 export const newQueries = () =>
   new QueryClient({

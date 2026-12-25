@@ -24,6 +24,8 @@ export class Connection {
   private wanted = false;
   private connected = false;
   private metrics: News | undefined;
+  /** acasa is being replaced. A tab that comes in between has to know. */
+  private updating: News | undefined;
   private readonly tell: (news: News) => void;
 
   constructor(tell: (news: News) => void) {
@@ -40,6 +42,7 @@ export class Connection {
     if (this.connected) {
       tellNewTab({ who, event: { type: "ready" } });
       if (this.metrics) tellNewTab(this.metrics);
+      if (this.updating) tellNewTab(this.updating);
     } else {
       this.connect();
     }
@@ -83,6 +86,8 @@ export class Connection {
       }
       const news = { who: this.who, event };
       if (event.type === "metrics") this.metrics = news;
+      if (event.type === "updating") this.updating = event.updating_to ? news : undefined;
+      if (event.type === "ready") this.updating = undefined;
       this.tell(news);
     });
     source.addEventListener("error", () => {
@@ -99,5 +104,6 @@ export class Connection {
     this.source = undefined;
     this.connected = false;
     this.metrics = undefined;
+    this.updating = undefined;
   }
 }

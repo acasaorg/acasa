@@ -67,6 +67,24 @@ test("many tabs share one connection, and a new tab knows everything at once", (
   ]);
 });
 
+test("a new tab knows that acasa is being replaced, until that is over", () => {
+  const heardBy = () => {
+    const heard: string[] = [];
+    connection.start("ana", ({ event }) => heard.push(event.type));
+    return heard;
+  };
+  connection.start("ana", () => {});
+  last().hear(ready("ana"));
+  last().hear({ type: "updating", updating_to: "v2.0.0" });
+  expect(heardBy()).toEqual(["ready", "updating"]);
+  last().hear({ type: "updating", updating_to: "" }); // it doesn't happen after all
+  expect(heardBy()).toEqual(["ready"]);
+  last().hear({ type: "updating", updating_to: "v2.0.0" });
+  last().break(0);
+  last().hear(ready("ana")); // the new version answers
+  expect(heardBy()).toEqual(["ready"]);
+});
+
 test("connects again after a refusal, and leaves the rest to the browser", async () => {
   connection.start("ana", () => {});
   last().hear(ready("ana"));
