@@ -1,6 +1,6 @@
 # Plugins
 
-Status: Planned · Step 5 · Risk: Yellow · Code: internal/plugins, sdk
+Status: Partial · Step 5 · Risk: Yellow · Code: proto/acasa/remote_access/v1alpha1, sdk/remoteaccess
 
 Programs that extend acasa through a fixed contract. In v1 there is one public kind: [remote access](remote-access.md) providers.
 
@@ -25,6 +25,8 @@ A plugin is a separate process with a `plugin.json` manifest. It serves gRPC on 
 
 **The SDK** stays in `sdk/` in this repository, as its own Go module, `github.com/acasaorg/acasa/sdk`, through v1.0. It moves to `acasa-plugin-sdk` only when external plugin authors depend on it. The signed list of plugins then goes into `acasa-plugins`. Each plugin gets a repository of its own, `acasa-plugin-<name>`, moved out of `providers/` once the remote access contract is stable.
 
+**Working today:** `proto/acasa/remote_access/v1alpha1/remote_access.proto` defines the contract and generates into `sdk/remoteaccess/v1alpha1`. `sdk/remoteaccess` has the provider interface, guarded gRPC adapter, Unix socket server and client, gateway token and header helpers, and local listener peer checks. `sdk/remoteaccess/conformance` runs the reusable contract tests. `sdk/LICENSE` is Apache-2.0 and a test in `sdk/sdk_test.go` forbids imports from `internal/`.
+
 ## When it fails
 
 - **A plugin crashes:** systemd restarts it. `acasad` keeps running.
@@ -36,8 +38,8 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-None yet. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids AGPL imports under `sdk/`. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
 
 ## Not yet
 
-Everything. `sdk/` and `providers/` don't exist.
+`internal/plugins`, `providers/`, `plugin.json` loading, systemd units, signed lists and settings screens don't exist. No provider plugin or `acasad` client uses the SDK yet.
