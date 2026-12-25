@@ -58,9 +58,10 @@ type WebhookChannelConfig struct {
 
 // NotificationChannelConfig holds non-secret settings for one channel kind.
 type NotificationChannelConfig struct {
-	Email   *EmailChannelConfig   `json:"email,omitempty"`
-	Ntfy    *NtfyChannelConfig    `json:"ntfy,omitempty"`
-	Webhook *WebhookChannelConfig `json:"webhook,omitempty"`
+	Language string                `json:"language,omitempty" doc:"Language for email and ntfy alerts (en or ro; defaults to en)"`
+	Email    *EmailChannelConfig   `json:"email,omitempty"`
+	Ntfy     *NtfyChannelConfig    `json:"ntfy,omitempty"`
+	Webhook  *WebhookChannelConfig `json:"webhook,omitempty"`
 }
 
 // NotificationChannel is a configured delivery channel without its secret.
@@ -120,7 +121,7 @@ func toAlert(a notifications.Alert) Alert {
 }
 
 func toChannelConfig(c notifications.ChannelConfig) NotificationChannelConfig {
-	var out NotificationChannelConfig
+	out := NotificationChannelConfig{Language: c.Language}
 	if c.Email != nil {
 		to := make([]string, len(c.Email.To))
 		copy(to, c.Email.To)
@@ -143,7 +144,7 @@ func toChannelConfig(c notifications.ChannelConfig) NotificationChannelConfig {
 }
 
 func fromChannelConfig(c NotificationChannelConfig) notifications.ChannelConfig {
-	var out notifications.ChannelConfig
+	out := notifications.ChannelConfig{Language: c.Language}
 	if c.Email != nil {
 		to := make([]string, len(c.Email.To))
 		copy(to, c.Email.To)
