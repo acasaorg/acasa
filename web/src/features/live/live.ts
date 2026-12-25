@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { me, metrics } from "../../server";
+import type { ActivityEntry } from "../../api";
+import { ACTIVITY, me, metrics, news as latest, people } from "../../server";
 import { Connection, type News, type Wish } from "./connection";
 
 /** Short breaks are normal, for example while the server restarts. */
@@ -70,14 +71,31 @@ export class Live {
     switch (event.type) {
       case "ready":
         this.setLost(false);
+        this.queries.setQueryData(latest.queryKey, []);
         // Something may have changed in the meantime.
         void this.queries.invalidateQueries({
-          predicate: (q) => q.queryKey[0] !== metrics.queryKey[0],
+          predicate: ({ queryKey: [key] }) =>
+            key !== metrics.queryKey[0] && key !== latest.queryKey[0],
         });
         break;
       case "metrics":
         if ("metrics" in event && event.metrics)
           this.queries.setQueryData(metrics.queryKey, event.metrics);
+        break;
+      case "job":
+        if ("job" in event && event.job && this.role === "admin") {
+          const { job } = event;
+          this.happened({ id: `job-${job.id}`, at: job.created_at, job });
+        }
+        break;
+      case "activity":
+        if ("activity" in event && event.activity) {
+          this.happened(event.activity);
+          // It may be about somebody new.
+          void this.queries.invalidateQueries({ queryKey: people.queryKey });
+        } else {
+          void this.queries.invalidateQueries({ queryKey: [ACTIVITY] });
+        }
         break;
       case "lost":
         this.worry ??= setTimeout(() => this.setLost(true), PATIENCE);
@@ -86,6 +104,13 @@ export class Live {
         break;
       default: // a newer server knows more events
     }
+  }
+
+  private happened(entry: ActivityEntry) {
+    this.queries.setQueryData(latest.queryKey, (before = []) => [
+      entry,
+      ...before.filter(({ id }) => id !== entry.id),
+    ]);
   }
 
   private setLost(lost: boolean) {

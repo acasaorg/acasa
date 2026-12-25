@@ -1,7 +1,15 @@
 // Everything the pages ask the server.
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { type Account, getMe, getSetup, type Metrics, type Problem } from "./api";
+import {
+  type Account,
+  type ActivityEntry,
+  getMe,
+  getSetup,
+  listAccounts,
+  type Metrics,
+  type Problem,
+} from "./api";
 import { client } from "./api/client.gen";
 
 client.setConfig({ throwOnError: true });
@@ -51,6 +59,20 @@ export const me = queryOptions<Account | null>({
 });
 
 export const setup = queryOptions({ queryKey: ["setup"], queryFn: () => ask(getSetup()) });
+
+/** Everybody who uses the server. Only for admins. */
+export const people = queryOptions({ queryKey: ["people"], queryFn: () => ask(listAccounts()) });
+
+/** The first part of the key of everything that the timeline asks for. */
+export const ACTIVITY = "activity";
+
+/** What happened since the timeline was asked for. Only the live connection writes it. */
+export const news = queryOptions<ActivityEntry[]>({
+  queryKey: ["news"],
+  queryFn: () => [],
+  staleTime: Infinity,
+  gcTime: Infinity,
+});
 
 /** The newest numbers. Only the live connection writes them. */
 export const metrics = queryOptions<Metrics | null>({
