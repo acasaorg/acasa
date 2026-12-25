@@ -7,6 +7,9 @@ test.each([
   [["de", "RO"], "ro"],
   [["de-DE"], "en"],
   [["toString", "constructor"], "en"],
+  [["ro-MD"], "ro"],
+  [["EN-us", "ro"], "en"],
+  [["fr", "ro", "en"], "ro"],
   [[], "en"],
 ])("%j", (wanted, language) => {
   expect(chooseLanguage(wanted)).toBe(language);
