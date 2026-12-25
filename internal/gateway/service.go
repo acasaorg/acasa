@@ -101,6 +101,7 @@ func (s *Service) Start(ctx context.Context) {
 	rows, err := s.read.ListApps(ctx)
 	if err != nil {
 		slog.Error("the apps can't be read, so none is open", "error", err)
+	context.AfterFunc(ctx, s.stop)
 	}
 	for _, row := range rows {
 		target, err := netip.ParseAddrPort(row.Target)
@@ -118,7 +119,7 @@ func (s *Service) Start(ctx context.Context) {
 	}
 }
 
-// Stop closes all ports. Who is inside has some seconds to finish.
+// Stop closes all ports and waits for that. Who is inside has some seconds to finish.
 func (s *Service) Stop() {
 	s.stop()
 	s.wg.Wait()

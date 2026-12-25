@@ -82,8 +82,8 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 | `app_unreachable` | 502 | The app doesn't run, or ended the connection |
 | `app_too_slow` | 504 | The app didn't begin an answer within 10 minutes |
 
-- **Another program has the port of an app:** the list of apps says `no_port`, and `acasad` tries again every 30 seconds.
-- **`acasad` restarts:** connections to apps end after at most 5 seconds, and the ports are closed until it is back. Only acasa's own port is held by systemd.
+- **Another program has the port of an app:** the list of apps says `no_port`, and `acasad` tries again every 30 seconds. The sign-in page doesn't lead people on to such a port, because browsers would send the session to that program.
+- **`acasad` restarts:** nobody new gets in to an app from that moment. Who is inside has 5 seconds to finish, and is cut off then. The ports are closed until it is back. Only acasa's own port is held by systemd.
 
 **Known limit:** browsers treat all ports of an address as one site. A page of one app can therefore send requests to another app in the name of the visitor, unless that other app checks where requests come from, as most do. acasa itself refuses them. Only a separate name for each app solves this.
 
