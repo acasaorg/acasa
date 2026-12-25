@@ -58,7 +58,7 @@ The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and t
 
 | Who | Calls |
 | --- | --- |
-| Install, in `acasad` | `Add` with the address on `127.0.0.1` that `acasa-hostd` chose, outside 8100 to 8999. After the health check, `Open`. To uninstall, `Remove` |
+| Install, in `acasad` | `Add` with the address on `127.0.0.1` that `acasa-hostd` chose. It refuses a port between 8100 and 8999, and acasa's own. After the health check, `Open`. To uninstall, `Remove` |
 | Update | `Close`. It stops the app only when that returned no error. After the check or the rollback, `Open` |
 | [Remote access](remote-access.md) | `Through` is the way in for one provider, for a Unix socket that only the provider reaches. The caller passes a function that checks the gateway token and asks `IdentifyPeer`. The ports of apps never believe a provider's headers |
 

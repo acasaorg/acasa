@@ -139,6 +139,9 @@ func (s *Service) Add(ctx context.Context, app string, target netip.AddrPort) (A
 	var ln net.Listener
 	if errors.Is(err, sql.ErrNoRows) {
 		row.Port, ln, err = s.freePort(ctx)
+	if p := target.Port(); p >= s.first && p <= s.last || p == s.acasa.Port() {
+		return App{}, fmt.Errorf("the app %q can't be behind port %d, which belongs to acasa", app, p)
+	}
 	} else if err == nil && row.Target == "" {
 		// It was removed before. If its port is taken now, startPort keeps trying.
 		ln, _ = s.listen(ctx, uint16(row.Port)) //nolint:gosec // from freePort
