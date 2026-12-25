@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type SubmitEvent, useId, useState } from "react";
+import { type FormEvent, type SubmitEvent, useId, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import {
@@ -26,40 +26,70 @@ const toTlsMode = (v: string): TlsMode => (v === "tls" || v === "none" ? v : "st
 
 const selectClass = "min-h-12 w-full rounded-field border border-edge bg-card px-4 text-ink";
 
-function destinationChanged(
-  existing: NotificationChannel,
-  draft: {
-    host: string;
-    port: number;
-    tlsMode: TlsMode;
-    username: string;
-    server: string;
-    url: string;
-  },
-): boolean {
+const field = (data: FormData, key: string): string => {
+  const value = data.get(key);
+  return typeof value === "string" ? value : "";
+};
+
+function destinationChanged(existing: NotificationChannel, data: FormData): boolean {
   switch (existing.kind) {
     case "email": {
       const old = existing.config.email;
       if (!old) return true;
-      const hostChanged = old.host.trim().toLowerCase() !== draft.host.trim().toLowerCase();
-      const portChanged = old.port !== draft.port;
-      const userChanged = (old.username ?? "").trim() !== draft.username.trim();
-      const tlsDropped = (old.tls_mode ?? "starttls") !== "none" && draft.tlsMode === "none";
+      const host = field(data, "host").trim().toLowerCase();
+      const port = Number.parseInt(field(data, "port"), 10);
+      const username = field(data, "username").trim();
+      const tlsMode = toTlsMode(field(data, "tls_mode"));
+      const hostChanged = old.host.trim().toLowerCase() !== host;
+      const portChanged = old.port !== (Number.isFinite(port) ? port : 0);
+      const userChanged = (old.username ?? "").trim() !== username;
+      const tlsDropped = (old.tls_mode ?? "starttls") !== "none" && tlsMode === "none";
       return hostChanged || portChanged || userChanged || tlsDropped;
     }
     case "ntfy": {
       const old = existing.config.ntfy;
       if (!old) return true;
-      return old.server.trim().replace(/\/+$/, "") !== draft.server.trim().replace(/\/+$/, "");
+      return (
+        old.server.trim().replace(/\/+$/, "") !== field(data, "server").trim().replace(/\/+$/, "")
+      );
     }
     case "webhook": {
       const old = existing.config.webhook;
       if (!old) return true;
-      return old.url.trim() !== draft.url.trim();
+      return old.url.trim() !== field(data, "url").trim();
     }
     default:
       return false;
   }
+}
+
+function buildConfig(kind: Kind, data: FormData): NotificationChannelConfig {
+  const language = field(data, "language") || "en";
+  const base: NotificationChannelConfig = kind === "webhook" ? {} : { language };
+  if (kind === "email") {
+    const port = Number.parseInt(field(data, "port"), 10);
+    return {
+      ...base,
+      email: {
+        host: field(data, "host").trim(),
+        port: Number.isFinite(port) ? port : 587,
+        tls_mode: toTlsMode(field(data, "tls_mode")),
+        username: field(data, "username").trim() || undefined,
+        from: field(data, "from").trim(),
+        to: field(data, "to")
+          .split(/[\n,]/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+      },
+    };
+  }
+  if (kind === "ntfy") {
+    return {
+      ...base,
+      ntfy: { server: field(data, "server").trim(), topic: field(data, "topic").trim() },
+    };
+  }
+  return { webhook: { url: field(data, "url").trim() } };
 }
 
 export function ChannelFormDialog({
@@ -74,80 +104,28 @@ export function ChannelFormDialog({
   const say = useProblemText();
 
   const [kind, setKind] = useState<Kind>(channel?.kind ?? "email");
-  const [name, setName] = useState(channel?.name ?? "");
-  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
-  const [minSeverity, setMinSeverity] = useState<Severity>(channel?.min_severity ?? "warning");
-  const [language, setLanguage] = useState(channel?.config.language || "en");
-
-  // Email fields
-  const [host, setHost] = useState(channel?.config.email?.host ?? "");
-  const [port, setPort] = useState(String(channel?.config.email?.port ?? 587));
-  const [tlsMode, setTlsMode] = useState<TlsMode>(channel?.config.email?.tls_mode ?? "starttls");
-  const [username, setUsername] = useState(channel?.config.email?.username ?? "");
-  const [from, setFrom] = useState(channel?.config.email?.from ?? "");
-  const [to, setTo] = useState((channel?.config.email?.to ?? []).join(", "));
-
-  // ntfy fields
-  const [server, setServer] = useState(channel?.config.ntfy?.server ?? "");
-  const [topic, setTopic] = useState(channel?.config.ntfy?.topic ?? "");
-
-  // webhook fields
-  const [url, setUrl] = useState(channel?.config.webhook?.url ?? "");
-
-  // Secret fields (never populated from the server)
-  const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
+  const [needsSecretAgain, setNeedsSecretAgain] = useState(false);
 
-  const parsedPort = Number.parseInt(port, 10);
-  const needsSecretAgain =
-    Boolean(channel?.has_secret) &&
-    channel !== undefined &&
-    destinationChanged(channel, {
-      host,
-      port: Number.isFinite(parsedPort) ? parsedPort : 0,
-      tlsMode,
-      username,
-      server,
-      url,
-    });
-
-  const buildConfig = (): NotificationChannelConfig => {
-    const base: NotificationChannelConfig = kind === "webhook" ? {} : { language };
-    if (kind === "email") {
-      return {
-        ...base,
-        email: {
-          host: host.trim(),
-          port: Number.isFinite(parsedPort) ? parsedPort : 587,
-          tls_mode: tlsMode,
-          username: username.trim() || undefined,
-          from: from.trim(),
-          to: to
-            .split(/[\n,]/)
-            .map((s) => s.trim())
-            .filter(Boolean),
-        },
-      };
-    }
-    if (kind === "ntfy") {
-      return {
-        ...base,
-        ntfy: { server: server.trim(), topic: topic.trim() },
-      };
-    }
-    return { webhook: { url: url.trim() } };
+  const checkDestination = (event: FormEvent<HTMLFormElement>) => {
+    if (!channel?.has_secret) return;
+    setNeedsSecretAgain(destinationChanged(channel, new FormData(event.currentTarget)));
   };
 
   const { mutate, error, isPending } = useMutation({
     gcTime: 0, // can hold a secret
-    mutationFn: async () => {
-      const config = buildConfig();
+    mutationFn: async (data: FormData) => {
+      const name = field(data, "name").trim();
+      const enabled = data.get("enabled") === "on";
+      const minSeverity = toSeverity(field(data, "min_severity"));
+      const secret = field(data, "secret");
+      const config = buildConfig(kind, data);
       if (channel) {
         return ask(
           updateNotificationChannel({
             path: { id: channel.id },
             body: {
-              name: name.trim(),
+              name,
               enabled,
               min_severity: minSeverity,
               config,
@@ -160,7 +138,7 @@ export function ChannelFormDialog({
         createNotificationChannel({
           body: {
             kind,
-            name: name.trim(),
+            name,
             enabled,
             min_severity: minSeverity,
             config,
@@ -176,7 +154,7 @@ export function ChannelFormDialog({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isPending) return;
-    mutate();
+    mutate(new FormData(event.currentTarget));
   };
 
   const secretLabel: TextId =
@@ -203,13 +181,17 @@ export function ChannelFormDialog({
       text={channel ? undefined : <FormattedMessage id="channelAddText" />}
       onClose={onClose}
     >
-      <form className="grid gap-4" onSubmit={submit}>
+      <form
+        className="grid gap-4"
+        onInput={checkDestination}
+        onChange={checkDestination}
+        onSubmit={submit}
+      >
         <Field
           name="name"
           label="nameLabel"
           autoComplete="off"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
+          defaultValue={channel?.name ?? ""}
         />
 
         {!isEdit && (
@@ -219,6 +201,7 @@ export function ChannelFormDialog({
             </label>
             <select
               id={kindId}
+              name="kind"
               className={selectClass}
               value={kind}
               onChange={(e) => setKind(toKind(e.target.value))}
@@ -242,9 +225,9 @@ export function ChannelFormDialog({
           </label>
           <select
             id={sevId}
+            name="min_severity"
             className={selectClass}
-            value={minSeverity}
-            onChange={(e) => setMinSeverity(toSeverity(e.target.value))}
+            defaultValue={channel?.min_severity ?? "warning"}
           >
             <option value="info">
               <FormattedMessage id="alertSeverityInfo" />
@@ -265,9 +248,9 @@ export function ChannelFormDialog({
             </label>
             <select
               id={langId}
+              name="language"
               className={selectClass}
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              defaultValue={channel?.config.language || "en"}
             >
               <option value="en">
                 <FormattedMessage id="channelLanguageEnglish" />
@@ -280,22 +263,21 @@ export function ChannelFormDialog({
         )}
 
         {kind === "email" && (
-          <>
+          <div key="email" className="grid gap-4">
             <Field
               name="host"
               label="channelHostLabel"
               autoComplete="off"
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
+              defaultValue={channel?.config.email?.host ?? ""}
             />
             <Field
               name="port"
               label="channelPortLabel"
-              type="number"
-              min={1}
-              max={65535}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="off"
+              defaultValue={String(channel?.config.email?.port ?? 587)}
             />
             <div className="grid gap-1.5">
               <label htmlFor={tlsId} className="font-semibold">
@@ -303,9 +285,9 @@ export function ChannelFormDialog({
               </label>
               <select
                 id={tlsId}
+                name="tls_mode"
                 className={selectClass}
-                value={tlsMode}
-                onChange={(e) => setTlsMode(toTlsMode(e.target.value))}
+                defaultValue={channel?.config.email?.tls_mode ?? "starttls"}
               >
                 <option value="starttls">
                   <FormattedMessage id="channelTlsStarttls" />
@@ -323,57 +305,53 @@ export function ChannelFormDialog({
               label="channelUsernameLabel"
               required={false}
               autoComplete="off"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              defaultValue={channel?.config.email?.username ?? ""}
             />
             <Field
               name="from"
               label="channelFromLabel"
               type="email"
               autoComplete="off"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              defaultValue={channel?.config.email?.from ?? ""}
             />
             <Field
               name="to"
               label="channelToLabel"
               help="channelToHelp"
               autoComplete="off"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
+              defaultValue={(channel?.config.email?.to ?? []).join(", ")}
             />
-          </>
+          </div>
         )}
 
         {kind === "ntfy" && (
-          <>
+          <div key="ntfy" className="grid gap-4">
             <Field
               name="server"
               label="channelNtfyServerLabel"
               type="url"
               autoComplete="off"
-              value={server}
-              onChange={(e) => setServer(e.target.value)}
+              defaultValue={channel?.config.ntfy?.server ?? ""}
             />
             <Field
               name="topic"
               label="channelNtfyTopicLabel"
               autoComplete="off"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
+              defaultValue={channel?.config.ntfy?.topic ?? ""}
             />
-          </>
+          </div>
         )}
 
         {kind === "webhook" && (
-          <Field
-            name="url"
-            label="channelWebhookUrlLabel"
-            type="url"
-            autoComplete="off"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
+          <div key="webhook" className="grid gap-4">
+            <Field
+              name="url"
+              label="channelWebhookUrlLabel"
+              type="url"
+              autoComplete="off"
+              defaultValue={channel?.config.webhook?.url ?? ""}
+            />
+          </div>
         )}
 
         {needsSecretAgain && (
@@ -392,8 +370,6 @@ export function ChannelFormDialog({
             help={channel?.has_secret && !needsSecretAgain ? "channelSecretKeepHelp" : undefined}
             required={needsSecretAgain}
             autoComplete="new-password"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
           />
         )}
 
@@ -403,10 +379,7 @@ export function ChannelFormDialog({
               type="checkbox"
               className="size-5 accent-act"
               checked={clearSecret}
-              onChange={(e) => {
-                setClearSecret(e.target.checked);
-                if (e.target.checked) setSecret("");
-              }}
+              onChange={(e) => setClearSecret(e.target.checked)}
             />
             <FormattedMessage id="channelSecretClear" />
           </label>
@@ -415,9 +388,9 @@ export function ChannelFormDialog({
         <label className="flex min-h-11 items-center gap-3">
           <input
             type="checkbox"
+            name="enabled"
             className="size-5 accent-act"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
+            defaultChecked={channel?.enabled ?? true}
           />
           <FormattedMessage id="channelEnabled" />
         </label>
