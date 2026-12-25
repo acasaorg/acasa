@@ -89,7 +89,7 @@ func (u Updater) Run(ctx context.Context) error {
 }
 
 // Recover repairs the files at the start of the server, before the other
-// programs. It starts nothing, because they wait for it.
+// programs. It never waits for them, because they wait for it.
 func (u Updater) Recover(ctx context.Context) error {
 	unlock, free, err := release.Lock(u.Paths.Lock)
 	if err != nil || !free {
