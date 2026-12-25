@@ -3,6 +3,7 @@ package apps
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,6 +73,33 @@ func TestCases(t *testing.T) {
 			}
 			if err != nil && file != nil {
 				t.Error("a refused app has a file")
+			}
+		})
+	}
+}
+
+// The first apps of the catalogue, as they are there.
+func TestRecipes(t *testing.T) {
+	files, err := filepath.Glob("testdata/recipes/*/compose.yaml")
+	if err != nil || len(files) < 6 {
+		t.Fatalf("%d recipes, %v", len(files), err)
+	}
+	for _, name := range files {
+		t.Run(filepath.Base(filepath.Dir(name)), func(t *testing.T) {
+			compose, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(filepath.Join(filepath.Dir(name), "app.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m manifest
+			if err := yaml.Unmarshal(raw, &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Check(t.Context(), compose, m.app()); err != nil {
+				t.Error(err)
 			}
 		})
 	}
