@@ -141,6 +141,9 @@ func internal(err error) error {
 func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1.GetStatusResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The updater asks before it begins, and later replaces the result of the
+	// update before.
+	s.noteUpdate()
 	return &hostdv1.GetStatusResponse{Version: s.version, SetupState: map[setupState]hostdv1.SetupState{
 		damaged: hostdv1.SetupState_SETUP_STATE_DAMAGED,
 		waiting: hostdv1.SetupState_SETUP_STATE_WAITING,

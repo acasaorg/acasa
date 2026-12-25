@@ -92,3 +92,38 @@ func TestTheEndOfAnUpdateIsRecordedOnce(t *testing.T) {
 		}
 	}
 }
+
+// An update can end before anything stops, and then the next one replaces its
+// result. The updater asks for the state of the admins before each.
+func TestTwoUpdatesWithoutARestart(t *testing.T) {
+	root := t.TempDir()
+	dir, updater := filepath.Join(root, "hostd"), filepath.Join(root, "updater")
+	if err := errors.Join(os.Mkdir(dir, 0o700), os.Mkdir(updater, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateSetupCode(dir); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, dir)
+	for _, id := range []string{"one", "two"} {
+		if _, err := h.client.GetStatus(t.Context(), &hostdv1.GetStatusRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := (release.Result{ID: id, From: "v1.0.0", To: "v1.1.0", Reason: "the updater doesn't work"}).Save(updater); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := h.client.ListAuditEntries(t.Context(), &hostdv1.ListAuditEntriesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, e := range res.GetEntries() {
+		if e.GetAction() == actionUpdate {
+			found = append(found, e.GetDetails()["update"])
+		}
+	}
+	if len(found) != 2 {
+		t.Errorf("the audit log has only %v", found)
+	}
+}
