@@ -21,6 +21,7 @@ import (
 
 const usage = `usage:
   sudo acasa install [--port 8080]   put acasa on this server
+  sudo acasa update <archive>        replace acasa with a newer version
   sudo acasa uninstall               remove acasa and keep all data
   sudo acasa admin reset             reset all admin credentials and print a setup code
   acasa doctor [--json]              check server health
@@ -52,6 +53,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
 	case "install":
 		err = install(ctx, args[1:], stdout, stderr)
+	case "update":
+		if len(args) != 2 {
+			err = errUsage
+			break
+		}
+		err = installer.Update(ctx, args[1], stdout)
 	case "uninstall":
 		if len(args) != 1 {
 			err = errUsage

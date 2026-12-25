@@ -234,6 +234,14 @@ func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
 	}
 }
 
+// has says whether the log has an entry.
+func (l *auditLog) has(it func(entry) bool) (found bool, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	err = l.read(func(e entry) { found = found || it(e) }, func() {}, nil)
+	return found, err
+}
+
 // newest returns the last number, and a channel that closes when it changes.
 func (l *auditLog) newest() (int64, <-chan struct{}, error) {
 	l.mu.Lock()
