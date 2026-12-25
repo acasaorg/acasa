@@ -92,7 +92,7 @@ type peerRecord struct {
 // Provider implements remoteaccess.Provider for rootless WireGuard.
 type Provider struct {
 	cfg          Config
-	serverKey    tunnel.PrivateKey
+	serverKey    func() tunnel.PrivateKey // a function, so that fmt never prints the key
 	serverPub    tunnel.PublicKey
 	realm        string
 	gatewayToken remoteaccess.GatewayToken
@@ -143,7 +143,7 @@ func New(cfg Config) (*Provider, error) {
 	}
 	return &Provider{
 		cfg:       cfg,
-		serverKey: priv,
+		serverKey: func() tunnel.PrivateKey { return priv },
 		serverPub: pub,
 		realm:     pub.String(),
 		state:     v1alpha1.State_STATE_OFF,
@@ -212,7 +212,7 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	p.stopAllAndSetState(v1alpha1.State_STATE_WORKING, "")
 
 	tun, err := tunnel.Open(tunnel.Config{
-		PrivateKey: p.serverKey,
+		PrivateKey: p.serverKey(),
 		Port:       port,
 		Network:    network,
 	})
