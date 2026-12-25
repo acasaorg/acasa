@@ -166,13 +166,16 @@ func (v *vault) reset() (string, error) {
 // codeAlphabet has no characters that people confuse.
 const codeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 
+// ErrHasOwner says that a server doesn't need a setup code any more.
+var ErrHasOwner = errors.New("this server was set up before. To get back in, use: sudo acasa admin reset")
+
 // CreateSetupCode prepares a fresh server and returns the code that claims it.
 // The installer calls it, and shows the code. It refuses when there are
 // credentials, in any condition.
 func CreateSetupCode(dir string) (string, error) {
 	v := vault{dir: dir}
 	if _, err := os.Lstat(v.path(credentialsFile)); !errors.Is(err, fs.ErrNotExist) {
-		return "", errors.New("this server was set up before. To get back in, use: sudo acasa admin reset")
+		return "", ErrHasOwner
 	}
 	return v.newCode()
 }

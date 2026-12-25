@@ -15,37 +15,64 @@ import (
 
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/installer"
+	"github.com/acasaorg/acasa/internal/service"
 )
 
+const usage = `usage:
+  sudo acasa install [--port 8080]   put acasa on this server
+  sudo acasa uninstall               remove acasa and keep all data
+  acasa doctor [--json]              check server health
+  acasa diag [--output path|-]       write a redacted diagnostic bundle
+  acasa version
+`
+
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := service.Context()
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
+var errUsage = errors.New("wrong command")
+
+// run returns 0 when it worked, 1 when it didn't, and 2 for a wrong command.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		printUsage(stderr)
+		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
+	var err error
 	switch args[0] {
 	case "version":
 		if len(args) != 1 {
-			printUsage(stderr)
-			return 2
+			err = errUsage
+			break
 		}
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
-		return 0
+	case "install":
+		err = install(ctx, args[1:], stdout, stderr)
+	case "uninstall":
+		if len(args) != 1 {
+			err = errUsage
+			break
+		}
+		err = installer.Uninstall(ctx, stdout)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "diag":
 		return runDiag(ctx, args[1:], stdout, stderr)
 	default:
-		printUsage(stderr)
-		return 2
+		err = errUsage
 	}
-}
-
-func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: acasa <version|doctor|diag> [flags]")
+	switch {
+	case errors.Is(err, errUsage):
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	case err != nil:
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
 }
 
 func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -89,6 +116,26 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+func install(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("install", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	port := flags.Int("port", 0, "port of the web interface. Without it, 80, or the one from before")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		return errUsage
+	}
+	// The release is the folder around this program.
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	return installer.Install(ctx, installer.Options{
+		Release: filepath.Dir(filepath.Dir(self)), Version: brand.Version(), Port: *port, Out: stdout,
+	})
 }
 
 func runDiag(ctx context.Context, args []string, stdout, stderr io.Writer) int {

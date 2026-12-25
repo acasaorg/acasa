@@ -10,3 +10,4 @@ node_modules/
 .env.*
 mise.local.toml
 .claude/settings.local.json
+/dist/
