@@ -71,7 +71,7 @@ var unclear = Verdict{Use: InUse, Unclear: true}
 
 // columns are what lsblk is asked for. A device that lacks one is unclear.
 var columns = []string{
-	"NAME", "KNAME", "MAJ:MIN", "TYPE", "SIZE", "MODEL", "SERIAL", "TRAN", "RO",
+	"NAME", "KNAME", "MAJ:MIN", "TYPE", "SIZE", "MODEL", "SERIAL", "TRAN", "RM", "RO",
 	"PTTYPE", "PARTTYPE", "FSTYPE", "LABEL", "UUID", "MOUNTPOINTS",
 }
 
@@ -80,7 +80,7 @@ type device struct {
 	Name, KName, Type, Model, Serial, Tran string
 	Number                                 string `json:"maj:min"`
 	Size                                   int64
-	RO                                     bool
+	RM, RO                                 bool
 	PTType, PartType, FSType, Label, UUID  string
 	MountPoints                            []string
 	Children                               []device
@@ -146,10 +146,21 @@ func (r reader) list(ctx context.Context) ([]Disk, error) {
 		return nil, fmt.Errorf("lsblk: an answer without blockdevices")
 	}
 	devices := *answer.BlockDevices
-	s := survey{open: r.openFilesystems(), examined: func(d *device) bool {
-		_, err := os.Stat(filepath.Join(r.udev, "b"+d.Number))
-		return d.Number != "" && err == nil
-	}}
+	s := survey{
+		open: r.openFilesystems(),
+		examined: func(d *device) bool {
+			_, err := os.Stat(filepath.Join(r.udev, "b"+d.Number))
+			return d.Number != "" && err == nil
+		},
+		local: func(d *device) bool {
+			if d.Tran != "nvme" {
+				return slices.Contains(connections, d.Tran)
+			}
+			// lsblk also says nvme for a disk in another computer.
+			transport, _ := os.ReadFile(filepath.Join(r.class, d.KName, "device/transport"))
+			return strings.TrimSpace(string(transport)) == "pcie"
+		},
+	}
 	mounted, err := r.mountinfo()
 	if err != nil {
 		return nil, err
@@ -233,13 +244,16 @@ func (r reader) mountinfo() (map[string][]string, error) {
 }
 
 // openFilesystems asks the kernel which file systems are mounted anywhere. systemd
-// hides mounts below /home from acasad, but not these. Only some kinds are here.
+// hides mounts below /home from acasad, but not these. Only some kinds are here, all
+// by device, and Btrfs also by UUID.
 func (r reader) openFilesystems() map[string]bool {
 	open := map[string]bool{}
-	for _, kind := range []string{"ext4", "xfs", "f2fs", "btrfs"} { // by device, and btrfs by UUID
-		entries, _ := os.ReadDir(filepath.Join(r.sysfs, kind))
-		for _, e := range entries {
-			open[e.Name()] = true
+	for _, kind := range []string{"ext4", "xfs", "f2fs", "btrfs"} {
+		entries, _ := filepath.Glob(filepath.Join(r.sysfs, kind, "*"))
+		// udev knows no UUID for a disk that it couldn't read, but the kernel its name.
+		devices, _ := filepath.Glob(filepath.Join(r.sysfs, kind, "*/devices/*"))
+		for _, path := range slices.Concat(entries, devices) {
+			open[filepath.Base(path)] = true
 		}
 	}
 	return open
@@ -248,16 +262,18 @@ func (r reader) openFilesystems() map[string]bool {
 var inMemory = regexp.MustCompile(`^(zram|ram)\d+$`)
 
 // hidden is for what isn't a disk to a person: files that look like one, memory,
-// CD drives, and a card reader without a card.
+// CD drives, and a card reader without a card. A USB disk of zero bytes that isn't
+// removable is broken, and stays.
 func hidden(d *device) bool {
 	return d.Type == "loop" || d.Type == "rom" || inMemory.MatchString(d.KName) ||
-		!d.incomplete && d.Size == 0 && d.Tran == "usb" && len(d.Children) == 0
+		!d.incomplete && d.Size == 0 && d.RM && d.Tran == "usb" && len(d.Children) == 0
 }
 
 // survey is what is known about all disks together.
 type survey struct {
 	open     map[string]bool
-	examined func(*device) bool
+	examined func(*device) bool // by udev
+	local    func(*device) bool // connected in a way that no other computer shares
 	// btrfs has every file system by its UUID, because each disk of one has the same,
 	// and only one of them says where it is mounted.
 	btrfs map[string]*btrfs
@@ -325,7 +341,7 @@ var noFilesystem = []string{
 // on the network, and other programs make disks that are none.
 var (
 	hardware    = regexp.MustCompile(`^(sd[a-z]+|vd[a-z]+|nvme\d+n\d+|mmcblk\d+)$`)
-	connections = []string{"ata", "mmc", "nvme", "sas", "sata", "usb", "virtio"}
+	connections = []string{"ata", "mmc", "sas", "sata", "usb", "virtio"}
 )
 
 // judge finds the strongest use of a device and of everything on it.
@@ -369,7 +385,7 @@ func (s *survey) contents(d *device) Verdict {
 	case d.Type == "disk" && d.PTType != "" && len(d.Children) > 0:
 		return Verdict{Use: Data} // the partitions say more
 	case d.Type == "disk" && d.PTType == "" && len(d.Children) == 0 && d.Size > 0 &&
-		hardware.MatchString(d.KName) && slices.Contains(connections, d.Tran) && s.examined(d):
+		hardware.MatchString(d.KName) && s.local(d) && s.examined(d):
 		return Verdict{Use: NothingFound}
 	}
 	return unclear

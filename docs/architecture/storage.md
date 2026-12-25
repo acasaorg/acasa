@@ -36,9 +36,10 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 
 - **`nothing_found` isn't "empty".** When signatures contradict each other, for example of ZFS and of an older ext4, udev writes down nothing at all. After a read error it does the same. Such a disk looks like a new one.
 - **`lsblk` leaves out the whole device mapper,** so LVM and open LUKS, because systemd hides `/dev/mapper` from `acasad`. So `internal/storage` also reads the `holders` of each device in `/sys/class/block`. If that isn't possible, the disk is unclear.
-- systemd hides mounts below `/home` and `/root` from `acasad`. So it also asks `/sys/fs`, which knows every open ext4, XFS, F2FS and Btrfs. Another file system that is mounted there shows as `data`.
-- Loop devices, memory, CD drives and USB readers without a card are left out.
-- `acasad --fake` shows example disks. `make dev` and `make e2e` use it.
+- systemd hides mounts below `/home` and `/root` from `acasad`. So it also asks `/sys/fs`, which knows every open ext4, XFS, F2FS and Btrfs. For Btrfs it names each disk, also one that udev couldn't read. Another file system that is mounted there shows as `data`.
+- An NVMe disk can be in another computer, and `lsblk` doesn't say so. Only when the kernel says `pcie` can it be `nothing_found`.
+- Loop devices, memory, CD drives and USB readers without a card are left out. A USB disk of zero bytes that isn't removable is broken: it stays, and is unclear.
+- `acasad --fake` shows example disks, and says `fake=true` in its log. `make dev` and `make e2e` use it.
 
 ## How a change will work
 

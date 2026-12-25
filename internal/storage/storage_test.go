@@ -144,7 +144,7 @@ func TestDetails(t *testing.T) {
 func blank() map[string]any {
 	return map[string]any{
 		"name": "sda", "kname": "sda", "maj:min": "8:0", "type": "disk", "size": 4e12, "model": "WDC", "serial": "1", "tran": "sata",
-		"ro": false, "pttype": nil, "parttype": nil, "fstype": nil, "label": nil, "uuid": nil, "mountpoints": []any{nil},
+		"rm": false, "ro": false, "pttype": nil, "parttype": nil, "fstype": nil, "label": nil, "uuid": nil, "mountpoints": []any{nil},
 	}
 }
 
@@ -257,6 +257,52 @@ func TestMountsThatAcasadCannotSee(t *testing.T) {
 		if got := say(disks[name].Verdict); got != want {
 			t.Errorf("%s: got %s, want %s", name, got, want)
 		}
+	}
+}
+
+// The kernel knows the disks of an open Btrfs by name, also when udev wrote down
+// no signature, because it couldn't read the disk or found contradicting ones.
+func TestAnOpenBtrfsThatUdevDoesNotKnow(t *testing.T) {
+	const uuid = "11111111-0000-4000-8000-000000000001"
+	a := answer(t,
+		with(blank(), "fstype", "btrfs", "uuid", uuid, "mountpoints", []any{"/srv/x"}),
+		with(blank(), "name", "sdb", "kname", "sdb"), // the failing disk of a mirror
+		with(blank(), "name", "sdc", "kname", "sdc"), // alone, and mounted below /home
+		with(blank(), "name", "sdd", "kname", "sdd"),
+	)
+	s := newServer(t, a)
+	for _, name := range []string{uuid + "/devices/sda", uuid + "/devices/sdb", "22222222-0000-4000-8000-000000000002/devices/sdc", "features/x"} {
+		s.write("fs/btrfs/"+name, "")
+	}
+	disks := s.look(a)
+	for name, want := range map[string]string{"sda": "in_use", "sdb": "in_use", "sdc": "in_use", "sdd": "nothing_found"} {
+		if got := say(disks[name].Verdict); got != want {
+			t.Errorf("%s: got %s, want %s", name, got, want)
+		}
+	}
+}
+
+// lsblk says nvme for all of them, also for a disk in another computer.
+func TestNVMeOverTheNetwork(t *testing.T) {
+	a := answer(t, with(blank(), "name", "nvme0n1", "kname", "nvme0n1", "tran", "nvme"))
+	for transport, want := range map[string]string{"pcie\n": "nothing_found", "tcp\n": "in_use?", "rdma\n": "in_use?", "": "in_use?"} {
+		s := newServer(t, a)
+		if transport != "" {
+			s.write("class/nvme0n1/device/transport", transport)
+		}
+		if got := say(s.look(a)["nvme0n1"].Verdict); got != want {
+			t.Errorf("%q: got %s, want %s", transport, got, want)
+		}
+	}
+}
+
+func TestUSBDisksOfZeroBytes(t *testing.T) {
+	usb := with(blank(), "size", 0, "tran", "usb")
+	if got := say(look(t, answer(t, usb))["sda"].Verdict); got != "in_use?" {
+		t.Errorf("a broken disk is %q", got)
+	}
+	if got := look(t, answer(t, with(usb, "rm", true))); len(got) != 0 {
+		t.Errorf("a card reader without a card is shown: %v", got)
 	}
 }
 
