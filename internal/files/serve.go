@@ -120,11 +120,15 @@ func content(t *Tree, w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, time.Time{}, f)
 }
 
+// settled is far longer than one step of the clock that file systems use, which is up to 10 ms.
+const settled = 100 * time.Millisecond
+
 // etag names one version of a file. The kernel changes the last time with every
-// change, and nobody can set it back.
+// change, and nobody can set it back. Two changes within one step of its clock
+// have the same time, so a file that has just changed gets no name yet.
 func etag(info fs.FileInfo) string {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
+	if !ok || time.Since(time.Unix(st.Ctim.Unix())) < settled {
 		return ""
 	}
 	return fmt.Sprintf(`"%x-%x-%x-%x"`, st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())

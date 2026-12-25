@@ -67,6 +67,7 @@ func TestPartsOfAFile(t *testing.T) {
 	tr, dir := tree(t)
 	h := Routes(tr)
 	write(t, dir+"/film.mp4", "0123456789")
+	time.Sleep(2 * settled)
 	whole := ask(t, h, "GET", "/files/content?path=film.mp4", "")
 	tag := whole.Header().Get("ETag")
 	if whole.Code != 200 || whole.Body.String() != "0123456789" || tag == "" {
@@ -89,7 +90,6 @@ func TestPartsOfAFile(t *testing.T) {
 	// The same size and the same date, but another file. Continuing the old download would mix the two.
 	info, err := os.Stat(dir + "/film.mp4")
 	must(t, err)
-	time.Sleep(20 * time.Millisecond) // the clock of the file system is coarse
 	write(t, dir+"/film.mp4", "abcdefghij")
 	must(t, os.Chtimes(dir+"/film.mp4", time.Time{}, info.ModTime()))
 	part = ask(t, h, "GET", "/files/content?path=film.mp4", "", "Range", "bytes=2-4", "If-Range", tag)
@@ -129,5 +129,20 @@ func TestOnlyHarmlessFilesOpenInTheBrowser(t *testing.T) {
 	w := ask(t, h, "GET", "/files/content?path="+url.QueryEscape(name), "")
 	if got := w.Header().Get("Content-Disposition"); w.Code != 200 || strings.ContainsAny(got, "\r\n") || !strings.Contains(got, "%C3%BC") {
 		t.Errorf("got %d %q", w.Code, got)
+	}
+}
+
+// The clock of the file system moves in steps. A change right after another one
+// can have the same time, so a file that has just changed can't be continued.
+func TestAFileThatJustChangedHasNoVersion(t *testing.T) {
+	tr, dir := tree(t)
+	h := Routes(tr)
+	write(t, dir+"/a.txt", "0123456789")
+	if tag := ask(t, h, "GET", "/files/content?path=a.txt", "").Header().Get("ETag"); tag != "" {
+		t.Errorf("got %s", tag)
+	}
+	time.Sleep(2 * settled)
+	if tag := ask(t, h, "GET", "/files/content?path=a.txt", "").Header().Get("ETag"); tag == "" {
+		t.Error("it can never be continued")
 	}
 }
