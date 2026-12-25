@@ -8,12 +8,13 @@ func TestGateway(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, system string) {
 		m := withRelease(t, system)
 		const name, phrase = "Ana", "seven quiet windows at night"
+		const serve = "systemd-run --quiet --unit=app python3 -m http.server 9000 --bind 127.0.0.1 --directory /root/app"
 		if got := m.send("setup", "code", codeIn(t, m.run(install)), "name", name, "password", phrase); got != "200" {
 			t.Fatalf("setup answers %s", got)
 		}
 		// A small web server in place of an app. Nothing installs apps yet, so the
 		// test writes it into the database while acasad is off.
-		m.run("mkdir /root/app && echo photos > /root/app/index.html && systemd-run --quiet --unit=app python3 -m http.server 9000 --bind 127.0.0.1 --directory /root/app")
+		m.run("mkdir /root/app && echo photos > /root/app/index.html && " + serve)
 		m.run("systemctl stop acasad.socket acasad.service")
 		m.run("runuser -u acasa -- python3 -c " + quote(`import sqlite3
 db = sqlite3.connect("`+home+`/core/acasa.db")
@@ -28,7 +29,7 @@ db.commit()`))
 		m.want(app+" -b /root/cookies", "photos")
 
 		m.restart()
-		m.run("systemctl reset-failed app 2>/dev/null; systemd-run --quiet --unit=app python3 -m http.server 9000 --bind 127.0.0.1 --directory /root/app")
+		m.run(serve)
 		m.want(app+" -b /root/cookies --retry-all-errors", "photos")
 	})
 }
