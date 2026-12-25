@@ -14,6 +14,10 @@ import (
 
 // Provider is implemented by a remote access plugin. The server adapter adds
 // the contract guardrails before every call reaches it.
+//
+// When Publish changes the audience of an app, the provider forgets every
+// reference that it gave out for that app before. Otherwise a visitor from the
+// internet could count as somebody from the private network.
 type Provider interface {
 	GetCapabilities(context.Context, *v1alpha1.GetCapabilitiesRequest) (*v1alpha1.GetCapabilitiesResponse, error)
 	SetGatewayToken(context.Context, *v1alpha1.SetGatewayTokenRequest) (*v1alpha1.SetGatewayTokenResponse, error)

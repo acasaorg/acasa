@@ -25,6 +25,7 @@ type server struct {
 
 	provider Provider
 
+	publishing   sync.Mutex // one Publish or Unpublish at a time
 	mu           sync.Mutex
 	publications map[string]publishedTarget
 }
@@ -101,15 +102,22 @@ func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1
 	if !hasAudience(caps.GetAudiences(), req.GetAudience()) {
 		return nil, status.Error(codes.InvalidArgument, "provider does not support this audience")
 	}
+	next := publishedTarget{audience: req.GetAudience(), protocol: req.GetProtocol()}
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	// The provider may change it before it returns, or fail halfway. Until it
+	// succeeds, whoever comes could be from the old or the new audience.
+	s.mu.Lock()
+	if before, known := s.publications[req.GetId()]; known {
+		s.publications[req.GetId()] = stricter(before, next)
+	}
+	s.mu.Unlock()
 	res, err := s.provider.Publish(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	s.publications[req.GetId()] = publishedTarget{
-		audience: req.GetAudience(),
-		protocol: req.GetProtocol(),
-	}
+	s.publications[req.GetId()] = next
 	s.mu.Unlock()
 	if res == nil {
 		res = &v1alpha1.PublishResponse{}
@@ -118,6 +126,8 @@ func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1
 }
 
 func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
 	res, err := s.provider.Unpublish(ctx, req)
 	if err != nil {
 		return nil, err
@@ -132,9 +142,7 @@ func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) 
 }
 
 func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerRequest) (*v1alpha1.IdentifyPeerResponse, error) {
-	s.mu.Lock()
-	pub, known := s.publications[req.GetPublicationId()]
-	s.mu.Unlock()
+	pub, known := s.published(req.GetPublicationId())
 	if !known || pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
 		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
 	}
@@ -145,7 +153,30 @@ func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerReq
 	if res == nil {
 		return nil, status.Error(codes.Internal, "provider returned no identity")
 	}
+	// It may have changed while the provider answered.
+	now, known := s.published(req.GetPublicationId())
+	if pub = stricter(pub, now); !known || pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
+	}
 	return sanitizeIdentity(res, pub.audience == v1alpha1.Audience_AUDIENCE_INTERNET), nil
+}
+
+func (s *server) published(id string) (publishedTarget, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pub, known := s.publications[id]
+	return pub, known
+}
+
+// stricter returns what gives the least identity.
+func stricter(a, b publishedTarget) publishedTarget {
+	if b.audience == v1alpha1.Audience_AUDIENCE_INTERNET {
+		a.audience = b.audience
+	}
+	if b.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+		a.protocol = b.protocol
+	}
+	return a
 }
 
 func (s *server) MakeDevice(ctx context.Context, req *v1alpha1.MakeDeviceRequest) (*v1alpha1.MakeDeviceResponse, error) {
