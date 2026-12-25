@@ -151,7 +151,7 @@ func (l *trackedListener) Accept() (net.Conn, error) {
 
 // Publish exposes one app on its own address inside the WireGuard tunnel.
 // Re-publishing an existing ID updates it in place without duplicating it.
-func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
+func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
 	port := defaultHTTPPort
 	if req.GetProtocol() == v1alpha1.Protocol_PROTOCOL_TCP {
 		port = defaultTCPPort
@@ -165,6 +165,9 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 
 	p.lifecycleMu.Lock()
 	defer p.lifecycleMu.Unlock()
+	if err := ctx.Err(); err != nil { // given up while it waited
+		return nil, status.FromContextError(err).Err()
+	}
 
 	p.mu.Lock()
 	existing, exists := p.pubs[req.GetId()]
@@ -235,9 +238,12 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 }
 
 // Unpublish stops and removes a published app and clears its peer references.
-func (p *Provider) Unpublish(_ context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
+func (p *Provider) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
 	p.lifecycleMu.Lock()
 	defer p.lifecycleMu.Unlock()
+	if err := ctx.Err(); err != nil { // given up while it waited
+		return nil, status.FromContextError(err).Err()
+	}
 
 	p.mu.Lock()
 	pub, ok := p.pubs[req.GetId()]
