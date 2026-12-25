@@ -1,0 +1,12 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: the port of the web interface
+Documentation=https://github.com/acasaorg/acasa
+
+# systemd holds the port, so acasad needs no right to open it, and visitors wait
+# a moment while acasad restarts. "acasa install --port" writes a drop-in file.
+[Socket]
+ListenStream=80
+
+[Install]
+WantedBy=sockets.target

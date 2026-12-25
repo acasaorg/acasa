@@ -2,11 +2,12 @@
 
 acasa turns a Linux server into a home cloud: apps, files, backups and remote access behind one calm home screen.
 
-> **In early development, not ready for real data.** There is no release and no installer yet.
+> **In early development, not ready for real data.** There is no release yet. The [installer](docs/architecture/installer.md) works only from an archive that you build yourself.
 
 ## What works today
 
 - The five programs build, start and stop cleanly. The three that keep running answer a health check. `acasa-hostd` keeps the admin passwords and an audit log.
+- `sudo acasa install` puts acasa on Debian 13, Ubuntu 24.04 or 26.04, and `sudo acasa uninstall` takes it away again and keeps the data.
 - `acasad` serves the web interface: setting a server up, signing in, a home screen that shows how it is doing, and pages for people and one's own account.
 - The API holds setup, signing in, sessions, accounts, jobs, live events and metrics. The TypeScript client for it is generated from the Go code.
 
@@ -44,6 +45,7 @@ mise install
 make dev       # web interface on http://localhost:5173, with live reload
 make check     # everything that must pass before a pull request
 make build     # programs in bin/
+make release   # an archive for the installer in dist/
 ```
 
 `make dev` starts `acasa-hostd --fake`, which needs no root and never touches your computer. Never run `acasa-hostd` without `--fake` on a computer you care about.

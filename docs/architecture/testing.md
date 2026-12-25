@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` starts the three systems, but has no scenarios for acasa yet.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on the three systems.
 
 ## Rules
 
@@ -58,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-Scenarios for acasa in the VM tests, most speed limits, and example data in the fake host.
+VM scenarios for updates and storage, most speed limits, and example data in the fake host.

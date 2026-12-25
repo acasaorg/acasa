@@ -20,18 +20,20 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
+	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/web"
 )
 
 func main() {
 	var o options
-	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on")
+	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
 	flag.Parse()
@@ -75,17 +77,35 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	defer func() { _ = host.Close() }()
 	hub := &live.Hub{}
+	absDB, err := filepath.Abs(o.database)
+	if err != nil {
+		absDB = o.database
+	}
+	dataDir := filepath.Dir(absDB)
+	if filepath.Base(dataDir) == "core" {
+		dataDir = filepath.Dir(dataDir)
+	}
 	features := api.Services{
 		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
-		Jobs:     jobs.New(store, hub), // the first kind of job comes with its feature
-		Live:     hub,
-		Metrics:  metrics.New(ctx, measurements, hub),
-		Network:  network.Inspect,
+		Doctor: doctor.Config{
+			DataDir:      dataDir,
+			DatabasePath: absDB,
+			HostSocket:   socket,
+			SelfHealthy:  true,
+		},
+		Jobs:          jobs.New(store, hub), // the first kind of job comes with its feature
+		Live:          hub,
+		Metrics:       metrics.New(ctx, measurements, hub),
+		Network:       network.Inspect,
+		Notifications: notifications.New(store, hub),
 	}
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", o.listen)
+	ln, err := service.Inherited()
+	if ln == nil && err == nil {
+		var lc net.ListenConfig
+		ln, err = lc.Listen(ctx, "tcp", o.listen)
+	}
 	if err != nil {
 		return err
 	}
@@ -98,8 +118,11 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { features.Metrics.Run(ctx) })
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
+	defer features.Notifications.Close()
+	features.Notifications.Prune(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
+	service.Ready()
 	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
 	if o.ready != nil {
 		o.ready()

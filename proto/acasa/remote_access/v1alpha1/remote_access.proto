@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+// The contract between acasad and a remote access provider plugin.
+// docs/architecture/remote-access.md explains the rules.
+syntax = "proto3";
+
+// buf:lint:ignore PACKAGE_DIRECTORY_MATCH
+package remote_access.v1alpha1;
+
+option go_package = "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1;remoteaccessv1alpha1";
+
+// buf:lint:ignore SERVICE_SUFFIX
+service RemoteAccessProvider {
+  // What this provider can do. Never changes while it runs.
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+
+  // The first call after every new connection from acasad. Replaces the token
+  // before it, and keeps it only in memory.
+  rpc SetGatewayToken(SetGatewayTokenRequest) returns (SetGatewayTokenResponse);
+
+  // Connect returns at once. Progress arrives through WatchStatus.
+  rpc Connect(ConnectRequest) returns (ConnectResponse);
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse);
+
+  // Sends the whole current status first, then again after every change.
+  rpc WatchStatus(WatchStatusRequest) returns (stream WatchStatusResponse);
+
+  // Publish with the same ID again changes that publication.
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  rpc Unpublish(UnpublishRequest) returns (UnpublishResponse);
+
+  rpc IdentifyPeer(IdentifyPeerRequest) returns (IdentifyPeerResponse);
+
+  // Only for providers with manages_devices. Makes a key and saves nothing.
+  rpc MakeDevice(MakeDeviceRequest) returns (MakeDeviceResponse);
+
+  // The whole list, after every connection from acasad and every change.
+  // Before the first call, nobody is let in. A list with the same key or number
+  // twice is refused. Cuts off whoever is no longer in it before it returns.
+  rpc SetDevices(SetDevicesRequest) returns (SetDevicesResponse);
+}
+
+enum Audience {
+  // Refused.
+  AUDIENCE_UNSPECIFIED = 0;
+  // Only people whom the provider lets in.
+  AUDIENCE_PRIVATE_NETWORK = 1;
+  // Anybody with the address.
+  AUDIENCE_INTERNET = 2;
+}
+
+enum Protocol {
+  PROTOCOL_UNSPECIFIED = 0;
+  PROTOCOL_HTTP = 1;
+  PROTOCOL_TCP = 2;
+}
+
+enum IdentityKind {
+  // Counts as none.
+  IDENTITY_KIND_UNSPECIFIED = 0;
+  // Unknown, or hidden behind a relay.
+  IDENTITY_KIND_NONE = 1;
+  // Subject is a permanent user ID.
+  IDENTITY_KIND_USER = 2;
+  // Subject is a permanent device ID.
+  IDENTITY_KIND_DEVICE = 3;
+  // Only display values. Never sign in with it.
+  IDENTITY_KIND_NAME_ONLY = 4;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_OFF = 1;
+  STATE_WORKING = 2;
+  // action_url says where.
+  STATE_NEEDS_ADMIN = 3;
+  STATE_READY = 4;
+  STATE_FAILED = 5;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  // Such as "tailscale" or "headscale".
+  string provider = 1;
+  bool shares_single_apps = 2;
+  bool provides_https = 3;
+  repeated Audience audiences = 4;
+  repeated Protocol protocols = 5;
+  IdentityKind best_identity = 6;
+  // JSON Schema for the settings form.
+  string settings_schema = 7;
+  bool manages_devices = 8;
+}
+
+message SetGatewayTokenRequest {
+  // Secret. Never logged, never on disk.
+  string token = 1 [debug_redact = true];
+}
+
+message SetGatewayTokenResponse {}
+
+message ConnectRequest {
+  // JSON that fits settings_schema. Holds secrets, never logged.
+  string settings = 1 [debug_redact = true];
+}
+
+message ConnectResponse {}
+
+message DisconnectRequest {}
+
+message DisconnectResponse {}
+
+message WatchStatusRequest {}
+
+message WatchStatusResponse {
+  State state = 1;
+  // Secret. Never logged.
+  string action_url = 2 [debug_redact = true];
+  // A code, never a sentence.
+  string error_code = 3;
+  repeated Publication publications = 4;
+  // Of the network that is connected now.
+  string realm = 5;
+}
+
+message Publication {
+  string id = 1;
+  State state = 2;
+  repeated string urls = 3;
+  // Secret. Never logged.
+  string action_url = 4 [debug_redact = true];
+  // A code, never a sentence.
+  string error_code = 5;
+}
+
+message PublishRequest {
+  // Chosen by acasad, never reused.
+  string id = 1;
+  // Wanted name, such as "photos".
+  string name = 2;
+  Protocol protocol = 3;
+  // Outside port. 0 means the usual one.
+  uint32 port = 4;
+  // Unix socket of the acasad gateway.
+  string target = 5;
+  Audience audience = 6;
+  // Somebody outside the household's network gets access. Tailscale then uses
+  // a node of its own instead of a Service.
+  bool shared_outside = 7;
+}
+
+message PublishResponse {}
+
+message UnpublishRequest {
+  string id = 1;
+}
+
+message UnpublishResponse {}
+
+message IdentifyPeerRequest {
+  string publication_id = 1;
+  // From the request, unchanged.
+  string peer_ref = 2;
+}
+
+message IdentifyPeerResponse {
+  IdentityKind kind = 1;
+  string subject = 2;
+  string display_name = 3;
+  // To show, never to match.
+  string email = 4;
+  // Where the subject is valid. Empty counts as no identity.
+  string realm = 5;
+  // If set, it has to be the same as when the identity was linked. Otherwise
+  // nobody is signed in until an admin confirms.
+  string must_match = 6;
+}
+
+message MakeDeviceRequest {
+  // Its address, chosen by acasad. Never given to another device.
+  uint32 number = 1;
+}
+
+message MakeDeviceResponse {
+  // The public key.
+  string subject = 1;
+  // Text of the QR code. Secret, never logged or saved.
+  string settings = 2 [debug_redact = true];
+}
+
+message SetDevicesRequest {
+  repeated Device devices = 1;
+}
+
+message SetDevicesResponse {}
+
+message Device {
+  string subject = 1;
+  uint32 number = 2;
+  // What it may reach, also over TCP. Empty means nothing.
+  repeated string publication_ids = 3;
+}

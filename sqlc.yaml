@@ -33,3 +33,11 @@ sql:
         package: store
         out: internal/metrics/store
         omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/notifications.sql
+    gen:
+      go:
+        package: store
+        out: internal/notifications/store
+        omit_unused_structs: true

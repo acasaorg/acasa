@@ -13,6 +13,36 @@ type Account struct {
 	CreatedAt          int64
 }
 
+type Identity struct {
+	Provider   string
+	Subject    string
+	AccountID  string
+	Secret     string
+	CreatedAt  int64
+	Kind       string
+	MustMatch  string
+	ShownName  string
+	ShownEmail string
+}
+
+type NetworkProvider struct {
+	Provider  string
+	Enabled   int64
+	NewPeople string
+	Realm     string
+}
+
+type NetworkVisitor struct {
+	Provider   string
+	Subject    string
+	Refused    int64
+	Kind       string
+	MustMatch  string
+	ShownName  string
+	ShownEmail string
+	CreatedAt  int64
+}
+
 type Session struct {
 	ID         string
 	TokenHash  []byte
@@ -20,4 +50,6 @@ type Session struct {
 	Client     string
 	CreatedAt  int64
 	LastUsedAt int64
+	Provider   string
+	Subject    string
 }
