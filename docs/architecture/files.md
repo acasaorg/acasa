@@ -29,14 +29,14 @@ Working today: `acasa-filed` lists folders, sends files and parts of them, makes
 - **A listing always ends.** It holds up to 100,000 entries. All links together get one second, and the rest are shown as `other`. Four listings run at once for each person, and one stops when its request ends.
 - **A client that stops reading is cut off.** Otherwise its answer would stay in memory. It has two minutes to read the next part, from 64 KB up to what the system keeps waiting for it, and there is no limit for a whole download. A download that is paused for longer continues with `Range`.
 - **The person needs to read every folder on the way,** not only to pass through it, because `os.Root` opens each one. So `acasa-hostd` must not give access to a subfolder with the right to pass through (`x`) alone.
-- **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. Today only that person and root are accepted. When systemd starts it, `acasad` is added.
+- **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. By default only that person and root are accepted; `--allow-uid` adds `acasad`'s Linux user when started by systemd.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
 
 The file manager offers browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links.
 
-**The worker.** `acasa-filed` will start on demand and stop after 15 minutes of inactivity. Today it runs until somebody stops it. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
+**The worker.** `acasa-filed` accepts a systemd-activated Unix socket (`service.Inherited()`) or `--socket`, notifies readiness via `sd_notify`, and stops cleanly after 15 minutes of inactivity (`--idle-timeout`, never cutting off an in-flight upload or download). [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
 
 **Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
@@ -73,4 +73,4 @@ Planned, with uploads:
 
 ## Not yet
 
-Uploads, trash, search, thumbnails, share links, moving between disks, starting through systemd and stopping when idle, the requests in `acasad` and the screens.
+Uploads, trash, search, thumbnails, share links, moving between disks, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
