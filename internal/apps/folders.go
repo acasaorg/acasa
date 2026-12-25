@@ -19,28 +19,35 @@ func checkFolder(folder string) error {
 	if !plainPath.MatchString(folder) || path.Clean(folder) != folder {
 		return refuse("app", "%q can't be the folder of an app", folder)
 	}
-	switch top := strings.Split(folder, "/"); top[1] {
-	case "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "proc", "root", "run", "sbin", "sys", "tmp", "usr":
+	if strings.HasPrefix(folder, "/var/lib/acasa/apps/") { // the only place in /var
+		return nil
+	}
+	top, _, _ := strings.Cut(folder[1:], "/")
+	switch top {
+	case "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "proc", "root", "run", "sbin", "sys", "tmp", "usr", "var":
 		return refuse("app", "%q belongs to the system", folder)
-	case "var":
-		if top[2] != "lib" || len(top) < 5 { // /var/lib/acasa/… is ours
-			return refuse("app", "%q belongs to the system", folder)
-		}
 	}
 	return nil
 }
 
 // CheckFolders has to pass before every start of an app. Docker follows links, and
-// looks a folder up again each time. The folders must be real ones, in a folder
-// where only root can swap them. Whatever is above that belongs to acasa-hostd.
-func CheckFolders(app App) error {
-	top, err := os.Lstat(app.Folder)
-	if err != nil {
-		return missing(app.Folder, err)
+// looks a folder up again each time. So the folders must be real ones, and only root
+// may be able to swap them or any folder above.
+func CheckFolders(app App) error { return checkFolders(app, "/", 0) }
+
+// checkFolders looks at every folder from top to those of the app. Tests can't use
+// the real top, because they don't run as root.
+func checkFolders(app App, top string, owner uint32) error {
+	if !filepath.IsAbs(app.Folder) || filepath.Clean(app.Folder) != app.Folder {
+		return refuse("folder", "%q isn't a plain path from the top", app.Folder)
 	}
-	owner, ok := top.Sys().(*syscall.Stat_t)
-	if !top.IsDir() || !ok || int(owner.Uid) != os.Geteuid() || top.Mode().Perm()&0o022 != 0 {
-		return refuse("folder", "others can change %q", app.Folder)
+	if err := checkAbove(filepath.Dir(app.Folder), top, owner); err != nil {
+		return err
+	}
+	// Nobody else may even look inside. A container can leave a program there that
+	// runs with the rights of root.
+	if err := onlyOwner(app.Folder, owner, 0o077); err != nil {
+		return err
 	}
 	for _, name := range app.Data {
 		if !dataName.MatchString(name) {
@@ -54,6 +61,28 @@ func CheckFolders(app App) error {
 		if !found.IsDir() {
 			return refuse("folder", "%q isn't a real folder", folder)
 		}
+	}
+	return nil
+}
+
+func checkAbove(folder, top string, owner uint32) error {
+	if folder != top && folder != "/" {
+		if err := checkAbove(filepath.Dir(folder), top, owner); err != nil {
+			return err
+		}
+	}
+	return onlyOwner(folder, owner, 0o022)
+}
+
+// onlyOwner refuses a link, a folder of somebody else, and these rights for others.
+func onlyOwner(folder string, owner uint32, rights fs.FileMode) error {
+	found, err := os.Lstat(folder)
+	if err != nil {
+		return missing(folder, err)
+	}
+	stat, ok := found.Sys().(*syscall.Stat_t)
+	if !found.IsDir() || !ok || stat.Uid != owner || found.Mode().Perm()&rights != 0 {
+		return refuse("folder", "%q has to be a real folder of root, without the rights %03o for others", folder, rights)
 	}
 	return nil
 }
