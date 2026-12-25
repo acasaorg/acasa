@@ -489,6 +489,33 @@
   compose: |
     services: {app: {image: IMAGE, shm_size: 2g}}
 
+# ---- Times ----
+
+- name: a stop that takes days
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: 90000h}}
+- name: a stop before the start
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: -1s}}
+- name: a stop without any time, which can damage data
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: 0s}}
+- name: a health check without a pause
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", interval: 1ns}}}
+- name: a health check that takes days
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", timeout: 90000h}}}
+- name: an app that takes days to start
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", start_period: 90000h}}}
+
 # ---- Ports ----
 
 - name: a port in the Compose file
