@@ -129,3 +129,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [The address of an app](design/2026-12-25-app-address.md) | Proposed: one main address for each app, and a gateway that refuses names it doesn't know |
 | [The safety check of apps](design/2026-12-25-app-safety-check.md) | Which values a Compose file may have, one list of test files for the server and the catalogue, and a recommendation for each change of issue 57 |
 | [Finding updates of acasa](design/2026-12-25-finding-updates.md) | How a server learns about a new version, and how an admin starts it in the web interface |
+| [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
