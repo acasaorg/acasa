@@ -19,7 +19,7 @@ For example, you share acasa, or one app in it, with a friend in Tailscale. They
 - **An admin keeps their password.** Whatever needs proof still asks for it. See [root-boundary.md](root-boundary.md).
 - `acasad` strips the secret-token header from every request that doesn't come from a provider.
 - Identity headers count only when the request arrives through that provider's own connection. For Tailscale, any request that already carries forwarding headers gets no identity. The same holds for a caller behind a device that forwards the traffic of others (subnet router).
-- People are matched by the provider's permanent user ID, never by email address.
+- People are matched by the provider's permanent user ID, never by email address. An ID that contains `@`, or is the same as the person's email address or name, isn't permanent and signs nobody in.
 - **An identity is valid only in the network it came from,** its realm. After a change to another network, or a rebuilt one, nobody is signed in until an admin confirms that it is the same. Otherwise user 1 of a new Headscale server would be user 1 of the old one. Only Tailscale's own IDs are valid everywhere.
 - When the provider sends a value that must match, such as the login name in Headscale, and it has changed or is missing, nobody is signed in until an admin decides. Such a request reaches the admin with every setting for new people.
 - A device without a known person, as with WireGuard, or NetBird without an API token, is linked to a person by an admin, once. An email address or a name that can change is only shown, and never signs anybody in, not even after linking.
