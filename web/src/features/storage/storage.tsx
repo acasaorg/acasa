@@ -143,7 +143,7 @@ function Placeholder() {
   return (
     <output
       aria-label={intl.formatMessage({ id: "storageLoading" })}
-      className="block w-full animate-pulse"
+      className="block w-full"
     >
       {[1, 2, 3].map((n) => (
         <span key={n} className="grid gap-2 border-b border-line py-4">
