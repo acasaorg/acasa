@@ -81,9 +81,11 @@ type Config struct {
 
 	// Overridable seams for tests.
 	ProcDir     string
+	SysDir      string
 	EtcDir      string
 	RunDir      string
 	Network     func(context.Context) (network.Status, error)
+	UnitState   func(ctx context.Context, unit string) (string, error)
 	Now         func() time.Time
 	HTTPClient  *http.Client
 	Statfs      func(string) (DiskSpace, error)
@@ -105,6 +107,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.ProcDir == "" {
 		c.ProcDir = "/proc"
+	}
+	if c.SysDir == "" {
+		c.SysDir = "/sys"
 	}
 	if c.EtcDir == "" {
 		c.EtcDir = "/etc"
@@ -169,6 +174,8 @@ func Run(ctx context.Context, cfg Config) Report {
 		checkDatabase(cfg),
 		checkNetwork(ctx, cfg),
 		checkSystem(cfg, now),
+		checkBtrfs(cfg),
+		checkSystemd(ctx, cfg),
 	}
 
 	return Report{
