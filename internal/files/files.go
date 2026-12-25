@@ -5,6 +5,7 @@ package files
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -194,42 +195,81 @@ func (t *Tree) MakeFolder(folder string) error {
 	if err := newName(name); err != nil {
 		return err
 	}
-	// Private until its group is right.
-	if err := unix.Mkdirat(int(parent.Fd()), name, 0o700); err != nil {
+	// Whoever may write in the parent can swap everything in it at any moment. So the folder is
+	// made and gets its rights inside another one, which only this person can enter.
+	hidden := ours + "new-" + rand.Text()
+	if err := unix.Mkdirat(int(parent.Fd()), hidden, 0o700); err != nil {
 		return translate(err)
 	}
-	if err := finish(parent, name); err != nil {
-		// A refusal means that nothing has changed. This removes only an empty folder.
-		_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+	remove := func() { _ = unix.Unlinkat(int(parent.Fd()), hidden, unix.AT_REMOVEDIR) } // only an empty folder
+	defer remove()
+	inner, err := openFolder(parent, hidden)
+	if err != nil {
 		return translate(err)
+	}
+	defer func() { _ = inner.Close() }()
+	if err := private(inner); err != nil {
+		return translate(err)
+	}
+	if err := unix.Mkdirat(int(inner.Fd()), "new", 0o700); err != nil {
+		return translate(err)
+	}
+	if err := finish(inner, parent, name); err != nil {
+		_ = unix.Unlinkat(int(inner.Fd()), "new", unix.AT_REMOVEDIR)
+		return translate(err)
+	}
+	remove()
+	return flush(parent)
+}
+
+// finish gives the folder "new" in inner its rights, and moves it to its place.
+func finish(inner, parent *os.File, name string) error {
+	made, err := openFolder(inner, "new")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = made.Close() }()
+	if err := like(made, parent); err != nil {
+		return err
+	}
+	if err := flush(made); err != nil {
+		return err
+	}
+	return unix.Renameat2(int(inner.Fd()), "new", int(parent.Fd()), name, unix.RENAME_NOREPLACE)
+}
+
+func openFolder(in *os.File, name string) (*os.File, error) {
+	fd, err := unix.Openat(int(in.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), name), nil
+}
+
+// private refuses a folder that somebody else can enter: one that was put there
+// by them, or on a disk without rights, such as most USB sticks.
+func private(folder *os.File) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(folder.Fd()), &st); err != nil {
+		return err
+	}
+	if int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0 {
+		return ErrNotPossible
 	}
 	return nil
 }
 
-// finish gives a folder that was just made its rights, and writes it to the disk.
-func finish(parent *os.File, name string) error {
-	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
+// like gives a new folder the group and the rights of the folder that it goes into.
+func like(made, parent *os.File) error {
+	for _, f := range []*os.File{parent, made} {
+		if listed, err := hasList(f); err != nil {
+			return err
+		} else if listed {
+			// The group in the mode is then the most that anybody on the list can have. Copied,
+			// it would give the group rights that it doesn't have. So it stays private.
+			return made.Chmod(0o700)
+		}
 	}
-	made := os.NewFile(uintptr(fd), name)
-	defer func() { _ = made.Close() }()
-	// Whoever may write in the parent can put another folder in its place, also a private
-	// one of this person. With something inside, it isn't the new one, and stays as it is.
-	if _, err := made.ReadDir(1); err == nil {
-		return ErrNameTaken
-	} else if !errors.Is(err, io.EOF) {
-		return err
-	}
-	if err := like(made, parent, 0o700); err != nil {
-		return err
-	}
-	return errors.Join(flush(made), flush(parent))
-}
-
-// like gives something new the group and the rights of the folder that it is
-// in. least is what the person can always do with it.
-func like(made, parent *os.File, least fs.FileMode) error {
 	info, err := parent.Stat()
 	if err != nil {
 		return err
@@ -245,11 +285,21 @@ func like(made, parent *os.File, least fs.FileMode) error {
 			return err
 		}
 	}
-	err = made.Chmod(mode | least)
-	if errors.Is(err, unix.EPERM) {
-		return nil // a disk without rights, such as a USB stick: every file has the same ones
+	return made.Chmod(mode | 0o700) // the person can always use it
+}
+
+// hasList says whether a folder has an access list (ACL), for itself or for what is made in it.
+func hasList(folder *os.File) (bool, error) {
+	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
+		_, err := unix.Fgetxattr(int(folder.Fd()), name, nil)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, unix.ENODATA) && !errors.Is(err, unix.ENOTSUP) {
+			return false, err
+		}
 	}
-	return err
+	return false, nil
 }
 
 // Move renames a file or a folder, or puts it into another folder. It never

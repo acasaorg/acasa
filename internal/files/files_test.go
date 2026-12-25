@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -323,7 +324,7 @@ func TestAGroupGetsNoRightsMeantForAnother(t *testing.T) {
 	made, err := os.Open(t.TempDir())
 	must(t, err)
 	defer func() { _ = made.Close() }()
-	must(t, like(made, shm, 0o700))
+	must(t, like(made, shm))
 	info, err := made.Stat()
 	must(t, err)
 	if info.Mode()&(0o070|fs.ModeSetgid) != 0 {
@@ -331,54 +332,77 @@ func TestAGroupGetsNoRightsMeantForAnother(t *testing.T) {
 	}
 }
 
-// Another member may write in a shared folder. In the moment after a folder is
-// made there, they can swap it for a private one of the same person, which
-// must not get the rights of the shared folder.
+// Another member may write in a shared folder. While a folder is made there,
+// they can swap whatever they see for a private one of the same person, empty
+// or not. That one must not get the rights of the shared folder.
 func TestASwappedFolderKeepsItsRights(t *testing.T) {
 	tr, dir := tree(t)
-	must(t, os.Mkdir(dir+"/shared", 0o700))
-	must(t, os.Chmod(dir+"/shared", 0o777)) // whatever the umask is
-	must(t, os.Mkdir(dir+"/shared/private", 0o700))
-	write(t, dir+"/shared/private/letter", "x")
-	shared, err := os.Open(dir + "/shared")
-	must(t, err)
-	defer func() { _ = shared.Close() }()
-
-	var private unix.Stat_t
-	must(t, unix.Stat(dir+"/shared/private", &private))
-
-	stop := make(chan struct{})
-	var other sync.WaitGroup
-	other.Go(func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				_ = unix.Renameat2(int(shared.Fd()), "private", int(shared.Fd()), "new", unix.RENAME_EXCHANGE)
+	shared := dir + "/shared"
+	must(t, os.Mkdir(shared, 0o700))
+	must(t, os.Chmod(shared, 0o777)) // whatever the umask is
+	swap := func(stop *atomic.Bool) {
+		for !stop.Load() {
+			seen, _ := os.ReadDir(shared)
+			for _, e := range seen {
+				if e.Name() != "private" {
+					_ = unix.Renameat2(unix.AT_FDCWD, shared+"/private", unix.AT_FDCWD, shared+"/"+e.Name(), unix.RENAME_EXCHANGE)
+				}
 			}
-		}
-	})
-	defer other.Wait()
-	defer close(stop)
-	swapped := 0
-	for range 5000 {
-		_ = tr.MakeFolder("shared/new") // made before the swap, or refused
-		for _, name := range []string{"new", "private"} {
-			var now unix.Stat_t
-			if unix.Stat(dir+"/shared/"+name, &now) == nil && now.Ino == private.Ino && now.Mode&0o777 != 0o700 {
-				t.Fatalf("after %d swaps, the private folder has %o", swapped, now.Mode&0o777)
-			}
-		}
-		// Back to the start: only the private one, under its own name. This removes only empty folders.
-		_ = os.Remove(dir + "/shared/private")
-		_ = os.Remove(dir + "/shared/new")
-		if unix.Renameat2(int(shared.Fd()), "new", int(shared.Fd()), "private", unix.RENAME_NOREPLACE) == nil {
-			swapped++
 		}
 	}
-	if swapped == 0 {
-		t.Skip("nobody was fast enough")
+	for i := range 6000 {
+		must(t, os.Mkdir(shared+"/private", 0o700))
+		private, err := os.Open(shared + "/private")
+		must(t, err)
+		if i%2 == 0 {
+			must(t, os.WriteFile(shared+"/private/letter", nil, 0o600))
+		}
+		var stop atomic.Bool
+		var other sync.WaitGroup
+		ready := make(chan struct{})
+		other.Go(func() { close(ready); swap(&stop) })
+		<-ready
+		_ = tr.MakeFolder("shared/new") // made, or refused
+		stop.Store(true)
+		other.Wait()
+		info, err := private.Stat()
+		must(t, errors.Join(err, private.Close()))
+		if info.Mode().Perm() != 0o700 {
+			t.Fatalf("at try %d, the private folder got %v", i, info.Mode())
+		}
+		left, err := os.ReadDir(shared)
+		must(t, err)
+		for _, e := range left {
+			must(t, os.RemoveAll(shared+"/"+e.Name()))
+		}
+	}
+}
+
+// With an access list, the group in the mode is the most that anybody on the
+// list can have, and not what the group has.
+func TestAnAccessListGivesTheGroupNothing(t *testing.T) {
+	tr, dir := tree(t)
+	list := binary.LittleEndian.AppendUint32(nil, 2) // the version
+	for _, e := range []struct {
+		tag, rights uint16
+		id          uint32
+	}{{0x01, 7, ^uint32(0)}, {0x02, 7, 1005}, {0x04, 5, ^uint32(0)}, {0x10, 7, ^uint32(0)}, {0x20, 5, ^uint32(0)}} {
+		list = binary.LittleEndian.AppendUint16(list, e.tag)
+		list = binary.LittleEndian.AppendUint16(list, e.rights)
+		list = binary.LittleEndian.AppendUint32(list, e.id)
+	}
+	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
+		folder := filepath.Ext(name)[1:]
+		must(t, os.Mkdir(dir+"/"+folder, 0o755))
+		if err := unix.Setxattr(dir+"/"+folder, name, list, 0); err != nil {
+			t.Skip("no access lists here: ", err)
+		}
+		must(t, tr.MakeFolder(folder+"/new"))
+		info, err := os.Stat(dir + "/" + folder + "/new")
+		must(t, err)
+		if info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: got %v", name, info.Mode())
+		}
 	}
 }
 
