@@ -18,12 +18,12 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/acasaorg/acasa/sdk/remoteaccess"
-	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/providers/wireguard/tunnel"
+	"github.com/acasaorg/acasa/sdk/remoteaccess"
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
 const (
@@ -85,8 +85,8 @@ type deviceRecord struct {
 }
 
 type peerRecord struct {
-	device  tunnel.PublicKey
-	created int64
+	device tunnel.PublicKey
+	seq    uint64
 }
 
 // Provider implements remoteaccess.Provider for rootless WireGuard.
@@ -96,6 +96,11 @@ type Provider struct {
 	serverPub    tunnel.PublicKey
 	realm        string
 	gatewayToken remoteaccess.GatewayToken
+
+	// lifecycleMu serializes Connect, Disconnect, Publish, and Unpublish
+	// listener/tunnel transitions so concurrent calls cannot leak tunnels or
+	// resurrect STATE_READY after Disconnect.
+	lifecycleMu sync.Mutex
 
 	mu        sync.Mutex
 	state     v1alpha1.State
@@ -107,6 +112,7 @@ type Provider struct {
 	pubs      map[string]*publication
 	devices   []deviceRecord
 	peerRefs  map[string]map[string]peerRecord
+	peerSeq   uint64
 	watchers  map[chan struct{}]struct{}
 	nextApp   uint8
 }
@@ -192,19 +198,18 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
+	p.lifecycleMu.Lock()
+	defer p.lifecycleMu.Unlock()
+
 	if p.cfg.ReachabilityCheck != nil && endpoint != "" {
 		if err := p.cfg.ReachabilityCheck(ctx, endpoint, port); err != nil {
-			p.mu.Lock()
-			p.state = v1alpha1.State_STATE_FAILED
-			p.errorCode = "port_unreachable"
-			p.notifyLocked()
-			p.mu.Unlock()
+			p.stopAllAndSetState(v1alpha1.State_STATE_FAILED, "port_unreachable")
 			return nil, status.Error(codes.FailedPrecondition, "wireguard UDP port is not reachable from outside")
 		}
 	}
 
 	// Tear down any previous tunnel before opening a new one.
-	p.stopAllLocked(true)
+	p.stopAllAndSetState(v1alpha1.State_STATE_WORKING, "")
 
 	tun, err := tunnel.Open(tunnel.Config{
 		PrivateKey: p.serverKey,
@@ -212,11 +217,7 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		Network:    network,
 	})
 	if err != nil {
-		p.mu.Lock()
-		p.state = v1alpha1.State_STATE_FAILED
-		p.errorCode = "tunnel_open_failed"
-		p.notifyLocked()
-		p.mu.Unlock()
+		p.stopAllAndSetState(v1alpha1.State_STATE_FAILED, "tunnel_open_failed")
 		return nil, status.Errorf(codes.Internal, "open wireguard tunnel: %v", err)
 	}
 
@@ -227,27 +228,26 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	p.network = network
 	p.state = v1alpha1.State_STATE_READY
 	p.errorCode = ""
-	pubs := make([]*publication, 0, len(p.pubs))
-	for _, pub := range p.pubs {
-		pubs = append(pubs, pub)
-	}
 	err = p.applyDevicesLocked()
+	var specs []pubSpec
+	if err == nil {
+		specs = make([]pubSpec, 0, len(p.pubs))
+		for _, pub := range p.pubs {
+			pub.gen++
+			specs = append(specs, pub.snapshot())
+		}
+	}
 	p.notifyLocked()
 	p.mu.Unlock()
 
 	if err != nil {
-		p.stopAllLocked(true)
+		p.stopAllAndSetState(v1alpha1.State_STATE_FAILED, "apply_devices_failed")
 		return nil, status.Errorf(codes.Internal, "apply devices: %v", err)
 	}
 
-	for _, pub := range pubs {
-		if startErr := p.startPublication(tun, pub); startErr != nil {
-			p.mu.Lock()
-			pub.state = v1alpha1.State_STATE_FAILED
-			pub.errorCode = "listen_failed"
-			pub.urls = nil
-			p.notifyLocked()
-			p.mu.Unlock()
+	for _, spec := range specs {
+		if startErr := p.startPublication(tun, spec); startErr != nil {
+			p.markPublicationFailed(spec, "listen_failed")
 		}
 	}
 	return &v1alpha1.ConnectResponse{}, nil
@@ -256,12 +256,9 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 // Disconnect stops all publication listeners, closes the tunnel, and clears
 // active peer references.
 func (p *Provider) Disconnect(context.Context, *v1alpha1.DisconnectRequest) (*v1alpha1.DisconnectResponse, error) {
-	p.stopAllLocked(false)
-	p.mu.Lock()
-	p.state = v1alpha1.State_STATE_OFF
-	p.errorCode = ""
-	p.notifyLocked()
-	p.mu.Unlock()
+	p.lifecycleMu.Lock()
+	defer p.lifecycleMu.Unlock()
+	p.stopAllAndSetState(v1alpha1.State_STATE_OFF, "")
 	return &v1alpha1.DisconnectResponse{}, nil
 }
 
@@ -359,23 +356,25 @@ func (p *Provider) notifyLocked() {
 	}
 }
 
-func (p *Provider) stopAllLocked(keepState bool) {
+func (p *Provider) stopAllAndSetState(state v1alpha1.State, errorCode string) {
 	p.mu.Lock()
 	tun := p.tun
 	p.tun = nil
+	p.state = state
+	p.errorCode = errorCode
 	runners := make([]*pubRunner, 0, len(p.pubs))
 	for _, pub := range p.pubs {
+		pub.gen++
 		if pub.runner != nil {
 			runners = append(runners, pub.runner)
 			pub.runner = nil
 		}
-		if !keepState {
-			pub.state = v1alpha1.State_STATE_OFF
-			pub.urls = nil
-			pub.errorCode = ""
-		}
+		pub.state = v1alpha1.State_STATE_OFF
+		pub.urls = nil
+		pub.errorCode = ""
 	}
 	clear(p.peerRefs)
+	p.notifyLocked()
 	p.mu.Unlock()
 
 	for _, r := range runners {

@@ -12,9 +12,8 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/acasaorg/acasa/sdk/remoteaccess"
-
 	"github.com/acasaorg/acasa/providers/wireguard/provider"
+	"github.com/acasaorg/acasa/sdk/remoteaccess"
 )
 
 func main() {

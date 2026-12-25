@@ -18,9 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/acasaorg/acasa/sdk/remoteaccess"
-	"github.com/acasaorg/acasa/sdk/remoteaccess/conformance"
-	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -29,6 +26,9 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/providers/wireguard/provider"
+	"github.com/acasaorg/acasa/sdk/remoteaccess"
+	"github.com/acasaorg/acasa/sdk/remoteaccess/conformance"
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
 func TestConformance(t *testing.T) {
@@ -429,4 +429,197 @@ func TestServerKeyPersistenceAndReachabilityCheck(t *testing.T) {
 	if snap.GetState() != v1alpha1.State_STATE_FAILED || snap.GetErrorCode() != "port_unreachable" {
 		t.Fatalf("unexpected status after failed reachability check: %v", snap)
 	}
+}
+
+func TestReachabilityFailureStopsActiveTunnelAndPublications(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		fail bool
+	)
+	p, err := provider.New(provider.Config{
+		DefaultEndpoint: "127.0.0.1",
+		DefaultPort:     0,
+		ReachabilityCheck: func(context.Context, string, uint16) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if fail {
+				return errors.New("port closed")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	client := startProviderServer(t, p)
+
+	if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`}); err != nil {
+		t.Fatal(err)
+	}
+	sock, _ := startMockAppGateway(t, "app")
+	if _, err := client.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: "app", Name: "app", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+		Target: sock, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitForURLs(t, client, "app")
+
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition, got %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	stream, err := client.WatchStatus(ctx, &v1alpha1.WatchStatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.GetState() != v1alpha1.State_STATE_FAILED || snap.GetErrorCode() != "port_unreachable" {
+		t.Fatalf("unexpected provider state: %v", snap)
+	}
+	for _, pub := range snap.GetPublications() {
+		if pub.GetState() == v1alpha1.State_STATE_READY || len(pub.GetUrls()) > 0 {
+			t.Fatalf("publication remained READY with URLs after failed Connect: %v", pub)
+		}
+	}
+}
+
+func TestTCPUpdateClosesActiveConnection(t *testing.T) {
+	p, err := provider.New(provider.Config{DefaultEndpoint: "127.0.0.1", DefaultPort: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	client := startProviderServer(t, p)
+
+	if _, err := client.SetGatewayToken(t.Context(), &v1alpha1.SetGatewayTokenRequest{Token: rand.Text()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`}); err != nil {
+		t.Fatal(err)
+	}
+
+	startEcho := func(name string) string {
+		sock := filepath.Join(t.TempDir(), name+".sock")
+		var lc net.ListenConfig
+		ln, err := lc.Listen(t.Context(), "unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(conn net.Conn) {
+					defer func() { _ = conn.Close() }()
+					_, _ = conn.Write([]byte(name + "\n"))
+					buf := make([]byte, 64)
+					for {
+						if _, err := conn.Read(buf); err != nil {
+							return
+						}
+					}
+				}(c)
+			}
+		}()
+		return sock
+	}
+
+	oldSock := startEcho("old")
+	newSock := startEcho("new")
+	if _, err := client.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: "tcpapp", Name: "tcpapp", Protocol: v1alpha1.Protocol_PROTOCOL_TCP,
+		Port: 9000, Target: oldSock, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rawURL := waitForURLs(t, client, "tcpapp")
+	addrPort := strings.TrimPrefix(rawURL, "tcp://")
+
+	dev, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{
+		Devices: []*v1alpha1.Device{{Subject: dev.GetSubject(), Number: 1, PublicationIds: []string{"tcpapp"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	httpCli := newClientFromSettings(t, dev.GetSettings())
+	dial := httpCli.Transport.(*http.Transport).DialContext
+	conn, err := dial(t.Context(), "tcp", addrPort)
+	if err != nil {
+		t.Fatalf("dial old tcpapp: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	buf := make([]byte, 16)
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, err := conn.Read(buf)
+	if err != nil || string(buf[:n]) != "old\n" {
+		t.Fatalf("expected old greeting, got %q %v", string(buf[:n]), err)
+	}
+
+	// Re-publishing with a new target must close the active TCP session.
+	if _, err := client.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: "tcpapp", Name: "tcpapp", Protocol: v1alpha1.Protocol_PROTOCOL_TCP,
+		Port: 9000, Target: newSock, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Read(buf); err == nil {
+		t.Fatal("active TCP connection stayed open after target update")
+	}
+}
+
+func TestConcurrentLifecycleUnderRace(t *testing.T) {
+	p, err := provider.New(provider.Config{DefaultEndpoint: "127.0.0.1", DefaultPort: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	client := startProviderServer(t, p)
+	sock, _ := startMockAppGateway(t, "race")
+
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 5 {
+				if i%2 == 0 {
+					_, _ = client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`})
+				} else {
+					_, _ = client.Disconnect(t.Context(), &v1alpha1.DisconnectRequest{})
+				}
+			}
+		}()
+	}
+	for i := range 3 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			pubID := fmt.Sprintf("app-%d", id)
+			for j := range 5 {
+				_, _ = client.Publish(t.Context(), &v1alpha1.PublishRequest{
+					Id: pubID, Name: pubID, Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+					Port: uint32(8000 + id*10 + j%2), Target: sock,
+					Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+				})
+			}
+			_, _ = client.Unpublish(t.Context(), &v1alpha1.UnpublishRequest{Id: pubID})
+		}(i)
+	}
+	wg.Wait()
 }

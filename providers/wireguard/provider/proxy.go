@@ -13,11 +13,12 @@ import (
 	"sync"
 	"time"
 
-	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/providers/wireguard/tunnel"
+	"github.com/acasaorg/acasa/sdk/remoteaccess"
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
 const (
@@ -27,6 +28,17 @@ const (
 	maxPeerRefsPerPub = 4096
 )
 
+type pubSpec struct {
+	id       string
+	name     string
+	protocol v1alpha1.Protocol
+	port     uint16
+	target   string
+	audience v1alpha1.Audience
+	appNum   uint8
+	gen      uint64
+}
+
 type publication struct {
 	id        string
 	name      string
@@ -35,10 +47,24 @@ type publication struct {
 	target    string
 	audience  v1alpha1.Audience
 	appNum    uint8
+	gen       uint64
 	state     v1alpha1.State
 	urls      []string
 	errorCode string
 	runner    *pubRunner
+}
+
+func (pub *publication) snapshot() pubSpec {
+	return pubSpec{
+		id:       pub.id,
+		name:     pub.name,
+		protocol: pub.protocol,
+		port:     pub.port,
+		target:   pub.target,
+		audience: pub.audience,
+		appNum:   pub.appNum,
+		gen:      pub.gen,
+	}
 }
 
 type pubRunner struct {
@@ -46,10 +72,46 @@ type pubRunner struct {
 	server *http.Server
 	done   chan struct{}
 	once   sync.Once
+
+	mu     sync.Mutex
+	closed bool
+	conns  map[net.Conn]struct{}
+}
+
+func (r *pubRunner) trackConn(c net.Conn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		_ = c.Close()
+		return false
+	}
+	if r.conns == nil {
+		r.conns = map[net.Conn]struct{}{}
+	}
+	r.conns[c] = struct{}{}
+	return true
+}
+
+func (r *pubRunner) untrackConn(c net.Conn) {
+	r.mu.Lock()
+	delete(r.conns, c)
+	r.mu.Unlock()
 }
 
 func (r *pubRunner) stop() {
 	r.once.Do(func() {
+		r.mu.Lock()
+		r.closed = true
+		conns := make([]net.Conn, 0, len(r.conns))
+		for c := range r.conns {
+			conns = append(conns, c)
+		}
+		clear(r.conns)
+		r.mu.Unlock()
+
+		for _, c := range conns {
+			_ = c.Close()
+		}
 		if r.server != nil {
 			_ = r.server.Close()
 		}
@@ -101,24 +163,16 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 		port = uint16(req.GetPort()) //nolint:gosec // bounded to 0..65535 above
 	}
 
+	p.lifecycleMu.Lock()
+	defer p.lifecycleMu.Unlock()
+
 	p.mu.Lock()
 	existing, exists := p.pubs[req.GetId()]
 	var (
 		oldRunner *pubRunner
 		restart   bool
 	)
-	if exists {
-		restart = existing.protocol != req.GetProtocol() || existing.port != port || existing.target != req.GetTarget()
-		existing.name = req.GetName()
-		existing.protocol = req.GetProtocol()
-		existing.port = port
-		existing.target = req.GetTarget()
-		existing.audience = req.GetAudience()
-		if restart && existing.runner != nil {
-			oldRunner = existing.runner
-			existing.runner = nil
-		}
-	} else {
+	if !exists {
 		if p.nextApp == 0 || p.nextApp > maxAppNumber {
 			p.mu.Unlock()
 			return nil, status.Error(codes.ResourceExhausted, "no tunnel app addresses left")
@@ -133,22 +187,38 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 			target:   req.GetTarget(),
 			audience: req.GetAudience(),
 			appNum:   appNum,
+			gen:      1,
 			state:    v1alpha1.State_STATE_OFF,
 		}
 		p.pubs[req.GetId()] = existing
 		restart = true
-	}
-	tun := p.tun
-	if tun != nil {
-		if err := p.applyDevicesLocked(); err != nil {
-			p.mu.Unlock()
-			return nil, status.Errorf(codes.Internal, "update devices for publication: %v", err)
+		if p.tun != nil {
+			if err := p.applyDevicesLocked(); err != nil {
+				delete(p.pubs, req.GetId())
+				p.mu.Unlock()
+				p.handleFatalDeviceError(err)
+				return nil, status.Errorf(codes.Internal, "update devices for publication: %v", err)
+			}
+		}
+	} else {
+		restart = existing.protocol != req.GetProtocol() || existing.port != port || existing.target != req.GetTarget()
+		existing.name = req.GetName()
+		existing.protocol = req.GetProtocol()
+		existing.port = port
+		existing.target = req.GetTarget()
+		existing.audience = req.GetAudience()
+		if restart {
+			existing.gen++
+			if existing.runner != nil {
+				oldRunner = existing.runner
+				existing.runner = nil
+			}
+			clear(p.peerRefs[existing.id])
 		}
 	}
+	tun := p.tun
 	needStart := tun != nil && (restart || existing.runner == nil)
-	if needStart && oldRunner != nil {
-		clear(p.peerRefs[existing.id])
-	}
+	spec := existing.snapshot()
 	p.notifyLocked()
 	p.mu.Unlock()
 
@@ -156,13 +226,8 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 		oldRunner.stop()
 	}
 	if needStart {
-		if err := p.startPublication(tun, existing); err != nil {
-			p.mu.Lock()
-			existing.state = v1alpha1.State_STATE_FAILED
-			existing.errorCode = "listen_failed"
-			existing.urls = nil
-			p.notifyLocked()
-			p.mu.Unlock()
+		if err := p.startPublication(tun, spec); err != nil {
+			p.markPublicationFailed(spec, "listen_failed")
 			return nil, status.Errorf(codes.Internal, "start publication listener: %v", err)
 		}
 	}
@@ -171,6 +236,9 @@ func (p *Provider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1
 
 // Unpublish stops and removes a published app and clears its peer references.
 func (p *Provider) Unpublish(_ context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
+	p.lifecycleMu.Lock()
+	defer p.lifecycleMu.Unlock()
+
 	p.mu.Lock()
 	pub, ok := p.pubs[req.GetId()]
 	if !ok {
@@ -180,8 +248,9 @@ func (p *Provider) Unpublish(_ context.Context, req *v1alpha1.UnpublishRequest) 
 	runner := pub.runner
 	delete(p.pubs, req.GetId())
 	delete(p.peerRefs, req.GetId())
+	var devErr error
 	if p.tun != nil {
-		_ = p.applyDevicesLocked()
+		devErr = p.applyDevicesLocked()
 	}
 	p.notifyLocked()
 	p.mu.Unlock()
@@ -189,58 +258,71 @@ func (p *Provider) Unpublish(_ context.Context, req *v1alpha1.UnpublishRequest) 
 	if runner != nil {
 		runner.stop()
 	}
+	if devErr != nil {
+		p.handleFatalDeviceError(devErr)
+	}
 	return &v1alpha1.UnpublishResponse{}, nil
 }
 
-func (p *Provider) startPublication(tun *tunnel.Tunnel, pub *publication) error {
-	ln, err := tun.Listen(pub.appNum, pub.port)
+func (p *Provider) markPublicationFailed(spec pubSpec, code string) {
+	p.mu.Lock()
+	if cur, ok := p.pubs[spec.id]; ok && cur.gen == spec.gen {
+		cur.state = v1alpha1.State_STATE_FAILED
+		cur.errorCode = code
+		cur.urls = nil
+		p.notifyLocked()
+	}
+	p.mu.Unlock()
+}
+
+func (p *Provider) handleFatalDeviceError(err error) {
+	if errors.Is(err, tunnel.ErrBadDevice) || errors.Is(err, tunnel.ErrAddressUsed) {
+		return
+	}
+	p.stopAllAndSetState(v1alpha1.State_STATE_FAILED, "tunnel_failed")
+}
+
+func (p *Provider) startPublication(tun *tunnel.Tunnel, spec pubSpec) error {
+	ln, err := tun.Listen(spec.appNum, spec.port)
 	if err != nil {
 		return err
 	}
-	appIP := tun.AppAddress(pub.appNum).String()
+	appIP := tun.AppAddress(spec.appNum).String()
 	var (
 		runner *pubRunner
 		urlStr string
 	)
-	if pub.protocol == v1alpha1.Protocol_PROTOCOL_HTTP {
-		runner = p.startHTTPProxy(ln, pub.id, pub.target)
-		if pub.port == defaultHTTPPort {
+	if spec.protocol == v1alpha1.Protocol_PROTOCOL_HTTP {
+		runner = p.startHTTPProxy(ln, spec.id, spec.target)
+		if spec.port == defaultHTTPPort {
 			urlStr = "http://" + appIP
 		} else {
-			urlStr = "http://" + net.JoinHostPort(appIP, strconv.Itoa(int(pub.port)))
+			urlStr = "http://" + net.JoinHostPort(appIP, strconv.Itoa(int(spec.port)))
 		}
 	} else {
-		runner = p.startTCPProxy(ln, pub.target)
-		urlStr = "tcp://" + net.JoinHostPort(appIP, strconv.Itoa(int(pub.port)))
+		runner = p.startTCPProxy(ln, spec.target)
+		urlStr = "tcp://" + net.JoinHostPort(appIP, strconv.Itoa(int(spec.port)))
 	}
 
 	p.mu.Lock()
-	// Check if publication was unpublished or tunnel changed while starting.
-	cur, ok := p.pubs[pub.id]
-	if !ok || cur != pub || p.tun != tun {
+	// Check if publication was unpublished, updated, or tunnel changed while starting.
+	cur, ok := p.pubs[spec.id]
+	if !ok || cur.gen != spec.gen || p.tun != tun {
 		p.mu.Unlock()
 		runner.stop()
 		return nil
 	}
-	if cur.runner != nil {
-		prev := cur.runner
-		cur.runner = nil
-		p.mu.Unlock()
-		prev.stop()
-		p.mu.Lock()
-		cur, ok = p.pubs[pub.id]
-		if !ok || cur != pub || p.tun != tun {
-			p.mu.Unlock()
-			runner.stop()
-			return nil
-		}
-	}
+	prev := cur.runner
 	cur.runner = runner
 	cur.state = v1alpha1.State_STATE_READY
 	cur.errorCode = ""
 	cur.urls = []string{urlStr}
 	p.notifyLocked()
 	p.mu.Unlock()
+
+	if prev != nil {
+		prev.stop()
+	}
 	return nil
 }
 
@@ -260,8 +342,7 @@ func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRun
 			pr.Out.Host = pr.In.Host
 			if err := p.gatewayToken.ForwardHeaders(pr.Out.Header, peerRef); err != nil {
 				// Defensive: outer handler already checks Has().
-				pr.Out.Header.Del("X-Acasa-Gateway-Token")
-				pr.Out.Header.Del("X-Acasa-Peer-Ref")
+				remoteaccess.StripForwardHeaders(pr.Out.Header)
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -310,6 +391,7 @@ func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRun
 
 func (p *Provider) startTCPProxy(ln net.Listener, target string) *pubRunner {
 	done := make(chan struct{})
+	runner := &pubRunner{ln: ln, done: done}
 	go func() {
 		defer close(done)
 		for {
@@ -321,10 +403,16 @@ func (p *Provider) startTCPProxy(ln net.Listener, target string) *pubRunner {
 				_ = clientConn.Close()
 				continue
 			}
-			go pipeUnix(clientConn, target)
+			if !runner.trackConn(clientConn) {
+				continue
+			}
+			go func(c net.Conn) {
+				defer runner.untrackConn(c)
+				pipeUnix(c, target)
+			}(clientConn)
 		}
 	}()
-	return &pubRunner{ln: ln, done: done}
+	return runner
 }
 
 func pipeUnix(client net.Conn, target string) {
@@ -361,19 +449,20 @@ func (p *Provider) registerPeerRef(pubID, ref string, device tunnel.PublicKey) {
 	if len(byPub) >= maxPeerRefsPerPub {
 		var (
 			oldestKey string
-			oldestAt  int64
+			oldestSeq uint64
 		)
 		for k, rec := range byPub {
-			if oldestKey == "" || rec.created < oldestAt {
+			if oldestKey == "" || rec.seq < oldestSeq {
 				oldestKey = k
-				oldestAt = rec.created
+				oldestSeq = rec.seq
 			}
 		}
 		if oldestKey != "" {
 			delete(byPub, oldestKey)
 		}
 	}
-	byPub[ref] = peerRecord{device: device, created: time.Now().UnixNano()}
+	p.peerSeq++
+	byPub[ref] = peerRecord{device: device, seq: p.peerSeq}
 }
 
 // MakeDevice generates a fresh WireGuard key pair and QR-code config text for
@@ -455,6 +544,7 @@ func (p *Provider) SetDevices(_ context.Context, req *v1alpha1.SetDevicesRequest
 		case errors.Is(err, tunnel.ErrAddressUsed):
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		default:
+			p.stopAllAndSetState(v1alpha1.State_STATE_FAILED, "tunnel_failed")
 			return nil, status.Errorf(codes.Internal, "apply devices: %v", err)
 		}
 	}
