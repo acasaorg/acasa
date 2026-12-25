@@ -18,12 +18,20 @@ web: $(WEB_READY)
 
 # Only for tests of the update, and only from the command line: a variable of the
 # environment must never get into a real release.
+# TEST_SITE is only for tests, too: such a build trusts the test key, which
+# everybody can calculate, and looks for new versions at this address.
 ifneq ($(origin TEST_VERSION),command line)
 TEST_VERSION :=
 endif
+ifneq ($(origin TEST_SITE),command line)
+TEST_SITE :=
+endif
+BIN := bin
+MODULE := github.com/acasaorg/acasa/internal
 programs:
-	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X github.com/acasaorg/acasa/internal/brand.version=$(TEST_VERSION))" -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
+	mkdir -p $(BIN)
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
+		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
 # An archive for the installer, for this processor or with GOARCH=arm64. One
 # with TEST_VERSION goes to another folder, so nobody installs it by mistake.
@@ -79,8 +87,9 @@ VM := debian-13 ubuntu-26.04
 T := .
 .PHONY: vm-test
 vm-test:
-	$(MAKE) release TEST_VERSION=v99.1.0
-	$(MAKE) release TEST_VERSION=v99.0.0
+	$(MAKE) release TEST_VERSION=v99.1.0 TEST_SITE=http://127.0.0.1:9000
+	$(MAKE) release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
+	CGO_ENABLED=0 go build -o .dev/releases/ ./internal/channel/testsite
 	$(MAKE) release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
@@ -179,6 +188,8 @@ SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix in
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e
 e2e: build
+	$(MAKE) programs BIN=.dev/e2e-bin PROGRAMS="acasad acasa-hostd" TEST_VERSION=v98.0.0 TEST_SITE=http://127.0.0.1:9
+	go build -o .dev/e2e-bin/ ./internal/channel/testsite
 	E2E_FIREFOX="$$([ -e /opt/google/chrome/chrome ] || command -v firefox)" $(WEB) e2e --trace off
 
 # Slower. Needs a C compiler.
