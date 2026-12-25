@@ -49,8 +49,9 @@ type Gateway struct {
 	Options
 	checkEvery, answerWithin time.Duration // shorter in a test
 
-	mu    sync.Mutex
-	doors map[string]*door
+	mu      sync.Mutex
+	doors   map[string]*door
+	changes uint64 // how often somebody lost the right to an app
 }
 
 // door belongs to one app. The lock of the gateway guards it.
@@ -166,6 +167,7 @@ func (g *Gateway) quiet(d *door, app string) error {
 func (g *Gateway) Recheck(app string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.changes++ // for those who were allowed in, but aren't inside yet
 	if d := g.doors[app]; d != nil {
 		for v := range d.inside {
 			go v.again()
@@ -178,6 +180,7 @@ func (g *Gateway) Remove(ctx context.Context, app string) error {
 	err := g.Close(ctx, app)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.changes++
 	if d := g.doors[app]; d != nil {
 		d.idle()
 		delete(g.doors, app)
@@ -205,6 +208,12 @@ func (d *door) left() {
 	}
 }
 
+func (g *Gateway) changed() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.changes
+}
+
 // enter returns the way to the app, or false while the door is closed. The door
 // and the list of visitors change together, so nobody slips in behind Close.
 func (g *Gateway) enter(app string, v *visit) (to http.Handler, leave func(), ok bool) {
@@ -228,6 +237,7 @@ func (g *Gateway) enter(app string, v *visit) (to http.Handler, leave func(), ok
 // everything that the visitor may do on the same address.
 func (g *Gateway) Handler(app string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		before := g.changed()
 		if err := g.Allow(r, app); err != nil {
 			g.refuse(w, r, app, err)
 			return
@@ -245,6 +255,14 @@ func (g *Gateway) Handler(app string) http.Handler {
 			return
 		}
 		defer leave()
+		// Whoever lost the right between the question and here wasn't in the list
+		// that Recheck goes through.
+		if g.changed() != before {
+			if err := g.Allow(r, app); err != nil {
+				g.refuse(w, r, app, err)
+				return
+			}
+		}
 		// Somebody who stops reading, or stops in the middle of an upload, must not
 		// hold up Close.
 		defer context.AfterFunc(ctx, func() {

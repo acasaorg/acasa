@@ -264,3 +264,33 @@ func TestClosingEndsTheConnectionsToTheApp(t *testing.T) {
 	}
 	t.Errorf("%d connections are still open", connections.Load())
 }
+
+// An admin takes the app away while somebody comes in: they had the right when
+// the gateway asked, but aren't in the list of those inside yet.
+func TestTakingAnAppAwayFromSomebodyWhoIsComingIn(t *testing.T) {
+	for name, end := range map[string]func(*Gateway) error{
+		"recheck": func(g *Gateway) error { g.Recheck("photos"); return nil },
+		"a new app with the same name": func(g *Gateway) error {
+			return errors.Join(g.Remove(t.Context(), "photos"), g.Set("photos", netip.MustParseAddrPort("127.0.0.1:9")), g.Open("photos"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var g *Gateway
+			var asked atomic.Int32
+			g, front := opened(t, func(*http.Request) error {
+				if asked.Add(1) > 1 {
+					return ErrNotAllowed
+				}
+				return end(g)
+			}, hello)
+			if res, body := send(t, front, "GET", "/", nil); res.StatusCode != 403 || !strings.Contains(body, "app_not_allowed") {
+				t.Error(res.StatusCode, body)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := g.Close(ctx, "photos"); err != nil {
+				t.Error("somebody is still inside:", err)
+			}
+		})
+	}
+}
