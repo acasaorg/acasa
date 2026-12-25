@@ -267,8 +267,8 @@ test("signing in never leads to another program", async ({ page, server, texts }
   other.server.close();
 });
 
-/** Ana is signed in, and the page of an app adds Ion's session in every way that a script can. */
-async function addSession(page: Page, server: Server, texts: Texts) {
+/** Ana is signed in. visitApp opens an app in another tab, whose page adds Ion's session in every way that a script can. */
+async function badApp(page: Page, server: Server, texts: Texts) {
   // With a name, because an address has no cookies for a whole domain. Go doesn't like
   // the "_", but browsers accept it.
   const host = "my_server.localhost";
@@ -289,15 +289,18 @@ async function addSession(page: Page, server: Server, texts: Texts) {
   const port = await server.addApp("photos", app.port);
   await page.goto(home);
   await signIn(page, texts, server.owner);
-  const other = await page.context().newPage();
-  await other.goto(`http://${host}:${port}/`);
-  await expect(other.getByText("the photos")).toBeVisible();
-  app.server.close();
-  return home;
+  const visitApp = async () => {
+    const other = await page.context().newPage();
+    await other.goto(`http://${host}:${port}/`);
+    await expect(other.getByText("the photos")).toBeVisible();
+    app.server.close();
+  };
+  return { home, visitApp };
 }
 
 test("an app can't put somebody into another account", async ({ page, server, texts }) => {
-  const home = await addSession(page, server, texts);
+  const { home, visitApp } = await badApp(page, server, texts);
+  await visitApp();
   // The first answer refuses to guess, and takes the added ones away.
   const refused = page.waitForResponse("**/api/v1/session");
   await page.goto(home);
@@ -309,7 +312,10 @@ test("an app can't put somebody into another account", async ({ page, server, te
 });
 
 test("signing out holds, whatever an app added", async ({ page, server, texts }) => {
-  await addSession(page, server, texts);
+  const { visitApp } = await badApp(page, server, texts);
+  await page.getByRole("link", { name: texts.navAccount }).click();
+  await expect(page.getByText(texts.deviceThis)).toBeVisible();
+  await visitApp();
   await signOut(page, texts);
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
   await page.reload();
