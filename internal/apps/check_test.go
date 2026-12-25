@@ -13,18 +13,32 @@ import (
 const image = "docker.io/some/app:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func example() App {
-	return App{ID: "some-app", Folder: "/srv/apps/some-app"}
+	return App{ID: "some-app", Folder: "/srv/apps/some-app", Web: Web{Service: "app", Port: 80, Host: 20000}}
 }
 
 // manifest is the part of app.yaml that the check needs.
 type manifest struct {
-	Data       []string
+	Data []string
+	Web  *struct {
+		Service string
+		Port    uint16
+	}
+	Ports []struct {
+		Service, Protocol string
+		Port              uint16
+	}
 	Exceptions []struct{ Service, Kind string }
 }
 
 func (m manifest) app() App {
 	app := example()
 	app.Data = m.Data
+	if m.Web != nil {
+		app.Web.Service, app.Web.Port = m.Web.Service, m.Web.Port
+	}
+	for _, p := range m.Ports {
+		app.Ports = append(app.Ports, Port{Service: p.Service, Number: p.Port, Protocol: p.Protocol})
+	}
 	for _, e := range m.Exceptions {
 		app.Exceptions = append(app.Exceptions, Exception{Service: e.Service, Kind: e.Kind})
 	}

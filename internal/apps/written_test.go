@@ -10,6 +10,7 @@ import (
 func TestWrittenFile(t *testing.T) {
 	app := example()
 	app.Data = []string{"db"}
+	app.Ports = []Port{{Service: "app", Number: 53, Protocol: "udp"}}
 	app.Values = map[string]string{"SECRET_DB": "a$b${HOME}"}
 	file, err := Check(t.Context(), []byte(`
 services:
@@ -40,6 +41,16 @@ services:
               read_only: true
               bind:
                 create_host_path: false
+        ports:
+            - mode: ingress
+              host_ip: 127.0.0.1
+              target: 80
+              published: "20000"
+              protocol: tcp
+            - mode: ingress
+              target: 53
+              published: "53"
+              protocol: udp
 networks:
     default:
         name: some-app_default
@@ -80,23 +91,42 @@ func TestValues(t *testing.T) {
 func TestAppThatHostdGotWrong(t *testing.T) {
 	compose := []byte("services: {app: {image: \"" + image + "\"}}")
 	for name, change := range map[string]func(*App){
-		"no ID":                  func(a *App) { a.ID = "" },
-		"an ID with a path":      func(a *App) { a.ID = "../x" },
-		"no folder":              func(a *App) { a.Folder = "" },
-		"the whole server":       func(a *App) { a.Folder = "/" },
-		"a folder of the system": func(a *App) { a.Folder = "/etc/apps/some-app" },
-		"the folder of Docker":   func(a *App) { a.Folder = "/var/lib/docker" },
-		"a relative folder":      func(a *App) { a.Folder = "srv/apps" },
-		"a way back":             func(a *App) { a.Folder = "/srv/apps/../../etc" },
-		"a colon in the folder":  func(a *App) { a.Folder = "/srv/apps:/x" },
-		"a dollar in the folder": func(a *App) { a.Folder = "/srv/${HOME}" },
+		"no ID":                    func(a *App) { a.ID = "" },
+		"an ID with a path":        func(a *App) { a.ID = "../x" },
+		"no folder":                func(a *App) { a.Folder = "" },
+		"the whole server":         func(a *App) { a.Folder = "/" },
+		"a folder of the system":   func(a *App) { a.Folder = "/etc/apps/some-app" },
+		"the folder of Docker":     func(a *App) { a.Folder = "/var/lib/docker" },
+		"a relative folder":        func(a *App) { a.Folder = "srv/apps" },
+		"a way back":               func(a *App) { a.Folder = "/srv/apps/../../etc" },
+		"a colon in the folder":    func(a *App) { a.Folder = "/srv/apps:/x" },
+		"a dollar in the folder":   func(a *App) { a.Folder = "/srv/${HOME}" },
+		"no port for the page":     func(a *App) { a.Web.Host = 0 },
+		"the first gateway port":   func(a *App) { a.Web.Host = 8100 },
+		"the last gateway port":    func(a *App) { a.Web.Host = 8999 },
+		"the page's own port open": func(a *App) { a.Ports = []Port{{"app", a.Web.Host, "tcp"}} },
+		"another protocol":         func(a *App) { a.Ports = []Port{{"app", 53, "sctp"}} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := example()
 			change(&app)
-			if _, err := Check(t.Context(), compose, app); !slices.Contains([]string{"app"}, code(err)) {
+			if _, err := Check(t.Context(), compose, app); !slices.Contains([]string{"app", "port"}, code(err)) {
 				t.Errorf("got %v", err)
 			}
 		})
+	}
+}
+
+// With the server's network, Docker can't open ports, and the app does it itself.
+func TestHostNetworkGetsNoPorts(t *testing.T) {
+	app := example()
+	app.Exceptions = []Exception{{"app", "host-network"}}
+	app.Ports = []Port{{"app", 53, "udp"}}
+	file, err := Check(t.Context(), []byte("services: {app: {image: \""+image+"\", network_mode: host}}"), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(file), "ports") {
+		t.Errorf("got:\n%s", file)
 	}
 }
