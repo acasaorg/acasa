@@ -34,7 +34,7 @@ func TestConformancePangolin(t *testing.T) {
 		}
 		t.Cleanup(func() { _, _ = p.Disconnect(context.Background(), &v1alpha1.DisconnectRequest{}) })
 		return p
-	})
+	}, nil)
 }
 
 func TestNewRequiresExplicitAPIOrFake(t *testing.T) {

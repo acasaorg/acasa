@@ -31,7 +31,7 @@ func TestConformanceTailscale(t *testing.T) {
 			t.Fatal(err)
 		}
 		return p
-	})
+	}, nil)
 }
 
 func TestConformanceHeadscale(t *testing.T) {
@@ -47,7 +47,7 @@ func TestConformanceHeadscale(t *testing.T) {
 			t.Fatal(err)
 		}
 		return p
-	})
+	}, nil)
 }
 
 type fakeBackend struct {
