@@ -78,6 +78,10 @@ vm-on-%:
 
 # ---- Checks ----
 
+# Go modules of their own. Each command for Go runs in them too.
+MODULES := . sdk providers/wireguard
+in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
+
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
 	check-generated check-queries check-links check-merged check-secrets check-agent-block
@@ -89,17 +93,13 @@ check: $(WEB_READY)
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-go-format:
-	golangci-lint fmt --diff
-	cd sdk && golangci-lint fmt --diff
+	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:
-	golangci-lint run
-	cd sdk && golangci-lint run
+	$(call in-modules,golangci-lint run)
 check-go-test:
-	go test ./...
-	cd sdk && go test ./...
+	$(call in-modules,go test ./...)
 check-go-modules:
-	go mod tidy -diff
-	cd sdk && go mod tidy -diff
+	$(call in-modules,go mod tidy -diff)
 check-proto:
 	buf format --diff --exit-code
 	buf lint
@@ -148,6 +148,7 @@ verify:
 	$(MAKE) race
 	$(MAKE) e2e
 	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
+	cd providers/wireguard && GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
@@ -162,5 +163,4 @@ e2e: build
 # Slower. Needs a C compiler.
 .PHONY: race
 race:
-	CGO_ENABLED=1 go test -race ./...
-	cd sdk && CGO_ENABLED=1 go test -race ./...
+	$(call in-modules,CGO_ENABLED=1 go test -race ./...)
