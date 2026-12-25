@@ -1,6 +1,6 @@
 # Installer
 
-Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa, install/units, internal/installer, internal/platform
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa, install/units, internal/installer, internal/platform, internal/release
 
 One command that puts acasa on a server you already have, and another that takes it away again.
 
@@ -25,8 +25,10 @@ Working today: `make release` builds an archive, and `sudo acasa install [--port
 
 `install.sh` will download one archive, compare its checksum, and start `acasa install` from it. That checks the system, copies the files, starts the services, and prints the address and the setup code. Paths, owners, the order of the steps and their reasons are in the [design note](../design/2026-12-24-installation.md).
 
-- `internal/installer/installer.go` has every step in order, serializes concurrent runs with `/run/acasa-install.lock`, and flushes `/etc` before removing releases on uninstall. `files.go` replaces files so that a power cut leaves the old one or the new one.
-- Every installed unit and drop-in (`port.conf`) starts with `# Managed by acasa.` so foreign services and administrator drop-ins (such as `override.conf`) are never overwritten or removed.
+- `internal/installer/installer.go` has every step in order. `internal/release` knows every path, and replaces files so that a power cut leaves the old one or the new one. The updater uses it too.
+- Every unit and `port.conf` starts with the line `# Managed by acasa.`. Installing, updating and uninstalling never replace or remove a file without it, and leave drop-ins of the administrator alone, such as `override.conf`. A release whose units lack the line is refused.
+- One command at a time: `install`, `update` and `uninstall` hold a lock on `/run/acasa-install.lock`.
+- `uninstall` writes the changes in `/etc` to the disk before it removes a program, because `/var` can be another disk.
 - `internal/platform` is the only package that starts programs of the system: `systemctl` and `systemd-sysusers`.
 - The units in `install/units` hold the limits of each program. A new right is added there together with the feature that needs it.
 - `acasad` gets its port from systemd, and both services tell systemd when they are ready.
@@ -54,6 +56,8 @@ Unpacking releases into a folder works identically on every distribution, and a 
 
 - `TestInstall`: a taken port, a person called `acasa`, installing twice, a restart, another port, uninstalling and installing again. The owner can still sign in. It also tries to write outside `core` with the limits of `acasad`.
 - `TestPowerCuts`: the plug is pulled at many moments of installing and uninstalling, and the same command runs again.
+- `TestForeignFiles`: units, a drop-in, a user description, a folder and a group that belong to somebody else, before installing and before uninstalling. Nothing touches them.
+- `TestInterruptedUninstall`: the programs are on another disk, and the power goes away after only that one is saved.
 - `TestVersions`: another version, an older one, an open update, and a damaged installation.
 
 Step 1 is done when one command installs acasa on Debian and Ubuntu VMs.
