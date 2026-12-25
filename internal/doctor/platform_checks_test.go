@@ -69,18 +69,32 @@ func TestCheckSystemdActiveSocketIdleFailedAndNotSystemd(t *testing.T) {
 		t.Fatalf("non-systemd got %+v, want ok/not_systemd", c)
 	}
 
-	// 2. Socket-activated idle service (socket=active, service=inactive) -> ok/ok!
+	// 2. Socket-activated idle acasad (socket=active, service=inactive) + active hostd -> ok/ok!
 	cfgIdle := Config{
 		UnitState: func(_ context.Context, unit string) (string, error) {
-			if strings.HasSuffix(unit, ".socket") {
-				return "active", nil
+			if unit == "acasad.service" {
+				return "inactive", nil
 			}
-			return "inactive", nil
+			return "active", nil
 		},
 	}
 	c = checkSystemd(ctx, cfgIdle)
-	if c.Status != StatusOK || c.Code != "ok" || c.Details["active_units"] != "4" {
+	if c.Status != StatusOK || c.Code != "ok" || c.Details["active_units"] != "3" {
 		t.Fatalf("socket-activated idle got %+v, want ok/ok", c)
+	}
+
+	// 2b. Inactive acasa-hostd.service (not socket-activated) -> warn/unit_inactive!
+	cfgHostdInactive := Config{
+		UnitState: func(_ context.Context, unit string) (string, error) {
+			if unit == "acasa-hostd.service" {
+				return "inactive", nil
+			}
+			return "active", nil
+		},
+	}
+	c = checkSystemd(ctx, cfgHostdInactive)
+	if c.Status != StatusWarn || c.Code != "unit_inactive" || c.Details["units"] != "acasa-hostd.service" {
+		t.Fatalf("inactive hostd got %+v, want warn/unit_inactive", c)
 	}
 
 	// 3. Failed unit -> fail/unit_failed.
