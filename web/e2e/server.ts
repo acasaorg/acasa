@@ -12,9 +12,12 @@ import { test as base, expect, type Page } from "@playwright/test";
 import en from "../src/texts/en.json" with { type: "json" };
 import ro from "../src/texts/ro.json" with { type: "json" };
 
+/** What "make build" made. */
 const programs = resolve(import.meta.dirname, "../../bin");
+/** The same as v98.0.0, but it trusts the test key. "make e2e" builds it. */
+export const testPrograms = resolve(import.meta.dirname, "../../.dev/e2e-bin");
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((done) => {
     probe.listen(0, "127.0.0.1", done);
@@ -29,10 +32,11 @@ async function freePort(): Promise<number> {
 
 /** Starts a program, and waits until it says that it is ready. */
 async function start(
+  folder: string,
   name: string,
   args: string[],
 ): Promise<{ process: ChildProcess; output: string }> {
-  const child = spawn(join(programs, name), args, { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(join(folder, name), args, { stdio: ["ignore", "ignore", "pipe"] });
   let output = "";
   await new Promise<void>((done, fail) => {
     child.on("error", fail);
@@ -60,10 +64,15 @@ export class Server {
   code = "";
   private acasad: ChildProcess | undefined;
   private hostd: ChildProcess | undefined;
-  private readonly folder: string;
+  readonly folder: string;
+  private readonly programs: string;
+  private readonly releases: string | undefined;
   private readonly port: number;
 
-  constructor(folder: string, port: number) {
+  /** With the address of a website with releases, it is a version for tests. */
+  constructor(folder: string, port: number, releases?: string) {
+    this.programs = releases ? testPrograms : programs;
+    this.releases = releases;
     this.folder = folder;
     this.port = port;
     this.url = `http://127.0.0.1:${port}`;
@@ -78,7 +87,7 @@ export class Server {
   }
 
   async start() {
-    const { process: child, output } = await start("acasa-hostd", [
+    const { process: child, output } = await start(this.programs, "acasa-hostd", [
       "--fake",
       "--socket",
       join(this.folder, "h.sock"),
@@ -91,13 +100,14 @@ export class Server {
   }
 
   async switchOn() {
-    const { process: child } = await start("acasad", [
+    const { process: child } = await start(this.programs, "acasad", [
       "--listen",
       `127.0.0.1:${this.port}`,
       "--database",
       join(this.folder, "acasa.db"),
       "--host-socket",
       join(this.folder, "h.sock"),
+      ...(this.releases ? ["--releases", this.releases] : []),
     ]);
     this.acasad = child;
   }
@@ -153,10 +163,11 @@ export class Server {
 
 export type Texts = typeof en;
 
-export const test = base.extend<{ server: Server; texts: Texts }>({
-  // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
-  server: async ({}, use) => {
-    const server = new Server(await mkdtemp(join(tmpdir(), "acasa-e2e-")), await freePort());
+export const test = base.extend<{ releases: string | undefined; server: Server; texts: Texts }>({
+  releases: [undefined, { option: true }],
+  server: async ({ releases }, use) => {
+    const folder = await mkdtemp(join(tmpdir(), "acasa-e2e-"));
+    const server = new Server(folder, await freePort(), releases);
     await server.start();
     await use(server);
     await server.stop();
