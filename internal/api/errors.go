@@ -94,6 +94,7 @@ var statuses = map[string]int{
 	accounts.ErrBusy.Code:                 http.StatusServiceUnavailable,
 	accounts.ErrDamaged.Code:              http.StatusServiceUnavailable,
 	accounts.ErrHostDown.Code:             http.StatusServiceUnavailable,
+	accounts.ErrUpdating.Code:             http.StatusServiceUnavailable,
 	notifications.ErrChannelNotFound.Code: http.StatusNotFound,
 	notifications.ErrAlertNotFound.Code:   http.StatusNotFound,
 	notifications.ErrInvalidChannel.Code:  http.StatusUnprocessableEntity,
