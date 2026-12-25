@@ -26,6 +26,7 @@ const usage = `usage:
   sudo acasa update <archive>        the same with a version that you have downloaded
   sudo acasa uninstall               remove acasa and keep all data
   sudo acasa admin reset             reset all admin credentials and print a setup code
+  sudo acasa plan show <plan-id>     show the real details of an open hostd plan
   acasa doctor [--json]              check server health
   acasa diag [--output path|-]       write a redacted diagnostic bundle
   acasa version
@@ -74,6 +75,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = installer.Uninstall(ctx, stdout)
 	case "admin":
 		return runAdmin(ctx, args[1:], stdout, stderr)
+	case "plan":
+		return runPlan(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "diag":
