@@ -1,8 +1,10 @@
 # Apps
 
-Status: Planned · Step 3 · Risk: Yellow · Code: internal/apps, internal/gateway
+Status: Partial · Step 3 · Risk: Red · Code: internal/apps, internal/gateway
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
+
+Working today: `internal/apps` checks a Compose file and writes the one that may run. Nothing calls it yet, and no app can be installed.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -13,7 +15,9 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
 - No privileged containers, host networking or Docker socket unless the app cannot work without it. `acasa-hostd` enforces this by inspecting the file with `compose-go`. An exception needs the other AI tool and the owner, and a visible warning.
-- All state lives under the app's own data folder. No anonymous volumes.
+- **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
+- **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
+- **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.
 - Secrets are generated on the user's server.
 - **Apps are reachable only through the gateway.** Containers listen on the server's internal address, and the gateway gives each app its port.
 - `compose-go` always matches the version inside the bundled Compose, so both read files the same way.
@@ -30,6 +34,17 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so the app's data is marked as at risk while the update is checked.
 
+**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder and a port on `127.0.0.1`. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
+
+1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected.
+2. Let `compose-go` read it, without the environment of the server, and check the values of what it understood.
+3. Turn off that Docker makes missing folders, and add the ports of `app.yaml`. A Compose file can't have ports.
+4. Write the file, read it again and compare.
+
+`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time.
+
+What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files that the catalogue's check can use too. Why is in the [design note](../design/2026-12-25-app-safety-check.md).
+
 **Launch with 10 apps, not 30:** Immich, Jellyfin, Silo, Vaultwarden, Nextcloud, Home Assistant, Paperless-ngx, AdGuard Home, Syncthing and Uptime Kuma. Add more only when each has a maintainer.
 
 ## When it fails
@@ -45,8 +60,12 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files, one good and seventeen bad, become the first tests of the real check. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
+- `internal/apps/check_test.go`: every file in `cases.yaml`, which include the bad ones of spike 1, and the first apps of the catalogue.
+- `internal/apps/written_test.go`: the whole written file, secrets outside of `environment`, and random files (`FuzzCheck`).
+- `internal/apps/folders_test.go`: links and missing folders on a real disk.
+
+Nothing has been tried with Docker except in spike 1.
 
 ## Not yet
 
-Everything. The catalogue holds one example app that proves its checks.
+Reading `app.yaml`, the signature, making the folders, installing, the Moby client and the store. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
