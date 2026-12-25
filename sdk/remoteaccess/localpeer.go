@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // LocalPeerAuth verifies that a connection to a provider's local listener came
@@ -30,7 +32,8 @@ type LocalPeerAuth struct {
 	ProcNetTCP  string
 	ProcNetTCP6 string
 
-	peerPID func(net.Conn) (int, error)
+	peerPID  func(net.Conn) (int, error)
+	tcpState func(net.Conn) (uint8, error)
 }
 
 // NewLocalPeerAuth returns a helper using the real process and /proc.
@@ -40,7 +43,8 @@ func NewLocalPeerAuth() *LocalPeerAuth {
 
 // Check refuses the connection unless the peer is this process or a child
 // started by it. For TCP, both ends must be loopback and the callers's socket
-// must appear exactly once in /proc/net/tcp or /proc/net/tcp6.
+// must appear exactly once in /proc/net/tcp or /proc/net/tcp6. A connection that
+// the caller has closed is refused, even if it sent something before.
 func (a *LocalPeerAuth) Check(conn net.Conn) error {
 	if conn == nil {
 		return errors.New("remoteaccess: connection is nil")
@@ -151,7 +155,48 @@ func (a *LocalPeerAuth) checkTCP(conn net.Conn) error {
 			return fmt.Errorf("remoteaccess: loopback socket owner pid %d: %w", pid, err)
 		}
 	}
+	// This has to come last. A stranger can send something and reset the
+	// connection, which then waits to be accepted, while one of our own takes the
+	// free port. The line above would be theirs. But the kernel lets nobody have
+	// the port while our end is established, and a dead end never comes back. So if
+	// it is established now, the line was about this connection.
+	tcpState := a.tcpState
+	if tcpState == nil {
+		tcpState = realTCPState
+	}
+	state, err := tcpState(conn)
+	if err != nil {
+		return fmt.Errorf("remoteaccess: read the state of the connection: %w", err)
+	}
+	if state != tcpEstablished {
+		return errors.New("remoteaccess: the caller has already gone")
+	}
 	return nil
+}
+
+// tcpEstablished is TCP_ESTABLISHED in the kernel, "01" in /proc/net/tcp.
+const tcpEstablished = 1
+
+func realTCPState(conn net.Conn) (uint8, error) {
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		return 0, fmt.Errorf("%T is not a TCP connection", conn)
+	}
+	raw, err := tcp.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var info *unix.TCPInfo
+	var infoErr error
+	if err := raw.Control(func(fd uintptr) {
+		info, infoErr = unix.GetsockoptTCPInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_INFO)
+	}); err != nil {
+		return 0, err
+	}
+	if infoErr != nil {
+		return 0, infoErr
+	}
+	return info.State, nil
 }
 
 func netipAddr(ip net.IP) (netip.Addr, error) {
