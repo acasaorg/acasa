@@ -52,10 +52,18 @@ Everything in this table is refused until it is decided.
 - **People can swap folders there, unlike in an app's own folder.** So checking a path isn't enough. Mount the shared folder itself, which only root can swap, and no folder inside it.
 - They are never part of a rollback.
 
-**Three more questions:**
+## Exceptions, for the owner to decide
 
-- **An app with the network of the server isn't behind the gateway.** Its page is open for the whole network, against the rule in [apps.md](../architecture/apps.md). The format allows this exception, and no app uses it. Recommendation: decide with Home Assistant, and never use it for an app without its own sign-in.
-- **`privileged` and the Docker socket switch off everything else here.** Such an app can do what root can. Recommendation: accept none in the first release.
+The format of the catalogue lets `app.yaml` ask for an exception: all rights (`privileged`), the Docker socket, or the network of the server. The author of the app writes that file, so only the review and the signature of the catalogue would stand between an app and the server. **The check refuses all three, whatever `app.yaml` says.** No app of the catalogue asks for one today.
+
+The owner decides for each kind:
+
+- **All rights and the Docker socket: may an app ever have them?** Such an app can do what root can, and nothing else in this note protects against it. Recommendation: none in the first release.
+- **The network of the server: may an app have it?** Its page is then open for the whole network and not behind the gateway, against the rule in [apps.md](../architecture/apps.md). Recommendation: decide with Home Assistant, and never for an app without its own sign-in.
+- **If yes, where is it written down?** Recommendation: as a list of app, service and kind in `acasa-hostd`, not only in `app.yaml`. Then each new one is a change to the root boundary, with its review.
+
+**One more question:**
+
 - **Two apps can get the same container name:** `home` with a service `assistant-db`, and `home-assistant` with `db`. The second one wouldn't start. Recommendation: `tools/check.ts` compares all apps of the catalogue.
 
 ## How do we know it works?

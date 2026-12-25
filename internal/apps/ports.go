@@ -69,9 +69,6 @@ func open(p *types.Project, service string, port types.ServicePortConfig) error 
 	if !ok {
 		return refuse("port", "there is no service %q", service)
 	}
-	if s.NetworkMode == "host" { // it opens its ports itself
-		return nil
-	}
 	port.Mode = "ingress" // what compose-go calls the usual kind
 	s.Ports = append(s.Ports, port)
 	p.Services[service] = s
