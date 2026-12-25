@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // The whole file that Compose gets, for one app with everything in it.
@@ -129,4 +131,56 @@ func TestHostNetworkGetsNoPorts(t *testing.T) {
 	if strings.Contains(string(file), "ports") {
 		t.Errorf("got:\n%s", file)
 	}
+}
+
+func FuzzCheck(f *testing.F) {
+	for _, c := range cases(f) {
+		f.Add(c.Compose)
+	}
+	app := example()
+	app.Data = []string{"db"}
+	app.Values = map[string]string{"SECRET_DB": "a$b"}
+	f.Add("services: {app: {image: \"" + image + "\", environment: {A: \"$$${SECRET_DB}\"}, volumes: [\"${APP_DATA}/db:/db\"]}}")
+	f.Fuzz(func(t *testing.T, compose string) {
+		app := app
+		if !strings.Contains(compose, "${APP_DATA}/db") {
+			app.Data = nil // or every file without a folder would be refused
+		}
+		file, err := Check(t.Context(), []byte(compose), app)
+		if err != nil {
+			return
+		}
+		// Read with nothing but YAML, so a mistake of the check can't hide here.
+		var out struct {
+			Name     string
+			Networks map[string]struct{ Name string }
+			Services map[string]map[string]any
+			Rest     map[string]any `yaml:",inline"`
+		}
+		if err := yaml.Unmarshal(file, &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Name != app.ID || len(out.Rest) > 0 || len(out.Networks) > 1 {
+			t.Fatalf("accepted:\n%s", file)
+		}
+		for _, s := range out.Services {
+			for field := range s {
+				if !slices.Contains(fromCatalogue, "services.*."+field) && field != "networks" && field != "ports" {
+					t.Fatalf("%s accepted:\n%s", field, file)
+				}
+			}
+			if s["privileged"] == true || s["network_mode"] != nil {
+				t.Fatalf("more power accepted:\n%s", file)
+			}
+			if name, _ := s["image"].(string); !pinned.MatchString(name) {
+				t.Fatalf("image accepted:\n%s", file)
+			}
+			volumes, _ := s["volumes"].([]any)
+			for _, v := range volumes {
+				if m, _ := v.(map[string]any); m["type"] != "bind" || m["source"] != "/srv/apps/some-app/db" {
+					t.Fatalf("folder accepted:\n%s", file)
+				}
+			}
+		}
+	})
 }
