@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,18 +13,31 @@ import (
 const ownHeader = "X-Acasa-"
 
 // Other proxies tell an app in these headers who asks and from where. An app that
-// trusts the gateway would believe a visitor who writes them. A name that ends
-// with "-" stands for everything that begins with it.
+// trusts the gateway would believe a visitor who writes them. Each name stands
+// also for everything that begins with it and a dash. The list can't be complete,
+// because an app can choose any name, so apps must not use sign-in by a header.
 var fromProxies = []string{
-	ownHeader, "X-Forwarded-", "X-Original-", "X-Remote-", "Remote-", "X-Auth-Request-", "X-Webauth-", "X-Authentik-", "Tailscale-", "Cf-", "X-Envoy-",
+	// Where a request comes from.
+	"X-Forwarded", "X-Original", "X-Envoy", "X-Proxy", "X-Proxyuser", "X-Arr", "Cf", "Tailscale",
 	"X-Real-Ip", "X-Client-Ip", "X-Cluster-Client-Ip", "True-Client-Ip", "Fastly-Client-Ip", "Client-Ip",
 	"X-Rewrite-Url", "X-Host", "X-Scheme", "X-Url-Scheme", "Front-End-Https",
+	// Who asks, by the program that says so.
+	"Remote", "X-Remote", "Http", "X-Auth-Request", "X-Authenticated", "X-Webauth", "X-Authentik", "X-Authelia", "X-Pomerium", "X-Vouch",
+	"X-Token-Subject", "X-Token-User", "X-Goog-Authenticated-User", "X-Goog-Iap", "X-Ms-Client-Principal", "X-Ms-Token", "X-Amzn-Oidc", "X-Amzn-Mtls",
+	"X-Consumer", "X-Jwt-Assertion", "Teleport", "Oidc", "X-Oidc", "Shib",
+	// Certificates of visitors.
+	"Ssl", "X-Ssl", "Client-Cert", "X-Client-Cert", "X-Client-Dn", "X-Client-Verify", "X-Tls-Client",
 	"Proxy", // PHP and others would send their own requests through it
 }
 
+// person finds plain names for who asks, such as X-User and X-Auth-Email.
+// X-User-Id and X-Auth-Token aren't among them, because apps use them themselves.
+var person = regexp.MustCompile(`^(X-)?(Auth-|Sso-)?(User|Username|User-Name|User-Email|User-Groups|User-Roles|Email|Groups?|Roles?)$`)
+
 func fromProxy(name string) bool {
-	return slices.ContainsFunc(fromProxies, func(known string) bool {
-		return name == known || strings.HasSuffix(known, "-") && strings.HasPrefix(name, known)
+	return strings.HasPrefix(name, ownHeader) || person.MatchString(name) || slices.ContainsFunc(fromProxies, func(known string) bool {
+		rest, ok := strings.CutPrefix(name, known)
+		return ok && (rest == "" || rest[0] == '-')
 	})
 }
 

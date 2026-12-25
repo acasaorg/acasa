@@ -31,7 +31,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 1. Asks whether this person may open this app: an admin always, a member only when an admin gave them the app. A browser without a session goes to the sign-in page, and from there on to the app. Everything else gets an error. A connection that stays open is checked again every minute, and at once when an admin takes the app away.
 2. Lets the request in only while the door of the app is open. A new app starts with a closed door.
-3. Removes acasa's session and everything that a visitor could write to look like somebody else, and passes the rest on unchanged. Only WebSockets may leave HTTP, because in any other protocol a visitor could write those headers again.
+3. Removes acasa's session and the known headers with which a visitor could look like somebody else, and passes the rest on unchanged. Only WebSockets may leave HTTP, because in any other protocol a visitor could write those headers again.
 4. Removes from the answer what would change more than the app: acasa's cookie names, `Clear-Site-Data`, `Strict-Transport-Security` and `Alt-Svc`. Browsers use these for every port of an address.
 
 **A port belongs to one app for good,** also after the app is removed. Browsers keep what an app stored, and scripts that it left running, under its port. The next app there would find them.
@@ -48,7 +48,9 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 | `X-Forwarded-Proto` | `http` or `https`, as the visitor's connection to the gateway |
 | `Authorization`, `Cookie` | Those of the app. acasa's own session is taken out |
 
-It never receives `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, or a header with which other proxies name a person, such as `Remote-User`. So an app must not use sign-in by such a header. The list is in `internal/gateway/headers.go`.
+The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and the headers with which well-known proxies name a person, such as `Remote-User`. The list is in `internal/gateway/headers.go`.
+
+**An app must never use sign-in by a header,** unless acasa itself sets that header, and today it sets none. The list can't be complete, because an app can choose any name for such a header. A visitor who writes a name that isn't in the list would be whoever they want in that app. The review of an app for the catalogue has to check this.
 
 **Trusted proxy:** one proxy, and its address comes from the container's own network, because `acasad` reaches the app through `127.0.0.1` on the server. An app that needs a list gets the private ranges of Docker, or only the gateway address of its own network. It reads the visitor from `X-Forwarded-For`.
 

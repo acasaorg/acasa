@@ -62,14 +62,31 @@ func TestNobodyWritesWhoTheyAre(t *testing.T) {
 		"X-Forwarded-Server", "Remote-User", "Remote-Email", "X-Remote-User", "X-Auth-Request-User", "X-Webauth-User",
 		"X-Authentik-Username", "Tailscale-User-Login", "Cf-Access-Authenticated-User-Email", "X-Original-Forwarded-For",
 		"X-Original-Host", "X-Cluster-Client-Ip", "Client-Ip", "X-Host", "X-Scheme", "Front-End-Https", "Proxy",
-		"X.Forwarded.For",
+		"X.Forwarded.For", "X-Forwarded", "X-Auth-User", "X-Auth-Email", "X-User", "X-Email", "X-Groups", "User", "Http-Remote-User",
+		"X-Authenticated-User", "X-Authelia-User", "X-Goog-Authenticated-User-Email", "X-Goog-Iap-Jwt-Assertion", "X-Ms-Client-Principal",
+		"X-Ms-Client-Principal-Name", "X-Ms-Token-Aad-Id-Token", "X-Amzn-Oidc-Identity", "X-Pomerium-Claim-Email", "X-Vouch-User",
+		"X-Token-Subject", "X-Token-User-Email", "X-Ssl-Client-Cn", "Ssl-Client-Cert", "X-Client-Cert", "Client-Cert", "X-Proxyuser-Ip",
+		"Oidc-Claim-Email", "X-Consumer-Username", "X-Jwt-Assertion",
 	} {
 		forged[name] = []string{"forged"}
+	}
+	// These belong to apps, although they look alike.
+	own := []string{
+		"X-Auth-Token", "X-User-Id", "X-Token", "X-Api-Key", "X-Emby-Authorization", "X-Csrf-Token", "X-Requested-With", "X-Client-Version",
+		"X-Amz-Date", "X-Amzn-Trace-Id", "X-Ms-Version", "User-Agent", "Destination", "Ocs-Apirequest",
+	}
+	for _, name := range own {
+		forged[name] = []string{"own"}
 	}
 	send(t, front, "GET", "/", forged)
 	for name, values := range got {
 		if strings.Contains(fmt.Sprint(values), "forged") {
 			t.Errorf("the app believes %s: %s", name, values)
+		}
+	}
+	for _, name := range own {
+		if got.Get(name) != "own" {
+			t.Errorf("the app misses %s", name)
 		}
 	}
 	if got.Get("X-App") != "yes" || got.Get("Accept-Language") != "ro" || got.Get("Authorization") != "Basic YTpi" {
