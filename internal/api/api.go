@@ -16,6 +16,7 @@ import (
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/storage"
 )
 
 // Health says that the program is running.
@@ -48,6 +49,7 @@ type Services struct {
 	Live          *live.Hub
 	Metrics       *metrics.Service
 	Network       func(context.Context) (network.Status, error)
+	Disks         func(context.Context) ([]storage.Disk, error)
 	Notifications *notifications.Service
 }
 
@@ -69,6 +71,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addJobs(r)
 	addMetrics(r)
 	addNetwork(r)
+	addDisks(r)
 	addNotifications(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {

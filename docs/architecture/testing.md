@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on the three systems, and tries the file worker with two Linux users.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on the three systems, looks at extra disks, and tries the file worker with two Linux users.
 
 ## Rules
 
@@ -23,7 +23,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 24.04 and 26.04 |
 | **Real hardware** | Before "Preview" is removed from pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 
-**Fake host.** `acasa-hostd --fake` behaves like a server with example disks and apps. It lets the interface and API be built without root or Docker.
+**Fake host.** `acasa-hostd --fake` behaves like a server with example disks and apps. It lets the interface and API be built without root or Docker. `acasad` reads the disks itself, so it has a `--fake` too, which shows example disks.
 
 **VM tests** are Go tests in `test/vm`. `make vm-test T=<name> VM=debian-13` runs one scenario on one system.
 
@@ -58,4 +58,4 @@ This page is about them.
 
 ## Not yet
 
-VM scenarios for updates and storage, most speed limits, and example data in the fake host.
+VM scenarios for updates and for changing disks, most speed limits, and example data in the fake host.
