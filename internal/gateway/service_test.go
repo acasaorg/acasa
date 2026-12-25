@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -404,4 +405,81 @@ func TestAWebsiteThatPointsItsNameHere(t *testing.T) {
 	if visits != 0 {
 		t.Error("the website reached the app")
 	}
+}
+
+// The sign-in page leads people only to a port that acasa holds. On any other,
+// another program would receive their session.
+func TestAPortIsNotOursBeforeItIsOpen(t *testing.T) {
+	h := newHome(t)
+	app := h.add("photos", testApp(t, hello))
+	h.ok(h.Open(t.Context(), "photos"))
+	h.Stop()
+	other, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", at(app.Port))
+	h.ok(err)
+	defer func() { _ = other.Close() }()
+	for range 50 {
+		h.start()
+		apps, err := h.List(t.Context(), accounts.Account{Role: accounts.Admin})
+		h.ok(err)
+		h.Stop()
+		if apps[0].State != NoPort {
+			t.Fatal("the port of another program is", apps[0].State)
+		}
+	}
+}
+
+func TestPortsOpenOnlyWhereAcasaListens(t *testing.T) {
+	h := newHome(t)
+	h.Stop()
+	h.Service = NewService(h.db, h.people, netip.MustParseAddrPort("127.0.0.2:80"))
+	h.Service.first, h.last = h.first, h.first+9
+	t.Cleanup(h.Stop)
+	app := h.add("photos", testApp(t, hello))
+	for host, want := range map[string]bool{"127.0.0.2": true, "127.0.0.1": false} {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", net.JoinHostPort(host, strconv.Itoa(int(app.Port))))
+		if err == nil {
+			_ = conn.Close()
+		}
+		if (err == nil) != want {
+			t.Errorf("the port on %s: %v", host, err)
+		}
+	}
+}
+
+// The port of an app must not lead to acasa, or to an app and so in a circle.
+func TestAnAppIsNeverBehindThePortOfAnother(t *testing.T) {
+	h := newHome(t)
+	for _, port := range []uint16{80, h.first, h.first + 9} {
+		if _, err := h.Add(t.Context(), "photos", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)); err == nil {
+			t.Error("an app was added at port", port)
+		}
+	}
+}
+
+// acasad can need some seconds for its own visitors. Nobody new may come in to an
+// app meanwhile, and those inside have to end in their own time.
+func TestAppsStopAsSoonAsAcasadDoes(t *testing.T) {
+	h := newHome(t)
+	h.add("photos", testApp(t, hello))
+	h.ok(h.Open(t.Context(), "photos"))
+	h.Stop()
+	h.Service = NewService(h.db, h.people, netip.MustParseAddrPort("127.0.0.1:80"))
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	h.Start(ctx)
+	t.Cleanup(h.Stop)
+	until := func(want int) {
+		t.Helper()
+		status := -1
+		for range 100 {
+			if status, _ = h.visit(h.first, "ana", nil); status == want {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("status %d, want %d", status, want)
+	}
+	until(200)
+	stop()
+	until(0) // nobody answers
 }
