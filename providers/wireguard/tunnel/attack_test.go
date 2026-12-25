@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -57,49 +58,54 @@ func ping() []byte {
 func TestCloseWhilePacketsArrive(t *testing.T) {
 	t.Parallel()
 	for range 10 {
-		key, _ := newKey(t)
-		tunnel, err := Open(Config{PrivateKey: key, Network: network})
-		ok(t, err)
-		var list []Device
-		var keys []PrivateKey
-		for i := range 12 {
-			k, public := newKey(t)
-			keys = append(keys, k)
-			list = append(list, Device{Key: public, Number: uint8(i + 1), Apps: []uint8{films}})
-		}
-		ok(t, tunnel.SetDevices(list))
-		stop := make(chan struct{})
-		var busy sync.WaitGroup
-		for i, k := range keys {
-			raw := rawPhone(t, tunnel, k)
-			// To a port where nobody listens, so each one gets an answer.
-			segment := header.TCP(make([]byte, header.TCPMinimumSize))
-			segment.Encode(&header.TCPFields{SrcPort: 1000, DstPort: 81, DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagSyn, WindowSize: 1000})
-			from, to := tunnel.address(1, uint8(i+1)), tunnel.AppAddress(films)
-			sum := header.PseudoHeaderChecksum(header.TCPProtocolNumber, tcpip.AddrFrom4(from.As4()), tcpip.AddrFrom4(to.As4()), header.TCPMinimumSize)
-			segment.SetChecksum(^segment.CalculateChecksum(sum))
-			p := packet(from, to, header.TCPProtocolNumber, segment)
-			busy.Go(func() {
-				for {
-					select {
-					case <-raw.Inbound:
-					case raw.Outbound <- append([]byte(nil), p...):
-					case <-stop:
-						return
+		t.Run("", func(t *testing.T) {
+			// Each device takes 24 MB or more, and with the race detector much
+			// more. So a round frees its devices before the next one starts.
+			t.Cleanup(func() { runtime.GC(); runtime.GC() }) // twice, for sync.Pool
+			key, _ := newKey(t)
+			tunnel, err := Open(Config{PrivateKey: key, Network: network})
+			ok(t, err)
+			var list []Device
+			var keys []PrivateKey
+			for i := range 12 {
+				k, public := newKey(t)
+				keys = append(keys, k)
+				list = append(list, Device{Key: public, Number: uint8(i + 1), Apps: []uint8{films}})
+			}
+			ok(t, tunnel.SetDevices(list))
+			stop := make(chan struct{})
+			var busy sync.WaitGroup
+			for i, k := range keys {
+				raw := rawPhone(t, tunnel, k)
+				// To a port where nobody listens, so each one gets an answer.
+				segment := header.TCP(make([]byte, header.TCPMinimumSize))
+				segment.Encode(&header.TCPFields{SrcPort: 1000, DstPort: 81, DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagSyn, WindowSize: 1000})
+				from, to := tunnel.address(1, uint8(i+1)), tunnel.AppAddress(films)
+				sum := header.PseudoHeaderChecksum(header.TCPProtocolNumber, tcpip.AddrFrom4(from.As4()), tcpip.AddrFrom4(to.As4()), header.TCPMinimumSize)
+				segment.SetChecksum(^segment.CalculateChecksum(sum))
+				p := packet(from, to, header.TCPProtocolNumber, segment)
+				busy.Go(func() {
+					for {
+						select {
+						case <-raw.Inbound:
+						case raw.Outbound <- append([]byte(nil), p...):
+						case <-stop:
+							return
+						}
 					}
-				}
-			})
-		}
-		time.Sleep(100 * time.Millisecond)
-		closed := make(chan struct{})
-		go func() { tunnel.Close(); close(closed) }()
-		select {
-		case <-closed:
-		case <-time.After(10 * time.Second):
-			t.Fatal("Close hangs")
-		}
-		close(stop)
-		busy.Wait()
+				})
+			}
+			time.Sleep(100 * time.Millisecond)
+			closed := make(chan struct{})
+			go func() { tunnel.Close(); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("Close hangs")
+			}
+			close(stop)
+			busy.Wait()
+		})
 	}
 }
 
