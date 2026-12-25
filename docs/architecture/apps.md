@@ -34,7 +34,7 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so the app's data is marked as at risk while the update is checked.
 
-**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder and a port on `127.0.0.1`. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
+**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder, a port on `127.0.0.1`, and the ports that acasa and SSH really use on this server. No app gets one of those, and without them nothing passes. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
 
 1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected. Count what could keep `compose-go` busy, because nothing can stop it once it runs.
 2. Let `compose-go` read it, without the environment of the server, and check the values of what it understood.
