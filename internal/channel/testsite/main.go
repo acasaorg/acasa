@@ -3,6 +3,7 @@
 //
 //	make release VERSION=v99.0.0
 //	go run ./internal/channel/testsite -folder .dev/site -version v99.0.0 dist/acasa-v99.0.0-linux-amd64.tar.gz
+//	go run ./internal/channel/testsite -folder .dev/site -listen 127.0.0.1:9000
 package main
 
 import (
@@ -33,7 +34,11 @@ func run() error {
 	number := flag.Uint64("number", uint64(time.Now().Unix()), "number of the list") //nolint:gosec // after 1970
 	days := flag.Int("days", 30, "when the list ends")
 	news := flag.String("news", "A version for tests.", "what is new")
+	listen := flag.String("listen", "", "show the website at this address")
 	flag.Parse()
+	if *listen != "" {
+		return serve(*listen, *folder)
+	}
 	if flag.NArg() == 0 {
 		fmt.Println(testsign.Public())
 		return nil
