@@ -235,7 +235,156 @@ func Routes(t *Tree) http.Handler {
 		}
 		answer(w, http.StatusOK, map[string]int{"removed": n})
 	})
+	registerUploadRoutes(mux, t)
 	return mux
+}
+
+func registerUploadRoutes(mux *http.ServeMux, t *Tree) {
+	handleOptions := func(w http.ResponseWriter, _ *http.Request) {
+		setTusHeaders(w)
+		w.WriteHeader(http.StatusNoContent)
+	}
+	mux.HandleFunc("OPTIONS /files/upload", handleOptions)
+	mux.HandleFunc("OPTIONS /files/upload/{id}", handleOptions)
+	mux.HandleFunc("POST /files/upload", func(w http.ResponseWriter, r *http.Request) {
+		if !requireTusResumable(w, r) {
+			return
+		}
+		setTusHeaders(w)
+		size, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("Upload-Length")), 10, 64)
+		if err != nil || size < 0 {
+			answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+			return
+		}
+		meta, err := parseTusMetadata(r.Header.Values("Upload-Metadata"))
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		destPath := meta["path"]
+		withUpload := isTusPatchMediaType(r.Header.Get("Content-Type"))
+		// I3: If size == 0 without tus patch Content-Type, reject non-empty bodies BEFORE CreateUpload!
+		if size == 0 && !withUpload {
+			var probe [1]byte
+			if n, _ := r.Body.Read(probe[:]); n > 0 {
+				refuse(w, ErrUploadTooLarge)
+				return
+			}
+		}
+
+		info, err := t.CreateUpload(destPath, size)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		loc := "/files/upload/" + info.ID
+		if withUpload || size == 0 {
+			var body io.Reader
+			contentLen := int64(0)
+			if withUpload {
+				body = r.Body
+				contentLen = r.ContentLength
+			}
+			abort := func() { _ = http.NewResponseController(w).SetReadDeadline(time.Now()) }
+			info, err = t.writeUploadChunk(r.Context(), info.ID, 0, contentLen, body, abort)
+			if err != nil {
+				if r.Context().Err() != nil {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				if info.ID != "" {
+					w.Header().Set("Location", loc)
+					w.Header().Set("Upload-Offset", strconv.FormatInt(info.Offset, 10))
+				}
+				refuse(w, err)
+				return
+			}
+		}
+		w.Header().Set("Location", loc)
+		w.Header().Set("Upload-Offset", strconv.FormatInt(info.Offset, 10))
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("HEAD /files/upload/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !requireTusResumable(w, r) {
+			return
+		}
+		setTusHeaders(w)
+		info, err := t.UploadStatus(r.PathValue("id"))
+		if err != nil {
+			// I6: HEAD responses must never write a body.
+			var e *Error
+			if errors.As(err, &e) {
+				st, ok := statuses[e]
+				if !ok {
+					st = http.StatusUnprocessableEntity
+				}
+				w.WriteHeader(st)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Upload-Offset", strconv.FormatInt(info.Offset, 10))
+		w.Header().Set("Upload-Length", strconv.FormatInt(info.Size, 10))
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("PATCH /files/upload/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !requireTusResumable(w, r) {
+			return
+		}
+		setTusHeaders(w)
+		if !isTusPatchMediaType(r.Header.Get("Content-Type")) {
+			answer(w, http.StatusUnsupportedMediaType, map[string]string{"code": "bad_request"})
+			return
+		}
+		offset, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("Upload-Offset")), 10, 64)
+		if err != nil || offset < 0 {
+			answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+			return
+		}
+		abort := func() { _ = http.NewResponseController(w).SetReadDeadline(time.Now()) }
+		info, err := t.writeUploadChunk(r.Context(), r.PathValue("id"), offset, r.ContentLength, r.Body, abort)
+		if err != nil {
+			if r.Context().Err() != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if info.ID != "" {
+				w.Header().Set("Upload-Offset", strconv.FormatInt(info.Offset, 10))
+			}
+			refuse(w, err)
+			return
+		}
+		w.Header().Set("Upload-Offset", strconv.FormatInt(info.Offset, 10))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /files/upload/{id}/finish", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			To      string `json:"to"`
+			Replace bool   `json:"replace"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		_, err := t.FinishUpload(r.Context(), r.PathValue("id"), in.To, in.Replace)
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		done(w, err)
+	})
+	mux.HandleFunc("DELETE /files/upload/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !requireTusResumable(w, r) {
+			return
+		}
+		setTusHeaders(w)
+		err := t.CancelUpload(r.Context(), r.PathValue("id"))
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		done(w, err)
+	})
 }
 
 // shown are the kinds of files that a browser may open by itself. Everything
@@ -338,16 +487,21 @@ func done(w http.ResponseWriter, err error) {
 }
 
 var statuses = map[*Error]int{
-	ErrNotFound:       http.StatusNotFound,
-	ErrParentNotFound: http.StatusConflict,
-	ErrNotAllowed:     http.StatusForbidden,
-	ErrOutside:        http.StatusForbidden,
-	ErrReadOnly:       http.StatusForbidden,
-	ErrNameTaken:      http.StatusConflict,
-	ErrOtherDisk:      http.StatusConflict,
-	ErrIntoItself:     http.StatusConflict,
-	ErrBusy:           http.StatusConflict,
-	ErrDiskFull:       http.StatusInsufficientStorage,
+	ErrNotFound:         http.StatusNotFound,
+	ErrParentNotFound:   http.StatusConflict,
+	ErrNotAllowed:       http.StatusForbidden,
+	ErrOutside:          http.StatusForbidden,
+	ErrReadOnly:         http.StatusForbidden,
+	ErrNameTaken:        http.StatusConflict,
+	ErrOtherDisk:        http.StatusConflict,
+	ErrIntoItself:       http.StatusConflict,
+	ErrBusy:             http.StatusConflict,
+	ErrOffsetMismatch:   http.StatusConflict,
+	ErrIncompleteUpload: http.StatusConflict,
+	ErrUploadPreempted:  http.StatusConflict,
+	ErrUploadTooLarge:   http.StatusRequestEntityTooLarge,
+	ErrTooManyUploads:   http.StatusTooManyRequests,
+	ErrDiskFull:         http.StatusInsufficientStorage,
 }
 
 func refuse(w http.ResponseWriter, err error) {
