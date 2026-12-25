@@ -36,11 +36,11 @@ linters:
           deny:
             - pkg: modernc.org/sqlite
               desc: only internal/database opens database files
-        no-programs-yet:
-          files: ["!**/test/vm/**"]
+        programs-only-in-platform:
+          files: ["!**/internal/platform/**", "!**/test/vm/**"]
           deny:
             - pkg: os/exec
-              desc: no package may start other programs yet. Allow one by name when it needs to
+              desc: only internal/platform starts the system's programs, and the VM tests start QEMU
         small-updater:
           files: ["**/cmd/acasa-updater/**"]
           list-mode: strict
@@ -66,4 +66,4 @@ formatters:
       sections:
         - standard
         - default
-        - localmodule
+        - prefix(github.com/acasaorg/acasa)

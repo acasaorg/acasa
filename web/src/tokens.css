@@ -1,20 +1,20 @@
 /* Written by "make generate" from design/tokens.json. */
 @theme {
   --color-*: initial;
-  --color-wall: light-dark(#1f56b3, #12306b);
+  --color-wall: light-dark(#303030, #303030);
   --color-on-wall: light-dark(#ffffff, #ffffff);
-  --color-page: light-dark(#ffffff, #0c1322);
-  --color-card: light-dark(#f1f4f9, #172136);
-  --color-line: light-dark(#d8dfeb, #2a3752);
-  --color-edge: light-dark(#76849e, #7183a5);
-  --color-ink: light-dark(#101b30, #eef2fa);
-  --color-soft: light-dark(#4c5a74, #a9b6cf);
-  --color-act: light-dark(#1f56b3, #8db5ff);
-  --color-on-act: light-dark(#ffffff, #0b1a38);
-  --color-warn: light-dark(#c4234f, #a81d43);
-  --color-problem: light-dark(#b81f49, #ff8fab);
-  --color-shade: light-dark(#0a1430a6, #000000a6);
-  --color-lamp: light-dark(#ffd977, #ffd977);
+  --color-page: light-dark(#f4f4f4, #1a1a1a);
+  --color-card: light-dark(#e6e6e6, #262626);
+  --color-line: light-dark(#cccccc, #3d3d3d);
+  --color-edge: light-dark(#707070, #8d8d8d);
+  --color-ink: light-dark(#303030, #f2f2f2);
+  --color-soft: light-dark(#595959, #a2a2a2);
+  --color-act: light-dark(#b02762, #f8b5cb);
+  --color-on-act: light-dark(#ffffff, #303030);
+  --color-warn: light-dark(#b32424, #8c1d1d);
+  --color-problem: light-dark(#b32424, #ff7b72);
+  --color-shade: light-dark(#141414a6, #000000a6);
+  --color-lamp: light-dark(#f8b5cb, #f8b5cb);
   --radius-field: 14px;
   --radius-tile: 22px;
   --radius-panel: 24px;

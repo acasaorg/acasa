@@ -75,6 +75,7 @@ func run(ctx context.Context, o options) error {
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
+	service.Ready()
 	slog.Info("acasa-hostd is ready", "socket", o.socket, "fake", o.fake)
 
 	select {
