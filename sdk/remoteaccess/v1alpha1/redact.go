@@ -87,11 +87,25 @@ func hide(m protoreflect.Message) {
 		options, _ := f.Options().(*descriptorpb.FieldOptions)
 		switch {
 		case options.GetDebugRedact():
-			m.Set(f, protoreflect.ValueOfString("[secret]"))
-		case f.IsList() && f.Message() != nil:
+			if f.Kind() == protoreflect.StringKind && !f.IsList() {
+				m.Set(f, protoreflect.ValueOfString("[secret]"))
+			} else {
+				m.Clear(f) // no room for a text
+			}
+		case f.IsMap():
+			if f.MapValue().Message() != nil {
+				v.Map().Range(func(_ protoreflect.MapKey, value protoreflect.Value) bool {
+					hide(value.Message())
+					return true
+				})
+			}
+		case f.Message() == nil:
+		case f.IsList():
 			for i := range v.List().Len() {
 				hide(v.List().Get(i).Message())
 			}
+		default:
+			hide(v.Message())
 		}
 		return true
 	})
