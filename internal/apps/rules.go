@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v4"
@@ -18,6 +19,9 @@ const (
 	maxSharedMemory = 512 << 20
 	maxTmpfs        = 256 << 20
 	maxMemory       = 1 << 30 // both kinds, in the whole app
+
+	maxStop   = 10 * time.Minute
+	maxHealth = time.Hour
 )
 
 var (
@@ -115,6 +119,9 @@ func checkProject(p *types.Project, app App) error {
 		if s.NetworkMode != "" {
 			return refuse("exception", "%q wants another network, and no app may have one", name)
 		}
+		if err := checkTimes(name, s); err != nil {
+			return err
+		}
 		for label := range s.Labels {
 			if strings.HasPrefix(label, "com.docker.") {
 				return refuse("label", "the label %q belongs to Docker", label)
@@ -167,6 +174,25 @@ func harmless(target string) bool {
 	}
 	top, _, _ := strings.Cut(target[1:], "/")
 	return !slices.Contains([]string{"", "proc", "sys", "dev"}, top)
+}
+
+// checkTimes keeps an app from holding up every stop and update, and from checking
+// itself without a pause.
+func checkTimes(name string, s types.ServiceConfig) error {
+	between := func(d *types.Duration, most time.Duration) bool {
+		return d == nil || time.Duration(*d) >= time.Second && time.Duration(*d) <= most
+	}
+	if !between(s.StopGracePeriod, maxStop) {
+		return refuse("time", "%q can take between 1 second and %s to stop", name, maxStop)
+	}
+	if h := s.HealthCheck; h != nil {
+		for _, d := range []*types.Duration{h.Interval, h.Timeout, h.StartPeriod} {
+			if !between(d, maxHealth) {
+				return refuse("time", "the times of the health check of %q have to be between 1 second and %s", name, maxHealth)
+			}
+		}
+	}
+	return nil
 }
 
 // checkTmpfs accepts "/path:size=64m" and harmless options. Without a size, it
