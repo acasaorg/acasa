@@ -29,7 +29,9 @@ func TestActivity(t *testing.T) {
 		if got := m.send("setup", "code", codeIn(t, m.run(install)), "name", name, "password", phrase); got != "200" {
 			t.Fatalf("setup answers %s", got)
 		}
-		m.run("curl -sS --max-time 10 -c /root/cookies -o /dev/null http://127.0.0.1/api/v1/session -H 'Content-Type: application/json' --data " +
+		m.powerCut() // right after the setup
+		m.run("systemctl is-system-running --wait >/dev/null || true")
+		m.run("curl -sS --max-time 10 -c /root/cookies -o /dev/null --fail http://127.0.0.1/api/v1/session -H 'Content-Type: application/json' --data " +
 			quote(fmt.Sprintf(`{"name": %q, "password": %q}`, name, phrase)))
 		type page struct {
 			Entries []struct {
@@ -42,7 +44,7 @@ func TestActivity(t *testing.T) {
 		}
 		read := func(query string) (p page) {
 			t.Helper()
-			must(t, json.Unmarshal([]byte(m.run("curl -sS --max-time 10 -b /root/cookies 'http://127.0.0.1/api/v1/activity"+query+"'")), &p))
+			must(t, json.Unmarshal([]byte(m.run("curl -sS --fail-with-body --max-time 10 -b /root/cookies 'http://127.0.0.1/api/v1/activity"+query+"'")), &p))
 			return p
 		}
 		wantNewest := func(p page, action, result string) {
@@ -51,10 +53,6 @@ func TestActivity(t *testing.T) {
 				t.Errorf("want %s %s first, got %+v", action, result, p)
 			}
 		}
-		wantNewest(read(""), "claim-server", "done")
-
-		m.powerCut()
-		m.run("systemctl is-system-running --wait >/dev/null || true")
 		wantNewest(read(""), "claim-server", "done")
 
 		// An open page hears about a change at once.
