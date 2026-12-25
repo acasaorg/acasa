@@ -27,14 +27,38 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 4. The Compose binary pulls the images and starts them, with `--progress json`. The interface shows real progress: downloaded size, current step and time left.
 5. The gateway gives the app its port.
 
-**The gateway** is `internal/gateway`. For each request it:
+**The gateway** is `internal/gateway`. Each app has a port between 8100 and 8999, on the address where `acasad` itself listens. For each request the gateway:
 
-1. Asks whether this person may open this app. A browser without a session goes to the sign-in page, and everything else gets an error. A connection that stays open is checked again every minute.
+1. Asks whether this person may open this app: an admin always, a member only when an admin gave them the app. A browser without a session goes to the sign-in page, and from there on to the app. Everything else gets an error. A connection that stays open is checked again every minute, and at once when an admin takes the app away.
 2. Lets the request in only while the door of the app is open. A new app starts with a closed door.
-3. Removes acasa's session and everything that a visitor could write to look like somebody else, and passes the rest on unchanged. The app also gets the real address of the visitor.
+3. Removes acasa's session and everything that a visitor could write to look like somebody else, and passes the rest on unchanged. Only WebSockets may leave HTTP, because in any other protocol a visitor could write those headers again.
 4. Removes from the answer what would change more than the app: acasa's cookie names, `Clear-Site-Data`, `Strict-Transport-Security` and `Alt-Svc`. Browsers use these for every port of an address.
 
-**Closing the door** lets nobody in any more, and waits for those inside. When the time is up, they are cut off. Only after that does `Close` say that the app is quiet, so nothing is saved behind the back of an update. The health check goes to the app directly, not through the gateway.
+**A port belongs to one app for good,** also after the app is removed. Browsers keep what an app stored, and scripts that it left running, under its port. The next app there would find them.
+
+**Closing the door** lets nobody in any more, and waits for those inside. When the time is up, they are cut off. Only after that does `Close` say that the app is quiet, so nothing is saved behind the back of an update. The door is in the database, so it stays closed when `acasad` restarts in the middle. The health check goes to the app directly, not through the gateway.
+
+### What an app receives
+
+| Header | Value |
+| --- | --- |
+| `Host` | As the visitor typed it, with the port of the app |
+| `X-Forwarded-For` | The address of the visitor, always exactly one. Missing when a remote access provider passes the request on |
+| `X-Forwarded-Host` | The same as `Host` |
+| `X-Forwarded-Proto` | `http` or `https`, as the visitor's connection to the gateway |
+| `Authorization`, `Cookie` | Those of the app. acasa's own session is taken out |
+
+It never receives `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, or a header with which other proxies name a person, such as `Remote-User`. So an app must not use sign-in by such a header. The list is in `internal/gateway/headers.go`.
+
+**Trusted proxy:** one proxy, and its address comes from the container's own network, because `acasad` reaches the app through `127.0.0.1` on the server. An app that needs a list gets the private ranges of Docker, or only the gateway address of its own network. It reads the visitor from `X-Forwarded-For`.
+
+### Where the rest connects
+
+| Who | Calls |
+| --- | --- |
+| Install, in `acasad` | `Add` with the address on `127.0.0.1` that `acasa-hostd` chose, outside 8100 to 8999. After the health check, `Open`. To uninstall, `Remove` |
+| Update | `Close`. It stops the app only when that returned no error. After the check or the rollback, `Open` |
+| [Remote access](remote-access.md) | `Through` is the way in for one provider, for a Unix socket that only the provider reaches. The caller passes a function that checks the gateway token and asks `IdentifyPeer`. The ports of apps never believe a provider's headers |
 
 The Moby client reads state, events and logs. The Compose binary does `pull`, `up` and `stop`.
 
@@ -46,10 +70,22 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 - **Docker is down:** acasa itself still starts and says so.
 - **The signature or the file doesn't pass:** nothing is installed.
+- **An app can't be opened:** the gateway says why.
 
-- **The app doesn't answer, or its door is closed:** the gateway says which of the two it is.
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `signed_out` | 401 | Nobody is signed in, or a first password has to be changed. Browsers are sent to the sign-in page |
+| `app_not_allowed` | 403 | An admin didn't give this person the app |
+| `app_closed` | 503 | The door is closed, for example during an update |
+| `app_unreachable` | 502 | The app doesn't run, or ended the connection |
+| `app_too_slow` | 504 | The app didn't begin an answer within 10 minutes |
+
+- **Another program has the port of an app:** the list of apps says `no_port`, and `acasad` tries again every 30 seconds.
+- **`acasad` restarts:** connections to apps end after at most 5 seconds, and the ports are closed until it is back. Only acasa's own port is held by systemd.
 
 **Known limit:** browsers treat all ports of an address as one site. A page of one app can therefore send requests to another app in the name of the visitor, unless that other app checks where requests come from, as most do. acasa itself refuses them. Only a separate name for each app solves this.
+
+**Known limit:** phone and TV apps, public pages of an app and calls from other services have no session of acasa, so the gateway refuses them. The options are in a [design note](../design/2026-12-25-apps-without-a-browser.md).
 
 ## Why this way
 
@@ -59,10 +95,22 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-The tests in `internal/gateway` use real connections: a WebSocket and a download that nobody reads while the door closes, forged headers, and an app that tries to replace acasa's session.
+The tests in `internal/gateway` use real connections and a small web server in place of an app:
+
+- `attack_test.go`: forged headers, another protocol, and visitors who stop reading or uploading while the door closes.
+- `gateway_test.go`: sessions, cookies, WebSockets, live answers and closing the door.
+- `service_test.go`: the life of an app, a restart with a closed door, a port that is taken, taking an app away, and a remote access provider.
+
+`cmd/acasad/main_test.go` opens such an app through the running program.
 
 Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files, one good and seventeen bad, become the first tests of the real check. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
 
 ## Not yet
 
-Everything except the gateway, and `acasad` doesn't use that yet: there are no apps, and nobody can be given one. The page that a person sees while an app is updating is missing too. The catalogue holds one example app that proves its checks.
+- Installing and updating. Nothing calls `Add` yet, so there are no apps.
+- The page that a person sees while an app is updating or doesn't answer. They see the code as JSON.
+- Screens for the list of apps and for giving one to a member. The requests work.
+- Sign-in at the address that a remote access provider gives an app, and whether that address has HTTPS. The contract doesn't tell the gateway yet.
+- An app that can't have `X-Forwarded-For`.
+
+The catalogue holds one example app that proves its checks.
