@@ -2,20 +2,24 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -61,7 +65,122 @@ func TestAdminResetSuccessAndAuditIncomplete(t *testing.T) {
 	}
 }
 
-func TestAdminResetErrorsAndRealHostd(t *testing.T) {
+// realHostd is acasa-hostd with one admin, on a real socket.
+func realHostd(t *testing.T) (dir, socket string, client hostdv1.HostServiceClient) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), "hostd")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, err := hostd.CreateSetupCode(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket = filepath.Join(t.TempDir(), "hostd.sock")
+	ln, err := service.ListenUnix(t.Context(), socket, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer(hostd.ServerOptions()...)
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil, nil))
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	client = hostdv1.NewHostServiceClient(conn)
+	claim(t, client, code, oldAdmin)
+	return dir, socket, client
+}
+
+var oldAdmin, newAdmin = strings.Repeat("A", 26), strings.Repeat("B", 26)
+
+func claim(t *testing.T, client hostdv1.HostServiceClient, code, account string) {
+	t.Helper()
+	if _, err := client.ClaimServer(t.Context(), &hostdv1.ClaimServerRequest{SetupCode: code, AccountId: account, Password: rand.Text()}); err != nil {
+		t.Fatalf("the code doesn't claim the server: %v", err)
+	}
+}
+
+func admins(t *testing.T, client hostdv1.HostServiceClient) (ids []string) {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	watch, err := client.WatchAdmins(ctx, &hostdv1.WatchAdminsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := watch.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list.GetAdmins() {
+		ids = append(ids, a.GetAccountId())
+	}
+	return ids
+}
+
+func TestAdminResetWithRealHostd(t *testing.T) {
+	// broken makes something that the reset must not wait for. The text on stderr
+	// has to name it.
+	for name, c := range map[string]struct {
+		broken func(dir string) error
+		names  string
+	}{
+		"nothing": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, socket, client := realHostd(t)
+			if got := admins(t, client); !slices.Equal(got, []string{oldAdmin}) {
+				t.Fatalf("before the reset: %v", got)
+			}
+			if c.broken != nil {
+				if err := c.broken(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out, errOut strings.Builder
+			if code := run(t.Context(), []string{"admin", "reset", "--host-socket", socket}, &out, &errOut); code != 0 {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+			}
+			if c.names == "" && errOut.String() != "" || !strings.Contains(errOut.String(), c.names) {
+				t.Errorf("stderr=%q", errOut.String())
+			}
+			if got := admins(t, client); len(got) != 0 {
+				t.Errorf("after the reset: %v", got)
+			}
+			_, rest, _ := strings.Cut(out.String(), "Setup code: ")
+			code, _, _ := strings.Cut(rest, "\n")
+			claim(t, client, code, newAdmin)
+			if got := admins(t, client); !slices.Equal(got, []string{newAdmin}) {
+				t.Errorf("after the claim: %v", got)
+			}
+		})
+	}
+}
+
+// The old version could come back with its admins, so the reset has to wait.
+func TestAdminResetDuringAnUpdate(t *testing.T) {
+	dir, socket, client := realHostd(t)
+	updater := filepath.Join(filepath.Dir(dir), "updater")
+	if err := os.Mkdir(updater, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (release.Journal{ID: "x", From: "v1.0.0", To: "v1.1.0", Step: release.Switch}).Save(updater); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut strings.Builder
+	if code := run(t.Context(), []string{"admin", "reset", "--host-socket", socket}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "being updated") || out.String() != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if got := admins(t, client); !slices.Equal(got, []string{oldAdmin}) {
+		t.Errorf("the admins changed: %v", got)
+	}
+}
+
+func TestAdminResetErrors(t *testing.T) {
 	// Missing socket fails cleanly with exit 1.
 	var errOut strings.Builder
 	missing := filepath.Join(t.TempDir(), "missing.sock")
@@ -104,31 +223,6 @@ func TestAdminResetErrorsAndRealHostd(t *testing.T) {
 		if code := run(t.Context(), []string{"admin", "reset", "--host-socket", noPerm}, io.Discard, &errOut); code != 1 || !strings.Contains(errOut.String(), "sudo acasa admin reset") {
 			t.Errorf("connect EACCES: code=%d stderr=%q", code, errOut.String())
 		}
-	}
-
-	// End-to-end against a real hostd over a real Unix socket.
-	dir := t.TempDir()
-	if _, err := hostd.CreateSetupCode(dir); err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(t.TempDir(), "hostd.sock")
-	ln, err := service.ListenUnix(t.Context(), socket, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil, nil))
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(srv.Stop)
-
-	var out strings.Builder
-	errOut.Reset()
-	code := run(t.Context(), []string{"admin", "reset", "--host-socket", socket}, &out, &errOut)
-	if code != 0 || errOut.String() != "" {
-		t.Fatalf("real hostd reset: code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
-	}
-	if _, rest, ok := strings.Cut(out.String(), "Setup code: "); !ok || len(strings.Fields(rest)) == 0 || len(strings.Fields(rest)[0]) < 10 {
-		t.Fatalf("expected non-empty setup code in stdout: %q", out.String())
 	}
 
 	// PermissionDenied, DeadlineExceeded, empty setup_code, and stdout write errors.
