@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -26,6 +27,8 @@ type entry struct {
 	Result    string            `json:"result"`
 	ProvenBy  string            `json:"proven_by,omitempty"`
 	Details   map[string]string `json:"details,omitempty"`
+
+	place place
 }
 
 // auditLog only ever grows.
@@ -34,12 +37,21 @@ type auditLog struct {
 	path     string
 	file     *os.File // nil when it can't be opened. Every add tries again
 	last     int64
-	halfLine bool // the file ends in the middle of a line
-	failed   bool // the last add didn't work
-	added    chan struct{} // closed when there is a new entry
+	halfLine bool          // the file ends in the middle of a line
+	failed   bool          // the last add didn't work
+	added    chan struct{} // closed when there is a new entry. nil when nobody waits
+
+	// Where each entry is, so that a page of a long log doesn't read all of it.
+	places  []place
+	damaged int   // lines that can't be read
+	size    int64 // of the file, when places was made
 }
 
-func newAuditLog(path string) *auditLog { return &auditLog{path: path, added: make(chan struct{})} }
+// place is a line of the log.
+type place struct {
+	number, offset int64
+	length         int
+}
 
 func (l *auditLog) open() error {
 	l.mu.Lock()
@@ -62,8 +74,7 @@ func (l *auditLog) openLocked() error {
 	if err != nil {
 		return err
 	}
-	err = l.read(func(e entry) { l.last = max(l.last, e.Number) }, func() {}, &l.halfLine)
-	if err := errors.Join(err, syncFolder(filepath.Dir(l.path))); err != nil {
+	if err := errors.Join(l.index(), syncFolder(filepath.Dir(l.path))); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	l.file = f
@@ -90,14 +101,18 @@ func (l *auditLog) add(e entry) (number int64, err error) {
 	if l.halfLine {
 		line = append([]byte{'\n'}, line...)
 	}
+	at := place{number: e.Number, offset: l.size, length: len(line)}
 	l.halfLine = true // until all of it is written
 	if _, err := l.file.Write(line); err != nil {
-		return 0, err
+		return 0, err // the size is wrong now, so the next list looks at everything
 	}
 	l.halfLine = false
 	l.last = e.Number // also when the flush fails, because the line may be there
-	close(l.added)
-	l.added = make(chan struct{})
+	l.places, l.size = append(l.places, at), l.size+int64(len(line))
+	if l.added != nil {
+		close(l.added)
+		l.added = nil
+	}
 	return e.Number, l.file.Sync()
 }
 
@@ -105,6 +120,9 @@ func (l *auditLog) add(e entry) (number int64, err error) {
 func (l *auditLog) newest() (int64, <-chan struct{}, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.added == nil {
+		l.added = make(chan struct{})
+	}
 	err := l.openLocked()
 	return l.last, l.added, err
 }
@@ -115,16 +133,85 @@ func (l *auditLog) newest() (int64, <-chan struct{}, error) {
 func (l *auditLog) list(after, before int64, limit int) (entries []entry, damaged int, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	err = l.read(func(e entry) {
-		switch {
-		case e.Number <= after || before > 0 && e.Number >= before:
-		case len(entries) < limit:
-			entries = append(entries, e)
-		case before > 0:
-			entries = append(entries[1:], e)
+	info, err := os.Stat(l.path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if info.Size() != l.size { // somebody else wrote to it, or only half a line was written
+		if err := l.index(); err != nil {
+			return nil, 0, err
 		}
-	}, func() { damaged++ }, nil)
-	return entries, damaged, err
+	}
+	entries, err = l.fetch(l.choose(after, before, limit))
+	if errors.Is(err, errMoved) {
+		if err := l.index(); err != nil {
+			return nil, 0, err
+		}
+		entries, err = l.fetch(l.choose(after, before, limit))
+	}
+	return entries, l.damaged, err
+}
+
+func (l *auditLog) choose(after, before int64, limit int) (chosen []place) {
+	if before <= 0 {
+		for _, p := range l.places {
+			if len(chosen) == limit {
+				break
+			}
+			if p.number > after {
+				chosen = append(chosen, p)
+			}
+		}
+		return chosen
+	}
+	for _, p := range slices.Backward(l.places) {
+		if len(chosen) == limit {
+			break
+		}
+		if p.number > after && p.number < before {
+			chosen = append(chosen, p)
+		}
+	}
+	slices.Reverse(chosen)
+	return chosen
+}
+
+var errMoved = errors.New("the audit log was changed by somebody else")
+
+func (l *auditLog) fetch(places []place) ([]entry, error) {
+	f, err := os.Open(l.path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	entries := make([]entry, len(places))
+	for i, p := range places {
+		line := make([]byte, p.length)
+		if _, err := f.ReadAt(line, p.offset); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		if json.Unmarshal(line, &entries[i]) != nil || entries[i].Number != p.number {
+			return nil, errMoved
+		}
+	}
+	return entries, nil
+}
+
+// index reads the whole log once and remembers where everything is.
+func (l *auditLog) index() error {
+	info, err := os.Stat(l.path)
+	if err != nil {
+		return err
+	}
+	l.places, l.damaged, l.size, l.halfLine = nil, 0, info.Size(), false
+	err = l.read(func(e entry) {
+		l.last = max(l.last, e.Number)
+		l.places = append(l.places, e.place)
+	}, func() { l.damaged++ }, &l.halfLine)
+	if err != nil {
+		l.size = -1 // try again next time
+	}
+	return err
 }
 
 func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
@@ -133,19 +220,22 @@ func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	var offset int64
 	for r := bufio.NewReader(f); ; {
 		line, err := r.ReadBytes('\n')
 		if halfLine != nil {
 			*halfLine = len(line) > 0 && err != nil
 		}
-		if line = bytes.TrimSpace(line); len(line) > 0 {
+		if len(bytes.TrimSpace(line)) > 0 {
 			var e entry
 			if json.Unmarshal(line, &e) == nil && e.Number > 0 {
+				e.place = place{number: e.Number, offset: offset, length: len(line)}
 				good(e)
 			} else {
 				bad()
 			}
 		}
+		offset += int64(len(line))
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
