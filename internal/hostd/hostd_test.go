@@ -751,6 +751,22 @@ func TestReset(t *testing.T) {
 	}
 }
 
+// Without a claim in between, which would write the file anew: the old admins must
+// not come back when acasa-hostd starts again.
+func TestResetSurvivesARestart(t *testing.T) {
+	h := claimed(t)
+	res, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("", err)
+	again := h.again()
+	again.wantState(hostdv1.SetupState_SETUP_STATE_WAITING)
+	_, err = again.makePlan(addAdmin(eve, evePassword))
+	again.want("NOT_CLAIMED", err)
+	again.want("", again.claim(res.GetSetupCode(), ion, ionPassword))
+	if again.works(ana, anaPassword) || !again.works(ion, ionPassword) {
+		t.Error("wrong admin after the reset")
+	}
+}
+
 func TestOnlyRootCanReset(t *testing.T) {
 	h := claimed(t)
 	stranger := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: socketUser{uid: uint32(os.Geteuid()) + 1}})
