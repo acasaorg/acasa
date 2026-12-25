@@ -1,0 +1,5 @@
+# Values that the secret scan reports although they are no secret, by fingerprint.
+# Add one only after reading the value itself, and say what it is.
+
+# `+phrase+`: Go code in a test on feat/disks (5d13abc), the name of a variable.
+d2e48ca70be7cde16aeabbc390d318ecdda6811abad43bae69385c27a665d735
