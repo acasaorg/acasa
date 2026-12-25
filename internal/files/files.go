@@ -35,10 +35,15 @@ var ( // smaller in a test
 // maxLists is how many listings run at once. A full one takes some 90 MB.
 const maxLists = 4
 
+// maxSearches is how many tree searches run at once, separate from maxLists so
+// slow searches never starve interactive folder browsing.
+const maxSearches = 2
+
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
-	root  *os.Root
-	lists chan struct{} // holds one for each listing that runs
+	root     *os.Root
+	lists    chan struct{} // holds one for each listing that runs
+	searches chan struct{} // holds one for each search that runs
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
@@ -47,7 +52,7 @@ func Open(folder string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{root, make(chan struct{}, maxLists)}, nil
+	return &Tree{root: root, lists: make(chan struct{}, maxLists), searches: make(chan struct{}, maxSearches)}, nil
 }
 
 // Close ends all access.
@@ -358,15 +363,21 @@ func (t *Tree) parent(p string) (*os.File, string, error) {
 }
 
 func (t *Tree) folder(name string) (*os.File, error) {
+	dir, _, err := t.folderWhere(name)
+	return dir, err
+}
+
+func (t *Tree) folderWhere(name string) (*os.File, string, error) {
 	dir, err := t.root.OpenFile(name, os.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
-		return nil, translate(err)
+		return nil, "", translate(err)
 	}
-	if _, err := t.where(dir); err != nil {
+	canon, err := t.where(dir)
+	if err != nil {
 		_ = dir.Close()
-		return nil, err
+		return nil, "", err
 	}
-	return dir, nil
+	return dir, canon, nil
 }
 
 // where returns the path of something open, without any links in it. It
