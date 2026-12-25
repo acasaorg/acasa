@@ -25,7 +25,7 @@ func mustName() string {
 }
 
 // version replaces the one that Go records. Only tests of the update use it:
-// make release VERSION=v99.0.0
+// make release TEST_VERSION=v99.0.0
 var version string
 
 // Version is the version Go recorded in the binary, or "devel" when it was

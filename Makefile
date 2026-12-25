@@ -16,18 +16,24 @@ build: web
 web: $(WEB_READY)
 	$(WEB) build
 
+# Only for tests of the update, and only from the command line: a variable of the
+# environment must never get into a real release.
+ifneq ($(origin TEST_VERSION),command line)
+TEST_VERSION :=
+endif
 programs:
 	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(VERSION),-X github.com/acasaorg/acasa/internal/brand.version=$(VERSION))" -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X github.com/acasaorg/acasa/internal/brand.version=$(TEST_VERSION))" -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
 
-# An archive for the installer, for this processor or with GOARCH=arm64. VERSION
-# is only for tests of the update.
+# An archive for the installer, for this processor or with GOARCH=arm64. One
+# with TEST_VERSION goes to another folder, so nobody installs it by mistake.
+RELEASES := $(if $(TEST_VERSION),.dev/releases,dist)
 .PHONY: release
 release: build
-	mkdir -p dist
-	echo "$(or $(VERSION),$$(go version -m bin/acasa | awk '$$1 == "mod" {print $$3}'))" > dist/version
-	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa$(addprefix -,$(VERSION))-linux-$$(go env GOARCH).tar.gz \
-		$(addprefix bin/,$(PROGRAMS)) -C install units -C ../dist version
+	mkdir -p $(RELEASES)
+	echo "$(or $(TEST_VERSION),$$(go version -m bin/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
+	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
+		$(addprefix bin/,$(PROGRAMS)) -C install units -C $(CURDIR)/$(RELEASES) version
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
@@ -73,8 +79,8 @@ VM := debian-13 ubuntu-24.04 ubuntu-26.04
 T := .
 .PHONY: vm-test
 vm-test:
-	$(MAKE) release VERSION=v99.1.0
-	$(MAKE) release VERSION=v99.0.0
+	$(MAKE) release TEST_VERSION=v99.1.0
+	$(MAKE) release TEST_VERSION=v99.0.0
 	$(MAKE) release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
