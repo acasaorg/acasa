@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,9 @@ func (x *tab) next() map[string]any {
 			}
 			return e
 		}
+	}
+	if err := x.lines.Err(); errors.Is(err, context.DeadlineExceeded) {
+		x.t.Fatal("the server didn't end the stream, the test gave up")
 	}
 	return nil
 }
