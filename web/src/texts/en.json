@@ -103,5 +103,22 @@
   "errorNotFound": "It is no longer here. Somebody else may have removed it.",
   "brokenTitle": "This page stopped working.",
   "brokenText": "Perhaps acasa was updated in the meantime. Loading the page again usually helps.",
-  "loadAgain": "Load again"
+  "loadAgain": "Load again",
+  "errorUpdating": "acasa is being updated. Try again in a minute.",
+  "navStorage": "Storage",
+  "storageIntro": "The disks of your server. This page only looks and never changes them.",
+  "storageLoading": "Looking at the disks",
+  "storageNone": "No disks found. On a rented server or in a container, acasa may not see them.",
+  "storageProblem": "The disks can't be read right now. Nothing on them has changed.",
+  "diskSystem": "The server runs from it",
+  "diskPool": "Part of a pool that {system} manages",
+  "diskLocked": "Encrypted with LUKS",
+  "diskInUse": "In use",
+  "diskUnclear": "Treated as in use, because acasa can't tell what is on it",
+  "diskData": "Has files on it",
+  "diskNothing": "Nothing found on it. That doesn't prove that it is empty.",
+  "diskReadOnly": "Can only be read",
+  "diskNoModel": "Disk without a name",
+  "diskSerial": "Serial number {serial}",
+  "diskLabels": "Labelled {names}"
 }

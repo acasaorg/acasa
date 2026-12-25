@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -145,5 +148,23 @@ func TestNeedsItsFiles(t *testing.T) {
 	o := options{listen: "127.0.0.1:0", database: filepath.Join(dir, "metrics.db"), hostSocket: filepath.Join(dir, "none.sock")}
 	if err := run(t.Context(), o); err == nil {
 		t.Error("accounts and measurements would share a file")
+	}
+}
+
+// Example disks must never pass for real ones.
+func TestSaysThatItIsFake(t *testing.T) {
+	before := slog.Default()
+	defer slog.SetDefault(before)
+	for _, fake := range []bool{true, false} {
+		var log bytes.Buffer
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		ctx, stop := context.WithCancel(t.Context())
+		dir := t.TempDir()
+		o := options{listen: "127.0.0.1:0", ready: stop, database: filepath.Join(dir, "acasa.db"), hostSocket: filepath.Join(dir, "none.sock"), fake: fake}
+		err := run(ctx, o)
+		stop()
+		if want := fmt.Sprintf("fake=%v", fake); err != nil || !strings.Contains(log.String(), want) {
+			t.Errorf("no %s in %s, %v", want, log.String(), err)
+		}
 	}
 }
