@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"math"
 	"net"
 	"net/http"
@@ -342,5 +346,66 @@ func TestInheritedSocketAndFlagValidation(t *testing.T) {
 func TestRefusesRoot(t *testing.T) {
 	if err := run(t.Context(), filepath.Join(t.TempDir(), "filed.sock"), t.TempDir(), 0); err == nil {
 		t.Error("started as root")
+	}
+}
+
+func TestThumbCacheOptionServesAndValidates(t *testing.T) {
+	folder := t.TempDir()
+	// Cache directory inside --folder must fail fast at startup.
+	if err := runWithOptions(t.Context(), options{
+		socket:      filepath.Join(t.TempDir(), "bad.sock"),
+		folder:      folder,
+		thumbCache:  filepath.Join(folder, "inside"),
+		uid:         os.Geteuid(),
+		idleTimeout: defaultIdleTimeout,
+	}); err == nil {
+		t.Fatal("accepted --thumb-cache inside --folder")
+	}
+
+	// Valid external --thumb-cache serves GET /files/thumb over the Unix socket.
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 120, 80))
+	img.Set(0, 0, color.RGBA{R: 200, G: 100, B: 50, A: 255})
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "sample.png"), pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sock := filepath.Join(t.TempDir(), "filed.sock")
+	cacheDir := filepath.Join(t.TempDir(), "thumbs")
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithOptions(ctx, options{
+			socket:      sock,
+			folder:      folder,
+			thumbCache:  cacheDir,
+			uid:         os.Geteuid(),
+			idleTimeout: defaultIdleTimeout,
+		})
+	}()
+
+	client := unixClient(sock)
+	res := waitForHealth(t, client)
+	_ = res.Body.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://filed/files/thumb?path=sample.png&w=128", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tRes, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tRes.Body.Close()
+	if tRes.StatusCode != http.StatusOK || tRes.Header.Get("Content-Type") != "image/jpeg" {
+		t.Errorf("GET /files/thumb: status=%d ct=%q", tRes.StatusCode, tRes.Header.Get("Content-Type"))
+	}
+
+	stop()
+	if err := <-done; err != nil {
+		t.Errorf("stop was not clean: %v", err)
 	}
 }

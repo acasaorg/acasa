@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/acasaorg/acasa/internal/thumbs"
 )
 
 const (
@@ -506,6 +508,8 @@ func (t *Tree) finalizeLocked(indexDir, stageDir, partFile *os.File, meta upload
 	if parentRel != "." {
 		canonDest = parentRel + "/" + destName
 	}
+	// Warm the thumbnail cache in the background so opening a folder never waits.
+	t.EnqueueThumbnail(canonDest, thumbs.DefaultWidth)
 	return canonDest, nil
 }
 

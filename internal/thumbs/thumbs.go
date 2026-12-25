@@ -35,6 +35,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -175,8 +177,44 @@ type Generator struct {
 	bgSeenMu sync.Mutex
 	bgSeen   map[bgJob]struct{}
 	bgWG     sync.WaitGroup
+	closeMu  sync.RWMutex
+	flightWG sync.WaitGroup
 
 	closed atomic.Bool
+}
+
+// isInsideDir reports whether child is equal to parent or strictly inside it.
+func isInsideDir(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// resolveExistingPrefix resolves symlinks on the longest existing ancestor of p
+// and appends the remaining non-existent path components.
+func resolveExistingPrefix(p string) (string, error) {
+	cur := p
+	var suffix []string
+	for {
+		realPath, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			for i := len(suffix) - 1; i >= 0; i-- {
+				realPath = filepath.Join(realPath, suffix[i])
+			}
+			return realPath, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p, nil
+		}
+		suffix = append(suffix, filepath.Base(cur))
+		cur = parent
+	}
 }
 
 // NewGenerator validates SourceDir and CacheDir (refusing symlinked/permissive
@@ -195,23 +233,47 @@ func NewGenerator(cfg Config) (*Generator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve cache dir: %w", err)
 	}
-	if rel, err := filepath.Rel(absSrc, absCache); err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
+	if isInsideDir(absSrc, absCache) {
 		return nil, fmt.Errorf("%w: cache dir must not be inside source dir", ErrInsecureDir)
+	}
+
+	// Open SourceDir first without following symlinks on its leaf, then check
+	// canonical paths BEFORE os.MkdirAll so symlinked parents cannot place
+	// CacheDir inside SourceDir.
+	srcFD, err := syscall.Open(absSrc, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open source dir: %w", err)
+	}
+	realSrc, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", srcFD))
+	if err != nil {
+		_ = syscall.Close(srcFD)
+		return nil, fmt.Errorf("resolve source dir fd: %w", err)
+	}
+	resolvedCache, err := resolveExistingPrefix(absCache)
+	if err != nil {
+		_ = syscall.Close(srcFD)
+		return nil, fmt.Errorf("%w: %w", ErrInsecureDir, err)
+	}
+	if isInsideDir(realSrc, resolvedCache) {
+		_ = syscall.Close(srcFD)
+		return nil, fmt.Errorf("%w: cache dir resolves inside source dir", ErrInsecureDir)
 	}
 
 	// Create CacheDir if absent, then open without following symlinks and verify ownership + mode 0700.
 	if err := os.MkdirAll(absCache, 0o700); err != nil {
+		_ = syscall.Close(srcFD)
 		return nil, fmt.Errorf("create cache dir: %w", err)
 	}
 	cacheFD, err := openVerifiedPrivateDir(absCache)
 	if err != nil {
+		_ = syscall.Close(srcFD)
 		return nil, err
 	}
-
-	srcFD, err := syscall.Open(absSrc, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
-	if err != nil {
+	realCache, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", cacheFD))
+	if err != nil || isInsideDir(realSrc, realCache) {
 		_ = syscall.Close(cacheFD)
-		return nil, fmt.Errorf("open source dir: %w", err)
+		_ = syscall.Close(srcFD)
+		return nil, fmt.Errorf("%w: cache dir resolves inside source dir", ErrInsecureDir)
 	}
 
 	maxPixels := cfg.MaxPixels
@@ -269,14 +331,20 @@ func NewGenerator(cfg Config) (*Generator, error) {
 	return g, nil
 }
 
-// Close cancels background workers, waits for them to exit cleanly, and closes
-// the underlying directory file descriptors.
+// Close cancels background and singleflight work, waits for all active workers
+// and goroutines using srcFD/cacheFD to exit cleanly, and only then closes the
+// underlying directory file descriptors.
 func (g *Generator) Close() error {
-	if !g.closed.CompareAndSwap(false, true) {
+	g.closeMu.Lock()
+	if g.closed.Swap(true) {
+		g.closeMu.Unlock()
 		return nil
 	}
 	g.bgCancel()
+	g.closeMu.Unlock()
+
 	g.bgWG.Wait()
+	g.flightWG.Wait()
 	return errors.Join(syscall.Close(g.srcFD), syscall.Close(g.cacheFD))
 }
 
@@ -312,13 +380,14 @@ func CacheKey(relPath string, mtime time.Time, size int64, maxEdge, jpegQuality 
 
 // EnqueueBackground schedules thumbnail generation on the bounded, deduplicated
 // background worker pool without blocking the caller. Returns false if the
-// generator is closed, already queued, or the queue is full.
+// generator is closed, the extension is not a supported image/video type, the
+// job is already queued, or the queue is full.
 func (g *Generator) EnqueueBackground(relPath string, maxEdge int) bool {
 	if g.closed.Load() {
 		return false
 	}
 	cleanRel, err := validateRelPath(relPath)
-	if err != nil {
+	if err != nil || !IsSupportedExt(cleanRel) {
 		return false
 	}
 	job := bgJob{relPath: cleanRel, maxEdge: QuantizeWidth(maxEdge)}
@@ -362,9 +431,6 @@ func (g *Generator) bgWorker() {
 // coalesce; a single caller cancelling its context never aborts remaining
 // followers, and decoder panics are safely caught without deadlocking.
 func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Result, error) {
-	if g.closed.Load() {
-		return Result{}, fs.ErrClosed
-	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -374,13 +440,24 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 	}
 	bucketWidth := QuantizeWidth(maxEdge)
 
+	// Acquire closeMu.RLock across all direct FD probes and flightWG registration
+	// so Close() can never close srcFD/cacheFD while any probe or singleflight
+	// goroutine is still active.
+	g.closeMu.RLock()
+	if g.closed.Load() {
+		g.closeMu.RUnlock()
+		return Result{}, fs.ErrClosed
+	}
+
 	// Stat/open through kernel O_NOFOLLOW component traversal, then immediately
 	// close the probe FD so waiting singleflight/scheduler callers hold ZERO FDs.
 	st, err := g.statRegularNoFollow(cleanRel)
 	if err != nil {
+		g.closeMu.RUnlock()
 		return Result{}, err
 	}
 	if st.Size() <= 0 {
+		g.closeMu.RUnlock()
 		return Result{}, fmt.Errorf("%w: empty file", ErrIconFallback)
 	}
 
@@ -388,6 +465,7 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 
 	// Fast path: check disk cache first without taking a scheduler slot.
 	if cached, w, h, ok := g.readCache(key); ok {
+		g.closeMu.RUnlock()
 		return Result{
 			Data:        cached,
 			ContentType: "image/jpeg",
@@ -410,9 +488,12 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 			waiters: 1,
 		}
 		g.inflight[key] = call
+		g.flightWG.Add(1)
 		g.flightMu.Unlock()
+		g.closeMu.RUnlock()
 
 		go func() {
+			defer g.flightWG.Done()
 			defer func() {
 				if r := recover(); r != nil {
 					g.flightMu.Lock()
@@ -435,6 +516,7 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 	} else {
 		call.waiters++
 		g.flightMu.Unlock()
+		g.closeMu.RUnlock()
 	}
 
 	select {
@@ -484,8 +566,8 @@ func (g *Generator) generateAndStore(ctx context.Context, cleanRel string, initi
 		if err != nil || jcfg.Width <= 0 || jcfg.Height <= 0 {
 			return Result{}, fmt.Errorf("%w: video renderer did not produce valid JPEG", ErrIconFallback)
 		}
-		// Only cache if source file did not change mid-render.
-		if sameStat(initialStat, curSt) {
+		// Only cache if source file did not change mid-render and generator is still open.
+		if ctx.Err() == nil && !g.closed.Load() && sameStat(initialStat, curSt) {
 			if postSt, err := f.Stat(); err == nil && sameStat(initialStat, postSt) {
 				if err := g.writeCache(key, raw); err != nil {
 					g.logger.Warn("thumbnail cache write failed", "err", err)
@@ -584,7 +666,7 @@ func (g *Generator) generateAndStore(ctx context.Context, cleanRel string, initi
 	outBytes := buf.Bytes()
 
 	// Only persist under initial cache key if the file wasn't modified in-place mid-decode.
-	if sameStat(initialStat, curSt) {
+	if ctx.Err() == nil && !g.closed.Load() && sameStat(initialStat, curSt) {
 		if postSt, err := f.Stat(); err == nil && sameStat(initialStat, postSt) {
 			if err := g.writeCache(key, outBytes); err != nil {
 				g.logger.Warn("thumbnail cache write failed", "err", err)
@@ -745,6 +827,12 @@ func openRegularAtNoFollow(rootFD int, cleanRel string) (*os.File, fs.FileInfo, 
 	for i := 0; i < len(parts)-1; i++ {
 		nextFD, err := syscall.Openat(curFD, parts[i], syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if err != nil {
+			if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
+				var dirSt unix.Stat_t
+				if stErr := unix.Fstatat(curFD, parts[i], &dirSt, unix.AT_SYMLINK_NOFOLLOW); stErr == nil && dirSt.Mode&unix.S_IFMT == unix.S_IFLNK {
+					return nil, nil, fmt.Errorf("%w: %w", ErrNotRegularFile, syscall.ELOOP)
+				}
+			}
 			return nil, nil, mapOpenErr(err)
 		}
 		if ownedFD {
@@ -755,6 +843,16 @@ func openRegularAtNoFollow(rootFD int, cleanRel string) (*os.File, fs.FileInfo, 
 	}
 
 	leaf := parts[len(parts)-1]
+	// Pre-check with fstatat(AT_SYMLINK_NOFOLLOW) before openat so device nodes
+	// and FIFOs are never opened at all.
+	var preSt unix.Stat_t
+	if err := unix.Fstatat(curFD, leaf, &preSt, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return nil, nil, mapOpenErr(err)
+	}
+	if preSt.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, nil, ErrNotRegularFile
+	}
+
 	leafFD, err := syscall.Openat(curFD, leaf, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, mapOpenErr(err)
@@ -773,7 +871,7 @@ func openRegularAtNoFollow(rootFD int, cleanRel string) (*os.File, fs.FileInfo, 
 }
 
 func mapOpenErr(err error) error {
-	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) {
+	if errors.Is(err, syscall.ELOOP) {
 		return fmt.Errorf("%w: %w", ErrNotRegularFile, err)
 	}
 	return err
@@ -1302,6 +1400,13 @@ func validateRelPath(p string) (string, error) {
 		return "", ErrInvalidPath
 	}
 	return p, nil
+}
+
+// IsSupportedExt reports whether name has an image or video extension that
+// Generator can thumbnail (or attempt via ExtraDecoder / VideoRenderer).
+func IsSupportedExt(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return isImageExt(ext) || isVideoExt(ext)
 }
 
 func isImageExt(ext string) bool {

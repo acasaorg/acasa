@@ -21,6 +21,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/acasaorg/acasa/internal/thumbs"
 )
 
 // ours starts the names that acasa keeps for itself, such as the staging folder of uploads.
@@ -48,6 +50,7 @@ const maxTransfers = 2
 
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
+	rootDir    string
 	root       *os.Root
 	lists      chan struct{} // holds one for each listing that runs
 	searches   chan struct{} // holds one for each search that runs
@@ -56,15 +59,32 @@ type Tree struct {
 	transfers  chan struct{} // holds one for each cross-disk copy/move
 	uploadOnce sync.Once
 	uploadMgr  *uploadManager
+	thumbMu    sync.RWMutex
+	thumbGen   *thumbs.Generator
+	closed     bool
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
 func Open(folder string) (*Tree, error) {
+	if folder == "" {
+		return nil, &fs.PathError{Op: "open", Path: "", Err: syscall.ENOENT}
+	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, err
 	}
+	realDir, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	realDir, err = filepath.Abs(realDir)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
 	return &Tree{
+		rootDir:   realDir,
 		root:      root,
 		lists:     make(chan struct{}, maxLists),
 		searches:  make(chan struct{}, maxSearches),
@@ -74,7 +94,19 @@ func Open(folder string) (*Tree, error) {
 }
 
 // Close ends all access.
-func (t *Tree) Close() error { return t.root.Close() }
+func (t *Tree) Close() error {
+	t.thumbMu.Lock()
+	t.closed = true
+	gen := t.thumbGen
+	t.thumbGen = nil
+	t.thumbMu.Unlock()
+
+	var thumbErr error
+	if gen != nil {
+		thumbErr = gen.Close()
+	}
+	return errors.Join(thumbErr, t.root.Close())
+}
 
 // Kind says what an entry is, or what it leads to when it is a link.
 type Kind string

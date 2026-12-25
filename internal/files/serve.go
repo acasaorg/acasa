@@ -138,6 +138,7 @@ func Routes(t *Tree) http.Handler {
 		answer(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /files/content", func(w http.ResponseWriter, r *http.Request) { content(t, w, r) })
+	mux.HandleFunc("GET /files/thumb", func(w http.ResponseWriter, r *http.Request) { thumb(t, w, r) })
 	mux.HandleFunc("POST /files/folders", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Path string `json:"path"`
@@ -420,6 +421,123 @@ var shown = map[string]string{
 	".txt": "text/plain; charset=utf-8", ".wav": "audio/wav", ".webm": "video/webm", ".webp": "image/webp",
 }
 
+// thumb renders or returns a cached thumbnail for a regular image/video file.
+func thumb(t *Tree, w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || !q.Has("path") {
+		answerErr(w, r, http.StatusBadRequest, "bad_request")
+		return
+	}
+	width := 0
+	if q.Has("w") {
+		n, err := strconv.Atoi(q.Get("w"))
+		if err != nil || n < 1 || n > maxThumbWidth {
+			answerErr(w, r, http.StatusBadRequest, "bad_request")
+			return
+		}
+		width = n
+	}
+	res, err := t.Thumbnail(r.Context(), q.Get("path"), width)
+	if r.Context().Err() != nil || errors.Is(err, fs.ErrClosed) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if err != nil {
+		refuseErr(w, r, err)
+		return
+	}
+	mt, _, err := mime.ParseMediaType(res.ContentType)
+	if err != nil || !safeThumbMediaTypes[mt] {
+		slog.Error("unexpected thumbnail media type", "content_type", res.ContentType)
+		answerErr(w, r, http.StatusInternalServerError, "internal_error")
+		return
+	}
+
+	etagVal := `"` + res.CacheKey + `"`
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Content-Security-Policy", sandboxCSP)
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", etagVal)
+
+	if etagMatches(r.Header.Values("If-None-Match"), etagVal) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", mt)
+	h.Set("Content-Length", strconv.Itoa(len(res.Data)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(res.Data)
+	}
+}
+
+// answerErr sends an error code as JSON on non-HEAD requests and in the
+// internal X-Acasa-Error header so HEAD callers keep typed *files.Error codes.
+func answerErr(w http.ResponseWriter, r *http.Request, status int, code string) {
+	w.Header().Set("X-Acasa-Error", code)
+	if r.Method == http.MethodHead {
+		w.WriteHeader(status)
+		return
+	}
+	answer(w, status, map[string]string{"code": code})
+}
+
+func refuseErr(w http.ResponseWriter, r *http.Request, err error) {
+	var e *Error
+	if !errors.As(err, &e) {
+		slog.Error("file work failed", "error", err)
+		answerErr(w, r, http.StatusInternalServerError, "internal_error")
+		return
+	}
+	status, ok := statuses[e]
+	if !ok {
+		status = http.StatusUnprocessableEntity
+	}
+	answerErr(w, r, status, e.Code)
+}
+
+// etagMatches implements quote-aware RFC 9110 weak comparison for If-None-Match.
+func etagMatches(headers []string, current string) bool {
+	for _, h := range headers {
+		s := strings.TrimSpace(h)
+		for len(s) > 0 {
+			if s[0] == ',' || s[0] == ' ' || s[0] == '\t' {
+				s = s[1:]
+				continue
+			}
+			if s[0] == '*' {
+				rest := strings.TrimLeft(s[1:], " \t")
+				if rest == "" || rest[0] == ',' {
+					return true
+				}
+				return false
+			}
+			s = strings.TrimPrefix(s, "W/")
+			if len(s) == 0 || s[0] != '"' {
+				return false
+			}
+			end := strings.IndexByte(s[1:], '"')
+			if end < 0 {
+				return false
+			}
+			tag := s[:end+2]
+			if tag == current {
+				return true
+			}
+			s = strings.TrimLeft(s[end+2:], " \t")
+			if len(s) > 0 {
+				if s[0] != ',' {
+					return false
+				}
+				s = s[1:]
+			}
+		}
+	}
+	return false
+}
+
 // content sends a file, or the part that a player asks for.
 func content(t *Tree, w http.ResponseWriter, r *http.Request) {
 	q, ok := query(w, r)
@@ -523,6 +641,7 @@ var statuses = map[*Error]int{
 	ErrUploadTooLarge:   http.StatusRequestEntityTooLarge,
 	ErrTooManyUploads:   http.StatusTooManyRequests,
 	ErrDiskFull:         http.StatusInsufficientStorage,
+	ErrNoThumbnail:      http.StatusUnsupportedMediaType,
 }
 
 func refuse(w http.ResponseWriter, err error) {
