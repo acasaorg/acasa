@@ -357,6 +357,30 @@
   refused: volume
   compose: |
     services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/x/.."]}}
+- name: a folder over the processes of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/proc"]}}
+- name: a folder over a setting of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/proc/sys/kernel"]}}
+- name: a folder over the devices of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/sys/fs/cgroup"]}}
+- name: a folder over the devices of the container
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/dev"]}}
+- name: a folder whose name only begins like one of the kernel
+  app: {data: [db]}
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/devices"]}}
 - name: the socket of Docker
   refused: exception
   compose: |
@@ -456,6 +480,10 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/:size=1m"]}}
+- name: a folder in memory over the kernel's own
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/proc/acpi:size=1m"]}}
 - name: too much shared memory
   refused: memory
   compose: |
