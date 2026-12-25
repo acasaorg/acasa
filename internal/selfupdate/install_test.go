@@ -88,7 +88,17 @@ func TestAnUpdateThatWorks(t *testing.T) {
 
 	s.restart() // acasad is replaced
 	s.until("the installation after a restart", installing)
+
+	// The updater says how it ended, and still cleans up.
+	updater := filepath.Join(s.root, "updater")
+	journal := release.Journal{ID: "one", From: installed, To: "v1.1.0", Step: release.Asked}
+	s.ok(journal.Save(updater))
 	s.ends("one", true)
+	time.Sleep(3 * pause)
+	if status, err := s.Status(t.Context()); err != nil || !installing(status) {
+		t.Errorf("it ended too early: %+v, %v", status.Job, err)
+	}
+	s.ok(journal.Close(updater))
 	status := s.until("the end", func(now Status) bool { return now.Job == nil })
 	if status.Result == nil || !status.Result.Worked || status.Result.To != "v1.1.0" {
 		t.Fatalf("got %+v", status.Result)
