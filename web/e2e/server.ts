@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
@@ -116,6 +117,22 @@ export class Server {
 
   switchOff = () => stop(this.acasad);
 
+  /**
+   * The gateway knows an app, and its door is open. Nothing installs apps yet, so
+   * this writes it into the database while acasad is off. Returns the port of the app.
+   */
+  async addApp(id: string, target: number, port?: number): Promise<number> {
+    const its = port ?? (await freePort());
+    await this.switchOff();
+    const database = new DatabaseSync(join(this.folder, "acasa.db"));
+    database
+      .prepare("INSERT INTO apps (id, port, target, open) VALUES (?, ?, ?, 1)")
+      .run(id, its, `127.0.0.1:${target}`);
+    database.close();
+    await this.switchOn();
+    return its;
+  }
+
   /** Starts acasa-filed on a temporary socket, for measuring all three programs together. */
   async startFileWorker() {
     if (isRunning(this.filed)) return;
@@ -158,7 +175,8 @@ export class Server {
     return answer.status === 204 ? undefined : answer.json();
   }
 
-  private async tokenOf(person: { name: string; password: string }): Promise<string> {
+  /** Signs in like an app, which gets the session itself. */
+  async tokenOf(person: { name: string; password: string }): Promise<string> {
     return (await this.call("POST", "session", "", { ...person, want_token: true })).token;
   }
 
