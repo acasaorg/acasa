@@ -107,7 +107,7 @@ The tests in `internal/gateway` use real connections and a small web server in p
 - `gateway_test.go`: sessions, cookies, WebSockets, live answers and closing the door.
 - `service_test.go`: the life of an app, a restart with a closed door, a port that is taken, taking an app away, and a remote access provider.
 
-`cmd/acasad/main_test.go` opens such an app through the running program.
+`cmd/acasad/main_test.go` opens such an app through the running program. `web/e2e` goes the whole way in a browser, from the app to the sign-in page and back, and `test/vm/gateway_test.go` tries it on an installed server.
 
 Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files, one good and seventeen bad, become the first tests of the real check. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
 
