@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,6 +24,7 @@ import (
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
@@ -125,6 +128,12 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 
+	at, err := netip.ParseAddrPort(ln.Addr().String())
+	if err != nil {
+		return errors.Join(fmt.Errorf("acasad needs a network address, not %s", ln.Addr()), ln.Close())
+	}
+	features.Apps = gateway.NewService(store, features.Accounts, at)
+
 	ctx, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait() // before the database closes
@@ -132,6 +141,8 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
+	defer features.Apps.Stop()
+	features.Apps.Start(ctx) // before the jobs, which may update an app
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
 	defer features.Notifications.Close()
