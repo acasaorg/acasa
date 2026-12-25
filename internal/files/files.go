@@ -45,11 +45,13 @@ const maxTrashOps = 2
 
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
-	root     *os.Root
-	lists    chan struct{} // holds one for each listing that runs
-	searches chan struct{} // holds one for each search that runs
-	trashOps chan struct{} // holds one for each recursive delete/purge
-	trashMu  sync.Mutex    // serializes trash metadata/orphan mutations
+	root       *os.Root
+	lists      chan struct{} // holds one for each listing that runs
+	searches   chan struct{} // holds one for each search that runs
+	trashOps   chan struct{} // holds one for each recursive delete/purge
+	trashMu    sync.Mutex    // serializes trash metadata/orphan mutations
+	uploadOnce sync.Once
+	uploadMgr  *uploadManager
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.

@@ -4,7 +4,7 @@ Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files,
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, renames and moves within one disk or subvolume, and moves items to/from per-subvolume 30-day trash (`.acasa-trash/<uid>`) with no-replace restore, permanent delete, and expired-item purge. `internal/files.Client` talks to a worker over its Unix socket (`Health`, `List`, `MakeFolder`, `Move`, and header-isolated `StreamContent`), and `internal/files/sharelinks` manages expiring, revocable share links with redacted tokens and escalating lockout. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
+Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, renames and moves within one disk or subvolume, moves items to/from per-subvolume 30-day trash (`.acasa-trash/<uid>`), and accepts resumable `tus` 1.0.0 uploads staged per person in verified `.acasa-uploads/<uid>` folders with single-writer preemption, free-space checks, exact size verification, destination group/rights, no-replace `renameat2`, and `fsync`. `internal/files.Client` talks to a worker over its Unix socket, and `internal/files/sharelinks` manages expiring, revocable share links with redacted tokens and escalating lockout. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
 
 ## Rules
 
@@ -63,7 +63,7 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, bounded `O_NOFOLLOW` tree search, per-subvolume 30-day trash (symlink/perm/setgid refusal, no-replace restore, symlink-redirected parent refusal, `0000`/large-folder `O_NOFOLLOW` iterative delete, corrupt-metadata safety, and 30-day purge), and the Unix-socket `Client`.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, bounded `O_NOFOLLOW` tree search, per-subvolume 30-day trash, resumable `tus` 1.0.0 uploads (restart-safe index, stalled-client preemption via `SetReadDeadline`, oversized-chunk refusal, staging symlink/perm/ACL refusal, free-space check, 20-way race, and no-replace/keep-both/replace finish), and the Unix-socket `Client`.
 - `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. They have the same main group. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after a new folder and right after a move.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 
@@ -74,4 +74,4 @@ Planned, with uploads:
 
 ## Not yet
 
-Uploads, thumbnails, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, moving between disks, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
+Thumbnails, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, moving between disks, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
