@@ -22,10 +22,13 @@ Working today: `acasa-filed` lists folders, sends files and parts of them, makes
 - Check the free space before accepting an upload. Delete the unfinished part when the disk fills up anyway, because it would keep the disk full.
 - **A browser shows only a fixed list of file types.** Everything else is downloaded, because an HTML page or SVG picture could run a script on acasa's address.
 - **Never open a pipe or a device.** It could wait forever.
-- **A new folder takes group and rights from the folder it is in.** If the person isn't in that group, their own group gets no rights. In a shared folder, somebody else can swap the new folder for another one, so the worker gives rights only to an empty folder.
+- **A new folder takes group and rights from the folder it is in.** If the person isn't in that group, their own group gets no rights. If the parent has an access list (ACL), the new folder is only for the person: the group in its mode doesn't say what the group has. On a disk without Linux rights, such as most USB sticks, it is refused with `not_possible`.
+- **A new folder is made where nobody can swap it.** Whoever may write in a shared folder can swap everything in it. So the worker first makes a hidden `.acasa-new-…` folder that only the person can enter, makes the real one inside, gives it its rights, and moves it to its place. A power cut can leave the hidden one behind. It is empty or holds one empty folder, and can be deleted.
 - **A download continues only with the same version of the file.** The `ETag` holds the last change that the kernel recorded. A file that changed in the last tenth of a second gets none, because two changes can share one step of the clock.
 - **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them, also not through a link.
-- **Whoever reaches the socket of a worker acts as its person.** The worker doesn't ask who it is. Started by hand, its socket is only for that person. From systemd, it will be for root and `acasad`.
+- **A listing always ends.** It holds up to 100,000 entries. All links together get one second, and the rest are shown as `other`. Four listings run at once for each person, and one stops when its request ends.
+- **The person needs to read every folder on the way,** not only to pass through it, because `os.Root` opens each one. So `acasa-hostd` must not give access to a subfolder with the right to pass through (`x`) alone.
+- **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. Today only that person and root are accepted. When systemd starts it, `acasad` is added.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
@@ -58,8 +61,9 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, parts of a file that changed, and files with scripts.
-- `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after the last answer.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, and files with scripts.
+- `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. They have the same main group. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after a new folder and right after a move.
+
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 Planned, with uploads:
 
