@@ -1,6 +1,6 @@
 # Remote access
 
-Status: Partial · Step 5 · Risk: Yellow · Code: proto/acasa/remote_access/v1alpha1, sdk/remoteaccess, providers/wireguard/tunnel
+Status: Partial · Step 5 · Risk: Yellow · Code: proto/acasa/remote_access/v1alpha1, sdk/remoteaccess, providers/wireguard
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
 
@@ -40,6 +40,7 @@ The exact contract is in the [design note](../design/2026-12-24-remote-access-co
 - `sdk/remoteaccess`: `LocalPeerAuth` and `AllowOnlySameProcess` check Unix socket peer credentials or loopback TCP `/proc/net/tcp` and `tcp6` inode owners against the plugin's own process tree.
 - `sdk/remoteaccess/conformance`: a reusable contract test suite providers run against themselves.
 - `providers/wireguard/tunnel`: an in-process `wireguard-go` and gVisor userspace TCP-only tunnel with per-device/per-app rules, connection limits, keepalives, immediate `Abort()` on removal/revocation, and QR-code settings generation (`PrivateKey` redacted from formatting and JSON).
+- `providers/wireguard/provider` and `providers/wireguard/cmd/acasa-provider-wireguard`: implements `remote_access.v1alpha1` over the userspace tunnel with optional `server.key` persistence (`0600`), external UDP reachability check hook, per-app HTTP reverse proxy (gateway token check and header stripping) and TCP forwarder, ephemeral QR device generation, and immediate peer-ref invalidation on device removal.
 
 The adapter refuses unspecified or unsupported protocols and audiences, validates JSON settings, enforces device-management capabilities and device list uniqueness, and removes signing identities from empty realms, names and internet publications. The module has its own `sdk/LICENSE`; a test refuses any import of `internal/`.
 
@@ -81,8 +82,9 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 - `sdk/sdk_test.go` parses every Go file under `sdk/` and fails if one imports `github.com/acasaorg/acasa/internal/`.
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
 - `providers/wireguard/tunnel` runs both ends of a WireGuard tunnel in one process. Its tests try to reach an app, a device or a port of the server that isn't allowed, to pose as another device, to disturb its connections, and to go on after being removed.
+- `providers/wireguard/provider` passes the `sdk/remoteaccess/conformance` suite and tests two real in-process WireGuard devices reaching only their own apps, stripping forged headers, refusing forwarding before `SetGatewayToken`, invalidating `peer_ref` after removal, persisting `server.key` (`0600`), and rejecting an unreachable UDP port.
 - Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
 
 ## Not yet
 
-No complete provider plugin binary, `internal/plugins` loader, systemd unit, settings screens, signed plugin list, or `acasad` gateway wiring exists yet. `providers/wireguard/tunnel` is not wired into `sdk/remoteaccess` yet and has only been tested in-process on one computer (never with a real phone or on arm64). The conformance suite covers the SDK contract, not a real Tailscale, Headscale, WireGuard, Pangolin or NetBird implementation.
+Tailscale, Headscale, Pangolin and NetBird providers, `internal/plugins` loader, systemd unit, settings screens, signed plugin list, and `acasad` gateway wiring do not exist yet. `acasa-provider-wireguard` has only been tested in-process on one computer (never with a real phone, across an external router port, or benchmarked on arm64).
