@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -484,14 +485,25 @@ func TestAppsStopAsSoonAsAcasadDoes(t *testing.T) {
 	until(0) // nobody answers
 }
 
-// See ForgetAdded in internal/accounts.
-func TestASessionThatAScriptAddedOpensNoApp(t *testing.T) {
+// A script in the page of an app can add a session cookie to the real one.
+func TestASessionThatAScriptAdded(t *testing.T) {
 	h := newHome(t)
 	h.add("photos", testApp(t, hello))
 	h.ok(h.Open(t.Context(), "photos"))
-	header := http.Header{"Cookie": {"acasa_session=" + token("ana")}}
 	h.want(h.first, "ana", 200, "hello")
-	if status, body := h.visit(h.first, "ion", header); status != 401 || !strings.Contains(body, "signed_out") {
-		t.Error(status, body)
+	open := func(added string) (int, []string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+at(h.first)+"/files/ana", nil)
+		h.ok(err)
+		req.Header.Set("Cookie", "acasa_session="+added+"; acasa_session="+token("ana"))
+		res, err := http.DefaultTransport.RoundTrip(req)
+		h.ok(err)
+		_ = res.Body.Close()
+		return res.StatusCode, res.Header["Set-Cookie"]
+	}
+	if status, _ := open("other"); status != 200 {
+		t.Error("a cookie that means nothing keeps Ana out:", status)
+	}
+	if status, gone := open(token("ion")); status != 401 || !slices.Contains(gone, "acasa_session=; Path=/files/ana; Max-Age=0") {
+		t.Error("the added cookie stays:", status, gone)
 	}
 }

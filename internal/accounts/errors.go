@@ -41,6 +41,8 @@ var (
 	ErrPasswordExpired  = &Error{Code: "first_password_expired"}
 	ErrBusy             = &Error{Code: "busy"}
 	ErrSignedOut        = &Error{Code: "signed_out"}
+	ErrTwoPeople        = &Error{Code: "two_people"} // people see signed_out
+	ErrTooManyCookies   = &Error{Code: "too_many_cookies"}
 	ErrWrongCode        = &Error{Code: "wrong_setup_code"}
 	ErrClaimed          = &Error{Code: "already_claimed"}
 	ErrDamaged          = &Error{Code: "credentials_damaged"}

@@ -138,7 +138,8 @@ export class Server {
     return answer.status === 204 ? undefined : answer.json();
   }
 
-  private async tokenOf(person: { name: string; password: string }): Promise<string> {
+  /** Signs in like an app, which gets the session itself. */
+  async tokenOf(person: { name: string; password: string }): Promise<string> {
     return (await this.call("POST", "session", "", { ...person, want_token: true })).token;
   }
 

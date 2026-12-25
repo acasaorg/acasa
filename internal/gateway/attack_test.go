@@ -311,3 +311,29 @@ func TestTakingAnAppAwayFromSomebodyWhoIsComingIn(t *testing.T) {
 		})
 	}
 }
+
+// The second question can hang, for example at a remote access provider.
+func TestClosingWhileTheSecondQuestionHangs(t *testing.T) {
+	var g *Gateway
+	var asked atomic.Int32
+	hangs := make(chan struct{})
+	g, front := opened(t, func(r *http.Request) error {
+		if asked.Add(1) == 1 {
+			g.Recheck("photos")
+			return nil
+		}
+		close(hangs)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+		return errors.New("no answer")
+	}, hello)
+	done := make(chan struct{})
+	go func() { defer close(done); send(t, front, "GET", "/", nil) }()
+	<-hangs
+	if err := g.Close(ended(t), "photos"); err != nil {
+		t.Error(err)
+	}
+	<-done
+}

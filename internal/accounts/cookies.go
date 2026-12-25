@@ -1,10 +1,14 @@
 package accounts
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // The names of the cookie that holds a session. Browsers refuse to replace one
@@ -22,50 +26,106 @@ func CookieName(secure bool) string {
 	return PlainCookie
 }
 
-// SessionCookie returns the session that a browser sent, or nothing. acasa sets
-// only one. If there are more, a script in the page of an app added them, and
-// nobody can tell which one is real, so none counts.
-func SessionCookie(r *http.Request) string {
-	sent := r.CookiesNamed(CookieName(r.TLS != nil))
-	if len(sent) != 1 {
-		return ""
+// maxTokens is more than browsers keep for one address, so that nobody can make
+// acasa look for thousands of sessions.
+const maxTokens = 200
+
+// CookieTokens returns the sessions that a browser sent. acasa sets only one, but
+// a script in the page of an app can add more, for a path or a whole domain.
+func CookieTokens(r *http.Request) ([]string, error) {
+	var tokens []string
+	for _, c := range r.CookiesNamed(CookieName(r.TLS != nil)) {
+		if !strings.HasPrefix(c.Value, TokenPrefix) || slices.Contains(tokens, c.Value) {
+			continue
+		}
+		if len(tokens) == maxTokens {
+			return nil, ErrTooManyCookies
+		}
+		tokens = append(tokens, c.Value)
 	}
-	return sent[0].Value
+	return tokens, nil
 }
 
-// ForgetAdded removes the added cookies from the browser when there is more than
-// one, and leaves the real one. Browsers don't say which path and domain a cookie
-// has, so it names all that this request can have.
+// OnlySession finds the session among the tokens of one request. Those that mean
+// nothing don't count. When two people are signed in, one of them was added, and
+// nobody can tell which, so it returns ErrTwoPeople and never guesses.
+func OnlySession(tokens []string, check func(token string) (Session, error)) (token string, only Session, err error) {
+	for _, t := range tokens {
+		session, err := check(t)
+		switch {
+		case errors.Is(err, ErrSignedOut):
+		case err != nil:
+			return "", Session{}, err
+		case token == "":
+			token, only = t, session
+		case session.Account.ID != only.Account.ID:
+			return "", Session{}, ErrTwoPeople
+		}
+	}
+	if token == "" {
+		return "", Session{}, ErrSignedOut
+	}
+	return token, only, nil
+}
+
+// ForgetAdded removes from the browser the cookies that a script can have added,
+// and never the real one, which has Path=/ and no Domain. It is for ErrTwoPeople.
+// Browsers don't say which path and domain a cookie has, so it names all that this
+// request can have, the longest path first.
 func ForgetAdded(answer http.Header, r *http.Request) {
-	const most = 10 // of each, or a long address would make a huge answer
-	name := CookieName(r.TLS != nil)
-	if len(r.CookiesNamed(name)) < 2 {
-		return
+	const longest, most = 1024, 16 << 10 // browsers ignore longer paths. The second is for all lines together
+	path := r.URL.EscapedPath()
+	if r.TLS != nil || !strings.HasPrefix(path, "/") {
+		return // over HTTPS, the name of the cookie allows only the real one
 	}
-	domains := []string{""}
-	host := (&url.URL{Host: r.Host}).Hostname()
-	if _, err := netip.ParseAddr(host); err != nil {
-		for strings.Contains(host, ".") && len(domains) < most {
-			domains = append(domains, host)
-			_, host, _ = strings.Cut(host, ".")
+	domains := append([]string{""}, domainsOf(r.Host)...)
+	size := 0
+	for end := min(len(path), longest); end > 0; end-- {
+		if end != len(path) && path[end-1] != '/' && path[end] != '/' || !plain(path[:end], "") {
+			continue
 		}
-	}
-	paths := []string{"/"}
-	whole := strings.TrimSuffix(r.URL.EscapedPath(), "/") + "/"
-	for i := 1; i < len(whole) && len(paths) < most; i++ {
-		if whole[i] == '/' {
-			paths = append(paths, whole[:i], whole[:i+1])
-		}
-	}
-	for _, path := range paths {
 		for _, domain := range domains {
-			gone := http.Cookie{Name: name, Path: path, Domain: domain, MaxAge: -1} //nolint:gosec // it has no value
-			if path != "/" || domain != "" {                                        // the real one
-				answer.Add("Set-Cookie", gone.String())
+			where := "; Path=" + path[:end]
+			if domain != "" {
+				where += "; Domain=" + domain
 			}
 			// A cookie without a name, "=acasa_session=x", is sent like a real one.
-			gone.Name = "x"
-			answer.Add("Set-Cookie", strings.Replace(gone.String(), "x=", "=gone", 1))
+			for _, cookie := range []string{PlainCookie + "=", "=gone"} {
+				line := cookie + where + "; Max-Age=0"
+				if line == PlainCookie+"=; Path=/; Max-Age=0" {
+					continue // the real one
+				}
+				if size += len(line); size > most {
+					return
+				}
+				answer.Add("Set-Cookie", line)
+			}
 		}
 	}
+}
+
+// domainsOf returns the domains for which a page on this host can set cookies.
+// An address, and a name that is a public suffix, have none: a browser would take
+// a line with such a domain for the real cookie.
+func domainsOf(host string) []string {
+	host = strings.ToLower((&url.URL{Host: host}).Hostname())
+	if _, err := netip.ParseAddr(host); err == nil || len(host) > 253 || !plain(host, "abcdefghijklmnopqrstuvwxyz0123456789-_.") {
+		return nil
+	}
+	site, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return nil
+	}
+	var domains []string
+	for ; len(host) >= len(site); _, host, _ = strings.Cut(host, ".") {
+		domains = append(domains, host)
+	}
+	return domains
+}
+
+// plain says whether text can be part of a Set-Cookie line as it is.
+func plain(text, only string) bool {
+	return !strings.ContainsFunc(text, func(c rune) bool {
+		return c <= ' ' || c > '~' || c == ';' || only != "" && !strings.ContainsRune(only, c)
+	})
 }

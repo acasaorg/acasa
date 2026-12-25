@@ -94,7 +94,7 @@ const (
 // another form than the rest of the API.
 func (r *routes) stream(ctx context.Context, hc huma.Context) {
 	c := callerOf(ctx)
-	req, w := unwrap(hc)
+	_, w := unwrap(hc)
 	admin := c.session.Account.Role == accounts.Admin
 	reader := r.Live.Read(c.session.Account.ID, admin)
 	defer reader.Close()
@@ -123,7 +123,7 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 	for {
 		// Also when events never stop, or a busy server would never check.
 		if !time.Now().Before(check) {
-			now, err := r.Accounts.Authenticate(ctx, tokenOf(req))
+			now, err := r.Accounts.Authenticate(ctx, c.token)
 			if err != nil || (now.Account.Role == accounts.Admin) != admin || !send(": still here\n\n") {
 				return
 			}

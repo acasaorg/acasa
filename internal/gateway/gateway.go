@@ -260,7 +260,7 @@ func (g *Gateway) Handler(app string) http.Handler {
 		// Whoever lost the right between the question and here wasn't in the list
 		// that Recheck goes through.
 		if g.changed() != before {
-			if err := g.Allow(r, app); err != nil {
+			if err := g.Allow(r.WithContext(ctx), app); err != nil {
 				g.refuse(w, r, app, err)
 				return
 			}
@@ -294,6 +294,10 @@ func (g *Gateway) watch(ctx context.Context, again func()) (stop func()) {
 }
 
 func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, app string, err error) {
+	if errors.Is(err, accounts.ErrTwoPeople) {
+		accounts.ForgetAdded(w.Header(), r)
+		err = ErrSignedOut
+	}
 	switch {
 	case errors.Is(err, ErrNotAllowed):
 		answer(w, http.StatusForbidden, "app_not_allowed")
@@ -303,7 +307,6 @@ func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, app string, err
 		slog.Error("checking who opens an app", "app", app, "error", err)
 		answer(w, http.StatusInternalServerError, "internal_error")
 	default:
-		accounts.ForgetAdded(w.Header(), r)
 		if opensPage(r) {
 			if to := g.SignIn(r, app); to != "" {
 				w.Header().Set("Cache-Control", "no-store")

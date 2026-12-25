@@ -379,16 +379,21 @@ func (s *Service) Take(ctx context.Context, app, account string) error {
 
 // allow is asked for every request to an app.
 func (s *Service) allow(r *http.Request, app string) error {
-	var session accounts.Session
-	var err error
+	check := func(token string) (accounts.Session, error) { return s.people.Authenticate(r.Context(), token) }
 	if identify, ok := r.Context().Value(identifyKey{}).(Identify); ok {
-		var peer accounts.Peer
-		if peer, err = identify(r); err == nil {
-			session, err = s.people.AuthenticatePeer(r.Context(), tokenOf(r), peer)
+		peer, err := identify(r)
+		if err != nil {
+			return err
 		}
-	} else {
-		session, err = s.people.Authenticate(r.Context(), tokenOf(r))
+		check = func(token string) (accounts.Session, error) {
+			return s.people.AuthenticatePeer(r.Context(), token, peer)
+		}
 	}
+	tokens, err := tokensOf(r)
+	if err != nil {
+		return ErrSignedOut
+	}
+	_, session, err := accounts.OnlySession(tokens, check)
 	switch {
 	case errors.Is(err, accounts.ErrSignedOut):
 		return ErrSignedOut
@@ -424,16 +429,16 @@ func (s *Service) Through(app string, identify Identify) http.Handler {
 	})
 }
 
-// tokenOf finds the session of acasa. Unlike in acasa's own API, Authorization
+// tokensOf finds the sessions of acasa. Unlike in acasa's own API, Authorization
 // often belongs to the app, and then the cookie counts.
-func tokenOf(r *http.Request) string {
+func tokensOf(r *http.Request) ([]string, error) {
 	for _, header := range r.Header.Values("Authorization") {
 		if isSession(header) {
 			_, token, _ := strings.Cut(header, " ")
-			return strings.TrimSpace(token)
+			return []string{strings.TrimSpace(token)}, nil
 		}
 	}
-	return accounts.SessionCookie(r)
+	return accounts.CookieTokens(r)
 }
 
 // signIn is acasa on the address that the visitor already uses. It names the app

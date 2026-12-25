@@ -373,7 +373,7 @@ func TestTheAudienceOfEveryRoute(t *testing.T) {
 		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
 		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody give-app:admins
 		list-accounts:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		sign-in:everybody sign-out:everybody take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
@@ -446,4 +446,62 @@ func TestASessionThatAScriptAdded(t *testing.T) {
 			t.Errorf("after a cookie for %s: %s", path, a.Body)
 		}
 	}
+}
+
+// Signing out must hold for whoever comes to this computer next.
+func TestSigningOutWithSeveralCookies(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	cookie := func(value string) *http.Cookie { return &http.Cookie{Name: accounts.PlainCookie, Value: value} }
+	for name, cookies := range map[string][]*http.Cookie{
+		"one that means nothing": {cookie("x"), cookie(ana)},
+		"one of somebody else":   {cookie(ion), cookie(ana)},
+	} {
+		if name == "one of somebody else" {
+			ana = s.signIn("Ana", anaPassword)
+			cookies[1] = cookie(ana)
+		}
+		a := s.send(request{method: "DELETE", path: "/api/v1/session", cookies: cookies})
+		s.want(a, 204, "")
+		if gone := a.Result().Cookies(); len(gone) != 1 || gone[0].Name != accounts.PlainCookie || gone[0].Path != "/" || gone[0].Domain != "" || gone[0].MaxAge >= 0 {
+			t.Errorf("%s: the real cookie stays: %v", name, a.Header())
+		}
+		for _, c := range cookies {
+			s.want(s.send(request{method: "GET", path: "/api/v1/session", token: c.Value}), 401, "signed_out")
+		}
+	}
+}
+
+func TestWhichOfSeveralCookiesCounts(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	again := s.signIn("Ana", anaPassword)
+	me := func(status int, want string, values ...string) answer {
+		t.Helper()
+		r := request{method: "GET", path: "/api/v1/session"}
+		for _, value := range values {
+			r.cookies = append(r.cookies, &http.Cookie{Name: accounts.PlainCookie, Value: value})
+		}
+		a := s.send(r)
+		if name, _ := a.json["name"].(string); a.Code != status || name != want {
+			t.Errorf("got %d %s, want %d %s", a.Code, a.Body, status, want)
+		}
+		return a
+	}
+	me(200, "Ana", "x", "acasa_x", ana, "acasa_y") // only one means something
+	me(200, "Ana", ana, again)                     // the same person
+	if a := me(401, "", ion, ana); len(a.Result().Cookies()) == 0 {
+		t.Error("nothing removes the added one")
+	}
+	me(401, "", ana, ion)
+	var many []string
+	for i := range 1000 {
+		many = append(many, fmt.Sprint("acasa_", i))
+	}
+	me(400, "", append(many, ana)...)
+
+	// Whoever signs in with a password is right, and the added one means nothing any more.
+	a := s.send(request{method: "POST", path: "/api/v1/session", body: fields("name", "Ana", "password", anaPassword), cookies: []*http.Cookie{
+		{Name: accounts.PlainCookie, Value: ion}, {Name: accounts.PlainCookie, Value: ana},
+	}})
+	s.want(a, 200, "")
+	me(200, "Ana", ion, a.Result().Cookies()[0].Value)
 }

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 
 import type { Page } from "@playwright/test";
 
-import { check, expect, signOut, test, type Texts } from "./server";
+import { check, expect, type Server, signOut, test, type Texts } from "./server";
 
 test("the first person sets the server up", async ({ page, server, texts }) => {
   await page.goto("/");
@@ -267,31 +267,51 @@ test("signing in never leads to another program", async ({ page, server, texts }
   other.server.close();
 });
 
-test("an app can't add another session", async ({ page, server, texts }) => {
-  // With a name, because an address has no cookies for a whole domain.
-  const host = "acasa.localhost";
+/** Ana is signed in, and the page of an app adds Ion's session in every way that a script can. */
+async function addSession(page: Page, server: Server, texts: Texts) {
+  // With a name, because an address has no cookies for a whole domain. Go doesn't like
+  // the "_", but browsers accept it.
+  const host = "my_server.localhost";
   const home = server.url.replace("127.0.0.1", host);
+  await server.claim(page);
+  await server.addMember();
+  const ion = await server.tokenOf(server.member);
   const added = [
-    "acasa_session=other; path=/api",
-    "acasa_session=other; path=/api/v1/session",
-    `acasa_session=other; path=/; domain=${host}`,
-    "=acasa_session=other; path=/",
+    "acasa_session=acasa_nobody; path=/api/v1",
+    `acasa_session=${ion}; path=/api`,
+    `acasa_session=${ion}; path=/api/v1/session`,
+    `acasa_session=${ion}; path=/; domain=${host}`,
+    `=acasa_session=${ion}; path=/`,
   ];
   const app = await program(
     `the photos<script>for (const c of ${JSON.stringify(added)}) document.cookie = c</script>`,
   );
-  await server.claim(page);
   const port = await server.addApp("photos", app.port);
   await page.goto(home);
   await signIn(page, texts, server.owner);
-  await page.goto(`http://${host}:${port}/`);
-  await expect(page.getByText("the photos")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(`http://${host}:${port}/`);
+  await expect(other.getByText("the photos")).toBeVisible();
+  app.server.close();
+  return home;
+}
 
+test("an app can't put somebody into another account", async ({ page, server, texts }) => {
+  const home = await addSession(page, server, texts);
   // The first answer refuses to guess, and takes the added ones away.
   const refused = page.waitForResponse("**/api/v1/session");
   await page.goto(home);
   expect((await refused).status()).toBe(401);
+  const right = page.waitForResponse("**/api/v1/session");
   await page.reload();
+  expect(await (await right).json()).toMatchObject({ name: "Ana" });
   await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
-  app.server.close();
+});
+
+test("signing out holds, whatever an app added", async ({ page, server, texts }) => {
+  await addSession(page, server, texts);
+  await signOut(page, texts);
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
 });

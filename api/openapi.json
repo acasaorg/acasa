@@ -2060,7 +2060,7 @@
           }
         },
         "summary": "Sign out",
-        "x-audience": "first-password"
+        "x-audience": "everybody"
       },
       "get": {
         "operationId": "get-me",
