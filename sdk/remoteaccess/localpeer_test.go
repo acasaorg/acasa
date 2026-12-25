@@ -85,7 +85,10 @@ func newProcFixture(t *testing.T) (string, *LocalPeerAuth) {
 	writeStat(t, root, 1002, 1001)
 	writeStat(t, root, 2000, 1)
 	writeStat(t, root, 2001, 2000)
-	return root, &LocalPeerAuth{SelfPID: 1000, ProcRoot: root}
+	return root, &LocalPeerAuth{
+		SelfPID: 1000, ProcRoot: root,
+		tcpState: func(net.Conn) (uint8, error) { return tcpEstablished, nil },
+	}
 }
 
 func procV4(ip string, port int) string {
@@ -182,6 +185,22 @@ func TestLocalPeerRejectsMissingAmbiguousAndUnestablishedTCP(t *testing.T) {
 			procV4("127.0.0.1", 40000), procV4("127.0.0.1", 8080), "02", "4242"))
 		if err := auth.Check(conn); err == nil {
 			t.Fatal("non-established line was accepted")
+		}
+	})
+	t.Run("already closed", func(t *testing.T) {
+		root, auth := newProcFixture(t)
+		writeOwner(t, root, "1001", "4242")
+		writeProc(t, root, "tcp", procLine(
+			procV4("127.0.0.1", 40000), procV4("127.0.0.1", 8080), "01", "4242"))
+		for _, state := range []uint8{0, 7, 8} { // none, CLOSE, CLOSE_WAIT
+			auth.tcpState = func(net.Conn) (uint8, error) { return state, nil }
+			if err := auth.Check(conn); err == nil {
+				t.Errorf("a connection in state %d was allowed", state)
+			}
+		}
+		auth.tcpState = func(net.Conn) (uint8, error) { return tcpEstablished, errors.New("boom") }
+		if err := auth.Check(conn); err == nil {
+			t.Error("an unknown state was allowed")
 		}
 	})
 	t.Run("wrong endpoint", func(t *testing.T) {
