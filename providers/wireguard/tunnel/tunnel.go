@@ -63,6 +63,7 @@ type Tunnel struct {
 	wg      *device.Device
 	link    *link
 	quiet   time.Duration // quietTime, except in tests
+	unread  time.Duration // unreadTime, except in tests
 
 	mu        sync.Mutex
 	closed    bool
@@ -82,7 +83,7 @@ func Open(cfg Config) (*Tunnel, error) {
 		return nil, err
 	}
 	t := &Tunnel{
-		network: cfg.Network, key: key, quiet: quietTime,
+		network: cfg.Network, key: key, quiet: quietTime, unread: unreadTime,
 		devices: map[netip.Addr]Device{}, owners: map[netip.Addr]PublicKey{},
 		conns: map[*Conn]struct{}{}, listeners: map[*listener]struct{}{},
 	}

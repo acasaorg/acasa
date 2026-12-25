@@ -317,6 +317,71 @@ func TestADeviceHasALimitOfConnections(t *testing.T) {
 	eventually(t, func() bool { _, err := whoAmI(tunnel, from, photos); return err == nil })
 }
 
+// The app closes each connection at once, but the phone never reads.
+func TestClosedConnectionsCountUntilTheyEnd(t *testing.T) {
+	t.Parallel()
+	tunnel := open(t)
+	tunnel.unread = 3 * time.Second
+	maria, public := newKey(t)
+	device := Device{Key: public, Number: 1, Apps: []uint8{films}}
+	ok(t, tunnel.SetDevices([]Device{device}))
+	ln := listen(t, tunnel, films)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_ = c.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+				fill(c)
+				_ = c.Close()
+			}()
+		}
+	}()
+	from := tunnel.phone(t, maria, 1)
+	const tries = 20 // each keeps some memory on both sides
+	for range tries {
+		_, err := dial(tunnel, from, films, 10*time.Second)
+		ok(t, err)
+	}
+	time.Sleep(time.Second)
+	if n := tunnel.remembered(); n != tries {
+		t.Errorf("the tunnel remembers %d connections, want %d", n, tries)
+	}
+	eventually(t, func() bool { return tunnel.inMemory() == 0 }) // after unread
+
+	// Removing the device doesn't wait for that.
+	tunnel.unread = time.Hour
+	for range tries {
+		_, err := dial(tunnel, from, films, 10*time.Second)
+		ok(t, err)
+	}
+	time.Sleep(time.Second)
+	ok(t, tunnel.SetDevices(nil))
+	if n := tunnel.inMemory(); n != 0 {
+		t.Errorf("%d connections of a removed device are still in memory", n)
+	}
+}
+
+func (t *Tunnel) remembered() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.conns)
+}
+
+// inMemory counts the connections in the network stack.
+func (t *Tunnel) inMemory() (n int) {
+	for _, e := range t.link.stack.RegisteredEndpoints() {
+		if known, isEndpoint := e.(tcpip.Endpoint); isEndpoint {
+			if _, err := known.GetRemoteAddress(); err == nil {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 func eventually(t *testing.T, done func() bool) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
