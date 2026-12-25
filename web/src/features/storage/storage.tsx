@@ -141,10 +141,7 @@ function Use({ disk: { use, unclear, pool = "" } }: { disk: Disk }) {
 function Placeholder() {
   const intl = useIntl();
   return (
-    <output
-      aria-label={intl.formatMessage({ id: "storageLoading" })}
-      className="block w-full"
-    >
+    <output aria-label={intl.formatMessage({ id: "storageLoading" })} className="block w-full">
       {[1, 2, 3].map((n) => (
         <span key={n} className="grid gap-2 border-b border-line py-4">
           <span className="h-6 w-56 max-w-full rounded-field bg-card" />
