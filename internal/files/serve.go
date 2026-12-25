@@ -51,6 +51,30 @@ type searchListing struct {
 	More    bool               `json:"more"`
 }
 
+type trashItemJSON struct {
+	ID           string `json:"id"`
+	Subvolume    string `json:"subvolume"`
+	OriginalPath string `json:"original_path"`
+	Name         string `json:"name"`
+	Kind         Kind   `json:"kind"`
+	Size         int64  `json:"size"`
+	TrashedMs    int64  `json:"trashed_unix_ms"`
+	ExpiresMs    int64  `json:"expires_unix_ms"`
+}
+
+func toTrashJSON(it TrashItem) trashItemJSON {
+	return trashItemJSON{
+		ID:           it.ID,
+		Subvolume:    it.Subvolume,
+		OriginalPath: it.OriginalPath,
+		Name:         it.Name,
+		Kind:         it.Kind,
+		Size:         it.Size,
+		TrashedMs:    it.TrashedAt.UnixMilli(),
+		ExpiresMs:    it.ExpiresAt.UnixMilli(),
+	}
+}
+
 // Routes answers acasad. Who asks is already settled: the socket belongs to one person.
 func Routes(t *Tree) http.Handler {
 	mux := http.NewServeMux()
@@ -130,6 +154,86 @@ func Routes(t *Tree) http.Handler {
 		if read(w, r, &in) {
 			done(w, t.Move(in.From, in.To))
 		}
+	})
+	mux.HandleFunc("POST /files/trash", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Path string `json:"path"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		it, err := t.Trash(in.Path)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		answer(w, http.StatusOK, toTrashJSON(it))
+	})
+	mux.HandleFunc("GET /files/trash", func(w http.ResponseWriter, r *http.Request) {
+		q, ok := query(w, r)
+		if !ok {
+			return
+		}
+		items, more, err := t.ListTrash(r.Context(), q.Get("path"))
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		out := struct {
+			Items []trashItemJSON `json:"items"`
+			More  bool            `json:"more"`
+		}{Items: make([]trashItemJSON, len(items)), More: more}
+		for i, it := range items {
+			out.Items[i] = toTrashJSON(it)
+		}
+		answer(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /files/trash/restore", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Subvolume string `json:"subvolume"`
+			ID        string `json:"id"`
+			To        string `json:"to"`
+		}
+		if read(w, r, &in) {
+			done(w, t.Restore(in.Subvolume, in.ID, in.To))
+		}
+	})
+	mux.HandleFunc("POST /files/trash/delete", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Subvolume string `json:"subvolume"`
+			ID        string `json:"id"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		err := t.DeleteTrash(r.Context(), in.Subvolume, in.ID)
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		done(w, err)
+	})
+	mux.HandleFunc("POST /files/trash/purge", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Subvolume string `json:"subvolume"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		n, err := t.PurgeExpiredTrash(r.Context(), in.Subvolume, time.Time{})
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		answer(w, http.StatusOK, map[string]int{"removed": n})
 	})
 	return mux
 }
@@ -234,15 +338,16 @@ func done(w http.ResponseWriter, err error) {
 }
 
 var statuses = map[*Error]int{
-	ErrNotFound:   http.StatusNotFound,
-	ErrNotAllowed: http.StatusForbidden,
-	ErrOutside:    http.StatusForbidden,
-	ErrReadOnly:   http.StatusForbidden,
-	ErrNameTaken:  http.StatusConflict,
-	ErrOtherDisk:  http.StatusConflict,
-	ErrIntoItself: http.StatusConflict,
-	ErrBusy:       http.StatusConflict,
-	ErrDiskFull:   http.StatusInsufficientStorage,
+	ErrNotFound:       http.StatusNotFound,
+	ErrParentNotFound: http.StatusConflict,
+	ErrNotAllowed:     http.StatusForbidden,
+	ErrOutside:        http.StatusForbidden,
+	ErrReadOnly:       http.StatusForbidden,
+	ErrNameTaken:      http.StatusConflict,
+	ErrOtherDisk:      http.StatusConflict,
+	ErrIntoItself:     http.StatusConflict,
+	ErrBusy:           http.StatusConflict,
+	ErrDiskFull:       http.StatusInsufficientStorage,
 }
 
 func refuse(w http.ResponseWriter, err error) {
