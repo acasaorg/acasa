@@ -55,10 +55,31 @@ func (m *machine) answers(want string) {
 // is checks that one version runs, whole and open to everybody.
 func (m *machine) is(want string) {
 	m.t.Helper()
+	m.whole(want)
+	m.want("ls "+home+"/releases", "current\n"+want)
+	m.want("ls -A "+home+"/updater | grep -v '^result.json$'", "acasa-updater")
+}
+
+// afterCut is the same after a power cut at any moment. Before an update is open,
+// the archive can be unpacked in part or as a whole, and the journal half written.
+// The next update deletes both.
+func (m *machine) afterCut(want string) {
+	m.t.Helper()
+	if m.run("ls -A "+home+"/releases "+home+"/updater | grep -E '[.]partial$|^[.]acasa-new-' || true") == "" {
+		m.is(want)
+		return
+	}
+	m.t.Log("cut before the update was open")
+	m.whole(want)
+	m.want("ls "+home+"/releases | grep -v '[.]partial$'", "current\n"+want)
+	m.want("ls -A "+home+"/updater | grep -v '^[.]acasa-new-\\|^result.json$'", "acasa-updater")
+}
+
+func (m *machine) whole(want string) {
+	m.t.Helper()
 	m.answers(want)
-	m.want("ls "+home+"/releases | grep -v '^new.partial$'", "current\n"+want) // the next update deletes that one
 	m.want("readlink "+home+"/releases/current", want)
-	m.want("ls -A "+home+"/updater /run/systemd/system/acasad.socket.d 2>/dev/null | grep -v '^/\\|^$\\|^result.json$' || true", "acasa-updater")
+	m.want("ls -A /run/systemd/system/acasad.socket.d 2>/dev/null || true", "")
 	m.want("journalctl --boot _PID=1 --grep 'ordering cycle' --quiet || true", "")
 	m.want("ls -A "+home+"/core "+home+"/hostd/state /etc/systemd/system | grep -E 'reserve|new|before|old$' || true", "")
 	m.want("grep -o '\"version\":\"[^\"]*\"' "+home+"/installation.json", `"version":"`+want+`"`)
@@ -153,6 +174,9 @@ exit 1`), "acasa-hostd")},
 		}
 		m.want(inLog("failed"), fmt.Sprint(wentBack))
 
+		// What a power cut can leave before an update is open, also of another version.
+		m.run("cd " + home + " && cp -r releases/" + old + " releases/v0.0.2 && mkdir releases/new.partial releases/v0.0.3.partial && echo half > updater/.acasa-new-1")
+
 		// A good one, with one more program and unit.
 		archive := m.change("good", `cp bin/acasa bin/acasa-extra
 printf '# Managed by acasa.\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/var/lib/acasa/releases/current/bin/acasa-extra version\n[Install]\nWantedBy=multi-user.target\n' > units/acasa-extra.service
@@ -223,7 +247,7 @@ func TestUpdatePowerCuts(t *testing.T) {
 				if now != old && (archive == broken || now != "v99.0.0") {
 					t.Fatalf("%s runs", now)
 				}
-				m.is(now)
+				m.afterCut(now)
 				if now != old {
 					return
 				}
