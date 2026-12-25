@@ -35,7 +35,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 The script is in the `.github` repository, next to this one, and is run from its `main`. How it works, and what it can't protect against, is in [pull request automation](https://github.com/acasaorg/.github/blob/main/docs/pull-request-automation.md).
 
-`make verify` is `make check`, the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and both Ubuntus at the same time. A pull request can change that list, so its reviewer looks at it.
+`make verify` is `make check`, the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and Ubuntu at the same time. A pull request can change that list, so its reviewer looks at it.
 
 **The AI review merges,** also a red pull request. The owner decided this on 23 December 2026. The label `hold` stops a pull request that somebody wants to read first.
 
