@@ -43,6 +43,9 @@ const maxSearches = 2
 // maxTrashOps caps concurrent recursive trash deletes/purges to bound FDs and I/O.
 const maxTrashOps = 2
 
+// maxTransfers caps concurrent cross-disk copy/move operations to bound FDs and I/O.
+const maxTransfers = 2
+
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
 	root       *os.Root
@@ -50,6 +53,7 @@ type Tree struct {
 	searches   chan struct{} // holds one for each search that runs
 	trashOps   chan struct{} // holds one for each recursive delete/purge
 	trashMu    sync.Mutex    // serializes trash metadata/orphan mutations
+	transfers  chan struct{} // holds one for each cross-disk copy/move
 	uploadOnce sync.Once
 	uploadMgr  *uploadManager
 }
@@ -61,10 +65,11 @@ func Open(folder string) (*Tree, error) {
 		return nil, err
 	}
 	return &Tree{
-		root:     root,
-		lists:    make(chan struct{}, maxLists),
-		searches: make(chan struct{}, maxSearches),
-		trashOps: make(chan struct{}, maxTrashOps),
+		root:      root,
+		lists:     make(chan struct{}, maxLists),
+		searches:  make(chan struct{}, maxSearches),
+		trashOps:  make(chan struct{}, maxTrashOps),
+		transfers: make(chan struct{}, maxTransfers),
 	}, nil
 }
 

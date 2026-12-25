@@ -155,6 +155,27 @@ func Routes(t *Tree) http.Handler {
 			done(w, t.Move(in.From, in.To))
 		}
 	})
+	mux.HandleFunc("POST /files/transfer", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			From         string `json:"from"`
+			To           string `json:"to"`
+			DeleteSource bool   `json:"delete_source"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		var err error
+		if in.DeleteSource {
+			err = t.CrossMove(r.Context(), in.From, in.To, nil)
+		} else {
+			err = t.Copy(r.Context(), in.From, in.To, nil)
+		}
+		if err != nil && r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		done(w, err)
+	})
 	mux.HandleFunc("POST /files/trash", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Path string `json:"path"`
