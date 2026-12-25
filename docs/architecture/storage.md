@@ -70,10 +70,10 @@ Confidence in Btrfs pools is medium. Change the decision if the fault tests lose
 
 ## Tests
 
-- `internal/storage/storage_test.go`: real answers of `lsblk` from the three systems, which `testdata/record.py` recorded, and odd disks made by hand. Without any one column, a disk is unclear.
+- `internal/storage/storage_test.go`: real answers of `lsblk` from both systems, which `testdata/record.py` recorded, and odd disks made by hand. Without any one column, a disk is unclear.
 - `internal/api/disks_test.go`: who may ask, and what a failure looks like.
 - `web/e2e/storage.spec.ts`: the page on a laptop and a phone, also while it waits, without disks, after an error and without the server.
-- `test/vm/disks_test.go`: extra disks on the three systems, seen through the installed `acasad`, and that looking changes nothing on them.
+- `test/vm/disks_test.go`: extra disks on both systems, seen through the installed `acasad`, and that looking changes nothing on them.
 
 Storage scenarios that must pass in VMs before anything changes a disk:
 

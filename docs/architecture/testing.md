@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on the three systems, and looks at extra disks.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on both systems, and looks at extra disks.
 
 ## Rules
 
@@ -20,14 +20,14 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | --- | --- | --- |
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
 | **Slower checks** | Every pull request | `make verify`: `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
-| **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 24.04 and 26.04 |
+| **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 26.04 |
 | **Real hardware** | Before "Preview" is removed from pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 
 **Fake host.** `acasa-hostd --fake` behaves like a server with example disks and apps. It lets the interface and API be built without root or Docker. `acasad` reads the disks itself, so it has a `--fake` too, which shows example disks.
 
 **VM tests** are Go tests in `test/vm`. `make vm-test T=<name> VM=debian-13` runs one scenario on one system.
 
-- They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.8 GB of system images.
+- They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.2 GB of system images.
 - Every image and its checksum is pinned in `systems.json`, and checked before every test. A test never changes the image, so each one starts with a fresh system.
 - `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost. What it had written without a flush is not lost, unlike with a real disk, so a missing flush can go unnoticed.
 - When a test fails, the text from the machine's screen is in `.dev/vm`.
