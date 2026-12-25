@@ -2,6 +2,9 @@
 [Unit]
 Description=acasa: the port of the web interface
 Documentation=https://github.com/acasaorg/acasa
+# After a power cut during an update, the files may be mixed until this has run.
+Requires=acasa-recover.service
+After=acasa-recover.service
 
 # systemd holds the port, so acasad needs no right to open it, and visitors wait
 # a moment while acasad restarts. "acasa install --port" writes a drop-in file.
