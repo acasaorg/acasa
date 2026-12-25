@@ -32,6 +32,8 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 **Changing a credential.** The change goes to `acasa-hostd` first, with proof of an existing credential. `acasad` updates its own copy only after `acasa-hostd` confirms.
 
+**Secrets in messages.** Go's Protobuf library prints fields marked `debug_redact`. So `internal/hostd/hostdv1/redact.go`, written by hand, hides them from `fmt`, `slog` and `encoding/json`, and a test fails when a message with a secret lacks it. `String()` and `protojson` still show everything, so never use them for a log or an error.
+
 **Audit log.** It is surfaced read-only in the Activity & Health timeline.
 
 **During a self-update,** `acasa-updater` stops both services, copies `acasa.db` and the state of `acasa-hostd` as one matched set, and restores both together if the new version fails. The audit log is never restored. The rollback is added to it as a new entry, so an older version must accept entries written by a newer one. After a restore, `acasa-hostd` compares its state with the real system before it acts.
