@@ -54,6 +54,30 @@ The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and t
 
 **Trusted proxy:** one proxy, and its address comes from the container's own network, because `acasad` reaches the app through `127.0.0.1` on the server. An app that needs a list gets the private ranges of Docker, or only the gateway address of its own network. It reads the visitor from `X-Forwarded-For`.
 
+### Cookies
+
+Browsers keep cookies by host name and path, never by port, also with HTTPS. All apps on `acasa.local` therefore share one set of cookies with each other and with acasa. The gateway protects only acasa's session.
+
+| What an app could try | acasa's session | Cookies of another app |
+| --- | --- | --- |
+| Receive it in a request | **Protected.** The gateway takes it out | **Not protected.** The app receives all of them, also `HttpOnly` ones, when the path fits |
+| Replace it with `Set-Cookie` | **Protected.** The gateway takes out acasa's names and cookies without a name | **Not protected,** also for `HttpOnly` ones |
+| Read it in a script | **Protected.** It is `HttpOnly` | Only `HttpOnly` ones are protected |
+| Replace it in a script | **Protected** while it is there: browsers keep scripts away from `HttpOnly` cookies. A script can push it out with many others | Only `HttpOnly` ones are protected, in the same way |
+| Add another one with the same name, for a longer path or a whole domain | acasa never guesses between two people, see the known limit below | **Not protected.** Most apps take the first one |
+
+- **So a bad app can take over what its visitors do in other apps.** It receives their sessions there. To use one, somebody also needs acasa's permission for that other app, because the gateway asks for acasa's session first. A member who has it could work there as the visitor. Until this is solved, the review for the catalogue is the only protection between apps.
+- **`Domain` passes unchanged.** On `acasa.home.example`, an app can set cookies for all of `home.example`, also for servers that aren't acasa.
+- Two apps that use the same cookie name, such as `session`, sign people out of each other, also without bad intent.
+
+**What a remote access provider must do** when it publishes several apps:
+
+- Give each app a host name or an address of its own, and never the one of acasa. Different ports of one name share the cookies as above, so it must refuse that.
+- Never publish apps as paths of one name. They would share everything, not only cookies.
+- Names below one parent, such as `photos.example.org` and `notes.example.org`, keep apps from reading each other's cookies, as long as those have no `Domain`. An app can still set cookies for the whole parent. Only a parent that browsers know as a public suffix, or a separate domain, stops that.
+
+Nothing checks this yet: `Through` doesn't know the published name, and the contract doesn't ask for it.
+
 ### Where the rest connects
 
 | Who | Calls |
