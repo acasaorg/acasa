@@ -329,6 +329,25 @@
   compose: |
     services: {app: {image: IMAGE, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}}
 
+# ---- Images ----
+
+- name: an image without a digest
+  refused: image
+  compose: |
+    services: {app: {image: "docker.io/some/app:1.0"}}
+- name: an image without a version
+  refused: image
+  compose: |
+    services: {app: {image: "docker.io/some/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+- name: an image without a registry
+  refused: image
+  compose: |
+    services: {app: {image: "app:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+- name: a service without an image
+  refused: compose
+  compose: |
+    services: {app: {init: true}}
+
 # ---- Exceptions ----
 
 - name: all rights

@@ -19,6 +19,7 @@ var (
 	dataName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	mount    = regexp.MustCompile(`^(?:\$\{APP_DATA\}/[A-Za-z0-9_-]+|/var/run/docker\.sock):/[^:$]*(?::ro)?$`)
 	variable = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]*)\}`)
+	pinned   = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]+(:\d+)?/[a-z0-9._/-]+:\w[\w.-]*@sha256:[0-9a-f]{64}$`)
 )
 
 // checkText looks at the file as the author wrote it.
@@ -79,6 +80,9 @@ func checkProject(p *types.Project, app App) error {
 	used := map[string]bool{}
 	for name, s := range p.Services {
 		excused := func(kind string) bool { return slices.Contains(app.Exceptions, Exception{Service: name, Kind: kind}) }
+		if !pinned.MatchString(s.Image) {
+			return refuse("image", "the image of %q has to look like registry/name:version@sha256:digest", name)
+		}
 		if s.Privileged && !excused("privileged") {
 			return refuse("exception", "%q wants all rights, and app.yaml has no exception", name)
 		}
