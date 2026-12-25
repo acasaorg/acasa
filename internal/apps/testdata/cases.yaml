@@ -145,6 +145,47 @@
     services: {app: {image: IMAGE, networks: [n]}}
     networks: {n: {external: true, name: vaultwarden_default}}
 
+# ---- Limits ----
+
+- name: more than 16 services
+  refused: limit
+  compose: |
+    services:
+      app: {image: IMAGE}
+      s1: {image: IMAGE}
+      s2: {image: IMAGE}
+      s3: {image: IMAGE}
+      s4: {image: IMAGE}
+      s5: {image: IMAGE}
+      s6: {image: IMAGE}
+      s7: {image: IMAGE}
+      s8: {image: IMAGE}
+      s9: {image: IMAGE}
+      s10: {image: IMAGE}
+      s11: {image: IMAGE}
+      s12: {image: IMAGE}
+      s13: {image: IMAGE}
+      s14: {image: IMAGE}
+      s15: {image: IMAGE}
+      s16: {image: IMAGE}
+- name: more than 32 entries of depends_on, which could keep Compose busy for hours
+  refused: limit
+  compose: |
+    services:
+      app: {image: IMAGE}
+      a: {image: IMAGE}
+      b: {image: IMAGE}
+      c: {image: IMAGE}
+      d: {image: IMAGE, depends_on: [app, a, b, c]}
+      e: {image: IMAGE, depends_on: [app, a, b, c]}
+      f: {image: IMAGE, depends_on: [app, a, b, c]}
+      g: {image: IMAGE, depends_on: [app, a, b, c]}
+      h: {image: IMAGE, depends_on: [app, a, b, c]}
+      i: {image: IMAGE, depends_on: [app, a, b, c]}
+      j: {image: IMAGE, depends_on: [app, a, b, c]}
+      k: {image: IMAGE, depends_on: [app, a, b, c]}
+      l: {image: IMAGE, depends_on: [app, a, b, c]}
+
 # ---- YAML ----
 
 - name: an alias
@@ -400,6 +441,10 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/tmp:size=10g"]}}
+- name: too much memory in small parts
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/a:size=256m", "/b:size=256m", "/c:size=256m", "/d:size=256m", "/e:size=1m"]}}
 - name: a folder in memory with a second size
   refused: memory
   compose: |

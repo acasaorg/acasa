@@ -36,7 +36,7 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder and a port on `127.0.0.1`. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
 
-1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected.
+1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected. Count what could keep `compose-go` busy, because nothing can stop it once it runs.
 2. Let `compose-go` read it, without the environment of the server, and check the values of what it understood.
 3. Turn off that Docker makes missing folders, and add the ports of `app.yaml`. A Compose file can't have ports.
 4. Write the file, read it again and compare.

@@ -17,6 +17,7 @@ const (
 
 	maxSharedMemory = 512 << 20
 	maxTmpfs        = 256 << 20
+	maxMemory       = 1 << 30 // both kinds, in the whole app
 )
 
 var (
@@ -28,7 +29,23 @@ var (
 
 // checkText looks at the file as the author wrote it.
 func checkText(doc *yaml.Node, app App) error {
+	services, needs, variables := 0, 0, 0
 	return walk(doc, "", fromCatalogue, func(at string, n *yaml.Node) error {
+		switch at {
+		case "services.*":
+			services++
+		case "services.*.depends_on":
+			if n.Kind == yaml.SequenceNode {
+				needs += len(n.Content)
+			}
+		case "services.*.depends_on.*":
+			needs++
+		case "services.*.environment.*":
+			variables++
+		}
+		if services > maxServices || needs > maxNeeds || variables > maxVariables {
+			return refuse("limit", "an app can have %d services, %d entries of depends_on and %d variables", maxServices, maxNeeds, maxVariables)
+		}
 		switch at {
 		case "services.*.volumes":
 			// Only the short form: one way to write a folder is easier to check.
@@ -82,6 +99,7 @@ func checkProject(p *types.Project, app App) error {
 		return refuse("compose", "there are no services")
 	}
 	used := map[string]bool{}
+	var memory uint64
 	for name, s := range p.Services {
 		excused := func(kind string) bool { return slices.Contains(app.Exceptions, Exception{Service: name, Kind: kind}) }
 		if !pinned.MatchString(s.Image) {
@@ -101,10 +119,16 @@ func checkProject(p *types.Project, app App) error {
 		if s.ShmSize < 0 || s.ShmSize > maxSharedMemory {
 			return refuse("memory", "%q wants more than %d bytes of shared memory", name, maxSharedMemory)
 		}
+		memory += uint64(s.ShmSize)
 		for _, folder := range s.Tmpfs {
-			if err := checkTmpfs(folder); err != nil {
+			size, err := checkTmpfs(folder)
+			if err != nil {
 				return err
 			}
+			memory += size
+		}
+		if memory > maxMemory {
+			return refuse("memory", "the app wants more than %d bytes for tmpfs and shared memory", maxMemory)
 		}
 		for i := range s.Volumes {
 			v := &s.Volumes[i]
@@ -138,30 +162,32 @@ func checkProject(p *types.Project, app App) error {
 }
 
 // checkTmpfs accepts "/path:size=64m" and harmless options. Without a size, it
-// could take half of the server's memory.
-func checkTmpfs(entry string) error {
+// could take half of the server's memory. It returns the size.
+func checkTmpfs(entry string) (uint64, error) {
 	target, options, _ := strings.Cut(entry, ":")
 	if !path.IsAbs(target) || path.Clean(target) != target || target == "/" {
-		return refuse("memory", "%q isn't a path for tmpfs", target)
+		return 0, refuse("memory", "%q isn't a path for tmpfs", target)
 	}
-	sizes := 0
+	sizes, total := 0, uint64(0)
 	for option := range strings.SplitSeq(options, ",") {
 		key, value, _ := strings.Cut(option, "=")
 		switch key {
 		case "rw", "ro", "noexec", "nosuid", "nodev", "mode":
 		case "size":
 			sizes++
-			if n, ok := bytesOf(value); !ok || n > maxTmpfs {
-				return refuse("memory", "tmpfs can have up to %d bytes", maxTmpfs)
+			n, ok := bytesOf(value)
+			if !ok || n > maxTmpfs {
+				return 0, refuse("memory", "tmpfs can have up to %d bytes", maxTmpfs)
 			}
+			total = n
 		default:
-			return refuse("memory", "the option %q of tmpfs isn't allowed", option)
+			return 0, refuse("memory", "the option %q of tmpfs isn't allowed", option)
 		}
 	}
 	if sizes != 1 {
-		return refuse("memory", "tmpfs at %q needs one size, such as %s:size=64m", target, target)
+		return 0, refuse("memory", "tmpfs at %q needs one size, such as %s:size=64m", target, target)
 	}
-	return nil
+	return total, nil
 }
 
 func bytesOf(size string) (uint64, bool) {
