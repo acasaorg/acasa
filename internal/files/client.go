@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,11 +24,14 @@ const (
 	maxErrorBodyBytes      = 8 << 10
 	maxHealthBodyBytes     = 4 << 10
 	maxListBodyBytes       = 64 << 20
+	maxThumbBodyBytes      = 8 << 20
+	maxThumbWidth          = 10_000
 	maxDrainBytes          = 4 << 10
 	maxRangeErrBodyBytes   = 4 << 10
 	defaultDialTimeout     = 5 * time.Second
 	defaultHeaderWait      = 30 * time.Second
 	defaultMetadataTimeout = 30 * time.Second
+	defaultThumbTimeout    = 60 * time.Second
 	sandboxCSP             = "default-src 'none'; sandbox"
 	pdfInlineCSP           = "default-src 'none'; object-src 'self'; frame-ancestors 'none'"
 )
@@ -299,6 +303,143 @@ func (c *Client) StreamContent(ctx context.Context, w http.ResponseWriter, r *ht
 	return true, nil
 }
 
+var safeThumbMediaTypes = map[string]bool{
+	"image/jpeg": true,
+	"image/webp": true,
+}
+
+// StreamThumb streams GET/HEAD /files/thumb from the worker directly to w,
+// forwarding only If-None-Match and enforcing strict thumbnail media types
+// (image/jpeg or image/webp), response size cap, and sandboxed headers so even
+// a compromised worker cannot inject active content.
+func (c *Client) StreamThumb(ctx context.Context, w http.ResponseWriter, r *http.Request, filePath string, width int) (started bool, err error) {
+	ctx, cancel := withDefaultTimeout(ctx, defaultThumbTimeout)
+	defer cancel()
+
+	method := http.MethodGet
+	if r != nil && r.Method != "" {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			method = r.Method
+		default:
+			return false, fmt.Errorf("files: unsupported thumb method %q", r.Method)
+		}
+	}
+	if width < 0 || width > maxThumbWidth {
+		return false, ErrBadName
+	}
+	q := url.Values{"path": {filePath}}
+	if width > 0 {
+		q.Set("w", strconv.Itoa(width))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://acasa-filed/files/thumb?"+q.Encode(), nil)
+	if err != nil {
+		return false, err
+	}
+	if r != nil {
+		for _, v := range r.Header.Values("If-None-Match") {
+			if v != "" {
+				req.Header.Add("If-None-Match", v)
+			}
+		}
+	}
+
+	resp, err := c.http.Do(req) //nolint:gosec // transport DialContext exclusively dials the validated Unix socket
+	if err != nil {
+		return false, classifyTransportErr(ctx, err)
+	}
+	defer func() {
+		if !started {
+			drainBody(resp.Body)
+		}
+		_ = resp.Body.Close()
+	}()
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNotModified:
+	default:
+		return false, decodeWorkerError(ctx, resp)
+	}
+
+	if resp.StatusCode == http.StatusNotModified {
+		dst := w.Header()
+		dst.Set("X-Content-Type-Options", "nosniff")
+		dst.Set("Cross-Origin-Resource-Policy", "same-origin")
+		dst.Set("Content-Security-Policy", sandboxCSP)
+		dst.Set("Cache-Control", "private, no-cache")
+		if etag := sanitizeETag(resp.Header.Get("ETag")); etag != "" {
+			dst.Set("ETag", etag)
+		}
+		started = true
+		w.WriteHeader(http.StatusNotModified)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
+		return true, nil
+	}
+
+	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || !safeThumbMediaTypes[mt] {
+		return false, errors.New("files: worker returned unsafe thumbnail content type")
+	}
+	if resp.ContentLength > maxThumbBodyBytes {
+		return false, errors.New("files: worker thumbnail exceeds maximum size")
+	}
+
+	var body []byte
+	if method != http.MethodHead {
+		body, err = io.ReadAll(io.LimitReader(resp.Body, maxThumbBodyBytes+1))
+		if err != nil {
+			return false, classifyTransportErr(ctx, err)
+		}
+		if int64(len(body)) > maxThumbBodyBytes {
+			return false, errors.New("files: worker thumbnail exceeds maximum size")
+		}
+	}
+
+	dst := w.Header()
+	dst.Set("Content-Type", mt)
+	dst.Set("X-Content-Type-Options", "nosniff")
+	dst.Set("Cross-Origin-Resource-Policy", "same-origin")
+	dst.Set("Content-Security-Policy", sandboxCSP)
+	dst.Set("Cache-Control", "private, no-cache")
+	if etag := sanitizeETag(resp.Header.Get("ETag")); etag != "" {
+		dst.Set("ETag", etag)
+	}
+	if method != http.MethodHead {
+		dst.Set("Content-Length", strconv.Itoa(len(body)))
+	} else if resp.ContentLength >= 0 {
+		dst.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
+
+	started = true
+	w.WriteHeader(http.StatusOK)
+	if method == http.MethodHead {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
+		return true, nil
+	}
+	if _, writeErr := w.Write(body); writeErr != nil {
+		return true, classifyTransportErr(ctx, writeErr)
+	}
+	return true, nil
+}
+
+func sanitizeETag(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) < 3 || len(s) > 256 || s[0] != '"' || s[len(s)-1] != '"' {
+		return ""
+	}
+	for i := 1; i < len(s)-1; i++ {
+		b := s[i]
+		// RFC 9110 etagc: 0x21 or 0x23-0x7E (no quotes, control chars, or spaces), plus exclude commas.
+		if b != 0x21 && (b < 0x23 || b > 0x7e) {
+			return ""
+		}
+		if b == ',' {
+			return ""
+		}
+	}
+	return s
+}
+
 func applySafeContentHeaders(dst, src http.Header, status int, download bool) {
 	// Always enforce baseline anti-sniffing and cross-origin isolation headers;
 	// never trust the worker to set or weaken them.
@@ -521,6 +662,7 @@ var knownErrorCodes = map[string]*Error{
 	ErrDiskFull.Code:         ErrDiskFull,
 	ErrReadOnly.Code:         ErrReadOnly,
 	ErrNotPossible.Code:      ErrNotPossible,
+	ErrNoThumbnail.Code:      ErrNoThumbnail,
 }
 
 func decodeWorkerError(ctx context.Context, resp *http.Response) error {
@@ -533,13 +675,16 @@ func decodeWorkerError(ctx context.Context, resp *http.Response) error {
 	var body struct {
 		Code string `json:"code"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxErrorBodyBytes)).Decode(&body); err == nil {
-		if known, ok := knownErrorCodes[body.Code]; ok {
+	_ = json.NewDecoder(io.LimitReader(resp.Body, maxErrorBodyBytes)).Decode(&body)
+	code := body.Code
+	if code == "" {
+		code = strings.TrimSpace(resp.Header.Get("X-Acasa-Error"))
+	}
+	if code != "" {
+		if known, ok := knownErrorCodes[code]; ok {
 			return known
 		}
-		if body.Code != "" {
-			return fmt.Errorf("files: worker rejected request (%s)", body.Code)
-		}
+		return fmt.Errorf("files: worker rejected request (%s)", code)
 	}
 	return fmt.Errorf("files: worker returned status %d", resp.StatusCode)
 }

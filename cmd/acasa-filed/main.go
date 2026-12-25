@@ -31,6 +31,7 @@ const defaultIdleTimeout = 15 * time.Minute
 type options struct {
 	socket      string
 	folder      string
+	thumbCache  string
 	uid         int
 	hasAllowUID bool
 	allowUID    int
@@ -41,6 +42,7 @@ type options struct {
 func main() {
 	socket := flag.String("socket", "", "Unix socket to listen on (must not be set when socket-activated by systemd)")
 	folder := flag.String("folder", "", "folder that holds everybody's files")
+	thumbCache := flag.String("thumb-cache", "", "optional private 0700 folder outside --folder for cached thumbnails")
 	allowUID := flag.Int("allow-uid", -1, "optional additional non-root Linux UID allowed to connect over a systemd-inherited socket (e.g. acasad)")
 	idleTimeout := flag.Duration("idle-timeout", defaultIdleTimeout, "stop after this duration with no active requests (0 disables)")
 	flag.Parse()
@@ -50,6 +52,7 @@ func main() {
 	err := runWithOptions(ctx, options{
 		socket:      *socket,
 		folder:      *folder,
+		thumbCache:  *thumbCache,
 		uid:         os.Geteuid(),
 		hasAllowUID: *allowUID != -1,
 		allowUID:    *allowUID,
@@ -133,6 +136,11 @@ func runWithOptions(ctx context.Context, opt options) error {
 		return err
 	}
 	defer func() { _ = tree.Close() }()
+	if opt.thumbCache != "" {
+		if err := tree.EnableThumbnails(opt.thumbCache); err != nil {
+			return err
+		}
+	}
 
 	allowedUIDs := []int{0, opt.uid}
 	if opt.hasAllowUID && opt.allowUID != opt.uid {

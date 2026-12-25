@@ -28,6 +28,7 @@ var (
 	ErrDiskFull       = &Error{"disk_full"}
 	ErrReadOnly       = &Error{"read_only"}
 	ErrNotPossible    = &Error{"not_possible"} // this file system, or this folder, can't do it safely
+	ErrNoThumbnail    = &Error{"no_thumbnail"} // file exists, but no thumbnail can be rendered (show icon)
 )
 
 // translate finds the refusal behind an error of the kernel or of os.Root.
