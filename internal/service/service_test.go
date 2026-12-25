@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -14,25 +15,96 @@ import (
 func TestListenUnixReplacesOnlyDeadSockets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.sock")
 
-	first, err := ListenUnix(t.Context(), path)
+	first, err := ListenUnix(t.Context(), path, 0o660)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o660 {
 		t.Errorf("socket mode is %o, want 660", info.Mode().Perm())
 	}
-	if _, err := ListenUnix(t.Context(), path); err == nil {
+	if _, err := ListenUnix(t.Context(), path, 0o660); err == nil {
 		t.Error("took over a socket that still answers")
 	}
 
 	// A crash leaves the socket file behind.
 	first.(*net.UnixListener).SetUnlinkOnClose(false)
 	_ = first.Close()
-	second, err := ListenUnix(t.Context(), path)
+	second, err := ListenUnix(t.Context(), path, 0o660)
 	if err != nil {
 		t.Fatalf("did not replace a dead socket: %v", err)
 	}
 	_ = second.Close()
+}
+
+// Whoever connects before the rights are narrowed stays connected, so the
+// socket must never be open to more than it should.
+func TestASocketIsNeverOpenToOthers(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o002)) // the group may write new files, as on many systems
+	path := filepath.Join(t.TempDir(), "s.sock")
+	stop := make(chan struct{})
+	widest := make(chan os.FileMode)
+	go func() {
+		var seen os.FileMode
+		for {
+			select {
+			case <-stop:
+				widest <- seen
+				return
+			default:
+				if info, err := os.Lstat(path); err == nil {
+					seen |= info.Mode().Perm()
+				}
+			}
+		}
+	}()
+	for range 2000 {
+		ln, err := ListenUnix(t.Context(), path, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = ln.Close()
+	}
+	close(stop)
+	if got := <-widest; got&^0o600 != 0 {
+		t.Errorf("for a moment, the socket had %v", got)
+	}
+}
+
+func TestOnlySomePeopleMayConnect(t *testing.T) {
+	for _, c := range []struct {
+		uid  int
+		want bool
+	}{{os.Geteuid(), true}, {os.Geteuid() + 1, false}} {
+		ln, err := ListenUnix(t.Context(), filepath.Join(t.TempDir(), "s.sock"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		served := make(chan error, 1)
+		go func() { served <- ServeHTTP(ctx, OnlyFrom(ln, c.uid), http.NotFoundHandler()) }()
+		// Twice, because one refusal must not end the service.
+		for range 2 {
+			client := &http.Client{Transport: &http.Transport{
+				DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					var d net.Dialer
+					return d.DialContext(ctx, "unix", ln.Addr().String())
+				},
+			}}
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://x/", nil)
+			res, err := client.Do(req)
+			if err == nil {
+				_ = res.Body.Close()
+			}
+			if answered := err == nil; answered != c.want {
+				t.Errorf("uid %d: answered %t, %v", c.uid, answered, err)
+			}
+		}
+		stop()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 func TestListenUnixKeepsOtherFiles(t *testing.T) {
@@ -40,7 +112,7 @@ func TestListenUnixKeepsOtherFiles(t *testing.T) {
 	if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListenUnix(t.Context(), path); err == nil {
+	if _, err := ListenUnix(t.Context(), path, 0o660); err == nil {
 		t.Fatal("listened on a normal file")
 	}
 	if got, _ := os.ReadFile(path); string(got) != "keep" {

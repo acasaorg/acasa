@@ -63,7 +63,7 @@ func run(ctx context.Context, o options) error {
 		}
 	}
 	host := hostd.New(o.dir, brand.Version())
-	ln, err := service.ListenUnix(ctx, o.socket)
+	ln, err := service.ListenUnix(ctx, o.socket, 0o660) // the group is how acasad reaches it
 	if err != nil {
 		return err
 	}

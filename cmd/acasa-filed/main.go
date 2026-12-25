@@ -44,16 +44,13 @@ func run(ctx context.Context, socket, folder string, uid int) error {
 		return err
 	}
 	defer func() { _ = tree.Close() }()
-	ln, err := service.ListenUnix(ctx, socket)
+	// Whoever reaches it acts as this person, and their group can have other members.
+	ln, err := service.ListenUnix(ctx, socket, 0o600)
 	if err != nil {
 		return err
 	}
-	// Whoever reaches it acts as this person, and their group can have other members.
-	if err := os.Chmod(socket, 0o600); err != nil {
-		return errors.Join(err, ln.Close())
-	}
 	slog.Info("acasa-filed is ready", "socket", socket)
-	return service.ServeHTTP(ctx, ln, routes(tree))
+	return service.ServeHTTP(ctx, service.OnlyFrom(ln, 0, uid), routes(tree))
 }
 
 func routes(tree *files.Tree) http.Handler {
