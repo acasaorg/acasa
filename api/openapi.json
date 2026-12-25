@@ -165,6 +165,90 @@
         ],
         "type": "object"
       },
+      "Disk": {
+        "properties": {
+          "connection": {
+            "description": "Such as sata, usb or nvme. Show unknown values as given",
+            "type": "string"
+          },
+          "contents": {
+            "description": "What was recognised on the disk and its partitions",
+            "items": {
+              "$ref": "#/components/schemas/DiskContents"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What the system calls it now, such as sda. It can change with every restart, so never use it to remember a disk",
+            "type": "string"
+          },
+          "pool": {
+            "description": "Only for the use pool: zfs, mdadm, lvm, luks, bcache, ceph or btrfs. Show unknown values as given",
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "serial": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "0 when the disk doesn't say it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unclear": {
+            "description": "True when the disk counts as in use only because the server can't tell",
+            "type": "boolean"
+          },
+          "use": {
+            "description": "system: the server runs from it. pool: it belongs to something that another system manages, named in pool. in_use: it is mounted or used in another way, or unclear. data: it holds files, and nothing seems to use them. nothing_found: nothing was recognised on it, which doesn't prove that it is empty. Treat unknown values as in_use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes",
+          "read_only",
+          "use",
+          "unclear",
+          "contents"
+        ],
+        "type": "object"
+      },
+      "DiskContents": {
+        "properties": {
+          "label": {
+            "description": "The name that somebody gave it",
+            "type": "string"
+          },
+          "type": {
+            "description": "As the system calls it, such as ext4 or zfs_member",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "Disks": {
+        "properties": {
+          "disks": {
+            "items": {
+              "$ref": "#/components/schemas/Disk"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "disks"
+        ],
+        "type": "object"
+      },
       "DoctorCheck": {
         "properties": {
           "code": {
@@ -1323,6 +1407,36 @@
           }
         },
         "summary": "Download a redacted diagnostic bundle",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/disks": {
+      "get": {
+        "description": "It only looks. No answer here means that a disk may be erased.",
+        "operationId": "list-disks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disks"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See the disks of the server, and what each is used for",
         "x-audience": "admins"
       }
     },

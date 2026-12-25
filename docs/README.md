@@ -118,3 +118,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [One binary and Compose](design/2026-12-24-one-binary-and-compose.md) | Static builds, the Compose binary instead of its SDK, and how a checked file stays the same |
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
 | [More remote access providers](design/2026-12-24-more-remote-access-providers.md) | Tailscale Services, Headscale, WireGuard, Pangolin and NetBird: what each can publish, who it says is calling, and six dangers |
+| [Disk health and formatting](design/2026-12-25-disk-health-and-formatting.md) | Proposed: SMART through `acasa-hostd`, formatting one disk with proof, and why a disk of a ZFS pool is never offered |
