@@ -84,7 +84,7 @@ in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -92,6 +92,13 @@ check: $(WEB_READY)
 
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
+check-licenses: $(WEB_READY)
+	@tmp_root=$$(mktemp) && tmp_sdk=$$(mktemp) && tmp_wg=$$(mktemp); \
+	trap 'rm -f "$$tmp_root" "$$tmp_sdk" "$$tmp_wg"' EXIT; \
+	go list -deps -test -json ./... > "$$tmp_root" && \
+	(cd sdk && go list -deps -test -json ./... > "$$tmp_sdk") && \
+	(cd providers/wireguard && go list -deps -test -json ./... > "$$tmp_wg") && \
+	go run ./tools/check-licenses -root . -go-modules "$$tmp_root,$$tmp_wg" -sdk-modules "$$tmp_sdk"
 check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:
