@@ -125,20 +125,30 @@ func TestPorts(t *testing.T) {
 	}
 }
 
+func TestFolderBelowAcasa(t *testing.T) {
+	app := example()
+	app.Folder = "/var/lib/acasa/apps/some-app"
+	if _, err := Check(t.Context(), []byte("services: {app: {image: \""+image+"\"}}"), app); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAppThatHostdGotWrong(t *testing.T) {
 	compose := []byte("services: {app: {image: \"" + image + "\"}}")
 	for name, change := range map[string]func(*App){
-		"no ID":                  func(a *App) { a.ID = "" },
-		"an ID that is too long": func(a *App) { a.ID = strings.Repeat("a", 64) },
-		"an ID with a path":      func(a *App) { a.ID = "../x" },
-		"no folder":              func(a *App) { a.Folder = "" },
-		"the whole server":       func(a *App) { a.Folder = "/" },
-		"a folder of the system": func(a *App) { a.Folder = "/etc/apps/some-app" },
-		"the folder of Docker":   func(a *App) { a.Folder = "/var/lib/docker" },
-		"a relative folder":      func(a *App) { a.Folder = "srv/apps" },
-		"a way back":             func(a *App) { a.Folder = "/srv/apps/../../etc" },
-		"a colon in the folder":  func(a *App) { a.Folder = "/srv/apps:/x" },
-		"a dollar in the folder": func(a *App) { a.Folder = "/srv/${HOME}" },
+		"no ID":                          func(a *App) { a.ID = "" },
+		"an ID that is too long":         func(a *App) { a.ID = strings.Repeat("a", 64) },
+		"an ID with a path":              func(a *App) { a.ID = "../x" },
+		"no folder":                      func(a *App) { a.Folder = "" },
+		"the whole server":               func(a *App) { a.Folder = "/" },
+		"a folder of the system":         func(a *App) { a.Folder = "/etc/apps/some-app" },
+		"the folder of Docker":           func(a *App) { a.Folder = "/var/lib/docker/volumes" },
+		"the folder of acasa":            func(a *App) { a.Folder = "/var/lib/acasa/hostd" },
+		"a folder next to those of apps": func(a *App) { a.Folder = "/var/lib/acasa/apps-x/y" },
+		"a relative folder":              func(a *App) { a.Folder = "srv/apps" },
+		"a way back":                     func(a *App) { a.Folder = "/srv/apps/../../etc" },
+		"a colon in the folder":          func(a *App) { a.Folder = "/srv/apps:/x" },
+		"a dollar in the folder":         func(a *App) { a.Folder = "/srv/${HOME}" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := example()
