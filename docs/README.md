@@ -128,3 +128,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Passkeys and plan-bound admin step-up](design/2026-12-24-passkeys-and-plan-signing.md) | Stdlib ES256/EdDSA WebAuthn assertion verifier, per-address HTTPS origin binding, and plan-digest-bound step-up challenges |
 | [Secrets of an app](design/2026-12-25-app-secrets.md) | Proposed: passwords that `acasa-hostd` makes and keeps next to the data they open, and a first start that survives a power cut |
 | [The address of an app](design/2026-12-25-app-address.md) | Proposed: one main address for each app, and a gateway that refuses names it doesn't know |
+| [The safety check of apps](design/2026-12-25-app-safety-check.md) | Which values a Compose file may have, one list of test files for the server and the catalogue, and a recommendation for each change of issue 57 |
