@@ -958,3 +958,46 @@ func TestACallerWhoWentAway(t *testing.T) {
 	}
 	h.want("", h.confirm(id, withPassword(ana, anaPassword))) // the attempt is still there
 }
+
+func TestGetPlanRootOnlyAndNoSecrets(t *testing.T) {
+	h := claimed(t)
+	id := h.plan(addAdmin(ion, ionPassword))
+
+	// Direct call without peer credentials (or from another UID) must be refused as NOT_ROOT.
+	_, err := h.server.GetPlan(t.Context(), &hostdv1.GetPlanRequest{PlanId: id})
+	h.want("NOT_ROOT", err)
+
+	// Root (same UID over Unix socket) sees action, non-secret details, and expiry without consuming the plan.
+	got, err := h.client.GetPlan(t.Context(), &hostdv1.GetPlanRequest{PlanId: id})
+	h.want("", err)
+	if got.GetPlanId() != id || got.GetAction() != "add-admin" || got.GetDetails()[detailAccount] != ion {
+		t.Fatalf("unexpected GetPlan response: %+v", got)
+	}
+	if !got.GetExpiresAt().AsTime().Equal(h.clock.Add(planLifetime)) {
+		t.Fatalf("expires_at = %v, want %v", got.GetExpiresAt().AsTime(), h.clock.Add(planLifetime))
+	}
+	for k, v := range got.GetDetails() {
+		if strings.Contains(v, ionPassword) || strings.Contains(v, "argon2") || strings.Contains(k, "password") {
+			t.Fatalf("GetPlan leaked secret in %s=%q", k, v)
+		}
+	}
+
+	// Inspecting a plan must not consume it: ConfirmPlan still succeeds afterward.
+	h.want("", h.confirm(id, withPassword(ana, anaPassword)))
+
+	// Once consumed, GetPlan reports PLAN_GONE.
+	_, err = h.client.GetPlan(t.Context(), &hostdv1.GetPlanRequest{PlanId: id})
+	h.want("PLAN_GONE", err)
+
+	// Expired plan reports PLAN_GONE and is evicted.
+	expID := h.plan(changePassword(ion, evePassword))
+	h.clock = h.clock.Add(planLifetime)
+	_, err = h.client.GetPlan(t.Context(), &hostdv1.GetPlanRequest{PlanId: expID})
+	h.want("PLAN_GONE", err)
+
+	// Empty or malformed IDs report PLAN_GONE.
+	for _, bad := range []string{"", "not-a-valid-plan-id", "../etc/passwd"} {
+		_, err = h.client.GetPlan(t.Context(), &hostdv1.GetPlanRequest{PlanId: bad})
+		h.want("PLAN_GONE", err)
+	}
+}

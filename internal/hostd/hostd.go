@@ -396,6 +396,43 @@ func (s *Server) isNotLastAdmin(account string) error {
 	return nil
 }
 
+// GetPlan implements the contract. It returns the non-secret details of an open
+// plan without consuming it, and refuses callers that are not root.
+func (s *Server) GetPlan(ctx context.Context, req *hostdv1.GetPlanRequest) (*hostdv1.GetPlanResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !callerIsUs(ctx) {
+		return nil, refuse(codes.PermissionDenied, "NOT_ROOT", "only root on the server may do this")
+	}
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	id := req.GetPlanId()
+	if !accountID.MatchString(id) {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	p, ok := s.plans[id]
+	if !ok {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	if !s.now().Before(p.expires) {
+		delete(s.plans, id)
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	about := make(map[string]string, min(len(p.about), maxDetails))
+	for _, key := range slices.Sorted(maps.Keys(p.about)) {
+		if len(about) < maxDetails {
+			about[shorten(key)] = shorten(p.about[key])
+		}
+	}
+	return &hostdv1.GetPlanResponse{
+		PlanId:    id,
+		Action:    shorten(p.action),
+		Details:   about,
+		ExpiresAt: timestamppb.New(p.expires),
+	}, nil
+}
+
 // ConfirmPlan implements the contract.
 func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
 	s.mu.Lock()

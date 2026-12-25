@@ -23,6 +23,10 @@ service HostService {
   // ConfirmPlan checks the proof and carries out the plan. A plan gets one
   // attempt.
   rpc ConfirmPlan(ConfirmPlanRequest) returns (ConfirmPlanResponse);
+  // GetPlan returns the real details of an open plan without secrets. Only for
+  // root on the server, so an admin can verify what a plan will do even if
+  // acasad was taken over.
+  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse);
   // GetUpdate says how far an update of acasa is that an admin has approved.
   rpc GetUpdate(GetUpdateRequest) returns (GetUpdateResponse);
   // SendRelease takes the archive of the approved version. When all of it is
@@ -137,6 +141,19 @@ message PasswordProof {
 message ConfirmPlanResponse {
   // The change is made, but its result is missing in the audit log.
   bool audit_incomplete = 1;
+}
+
+message GetPlanRequest {
+  string plan_id = 1;
+}
+
+message GetPlanResponse {
+  string plan_id = 1;
+  // Such as "add-admin", "change-password", "remove-admin" or "update-acasa".
+  string action = 2;
+  // Non-secret details about the action, such as account or version.
+  map<string, string> details = 3;
+  google.protobuf.Timestamp expires_at = 4;
 }
 
 message GetUpdateRequest {}
