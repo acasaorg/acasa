@@ -139,7 +139,7 @@ check-links:
 check-merged:
 	! git grep -nE '^(<{7}|>{7}|[|]{7}) '
 check-secrets:
-	betterleaks git --redact .
+	betterleaks git --redact --ignore-file .betterleaksignore .
 
 # Everything that a pull request has to pass, on your own computer. Some minutes.
 .PHONY: verify
