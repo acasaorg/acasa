@@ -4,7 +4,7 @@ Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk. Nothing starts it yet, and `acasad` doesn't use it.
+Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume. Nothing starts it yet, and `acasad` doesn't use it.
 
 ## Rules
 
@@ -15,20 +15,24 @@ Working today: `acasa-filed` lists folders, sends files and parts of them, makes
 - **The worker trusts no staging folder.** It opens both parts of the path without following links, checks that each is a real folder with the right owner and mode, and keeps the handle for the whole upload. If a check fails, it refuses the upload.
 - **One connection writes an upload at a time.** When a phone changes network, the old connection can still deliver bytes while the new one continues. A tusd locker ends the old one first.
 - **Nothing is moved into place before its size is right.** Compare the staged size with the announced one at every finish, also for "keep both".
-- **A moved file takes group and rights from its destination,** not from the staging folder. Set both before the move. Otherwise people with access to a subfolder can't read what was uploaded there.
+- **A finished upload takes group and rights from its destination,** not from the staging folder. Set both before the move. Otherwise people with access to a subfolder can't read what was uploaded there.
 - **Never overwrite silently.** Go's `os.Rename` replaces an existing file, and so does `os.Root`. So open both folders through `os.Root`, and move a single name between them with `renameat2` and `RENAME_NOREPLACE`. If the name is taken, ask: keep both, replace or skip.
 - **Flush the file and its folder to disk before reporting success.** tusd's file store does not do this.
 - **Use our own store for tusd, not its file store,** which works with plain paths. Ours does everything through `os.Root` and accepts only random IDs that we generated.
 - Check the free space before accepting an upload. Delete the unfinished part when the disk fills up anyway, because it would keep the disk full.
 - **A browser shows only a fixed list of file types.** Everything else is downloaded, because an HTML page or SVG picture could run a script on acasa's address.
 - **Never open a pipe or a device.** It could wait forever.
+- **A new folder takes group and rights from the folder it is in.** If the person isn't in that group, their own group gets no rights. In a shared folder, somebody else can swap the new folder for another one, so the worker gives rights only to an empty folder.
+- **A download continues only with the same version of the file.** The `ETag` holds the last change that the kernel recorded. A file that changed in the last tenth of a second gets none, because two changes can share one step of the clock.
+- **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them, also not through a link.
+- **Whoever reaches the socket of a worker acts as its person.** The worker doesn't ask who it is. Started by hand, its socket is only for that person. From systemd, it will be for root and `acasad`.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
 
 The file manager offers browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links.
 
-**The worker.** `acasa-filed` starts on demand and stops after 15 minutes of inactivity. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
+**The worker.** `acasa-filed` will start on demand and stop after 15 minutes of inactivity. Today it runs until somebody stops it. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
 
 **Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
@@ -54,11 +58,14 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, parts of a file that changed, and files with scripts.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, parts of a file that changed, and files with scripts.
+- `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after the last answer.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
+Planned, with uploads:
+
 - Upload to a name that exists, across subvolumes, and on a full disk. See [testing.md](testing.md).
 - Two connections that write one upload at the same time, a finish with bytes missing, a staging folder that was swapped for a link, and a subfolder with another group. All with several real users, on Btrfs and on ext4.
 
 ## Not yet
 
-Uploads, trash, search, thumbnails, share links, moving between disks, starting through systemd, the requests in `acasad` and the screens.
+Uploads, trash, search, thumbnails, share links, moving between disks, starting through systemd and stopping when idle, the requests in `acasad` and the screens.

@@ -28,11 +28,11 @@ A refusal is `{"code": "name_taken"}`. Paths are relative to the open folder.
 - **The whole folder in one answer,** not pages. The app sorts by name, size or date without asking again, and a list of 50,000 files must scroll smoothly. The limit protects the memory of the server.
 - **Changing something works through open folders.** The worker opens the parent through `os.Root`, and then names a single entry in it (`mkdirat`, `renameat2`). So a folder that is swapped for a link in the meantime can't lead the change elsewhere.
 - **A move is only a rename.** Another disk or Btrfs subvolume gives `other_disk`, and nothing has changed. Copying needs progress and a checksum, so it becomes a job.
-- **A new folder takes the group and rights of its parent.** It starts private, so nobody gets in before the group is right. The usual mode of Linux would lock the family out of a new folder in a shared one. When the person isn't in the group of the parent, the folder keeps their own group, and that group gets no rights.
+- **A new folder takes the group and rights of its parent.** It starts private, so nobody gets in before the group is right. The usual mode of Linux would lock the family out of a new folder in a shared one. When the person isn't in the group of the parent, the folder keeps their own group, and that group gets no rights. Another member can swap the new folder for a private one of the same person before it gets its rights, so the worker refuses a folder that has something inside.
 - **A refusal means that nothing has changed.** When a new folder can't get its rights, it is removed again.
 - **A pipe or a device is never opened.** Opening a pipe waits until somebody writes to it, which could be never.
 - **Only a fixed list of file types opens in the browser.** An HTML page or SVG picture from a shared folder would otherwise run its script on acasa's own address, as the person who opens it. Everything else is a download, and everything except PDF is also in a sandbox.
-- **The `ETag` holds the last change that the kernel recorded,** not only date and size, which a program can set. So a download that continues doesn't mix two versions. The date isn't sent as `Last-Modified`, because an app could compare with that instead. One gap remains: the kernel's clock moves in steps of some milliseconds, and two changes within one step look the same.
+- **The `ETag` holds the last change that the kernel recorded,** not only date and size, which a program can set. So a download that continues doesn't mix two versions. The date isn't sent as `Last-Modified`, because an app could compare with that instead. The kernel's clock moves in steps of some milliseconds, and two changes within one step look the same. So a file that changed in the last tenth of a second gets no `ETag`, and its download starts again instead of continuing.
 - **Names that aren't valid UTF-8 are listed and marked.** They can't travel as JSON text, so an app shows them but can't rename them yet.
 - **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them, also not through a link with another name. The worker asks the kernel for the real path of everything it opened.
 
@@ -52,5 +52,8 @@ A move is one step for the kernel: after a power cut the file is in the old plac
 
 ## Not decided here
 
+- **A file that a program changes while it is being sent** can arrive mixed, as from any web server.
+- **The units for systemd.** They need the folder that holds everybody's files, so they come when storage has decided it.
+- **A data disk that is missing** leaves an empty folder in its place, and a worker would write to the system disk. Whoever starts workers has to check that first.
 - **A file moved from a private folder into a shared one keeps its rights,** as with `mv`. So the family may not be able to open it. Changing the rights of whole folders needs its own answer.
 - **The worker keeps the disk of the open folder busy.** Before unmounting it, `acasa-hostd` stops the workers.
