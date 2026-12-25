@@ -1,10 +1,10 @@
 # Files
 
-Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files, internal/files/sharelinks
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume, and `internal/files.Client` talks to a worker over its Unix socket (`Health`, `List`, `MakeFolder`, `Move`, and header-isolated `StreamContent`). Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
+Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume, and `internal/files.Client` talks to a worker over its Unix socket (`Health`, `List`, `MakeFolder`, `Move`, and header-isolated `StreamContent`). `internal/files/sharelinks` manages expiring (5 min–30 day), revocable, read-only file/folder share links with SHA-256-hashed redacted tokens, optional Argon2id passwords behind a global concurrency cap and serialized per-link escalating lockout, subpath confinement (`ShareRoot` + `TargetPath` for realpath confinement in `acasa-filed`), and atomic max-download counting. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
 
 ## Rules
 
@@ -74,4 +74,4 @@ Planned, with uploads:
 
 ## Not yet
 
-Uploads, trash, thumbnails, share links, moving between disks, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
+Uploads, trash, thumbnails, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, moving between disks, systemd unit files for `acasa-filed@`, the requests in `acasad` and the screens.
