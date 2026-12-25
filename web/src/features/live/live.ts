@@ -1,8 +1,17 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import type { ActivityEntry, Job } from "../../api";
-import { ACTIVITY, me, metrics, news as latest, people, updates } from "../../server";
+import type { ActivityEntry, Alert, Job } from "../../api";
+import {
+  ACTIVITY,
+  ALERT_LIST_LIMIT,
+  alerts,
+  me,
+  metrics,
+  news as latest,
+  people,
+  updates,
+} from "../../server";
 import { Connection, type News, type Wish } from "./connection";
 
 /** Short breaks are normal, for example while the server restarts. */
@@ -106,6 +115,13 @@ export class Live {
           void this.queries.invalidateQueries({ queryKey: [ACTIVITY] });
         }
         break;
+      case "alert":
+        if ("alert" in event && event.alert) {
+          this.hearAlert(event.alert);
+        } else {
+          void this.queries.invalidateQueries({ queryKey: alerts.queryKey });
+        }
+        break;
       case "updates":
         if ("updates" in event && event.updates)
           this.queries.setQueryData(updates.queryKey, event.updates);
@@ -138,6 +154,28 @@ export class Live {
     if (job.state === "running")
       this.queries.setQueryData(updates.queryKey, (old) => old && { ...old, job });
     else void this.queries.invalidateQueries({ queryKey: updates.queryKey });
+  }
+
+  private hearAlert(incoming: Alert) {
+    const existing = this.queries.getQueryData(alerts.queryKey);
+    if (!existing) {
+      void this.queries.invalidateQueries({ queryKey: alerts.queryKey });
+      return;
+    }
+    const idx = existing.alerts.findIndex(({ id }) => id === incoming.id);
+    if (idx >= 0) {
+      const prev = existing.alerts[idx];
+      const wasUnread = prev !== undefined && !prev.read_at;
+      const isUnread = !incoming.read_at;
+      const unread = Math.max(0, existing.unread + (isUnread ? 1 : 0) - (wasUnread ? 1 : 0));
+      const nextAlerts = [...existing.alerts];
+      nextAlerts[idx] = incoming;
+      this.queries.setQueryData(alerts.queryKey, { alerts: nextAlerts, unread });
+      return;
+    }
+    const nextAlerts = [incoming, ...existing.alerts].slice(0, ALERT_LIST_LIMIT);
+    const unread = existing.unread + (incoming.read_at ? 0 : 1);
+    this.queries.setQueryData(alerts.queryKey, { alerts: nextAlerts, unread });
   }
 
   private setLost(lost: boolean) {

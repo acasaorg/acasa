@@ -38,6 +38,19 @@ const routes = [
   }),
   createRoute({
     getParentRoute: () => root,
+    path: "/alerts",
+    component: lazyRouteComponent(() => import("./features/notifications/inbox"), "AlertsInbox"),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/alerts/channels",
+    component: lazyRouteComponent(
+      () => import("./features/notifications/channels"),
+      "AlertChannels",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => root,
     path: "/account",
     component: lazyRouteComponent(() => import("./features/accounts/account"), "MyAccount"),
   }),
