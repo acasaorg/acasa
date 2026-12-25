@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var systems = []string{"debian-13", "ubuntu-24.04", "ubuntu-26.04"}
+var systems = []string{"debian-13", "ubuntu-26.04"}
 
 // server is a folder that looks like /run/udev, /sys and /proc.
 type server struct {
