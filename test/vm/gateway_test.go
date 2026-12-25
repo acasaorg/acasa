@@ -30,6 +30,6 @@ db.commit()`))
 
 		m.restart()
 		m.run(serve)
-		m.want(app+" -b /root/cookies --retry-all-errors", "photos")
+		m.want(app+" -b /root/cookies --fail --retry-all-errors", "photos") // the small web server needs a moment
 	})
 }
