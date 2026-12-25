@@ -17,7 +17,7 @@ func withOwner(t *testing.T, system string) (m *machine, installed string) {
 	t.Helper()
 	m = withRelease(t, system)
 	for _, newer := range []string{"v99.0.0", "v99.1.0"} {
-		m.put("../../dist/acasa-"+newer+"-linux-amd64.tar.gz", "/root/"+newer+".tar.gz")
+		m.put("../../.dev/releases/acasa-"+newer+"-linux-amd64.tar.gz", "/root/"+newer+".tar.gz")
 	}
 	m.owns(m.run(install))
 	return m, m.run(version)
@@ -39,10 +39,10 @@ func (m *machine) change(name, script string) (archive string) {
 	return "/root/" + name + ".tar.gz"
 }
 
-// is checks that one version runs, whole and open to everybody.
-func (m *machine) is(want string) {
+// answers waits after a start of the server.
+func (m *machine) answers(want string) {
 	m.t.Helper()
-	for range 60 { // after a start of the server
+	for range 60 {
 		if _, err := m.try(version); err == nil {
 			break
 		}
@@ -50,6 +50,12 @@ func (m *machine) is(want string) {
 	}
 	m.want(version, want)
 	m.signsIn(owner, phrase)
+}
+
+// is checks that one version runs, whole and open to everybody.
+func (m *machine) is(want string) {
+	m.t.Helper()
+	m.answers(want)
 	m.want("ls "+home+"/releases | grep -v '^new.partial$'", "current\n"+want) // the next update deletes that one
 	m.want("readlink "+home+"/releases/current", want)
 	m.want("ls -A "+home+"/updater /run/systemd/system/acasad.socket.d 2>/dev/null | grep -v '^/\\|^$\\|^result.json$' || true", "acasa-updater")
@@ -114,6 +120,15 @@ PY
 exit 1`), "acasad")},
 			{"deletes", fmt.Sprintf(program("find /var/lib/acasa/core -mindepth 1 -delete; exit 1"), "acasad")},
 			{"folder", fmt.Sprintf(program("cd /var/lib/acasa/core; rm acasa.db*; mkdir -p acasa.db/x acasa.db-wal; exit 1"), "acasad")},
+			// It still answers, but doesn't know the admins any more.
+			{"admins-damaged", "mv bin/acasa-hostd bin/acasa-real\n" + fmt.Sprintf(program(`rm /var/lib/acasa/hostd/state/admin-credentials.json
+exec /var/lib/acasa/releases/current/bin/acasa-real "$@"`), "acasa-hostd")},
+			{"admins-forgotten", "mv bin/acasa-hostd bin/acasa-real\n" + fmt.Sprintf(program(`cd /var/lib/acasa/hostd; rm state/admin-credentials.json
+echo '{"format":1,"code_sha256":"`+strings.Repeat("0", 64)+`"}' > setup.json
+exec /var/lib/acasa/releases/current/bin/acasa-real "$@"`), "acasa-hostd")},
+			// These two would only show at the next start of the server.
+			{"updater-exits", "cp /usr/bin/false bin/acasa-updater"},
+			{"recover-fails", "sed -i 's/^UMask=/User=nobody-knows\\n&/' units/acasa-recover.service"},
 			// Root may use the last blocks of ext4, so nothing at all is left.
 			{"full-disk", fmt.Sprintf(program(`cd /var/lib/acasa/hostd/state; n=0
 for size in 4096M 512M 64M 8M 1M 4K; do while fallocate -l $size fill$((n++)); do :; done; done
@@ -177,6 +192,13 @@ printf '# Managed by acasa.\n[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=time
 		m.want(inLog("done"), "2")
 		m.want("systemctl --failed --no-legend", "")
 
+		// Without an open update, nothing needs the updater.
+		m.run("cp /usr/bin/false " + home + "/updater/acasa-updater")
+		m.restart()
+		m.answers("v99.1.0")
+		m.run("acasa install") // repairs it
+		m.is("v99.1.0")
+
 		m.run("acasa uninstall")
 		m.want("ls -d "+home+"/updater /etc/systemd/system/acasa* 2>/dev/null || true", unitsDir+"acasad.socket.d")
 	})
@@ -208,6 +230,53 @@ func TestUpdatePowerCuts(t *testing.T) {
 			}
 		}
 		t.Error("the good update never came to its end")
+	})
+}
+
+// TestADroppedUnit cuts the power while a version runs that no longer has one of
+// the units. It must run again right after the start, and not only after another.
+func TestADroppedUnit(t *testing.T) {
+	onEachSystem(t, func(t *testing.T, system string) {
+		m, _ := withOwner(t, system)
+		m.run("acasa update " + m.change("with-timer", `printf '# Managed by acasa.\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > units/acasa-job.service
+printf '# Managed by acasa.\n[Unit]\nRequires=acasa-recover.service\nAfter=acasa-recover.service\n[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > units/acasa-job.timer`))
+		m.is("v99.0.0")
+		without := m.change("without-timer", "cd .. && tar xzf /root/v99.1.0.tar.gz && cd acasa\n"+fmt.Sprintf(program("exec sleep 1000"), "acasa-hostd"))
+		m.run("systemd-run --quiet --collect --unit=cut /usr/local/bin/acasa update " + without + `
+for i in $(seq 300); do test -e /etc/systemd/system/acasa-job.timer || break; sleep 0.1; done
+! test -e /etc/systemd/system/acasa-job.timer; sleep 3`)
+		m.powerCut()
+		m.run("systemctl is-system-running --wait >/dev/null || true")
+		m.is("v99.0.0")
+		m.want("systemctl is-active acasa-job.timer", "active")
+	})
+}
+
+// TestFullDisk starts the server with an open update and without any space. The
+// files of one version are whole in each of these steps, so it has to run.
+func TestFullDisk(t *testing.T) {
+	onEachSystem(t, func(t *testing.T, system string) {
+		m, old := withOwner(t, system)
+		const other = "v0.0.1"
+		for _, c := range []struct{ step, from, to string }{
+			{"asked", old, other}, {"copy", old, other}, {"undone", old, other}, {"keep", other, old},
+		} {
+			m.run(`cd ` + home + ` && mkdir releases/` + other + ` updater/state && echo half > updater/acasa.db
+echo '{"id":"` + c.step + `","from":"` + c.from + `","to":"` + c.to + `","step":"` + c.step + `"}' > updater/journal.json
+for folder in updater /etc/systemd/system; do head -c 4M /dev/urandom > $folder/.acasa-reserve; done
+mkdir /root/fill && sync; n=0
+for size in 4096M 512M 64M 8M 1M 4K; do while fallocate -l $size /root/fill/$((n++)) 2>/dev/null; do :; done; done
+if echo x > /root/fill/x; then exit 1; fi 2>/dev/null`)
+			m.restart()
+			m.answers(old)
+			m.want("systemctl is-active acasad.socket acasad.service acasa-hostd.service", "active\nactive\nactive")
+			m.run("rm -r /root/fill")
+			m.restart() // whatever didn't fit is done now
+			m.is(old)
+			if t.Failed() {
+				t.Fatalf("in %s", c.step)
+			}
+		}
 	})
 }
 
