@@ -79,7 +79,7 @@ vm-on-%:
 # ---- Checks ----
 
 # Go modules of their own. Each command for Go runs in them too.
-MODULES := . sdk providers/wireguard
+MODULES := . sdk providers/wireguard providers/tailscale
 in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
@@ -157,6 +157,7 @@ verify:
 	$(MAKE) e2e
 	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
 	cd providers/wireguard && GOARCH=arm64 CGO_ENABLED=0 go build ./...
+	cd providers/tailscale && GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
