@@ -43,6 +43,25 @@ func TestConformance(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = p.Close() })
 		return p
+	}, func(t *testing.T, client *remoteaccess.Client, id string) {
+		t.Helper()
+		if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`}); err != nil {
+			t.Fatal(err)
+		}
+		device, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{Devices: []*v1alpha1.Device{
+			{Subject: device.GetSubject(), Number: 1, PublicationIds: []string{id}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := doGet(t, newClientFromSettings(t, device.GetSettings()), waitForURLs(t, client, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
 	})
 }
 

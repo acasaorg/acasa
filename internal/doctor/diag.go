@@ -60,6 +60,8 @@ var allowedDoctorDetails = map[string]map[string]bool{
 	"database":     {"mode": true, "reason": true},
 	"network":      {"interfaces_up": true, "gateways": true, "dns_servers": true, "mdns_active": true, "reason": true},
 	"system":       {"year": true, "clock_synchronized": true, "memory_available_bytes": true, "memory_total_bytes": true},
+	"btrfs":        {"filesystems": true, "missing_devices": true, "readonly_mounts": true, "reason": true},
+	"systemd":      {"systemd": true, "active_units": true, "failed_units": true, "inactive_units": true, "units": true, "reason": true},
 }
 
 type bundleSummary struct {

@@ -220,6 +220,13 @@ test("finding with the keyboard only", async ({ page, server, texts }) => {
   await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(field).toBeHidden();
+
+  await page.keyboard.press("Control+k");
+  await expect(field).toBeFocused();
+  await page.keyboard.type(texts.themeDark);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+
   await page.keyboard.press("Control+K"); // with Caps Lock
   await expect(field).toBeFocused();
   await page.keyboard.type(texts.signOut);

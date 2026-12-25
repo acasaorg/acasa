@@ -82,9 +82,10 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(func() { _ = numbers.Close() })
 	alerts := notifications.New(d, hub)
 	t.Cleanup(alerts.Close)
+	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
 	services := Services{
 		Accounts: people,
-		Activity: activity.New(work, hostdv1.NewHostServiceClient(conn), hub),
+		Activity: timeline,
 		Doctor: doctor.Config{
 			DataDir:      filepath.Dir(dbPath),
 			ConfigDir:    t.TempDir(),

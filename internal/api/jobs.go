@@ -33,12 +33,11 @@ type Job struct {
 
 // Event is one message of the live stream.
 type Event struct {
-	Type    string   `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value"`
-	Account string   `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
-	Job     *Job     `json:"job,omitempty"`
-	Metrics *Metrics `json:"metrics,omitempty"`
-	Alert   *Alert   `json:"alert,omitempty"`
-
+	Type     string         `json:"type" doc:"ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value"`
+	Account  string         `json:"account_id,omitempty" doc:"ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it"`
+	Job      *Job           `json:"job,omitempty"`
+	Metrics  *Metrics       `json:"metrics,omitempty"`
+	Alert    *Alert         `json:"alert,omitempty"`
 	Activity *ActivityEntry `json:"activity,omitempty"`
 }
 

@@ -19,6 +19,7 @@ type slowProvider struct {
 
 func (p *slowProvider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
 	res, err := p.fakeProvider.Publish(ctx, req)
+	p.seedVisitor() // who comes now, to the new audience
 	if p.publishing != nil {
 		err = errors.Join(err, p.publishing())
 	}
@@ -33,12 +34,15 @@ func (p *slowProvider) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyP
 	return res, err
 }
 
-func startSlow(t *testing.T) (*slowProvider, *remoteaccess.Client) {
-	t.Helper()
-	p := &slowProvider{fakeProvider: newFakeProvider(fakeOptions{})}
+func (p *slowProvider) seedVisitor() {
 	p.seedPeer("app", "visitor", &v1alpha1.IdentifyPeerResponse{
 		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "user-1", DisplayName: "Maria", Realm: "ts:fixed",
 	})
+}
+
+func startSlow(t *testing.T) (*slowProvider, *remoteaccess.Client) {
+	t.Helper()
+	p := &slowProvider{fakeProvider: newFakeProvider(fakeOptions{})}
 	client := startInProcess(t, p)
 	publish(t, client, "app", v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK)
 	return p, client

@@ -12,8 +12,8 @@ Working today: the shared rules file, and command blocks for all three tools. Th
 
 1. **One issue per feature,** on the feature form: the goal, what is out of scope, how it can fail and how we know it works. Work starts when the owner labels it `accepted`.
 2. **Read the architecture doc first.** It is the design. For a red area (storage, backup, accounts, updates, root programs), the full design is written and agreed before any code, as a dated note in `docs/design/`.
-3. **Build in small pull requests,** and change the architecture doc in the same pull request.
-4. **A different AI run reviews it** than the one that wrote it.
+3. **Build in small, bite-sized commits directly on `main`,** rebasing onto `origin/main` before pushing, and change the architecture doc in the same commit. Reserve pull requests and PR auditing for external contributors (and keep even external PRs in small, readable commits).
+4. **A different AI run reviews red changes and external pull requests** than the one that wrote them.
 
 Don't write detailed docs for features that come much later. They go stale, and agents follow them even when they are wrong.
 
@@ -22,14 +22,14 @@ Don't write detailed docs for features that come much later. They go stale, and 
 "Zero technical debt" can't be promised, but these rules can be checked by a machine:
 
 - One way to do each thing. A second way needs a design note that removes the first.
-- Docs change in the same pull request as the behaviour they describe.
+- Docs change in the same commit as the behaviour they describe.
 - No unused code, no commented-out code, no TODO without an issue number.
 - Generated code is never edited by hand. `make check` fails if it is out of date.
 - A bug fix starts with a test that fails.
 - A new dependency needs one line saying why the standard library is not enough, and must have had a release in the last year.
 - Before using a library, the agent reads its current documentation. AI models remember old versions, so new code can be outdated on the day it is written.
 - Dependencies follow the rules in [stack.md](stack.md).
-- Pull requests do one thing. Refactoring and behaviour changes are separate.
+- Commits do one thing and stay small, traceable and human-readable. Refactoring and behaviour changes are separate.
 
 **The development PC.** An agent writing disk code can erase the machine it runs on.
 
@@ -57,15 +57,14 @@ All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `bt
 | Job | Tool | How |
 | --- | --- | --- |
 | Architecture and designs | Claude Code | As a doc or design note that the owner agrees to |
-| Building features | Any of the three | Its own branch and git worktree. Never two agents in the same folder |
-| First review | Another tool than the author | Locally, before the pull request is opened |
-| Review before the merge | Any of the three, but never the run that wrote the change | On every pull request, on the owner's computer |
-| Second review of red changes | A tool that didn't write it | On the owner's computer |
+| Building features | Any of the three | Dedicated git worktree, small traceable commits rebased onto and pushed directly to `main`. Never two agents in the same folder |
+| Red-area review | A fresh run or another tool than the author | Locally before pushing changes that can lose data or cross the root boundary |
+| External pull request review | Any of the three, never the author | On the owner's computer via `../.github/tools/pull-request.sh` |
 | Sorting issues | Any of the three | When the owner asks, with labels and comments only |
 
 **Review effort goes where damage is possible:** in `internal/storage`, `internal/backup`, `internal/accounts`, `internal/updates`, `cmd/acasa-hostd`, `cmd/acasa-filed`, `cmd/acasa-updater` and `db/migrations`. An agent session with no memory of the work reviews every line there. The owner can add `hold` to read it too. Elsewhere, passing tests and a quick look are enough.
 
-**What reviewers look for:** data loss, the root boundary, missing rollback, outdated library use and unused code. `REVIEW.md` will hold this list.
+**What reviewers look for:** data loss, the root boundary, missing rollback, outdated library use and unused code. [REVIEW.md](../../REVIEW.md) holds the full checklist.
 
 How a review leads to a merge is in [pull-requests.md](pull-requests.md).
 
@@ -86,10 +85,11 @@ Silo works in the same way: short designs before the code, and lasting decisions
 ## Tests
 
 - `.agents/block-disk-commands.py --test` checks the block for Antigravity. `make check` runs it.
+- `internal/hostd/safety_test.go` verifies that development builds refuse destructive actions unless both a VM hypervisor and the root-owned `/etc/acasa-test-vm` marker file are present.
 - Before the first feature: confirm that all three tools load the rules and the skills, and that each one refuses `mount --help`.
 
 ## Not yet
 
-- Skills for developing acasa, and `REVIEW.md`.
+- Skills for developing acasa.
 - The review starts by hand. Nothing starts it when a pull request opens.
-- The check for a VM and its marker file.
+- Wiring `internal/hostd.AllowDestructive` into destructive disk RPCs (arrives with storage in step 2) and baking `/etc/acasa-test-vm` into the test VM images.

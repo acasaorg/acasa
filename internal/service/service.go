@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -77,7 +78,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 
 // OnlyFrom closes every connection that doesn't come from one of these Linux
 // users, whatever the rights of the socket are.
-func OnlyFrom(ln net.Listener, uids ...int) net.Listener { return checked{ln, uids} }
+func OnlyFrom(ln net.Listener, uids ...int) net.Listener { return checked{ln, slices.Clone(uids)} }
 
 type checked struct {
 	net.Listener
@@ -154,20 +155,31 @@ func peer(conn net.Conn) (int, error) {
 	if err := errors.Join(err, credErr); err != nil {
 		return -1, err
 	}
+	if cred.Uid == math.MaxUint32 {
+		return -1, errors.New("invalid peer uid")
+	}
 	return int(cred.Uid), nil
 }
 
 // Inherited returns the port that systemd holds for this program, or nil when
-// somebody started it by hand.
+// somebody started it by hand. Every passed file descriptor is closed before
+// returning (net.FileListener duplicates the one it keeps).
 func Inherited() (net.Listener, error) {
-	all, err := activation.Listeners()
-	if err != nil || len(all) == 0 {
-		return nil, err
+	files := activation.Files(true)
+	if len(files) == 0 {
+		return nil, nil
 	}
-	if len(all) > 1 || all[0] == nil {
+	defer func() {
+		for _, f := range files {
+			if f != nil {
+				_ = f.Close()
+			}
+		}
+	}()
+	if len(files) != 1 || files[0] == nil {
 		return nil, errors.New("systemd should pass exactly one port")
 	}
-	return all[0], nil
+	return net.FileListener(files[0])
 }
 
 // Ready tells systemd that the program works, if systemd started it.
