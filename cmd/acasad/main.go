@@ -130,7 +130,7 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
-	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String())
+	slog.Info("acasad is ready", "address", "http://"+ln.Addr().String(), "fake", o.fake)
 	if o.ready != nil {
 		o.ready()
 	}
