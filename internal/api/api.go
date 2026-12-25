@@ -11,6 +11,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
@@ -42,6 +43,7 @@ func newAPI(mux *http.ServeMux) huma.API {
 
 // Services are the features behind the routes.
 type Services struct {
+	Apps          *gateway.Service
 	Accounts      *accounts.Service
 	Doctor        doctor.Config
 	Jobs          *jobs.Service
@@ -65,6 +67,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 		return &healthOutput{Body: Health{Status: "ok", Version: brand.Version()}}, nil
 	})
 	addAccounts(r)
+	addApps(r)
 	addDoctor(r)
 	addJobs(r)
 	addMetrics(r)

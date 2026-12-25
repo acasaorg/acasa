@@ -2,13 +2,21 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/database"
 )
 
 func TestRoutes(t *testing.T) {
@@ -43,6 +51,89 @@ func TestStartsAndStopsWithoutAcasaHostd(t *testing.T) {
 	}
 	if err := <-stopped; err != nil {
 		t.Error(err)
+	}
+}
+
+// The whole program with a small web server in place of an app.
+func TestAnAppBehindTheRunningProgram(t *testing.T) {
+	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "photos") }))
+	defer behind.Close()
+	free, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	_ = free.Close()
+	_, port, _ := net.SplitHostPort(address)
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "acasa.db")
+	d, err := database.Open(t.Context(), file, db.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256([]byte("acasa_ana"))
+	now := time.Now().UnixMilli()
+	err = d.Write(t.Context(), func(tx *sql.Tx) error {
+		for query, args := range map[string][]any{
+			"INSERT INTO apps (id, port, target, open) VALUES ('photos', ?, ?, 1)":                                  {port, behind.Listener.Addr().String()},
+			"INSERT INTO accounts (id, name, name_key, role, created_at) VALUES ('ana', 'Ana', 'ana', 'member', ?)": {now},
+		} {
+			if _, err := tx.ExecContext(t.Context(), query, args...); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(t.Context(), "INSERT INTO sessions (id, token_hash, account_id, client, created_at, last_used_at) VALUES ('s', ?, 'ana', '', ?, ?)", hash[:], now, now)
+		if err == nil {
+			_, err = tx.ExecContext(t.Context(), "INSERT INTO app_access (app_id, account_id) VALUES ('photos', 'ana')")
+		}
+		return err
+	})
+	if err := errors.Join(err, d.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+	ready, stopped := make(chan struct{}), make(chan error, 1)
+	o := options{listen: "127.0.0.1:0", ready: func() { close(ready) }, database: file, hostSocket: filepath.Join(dir, "none.sock")}
+	go func() { stopped <- run(ctx, o) }()
+	defer func() {
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-ready:
+	case err := <-stopped:
+		stopped <- err
+		t.Fatal("it stopped by itself")
+	}
+	open := func(cookie string) (int, string, string) {
+		for range 100 { // the port opens a moment after acasad is ready
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Accept", "text/html")
+			req.Header.Set("Cookie", cookie)
+			res, err := (&http.Transport{DisableKeepAlives: true}).RoundTrip(req)
+			if err != nil {
+				time.Sleep(20 * time.Millisecond)
+				continue
+			}
+			body, _ := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			return res.StatusCode, string(body), res.Header.Get("Location")
+		}
+		t.Fatal("the port of the app never opened")
+		return 0, "", ""
+	}
+	if status, body, _ := open("acasa_session=acasa_ana"); status != 200 || body != "photos" {
+		t.Error(status, body)
+	}
+	if status, _, to := open(""); status != 303 || !strings.HasPrefix(to, "http://127.0.0.1:") || !strings.HasSuffix(to, "/?app=photos") {
+		t.Error(status, to)
 	}
 }
 

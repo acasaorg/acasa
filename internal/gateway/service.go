@@ -61,8 +61,9 @@ type Service struct {
 	gate   *Gateway
 	acasa  netip.AddrPort // where acasa itself listens. The ports of apps are on the same address
 
-	first, last uint16        // the ports for apps, others in a test
-	retryPort   time.Duration // shorter in a test
+	first, last uint16 // the ports for apps, others in a test
+
+	retryPort, stopWithin time.Duration // shorter in a test
 
 	ctx  context.Context // ends when acasad stops
 	stop context.CancelFunc
@@ -83,7 +84,7 @@ type port struct {
 func NewService(db *database.DB, people *accounts.Service, acasa netip.AddrPort) *Service {
 	s := &Service{
 		db: db, read: store.New(db.Read()), people: people, acasa: acasa,
-		first: firstPort, last: lastPort, retryPort: retryPort, ports: map[string]*port{},
+		first: firstPort, last: lastPort, retryPort: retryPort, stopWithin: stopWithin, ports: map[string]*port{},
 	}
 	s.gate = New(Options{Allow: s.allow, SignIn: s.signIn})
 	s.ctx, s.stop = context.WithCancel(context.Background())
@@ -138,6 +139,9 @@ func (s *Service) Add(ctx context.Context, app string, target netip.AddrPort) (A
 	var ln net.Listener
 	if errors.Is(err, sql.ErrNoRows) {
 		row.Port, ln, err = s.freePort(ctx)
+	} else if err == nil && row.Target == "" {
+		// It was removed before. If its port is taken now, startPort keeps trying.
+		ln, _ = s.listen(ctx, uint16(row.Port)) //nolint:gosec // from freePort
 	}
 	if err != nil {
 		return App{}, err
@@ -204,7 +208,7 @@ func (s *Service) startPort(app string, number uint16, ln net.Listener) {
 			p.failed = err != nil
 			s.mu.Unlock()
 			if err == nil {
-				err = s.serve(ctx, app, ln)
+				err = s.serve(ctx, app, ln) // closes it
 				ln = nil
 			}
 			if err != nil && ctx.Err() == nil {
@@ -216,6 +220,9 @@ func (s *Service) startPort(app string, number uint16, ln net.Listener) {
 				case <-time.After(s.retryPort):
 				}
 			}
+		}
+		if ln != nil { // stopped before it began
+			_ = ln.Close()
 		}
 	})
 }
@@ -230,7 +237,7 @@ func (s *Service) serve(ctx context.Context, app string, ln net.Listener) error 
 			return // only this port ends, and Remove has closed the door
 		}
 		// A video or a WebSocket would never end by itself.
-		grace, cancel := context.WithTimeout(context.Background(), stopWithin)
+		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.stopWithin)
 		defer cancel()
 		if err := s.gate.Close(grace, app); err != nil {
 			slog.Warn("an app isn't quiet, but acasad stops", "app", app, "error", err)
@@ -363,7 +370,16 @@ func (s *Service) Take(ctx context.Context, app, account string) error {
 
 // allow is asked for every request to an app.
 func (s *Service) allow(r *http.Request, app string) error {
-	session, err := s.people.Authenticate(r.Context(), tokenOf(r))
+	var session accounts.Session
+	var err error
+	if identify, ok := r.Context().Value(identifyKey{}).(Identify); ok {
+		var peer accounts.Peer
+		if peer, err = identify(r); err == nil {
+			session, err = s.people.AuthenticatePeer(r.Context(), tokenOf(r), peer)
+		}
+	} else {
+		session, err = s.people.Authenticate(r.Context(), tokenOf(r))
+	}
 	switch {
 	case errors.Is(err, accounts.ErrSignedOut):
 		return ErrSignedOut
@@ -379,6 +395,24 @@ func (s *Service) allow(r *http.Request, app string) error {
 		return ErrNotAllowed
 	}
 	return err
+}
+
+// Identify says who is behind a request from a remote access provider: it checks
+// the provider's gateway token and asks IdentifyPeer about the reference. It
+// returns ErrNotAllowed for a wrong token, and an empty Peer for somebody whom
+// the provider doesn't know. A long connection is asked about every minute.
+type Identify func(*http.Request) (accounts.Peer, error)
+
+type identifyKey struct{}
+
+// Through is the way to an app through one remote access provider. It belongs on
+// a Unix socket that only this provider can reach, the target of its Publish.
+// The ports for apps never believe what a provider writes.
+func (s *Service) Through(app string, identify Identify) http.Handler {
+	next := s.gate.Handler(app)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identifyKey{}, identify)))
+	})
 }
 
 // tokenOf finds the session of acasa. Unlike in acasa's own API, Authorization
@@ -399,6 +433,9 @@ func tokenOf(r *http.Request) string {
 // signIn is acasa on the address that the visitor already uses. It names the app
 // and no address to go back to, so no link can lead somewhere else.
 func (s *Service) signIn(r *http.Request, app string) string {
+	if r.Context().Value(identifyKey{}) != nil {
+		return "" // acasa has another name there, which only the provider knows
+	}
 	host := (&url.URL{Host: r.Host}).Hostname()
 	if host == "" {
 		return ""

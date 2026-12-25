@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
@@ -80,8 +82,11 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(func() { _ = numbers.Close() })
 	alerts := notifications.New(d, hub)
 	t.Cleanup(alerts.Close)
+	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
+	t.Cleanup(apps.Stop)
 	services := Services{
 		Accounts: people,
+		Apps:     apps,
 		Doctor: doctor.Config{
 			DataDir:      filepath.Dir(dbPath),
 			ConfigDir:    t.TempDir(),
@@ -358,9 +363,9 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
-		list-accounts:admins list-alert-deliveries:admins list-alerts:signed-in list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody give-app:admins
+		list-accounts:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
+		sign-in:everybody sign-out:first-password take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
