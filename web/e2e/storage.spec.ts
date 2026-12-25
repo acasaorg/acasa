@@ -97,3 +97,42 @@ test("the storage page without the server", async ({ page, server, texts }) => {
   await expect(old).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("alert")).toBeHidden();
 });
+
+// The bar at the bottom of a phone is fixed, so nobody could scroll to what is
+// beside the window. 320 is also a laptop at 400%.
+test("every page can be reached on a narrow phone", async ({ page, server, texts, locale }) => {
+  await server.claim(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const links = page.getByRole("navigation", { name: texts.navLabel }).getByRole("link");
+  await expect(links).toHaveCount(4);
+  const outside = () =>
+    links.evaluateAll((all) =>
+      all.flatMap((link) => {
+        const text = document.createRange();
+        text.selectNodeContents(link);
+        return [link, text]
+          .map((part) => part.getBoundingClientRect())
+          .filter(({ left, right }) => left < 0 || right > innerWidth)
+          .map(({ left, right }) => `${link.textContent}: ${left} to ${right}`);
+      }),
+    );
+  expect(await outside()).toEqual([]);
+
+  // One more must fit too: the page about updates is on its way.
+  await links.last().evaluate(
+    (link, text) => {
+      const more = link.cloneNode();
+      more.textContent = text;
+      link.before(more);
+    },
+    locale === "ro-RO" ? "Actualizări" : "Updates",
+  );
+  await expect(links).toHaveCount(5);
+  expect(await outside()).toEqual([]);
+  // In one row: a second one would cover more of the page.
+  const tops = await links.evaluateAll((all) =>
+    all.map((link) => link.getBoundingClientRect().top),
+  );
+  expect(new Set(tops).size).toBe(1);
+});
