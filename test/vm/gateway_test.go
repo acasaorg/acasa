@@ -8,7 +8,8 @@ func TestGateway(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, system string) {
 		m := withRelease(t, system)
 		const name, phrase = "Ana", "seven quiet windows at night"
-		const serve = "systemd-run --quiet --unit=app python3 -m http.server 9000 --bind 127.0.0.1 --directory /root/app"
+		const serve = "systemd-run --quiet --unit=app python3 -m http.server 9000 --bind 127.0.0.1 --directory /root/app && " +
+			"curl -sS --max-time 10 --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:9000/" // until it runs
 		if got := m.send("setup", "code", codeIn(t, m.run(install)), "name", name, "password", phrase); got != "200" {
 			t.Fatalf("setup answers %s", got)
 		}
@@ -30,6 +31,6 @@ db.commit()`))
 
 		m.restart()
 		m.run(serve)
-		m.want(app+" -b /root/cookies --fail --retry-all-errors", "photos") // the small web server needs a moment
+		m.want(app+" -b /root/cookies", "photos")
 	})
 }
