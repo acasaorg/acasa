@@ -113,10 +113,11 @@ func (g *GatewayToken) VerifyForwardHeaders(h http.Header) (peerRef string, ok b
 }
 
 // StripForwardHeaders removes headers from outside that could pretend to be a
-// proxy, a signed-in identity or acasad itself.
+// proxy, a signed-in identity or acasad itself. An underscore counts as a dash,
+// because many app servers read both as the same header.
 func StripForwardHeaders(h http.Header) {
 	for key := range h {
-		lower := strings.ToLower(key)
+		lower := strings.ReplaceAll(strings.ToLower(key), "_", "-")
 		if lower == "forwarded" ||
 			lower == "x-forwarded" ||
 			strings.HasPrefix(lower, "x-forwarded-") ||
