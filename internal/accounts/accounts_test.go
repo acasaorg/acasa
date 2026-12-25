@@ -72,7 +72,7 @@ func (s *server) startHost() {
 	s.t.Helper()
 	h := hostd.New(s.hostDir, "1.0.0")
 	socket := filepath.Join(s.t.TempDir(), "s.sock")
-	ln, err := service.ListenUnix(s.t.Context(), socket)
+	ln, err := service.ListenUnix(s.t.Context(), socket, 0o660)
 	s.ok(err)
 	srv := grpc.NewServer(hostd.ServerOptions()...)
 	hostdv1.RegisterHostServiceServer(srv, h)
