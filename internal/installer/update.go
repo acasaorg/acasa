@@ -50,15 +50,12 @@ func Update(ctx context.Context, archive string, out io.Writer) error {
 	if err := noForeignUnits(at.Current, release.Staged(target)); err != nil {
 		return errors.Join(err, release.RemoveAll(release.Staged(target)))
 	}
-	if err := release.Place(target); err != nil {
-		return err
-	}
 	j := release.Journal{ID: rand.Text(), From: from, To: to, Step: release.Asked}
-	if err := j.Save(at.Updater); err != nil {
-		return err
+	if err := j.Begin(at); err != nil {
+		return errors.Join(err, j.Forget(at))
 	}
 	say("Updating acasa from %s to %s. It can't be reached for some seconds", from, to)
-	if err := startUpdater(context.WithoutCancel(ctx), j, target); err != nil {
+	if err := startUpdater(context.WithoutCancel(ctx), j); err != nil {
 		return err
 	}
 	r, err := follow(ctx, j.ID)
@@ -74,7 +71,7 @@ func Update(ctx context.Context, archive string, out io.Writer) error {
 
 // startUpdater doesn't stop for Ctrl+C, because then nobody would know whether
 // the updater runs.
-func startUpdater(ctx context.Context, j release.Journal, target string) error {
+func startUpdater(ctx context.Context, j release.Journal) error {
 	// Without this, systemd refuses the sixth update in five minutes.
 	_ = platform.Systemctl(ctx, "reset-failed", release.UpdateUnit)
 	err := platform.Systemctl(ctx, "start", release.UpdateUnit)
@@ -88,7 +85,7 @@ func startUpdater(ctx context.Context, j release.Journal, target string) error {
 	if readErr != nil || now == nil || now.Step != release.Asked {
 		return errors.Join(err, readErr, errors.New("the update stopped in the middle. Restart the server, and the old version comes back"))
 	}
-	return errors.Join(err, release.RemoveAll(target), j.Close(at.Updater))
+	return errors.Join(err, j.Forget(at))
 }
 
 // forgetUnstarted cleans up after a command that was killed before the updater
@@ -107,7 +104,7 @@ func forgetUnstarted(ctx context.Context) error {
 	if j, err = release.OpenUpdate(at.Updater); err != nil || j == nil || j.Step != release.Asked {
 		return err
 	}
-	return errors.Join(release.RemoveAll(at.Release(j.To)), j.Close(at.Updater))
+	return j.Forget(at)
 }
 
 func mayUpdate() (version string, err error) {
@@ -120,6 +117,10 @@ func mayUpdate() (version string, err error) {
 	}
 	if !s.Finished {
 		return "", errors.New("acasa isn't installed completely. Run the installer again")
+	}
+	// Before the space is counted, because it can be a whole release.
+	if err := at.RemoveLeftovers(s.Version); err != nil {
+		return "", err
 	}
 	var disk unix.Statfs_t
 	if err := unix.Statfs(at.Home, &disk); err != nil {
