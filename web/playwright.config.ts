@@ -9,6 +9,8 @@ export default defineConfig({
   outputDir: "../.dev/e2e",
   fullyParallel: true,
   forbidOnly: true,
+  // Each one starts a browser with up to 900 MB, and often several checks run at once.
+  workers: 3,
   timeout: 30_000,
   reporter: "list",
   use: {

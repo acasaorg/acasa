@@ -1,0 +1,45 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: web interface and API
+Documentation=https://github.com/acasaorg/acasa
+Requires=acasad.socket
+# Wants and not Requires: acasad also runs, and says so, when acasa-hostd doesn't.
+Wants=acasa-hostd.service
+After=acasad.socket acasa-hostd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/var/lib/acasa/releases/current/bin/acasad --database /var/lib/acasa/core/acasa.db --host-socket /run/acasa/hostd.sock
+Restart=always
+RestartSec=2
+User=acasa
+Group=acasa
+UMask=0077
+
+# It faces the network. If somebody takes it over, this is all they get.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/acasa/core
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
