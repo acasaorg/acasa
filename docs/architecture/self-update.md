@@ -90,5 +90,4 @@ Step 1 is done when a deliberately broken update with a schema migration rolls b
 - Updates at night, see the [design](../design/2026-12-25-finding-updates.md).
 - The real signing keys, the website and the first release. They need the owner, see [releases.md](releases.md).
 - An update that starts in the terminal isn't announced to open pages. They show a broken connection, and go on when it is back.
-- `acasa doctor` doesn't read the journal or the result of an update yet. `journalctl -u acasa-update -u acasa-recover` shows both.
 - `acasa-hostd` doesn't compare its state with the real system yet, because it has no actions for disks and apps.

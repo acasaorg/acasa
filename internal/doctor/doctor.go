@@ -176,6 +176,7 @@ func Run(ctx context.Context, cfg Config) Report {
 		checkSystem(cfg, now),
 		checkBtrfs(cfg),
 		checkSystemd(ctx, cfg),
+		checkUpdates(cfg),
 	}
 
 	return Report{
