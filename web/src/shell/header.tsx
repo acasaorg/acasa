@@ -27,6 +27,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 export function Header() {
   const intl = useIntl();
   const { person } = useInside();
+  const links = pagesFor(person).filter(({ isAside }) => !isAside);
   const say = useProblemText();
   const signOutError = useSignOutError();
   const [Find, setFind] = useState<Find>(); // while it is open
@@ -57,7 +58,7 @@ export function Header() {
         aria-label={intl.formatMessage({ id: "navLabel" })}
         className="fixed inset-x-0 bottom-0 z-1 flex flex-wrap border-t border-line bg-page px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] text-ink wide:static wide:border-0 wide:bg-transparent wide:p-0 wide:text-on-wall"
       >
-        {pagesFor(person).map(({ to, text }) => (
+        {links.map(({ to, text }) => (
           <Link
             key={to}
             to={to}

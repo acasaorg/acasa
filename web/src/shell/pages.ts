@@ -1,15 +1,21 @@
 import type { Account } from "../api";
 import type { TextId } from "../texts/texts";
 
-type PageLink = { to: "/" | "/people" | "/storage" | "/account"; text: TextId };
+type PageLink = {
+  to: "/" | "/people" | "/storage" | "/activity" | "/account";
+  text: TextId;
+  /** Not in the navigation, which is full on a narrow phone. The home page links to it. */
+  isAside?: true;
+};
 
-/** The pages that this person can open. The navigation and the search show them. */
+/** The pages that this person can open. The search shows all of them. */
 export const pagesFor = (person: Account): PageLink[] => [
   { to: "/", text: "navHome" },
   ...(person.role === "admin"
     ? ([
         { to: "/people", text: "navPeople" },
         { to: "/storage", text: "navStorage" },
+        { to: "/activity", text: "navActivity", isAside: true },
       ] as const)
     : []),
   { to: "/account", text: "navAccount" },
