@@ -210,3 +210,68 @@ func TestARequestThatNeverFinishes(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Whoever asks for much and then doesn't read must not keep it in memory. Whoever
+// reads slowly gets everything, however long it takes.
+func TestSomebodyWhoStopsReading(t *testing.T) {
+	before := sendTimeout
+	t.Cleanup(func() { sendTimeout = before })
+	sendTimeout = 200 * time.Millisecond
+	const size = 4 << 20
+	ln, err := ListenUnix(t.Context(), filepath.Join(t.TempDir(), "s.sock"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	sent := make(chan error, 1)
+	served := make(chan error, 1)
+	go func() {
+		served <- ServeHTTP(ctx, EndStuck(ln), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, err := w.Write(make([]byte, size)) // in one piece, as a listing is
+			sent <- err
+		}))
+	}()
+	ask := func() net.Conn {
+		var d net.Dialer
+		conn, err := d.DialContext(t.Context(), "unix", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, "GET / HTTP/1.0\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+
+	stuck := ask()
+	defer func() { _ = stuck.Close() }()
+	select {
+	case err := <-sent:
+		if err == nil {
+			t.Error("everything was sent to somebody who doesn't read")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("it waits for somebody who doesn't read")
+		_ = stuck.Close()
+		_ = <-sent
+	}
+
+	slow := ask()
+	defer func() { _ = slow.Close() }()
+	start, got := time.Now(), int64(0)
+	for {
+		n, err := io.CopyN(io.Discard, slow, size/20)
+		if got += n; err != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := <-sent; err != nil || got < size || time.Since(start) < 2*sendTimeout {
+		t.Errorf("reading slowly: %d bytes in %v, %v", got, time.Since(start), err)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+}

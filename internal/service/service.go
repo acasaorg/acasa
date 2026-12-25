@@ -100,6 +100,44 @@ func (l checked) Accept() (net.Conn, error) {
 	}
 }
 
+// sendTimeout is how long a client may take to read one piece of an answer.
+var sendTimeout = 2 * time.Minute // shorter in a test
+
+// piece is small enough that also a very slow connection takes it in time.
+const piece = 64 << 10
+
+// EndStuck closes connections whose client stops reading. The answer would stay
+// in memory otherwise. There is no limit for a whole answer, so a slow client
+// can read for hours.
+func EndStuck(ln net.Listener) net.Listener { return unstuck{ln} }
+
+type unstuck struct{ net.Listener }
+
+// Accept implements net.Listener.
+func (l unstuck) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return timedConn{conn}, nil
+}
+
+type timedConn struct{ net.Conn }
+
+// Write implements net.Conn.
+func (c timedConn) Write(b []byte) (int, error) {
+	sent := 0
+	for {
+		if err := c.SetWriteDeadline(time.Now().Add(sendTimeout)); err != nil {
+			return sent, err
+		}
+		n, err := c.Conn.Write(b[sent:min(sent+piece, len(b))])
+		if sent += n; err != nil || sent == len(b) {
+			return sent, err
+		}
+	}
+}
+
 // peer returns the Linux user that opened a connection. The kernel says so.
 func peer(conn net.Conn) (int, error) {
 	unixConn, ok := conn.(*net.UnixConn)

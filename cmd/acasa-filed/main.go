@@ -50,7 +50,7 @@ func run(ctx context.Context, socket, folder string, uid int) error {
 		return err
 	}
 	slog.Info("acasa-filed is ready", "socket", socket)
-	return service.ServeHTTP(ctx, service.OnlyFrom(ln, 0, uid), routes(tree))
+	return service.ServeHTTP(ctx, service.EndStuck(service.OnlyFrom(ln, 0, uid)), routes(tree))
 }
 
 func routes(tree *files.Tree) http.Handler {
