@@ -254,7 +254,7 @@ func TestSomebodyWhoStopsReading(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("it waits for somebody who doesn't read")
 		_ = stuck.Close()
-		_ = <-sent
+		t.Log("after it left: ", <-sent)
 	}
 
 	slow := ask()
