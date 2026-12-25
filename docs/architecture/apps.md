@@ -41,7 +41,7 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 3. Turn off that Docker makes missing folders, and add the ports of `app.yaml`. A Compose file can't have ports.
 4. Write the file, read it again and compare.
 
-`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time.
+`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time. Every folder from `/` down to the app's own has to be a real one that belongs to root and that nobody else can change. Only root can open the app's own (`0700`).
 
 What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files that the catalogue's check can use too. Why is in the [design note](../design/2026-12-25-app-safety-check.md).
 
