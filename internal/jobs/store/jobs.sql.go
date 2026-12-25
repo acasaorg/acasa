@@ -133,6 +133,55 @@ func (q *Queries) ListJobs(ctx context.Context, limit int64) ([]Job, error) {
 	return items, nil
 }
 
+const listJobsBefore = `-- name: ListJobsBefore :many
+SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs
+WHERE created_at <= ?1 AND (created_at < ?1 OR id > ?2)
+ORDER BY created_at DESC, id LIMIT ?3
+`
+
+type ListJobsBeforeParams struct {
+	CreatedAt int64
+	ID        string
+	Max       int64
+}
+
+func (q *Queries) ListJobsBefore(ctx context.Context, arg ListJobsBeforeParams) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobsBefore, arg.CreatedAt, arg.ID, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Subject,
+			&i.Input,
+			&i.State,
+			&i.ErrorCode,
+			&i.Step,
+			&i.Done,
+			&i.Total,
+			&i.Restarts,
+			&i.AccountID,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobsOf = `-- name: ListJobsOf :many
 SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs WHERE account_id = ? ORDER BY created_at DESC, id LIMIT ?
 `
