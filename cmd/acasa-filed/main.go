@@ -48,6 +48,10 @@ func run(ctx context.Context, socket, folder string, uid int) error {
 	if err != nil {
 		return err
 	}
+	// Whoever reaches it acts as this person, and their group can have other members.
+	if err := os.Chmod(socket, 0o600); err != nil {
+		return errors.Join(err, ln.Close())
+	}
 	slog.Info("acasa-filed is ready", "socket", socket)
 	return service.ServeHTTP(ctx, ln, routes(tree))
 }
