@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,15 +11,26 @@ import (
 )
 
 const (
-	appData = "APP_DATA"
+	appData      = "APP_DATA"
+	dockerSocket = "/var/run/docker.sock"
 )
 
-var variable = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]*)\}`)
+var (
+	dataName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	mount    = regexp.MustCompile(`^(?:\$\{APP_DATA\}/[A-Za-z0-9_-]+|/var/run/docker\.sock):/[^:$]*(?::ro)?$`)
+	variable = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]*)\}`)
+)
 
 // checkText looks at the file as the author wrote it.
 func checkText(doc *yaml.Node, app App) error {
 	return walk(doc, "", fromCatalogue, func(at string, n *yaml.Node) error {
 		switch at {
+		case "services.*.volumes":
+			// Only the short form: one way to write a folder is easier to check.
+			if n.Kind != yaml.SequenceNode && (n.Kind != yaml.ScalarNode || !mount.MatchString(n.Value)) {
+				return refuse("volume", "line %d has to look like ${APP_DATA}/folder:/path", n.Line)
+			}
+			return nil
 		case "services.*.environment":
 			if n.Kind != yaml.MappingNode { // in a list, a variable could become part of a name
 				return refuse("variable", "environment has to be a map, in line %d", n.Line)
@@ -64,6 +76,7 @@ func checkProject(p *types.Project, app App) error {
 	if len(p.Services) == 0 {
 		return refuse("compose", "there are no services")
 	}
+	used := map[string]bool{}
 	for name, s := range p.Services {
 		excused := func(kind string) bool { return slices.Contains(app.Exceptions, Exception{Service: name, Kind: kind}) }
 		if s.Privileged && !excused("privileged") {
@@ -71,6 +84,33 @@ func checkProject(p *types.Project, app App) error {
 		}
 		if s.NetworkMode != "" && (s.NetworkMode != "host" || !excused("host-network")) {
 			return refuse("exception", "%q wants another network, and app.yaml has no exception", name)
+		}
+		for i := range s.Volumes {
+			v := &s.Volumes[i]
+			if v.Type != types.VolumeTypeBind || v.Bind == nil || path.Clean(v.Target) != v.Target || v.Target == "/" {
+				return refuse("volume", "%q can't have a folder at %q", name, v.Target)
+			}
+			// Docker would quietly make a missing folder, also when a disk is missing.
+			v.Bind.CreateHostPath = false
+			if v.Source == dockerSocket {
+				if !excused("docker-socket") {
+					return refuse("exception", "%q wants the socket of Docker, and app.yaml has no exception", name)
+				}
+				continue
+			}
+			folder, own := strings.CutPrefix(v.Source, app.Folder+"/")
+			if !own || !dataName.MatchString(folder) {
+				return refuse("volume", "%q wants a folder that isn't its own", name)
+			}
+			if !slices.Contains(app.Data, folder) {
+				return refuse("data", "app.yaml doesn't list the folder %q", folder)
+			}
+			used[folder] = true
+		}
+	}
+	for _, folder := range app.Data {
+		if !used[folder] {
+			return refuse("data", "nothing uses the folder %q", folder)
 		}
 	}
 	return nil
