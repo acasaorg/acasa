@@ -132,6 +132,12 @@ func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) 
 }
 
 func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerRequest) (*v1alpha1.IdentifyPeerResponse, error) {
+	s.mu.Lock()
+	pub, known := s.publications[req.GetPublicationId()]
+	s.mu.Unlock()
+	if !known || pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
+	}
 	res, err := s.provider.IdentifyPeer(ctx, req)
 	if err != nil {
 		return nil, err
@@ -139,14 +145,7 @@ func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerReq
 	if res == nil {
 		return nil, status.Error(codes.Internal, "provider returned no identity")
 	}
-	s.mu.Lock()
-	pub, known := s.publications[req.GetPublicationId()]
-	s.mu.Unlock()
-	if known && pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
-		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
-	}
-	internet := known && pub.audience == v1alpha1.Audience_AUDIENCE_INTERNET
-	return sanitizeIdentity(res, internet), nil
+	return sanitizeIdentity(res, pub.audience == v1alpha1.Audience_AUDIENCE_INTERNET), nil
 }
 
 func (s *server) MakeDevice(ctx context.Context, req *v1alpha1.MakeDeviceRequest) (*v1alpha1.MakeDeviceResponse, error) {
@@ -244,24 +243,24 @@ func sanitizeIdentity(res *v1alpha1.IdentifyPeerResponse, internet bool) *v1alph
 	}
 	switch out.Kind {
 	case v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
-		if strings.TrimSpace(out.Subject) == "" || out.Subject == "0" || strings.TrimSpace(out.Realm) == "" {
-			out.Kind = v1alpha1.IdentityKind_IDENTITY_KIND_NONE
-			out.Subject, out.Realm, out.MustMatch = "", "", ""
-			return out
+		trimmedSubject := strings.TrimSpace(out.Subject)
+		if trimmedSubject == "" || trimmedSubject == "0" || strings.TrimSpace(out.Realm) == "" {
+			return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
 		}
 		if internet {
 			if out.DisplayName != "" || out.Email != "" {
-				out.Kind = v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY
-			} else {
-				out.Kind = v1alpha1.IdentityKind_IDENTITY_KIND_NONE
+				return &v1alpha1.IdentifyPeerResponse{
+					Kind:        v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY,
+					DisplayName: out.DisplayName,
+					Email:       out.Email,
+				}
 			}
-			out.Subject, out.Realm, out.MustMatch = "", "", ""
+			return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
 		}
 	case v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY:
 		out.Subject, out.Realm, out.MustMatch = "", "", ""
 	default:
-		out.Kind = v1alpha1.IdentityKind_IDENTITY_KIND_NONE
-		out.Subject, out.Realm, out.MustMatch = "", "", ""
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
 	}
 	return out
 }

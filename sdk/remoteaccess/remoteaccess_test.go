@@ -454,6 +454,10 @@ func TestIdentifyPeerRejectsZeroSubjectAndTCP(t *testing.T) {
 		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "0",
 		DisplayName: "Zero", Realm: "ts:fixed", MustMatch: "zero",
 	})
+	provider.seedPeer(httpID, "padded-zero", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: " 0 ",
+		DisplayName: "Zero", Realm: "ts:fixed", MustMatch: "zero",
+	})
 	provider.seedPeer(httpID, "spaces", &v1alpha1.IdentifyPeerResponse{
 		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE, Subject: "   ",
 		Realm: "wg:key",
@@ -467,14 +471,15 @@ func TestIdentifyPeerRejectsZeroSubjectAndTCP(t *testing.T) {
 		DisplayName: "Maria", Email: "maria@example.com", Realm: "ts:fixed", MustMatch: "maria",
 	})
 
-	for _, ref := range []string{"zero", "spaces", "blank-realm"} {
+	for _, ref := range []string{"zero", "padded-zero", "spaces", "blank-realm"} {
 		res, err := client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: httpID, PeerRef: ref})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE ||
-			res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" {
-			t.Errorf("%s: got %v, want NONE with empty signing fields", ref, res)
+			res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" ||
+			res.GetDisplayName() != "" || res.GetEmail() != "" {
+			t.Errorf("%s: got %v, want NONE with all fields cleared", ref, res)
 		}
 	}
 
@@ -486,5 +491,40 @@ func TestIdentifyPeerRejectsZeroSubjectAndTCP(t *testing.T) {
 		res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" ||
 		res.GetDisplayName() != "" || res.GetEmail() != "" {
 		t.Fatalf("TCP publication returned identity: %v", res)
+	}
+
+	// Unknown and unpublished publication IDs must fail closed to NONE.
+	const unknownID = "never-published"
+	provider.seedPeer(unknownID, "user", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "user-1",
+		DisplayName: "Maria", Email: "maria@example.com", Realm: "ts:fixed", MustMatch: "maria",
+	})
+	res, err = client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: unknownID, PeerRef: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE ||
+		res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" ||
+		res.GetDisplayName() != "" || res.GetEmail() != "" {
+		t.Fatalf("unknown publication returned identity: %v", res)
+	}
+
+	const tempInternetID = "temp-internet"
+	publish(t, client, tempInternetID, v1alpha1.Audience_AUDIENCE_INTERNET)
+	provider.seedPeer(tempInternetID, "user", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "user-1",
+		DisplayName: "Maria", Email: "maria@example.com", Realm: "ts:fixed", MustMatch: "maria",
+	})
+	if _, err := client.Unpublish(t.Context(), &v1alpha1.UnpublishRequest{Id: tempInternetID}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: tempInternetID, PeerRef: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE ||
+		res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" ||
+		res.GetDisplayName() != "" || res.GetEmail() != "" {
+		t.Fatalf("unpublished internet publication returned identity: %v", res)
 	}
 }
