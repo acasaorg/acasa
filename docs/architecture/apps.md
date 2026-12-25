@@ -14,7 +14,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - acasa installs only apps from our own signed catalogue. There are no custom Compose files in v1.
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
-- No privileged containers, host networking or Docker socket unless the app cannot work without it. `acasa-hostd` enforces this by inspecting the file with `compose-go`. An exception needs the other AI tool and the owner, and a visible warning.
+- **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. The owner decides whether any app may ever have one, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
 - **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
 - **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
 - **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.
@@ -34,14 +34,14 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so the app's data is marked as at risk while the update is checked.
 
-**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder and a port on `127.0.0.1`. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
+**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder, a port on `127.0.0.1`, and the ports that acasa and SSH really use on this server. No app gets one of those, and without them nothing passes. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
 
-1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected.
+1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected. Count what could keep `compose-go` busy, because nothing can stop it once it runs.
 2. Let `compose-go` read it, without the environment of the server, and check the values of what it understood.
 3. Turn off that Docker makes missing folders, and add the ports of `app.yaml`. A Compose file can't have ports.
 4. Write the file, read it again and compare.
 
-`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time.
+`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time. Every folder from `/` down to the app's own has to be a real one that belongs to root and that nobody else can change. Only root can open the app's own (`0700`).
 
 What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files that the catalogue's check can use too. Why is in the [design note](../design/2026-12-25-app-safety-check.md).
 

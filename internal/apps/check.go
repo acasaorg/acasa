@@ -17,40 +17,51 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-const maxFile = 1 << 20
+// An app has a few services in less than 1 KB. compose-go walks every way through
+// depends_on, and nothing stops it, so a few KB could keep it busy for hours.
+const (
+	maxFile      = 32 << 10
+	maxWritten   = 1 << 20 // values and the long form make it larger
+	maxServices  = 16
+	maxNeeds     = 32  // entries of depends_on in the whole file
+	maxVariables = 256 // in the whole file
+
+	maxText = 300 // characters of a refusal
+)
 
 // App is what the check has to know besides the Compose file.
 type App struct {
 	ID     string
 	Folder string // the app's own folder on the server, chosen by acasa-hostd
 
+	// ServerPorts are the ports that acasa and SSH use on this server. Both can be
+	// changed, so acasa-hostd looks them up before each check.
+	ServerPorts []uint16
+
 	// From the signed app.yaml.
-	Data       []string // folders inside Folder
-	Web        Web
-	Ports      []Port
-	Exceptions []Exception
+	Data  []string // folders inside Folder
+	Web   Web
+	Ports []Port
 
 	// Values are the only variables besides ${APP_DATA}. They may stand in values
 	// of environment, and nowhere else: everybody on the server can see a command.
 	Values map[string]string
 }
 
-// Exception is extra power for one service.
-type Exception struct {
-	Service string
-	Kind    string // privileged, host-network or docker-socket
-}
-
 // Refusal says why a file is refused. The text can repeat a part of the file.
 type Refusal struct {
-	Code string // one of those in testdata/cases.yaml
+	Code string // see testdata/cases.yaml. "app" and "folder" are a mistake on this server, not in the file
 	Text string
 }
 
 func (r *Refusal) Error() string { return "the app is refused (" + r.Code + "): " + r.Text }
 
 func refuse(code, format string, args ...any) error {
-	return &Refusal{Code: code, Text: fmt.Sprintf(format, args...)}
+	text := fmt.Sprintf(format, args...)
+	if long := []rune(text); len(long) > maxText {
+		text = string(long[:maxText]) + "…"
+	}
+	return &Refusal{Code: code, Text: text}
 }
 
 // The fields that an app may use. tools/check.ts in acasa-apps has the same list.
@@ -83,7 +94,7 @@ func Check(ctx context.Context, file []byte, app App) ([]byte, error) {
 	if err := checkFolder(app.Folder); err != nil {
 		return nil, err
 	}
-	doc, err := parse(file)
+	doc, err := parse(file, maxFile)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +128,7 @@ func write(ctx context.Context, project *types.Project, id string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	doc, err := parse(checked)
+	doc, err := parse(checked, maxWritten)
 	if err != nil {
 		return nil, err
 	}
@@ -143,9 +154,9 @@ func write(ctx context.Context, project *types.Project, id string) ([]byte, erro
 	return file, nil
 }
 
-func parse(file []byte) (*yaml.Node, error) {
-	if len(file) > maxFile {
-		return nil, refuse("yaml", "the file is larger than %d bytes", maxFile)
+func parse(file []byte, limit int) (*yaml.Node, error) {
+	if len(file) > limit {
+		return nil, refuse("limit", "the file is larger than %d bytes", limit)
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(file))
 	var doc, second yaml.Node

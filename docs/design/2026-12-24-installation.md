@@ -41,8 +41,10 @@ Where does acasa live on a server, who owns which file, and what happens when th
 - root, a supported system, systemd, and a complete release for this processor
 - 1 GB of space, and programs may run from `/var/lib` (no `noexec`)
 - a free port, or one that acasa itself already holds
-- nobody else is called `acasa`, no other group either. Its members could talk to `acasa-hostd`
+- nobody else is called `acasa`, and nobody else is in the group `acasa`. They could talk to `acasa-hostd`
 - `/usr/local/bin/acasa` is missing or acasa's own link
+- acasa's units, its port file and `/etc/sysusers.d/acasa.conf` are missing or its own, and no package brings a unit with the same name
+- acasa's folders are missing or real folders, not links
 - no update is open in the journal
 - no other version is installed. That is the job of the update, which can go back. An installation that never finished doesn't count, so any version may continue it
 - this version isn't older than the one that the data belongs to, also after an uninstall. It couldn't read the data
@@ -66,12 +68,22 @@ Then it works in this order:
 
 `acasa uninstall` refuses while an update is open. Otherwise it works in this order, so that the command itself is there until the end and can run again after a power cut:
 
-1. Stop and disable the services, and remove the units.
+1. Stop and disable the services, and remove the units. Flush `/etc`: the programs can be on another disk, and units must never outlive them.
 2. Take away the mark that the installation is finished.
 3. Remove the updater, and every release except the program `acasa` of the current one.
 4. Remove that program, the link to it if it is acasa's own, and files that a power cut left half written.
 
 It keeps `core`, `hostd`, `installation.json`, `/etc/acasa`, the Linux user with its file, and everything that belongs to apps, and prints where they are. Installing again continues with them. There is no option that deletes data. The command only prints how to do it by hand.
+
+## Which files are acasa's own
+
+- **Every unit and `port.conf` starts with the line `# Managed by acasa.`,** and the description of the Linux user with its own first line. No list is needed, so it also works after a power cut and between versions. That is why these lines can never change.
+- A file without the line, a link in its place and a masked unit belong to somebody else. `install` and `update` refuse and name them, and `uninstall` leaves them and says so. Drop-ins of the administrator, for example from `systemctl edit`, stay too.
+- A group `acasa` without a user is acasa's own if its description is there: an earlier run was interrupted between the two. Then the installer goes on.
+
+## One command at a time
+
+`install`, `update` and `uninstall` hold a lock on `/run/acasa-install.lock` from the first check to the last step. A second one stops at once and says why. Linux lets go of the lock when the command ends, also after a crash.
 
 ## Who is trusted
 

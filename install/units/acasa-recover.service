@@ -1,0 +1,42 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: brings the old version back if an update was interrupted
+Documentation=https://github.com/acasaorg/acasa
+# Not only when an update is open: this must run once, before everything else, and
+# never again while acasa runs.
+RequiresMountsFor=/var/lib/acasa
+Before=acasad.service acasad.socket acasa-hostd.service
+# An ordinary service starts after all sockets, so acasad.socket and this one
+# would wait for each other.
+DefaultDependencies=no
+After=sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Without an open update there is nothing to repair. Then acasa must start even if
+# the updater itself is damaged, so it isn't asked.
+ExecStart=/bin/sh -c 'if [ -e /var/lib/acasa/updater/journal.json ]; then exec /var/lib/acasa/updater/acasa-updater recover; fi'
+UMask=0077
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/acasa /etc/systemd/system /run
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=yes
+# No PrivateTmp: it needs a new folder, and the disk can be full.
+ProtectHome=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -90,46 +90,73 @@ func TestValues(t *testing.T) {
 	}
 }
 
-func TestAppThatHostdGotWrong(t *testing.T) {
+func TestPorts(t *testing.T) {
 	compose := []byte("services: {app: {image: \"" + image + "\"}}")
-	for name, change := range map[string]func(*App){
-		"no ID":                    func(a *App) { a.ID = "" },
-		"an ID with a path":        func(a *App) { a.ID = "../x" },
-		"no folder":                func(a *App) { a.Folder = "" },
-		"the whole server":         func(a *App) { a.Folder = "/" },
-		"a folder of the system":   func(a *App) { a.Folder = "/etc/apps/some-app" },
-		"the folder of Docker":     func(a *App) { a.Folder = "/var/lib/docker" },
-		"a relative folder":        func(a *App) { a.Folder = "srv/apps" },
-		"a way back":               func(a *App) { a.Folder = "/srv/apps/../../etc" },
-		"a colon in the folder":    func(a *App) { a.Folder = "/srv/apps:/x" },
-		"a dollar in the folder":   func(a *App) { a.Folder = "/srv/${HOME}" },
-		"no port for the page":     func(a *App) { a.Web.Host = 0 },
-		"the first gateway port":   func(a *App) { a.Web.Host = 8100 },
-		"the last gateway port":    func(a *App) { a.Web.Host = 8999 },
-		"the page's own port open": func(a *App) { a.Ports = []Port{{"app", a.Web.Host, "tcp"}} },
-		"another protocol":         func(a *App) { a.Ports = []Port{{"app", 53, "sctp"}} },
+	for _, c := range []struct {
+		name, want string
+		change     func(*App)
+	}{
+		{"free ports", "", func(a *App) { a.Web.Host, a.Ports = 1024, []Port{{"app", 1, "tcp"}, {"app", 65535, "udp"}} }},
+		{"acasa on another port", "port", func(a *App) { a.Ports = []Port{{"app", 8080, "tcp"}} }},
+		{"SSH on another port", "port", func(a *App) { a.Ports = []Port{{"app", 2222, "tcp"}} }},
+		{"the page on acasa's port", "port", func(a *App) { a.Web.Host = 8080 }},
+		{"the page on the port of SSH", "port", func(a *App) { a.Web.Host = 2222 }},
+		{"nobody looked up the ports", "app", func(a *App) { a.ServerPorts = nil }},
+		{"the usual port of SSH", "port", func(a *App) { a.Ports = []Port{{"app", 22, "tcp"}} }},
+		{"HTTP", "port", func(a *App) { a.Ports = []Port{{"app", 80, "tcp"}} }},
+		{"HTTPS", "port", func(a *App) { a.Ports = []Port{{"app", 443, "tcp"}} }},
+		{"HTTP/3", "port", func(a *App) { a.Ports = []Port{{"app", 443, "udp"}} }},
+		{"any port", "port", func(a *App) { a.Ports = []Port{{"app", 0, "tcp"}} }},
+		{"another protocol", "port", func(a *App) { a.Ports = []Port{{"app", 53, "sctp"}} }},
+		{"the page's own port open", "port", func(a *App) { a.Ports = []Port{{"app", a.Web.Host, "tcp"}} }},
+		{"no port for the page", "port", func(a *App) { a.Web.Host = 0 }},
+		{"no port in the container", "port", func(a *App) { a.Web.Port = 0 }},
+		{"a page on a port of the system", "port", func(a *App) { a.Web.Host = 1023 }},
+		{"the first gateway port", "port", func(a *App) { a.Web.Host = 8100 }},
+		{"the last gateway port", "port", func(a *App) { a.Web.Host = 8999 }},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			app := example()
-			change(&app)
-			if _, err := Check(t.Context(), compose, app); !slices.Contains([]string{"app", "port"}, code(err)) {
-				t.Errorf("got %v", err)
+			c.change(&app)
+			if _, err := Check(t.Context(), compose, app); code(err) != c.want {
+				t.Errorf("got %v, want %q", err, c.want)
 			}
 		})
 	}
 }
 
-// With the server's network, Docker can't open ports, and the app does it itself.
-func TestHostNetworkGetsNoPorts(t *testing.T) {
+func TestFolderBelowAcasa(t *testing.T) {
 	app := example()
-	app.Exceptions = []Exception{{"app", "host-network"}}
-	app.Ports = []Port{{"app", 53, "udp"}}
-	file, err := Check(t.Context(), []byte("services: {app: {image: \""+image+"\", network_mode: host}}"), app)
-	if err != nil {
-		t.Fatal(err)
+	app.Folder = "/var/lib/acasa/apps/some-app"
+	if _, err := Check(t.Context(), []byte("services: {app: {image: \""+image+"\"}}"), app); err != nil {
+		t.Error(err)
 	}
-	if strings.Contains(string(file), "ports") {
-		t.Errorf("got:\n%s", file)
+}
+
+func TestAppThatHostdGotWrong(t *testing.T) {
+	compose := []byte("services: {app: {image: \"" + image + "\"}}")
+	for name, change := range map[string]func(*App){
+		"no ID":                          func(a *App) { a.ID = "" },
+		"an ID that is too long":         func(a *App) { a.ID = strings.Repeat("a", 64) },
+		"an ID with a path":              func(a *App) { a.ID = "../x" },
+		"no folder":                      func(a *App) { a.Folder = "" },
+		"the whole server":               func(a *App) { a.Folder = "/" },
+		"a folder of the system":         func(a *App) { a.Folder = "/etc/apps/some-app" },
+		"the folder of Docker":           func(a *App) { a.Folder = "/var/lib/docker/volumes" },
+		"the folder of acasa":            func(a *App) { a.Folder = "/var/lib/acasa/hostd" },
+		"a folder next to those of apps": func(a *App) { a.Folder = "/var/lib/acasa/apps-x/y" },
+		"a relative folder":              func(a *App) { a.Folder = "srv/apps" },
+		"a way back":                     func(a *App) { a.Folder = "/srv/apps/../../etc" },
+		"a colon in the folder":          func(a *App) { a.Folder = "/srv/apps:/x" },
+		"a dollar in the folder":         func(a *App) { a.Folder = "/srv/${HOME}" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := example()
+			change(&app)
+			if _, err := Check(t.Context(), compose, app); code(err) != "app" {
+				t.Errorf("got %v", err)
+			}
+		})
 	}
 }
 

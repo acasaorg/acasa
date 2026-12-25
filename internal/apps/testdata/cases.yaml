@@ -145,6 +145,47 @@
     services: {app: {image: IMAGE, networks: [n]}}
     networks: {n: {external: true, name: vaultwarden_default}}
 
+# ---- Limits ----
+
+- name: more than 16 services
+  refused: limit
+  compose: |
+    services:
+      app: {image: IMAGE}
+      s1: {image: IMAGE}
+      s2: {image: IMAGE}
+      s3: {image: IMAGE}
+      s4: {image: IMAGE}
+      s5: {image: IMAGE}
+      s6: {image: IMAGE}
+      s7: {image: IMAGE}
+      s8: {image: IMAGE}
+      s9: {image: IMAGE}
+      s10: {image: IMAGE}
+      s11: {image: IMAGE}
+      s12: {image: IMAGE}
+      s13: {image: IMAGE}
+      s14: {image: IMAGE}
+      s15: {image: IMAGE}
+      s16: {image: IMAGE}
+- name: more than 32 entries of depends_on, which could keep Compose busy for hours
+  refused: limit
+  compose: |
+    services:
+      app: {image: IMAGE}
+      a: {image: IMAGE}
+      b: {image: IMAGE}
+      c: {image: IMAGE}
+      d: {image: IMAGE, depends_on: [app, a, b, c]}
+      e: {image: IMAGE, depends_on: [app, a, b, c]}
+      f: {image: IMAGE, depends_on: [app, a, b, c]}
+      g: {image: IMAGE, depends_on: [app, a, b, c]}
+      h: {image: IMAGE, depends_on: [app, a, b, c]}
+      i: {image: IMAGE, depends_on: [app, a, b, c]}
+      j: {image: IMAGE, depends_on: [app, a, b, c]}
+      k: {image: IMAGE, depends_on: [app, a, b, c]}
+      l: {image: IMAGE, depends_on: [app, a, b, c]}
+
 # ---- YAML ----
 
 - name: an alias
@@ -316,6 +357,30 @@
   refused: volume
   compose: |
     services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/x/.."]}}
+- name: a folder over the processes of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/proc"]}}
+- name: a folder over a setting of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/proc/sys/kernel"]}}
+- name: a folder over the devices of the kernel
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/sys/fs/cgroup"]}}
+- name: a folder over the devices of the container
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/dev"]}}
+- name: a folder whose name only begins like one of the kernel
+  app: {data: [db]}
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/devices"]}}
 - name: the socket of Docker
   refused: exception
   compose: |
@@ -324,8 +389,9 @@
   refused: volume
   compose: |
     services: {app: {image: IMAGE, volumes: ["/run/docker.sock:/x"]}}
-- name: the socket of Docker with an exception
+- name: the socket of Docker, also with an exception
   app: {exceptions: [{service: app, kind: docker-socket, reason: Needs it}]}
+  refused: exception
   compose: |
     services: {app: {image: IMAGE, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}}
 
@@ -349,22 +415,15 @@
     services: {app: {init: true}}
 
 # ---- Exceptions ----
+#
+# app.yaml can ask for one. Until the owner has decided, it changes nothing.
 
 - name: all rights
   refused: exception
   compose: |
     services: {app: {image: IMAGE, privileged: true}}
-- name: all rights with an exception
+- name: all rights, also with an exception
   app: {exceptions: [{service: app, kind: privileged, reason: Needs it}]}
-  compose: |
-    services: {app: {image: IMAGE, privileged: true}}
-- name: all rights with the exception of another service
-  app: {exceptions: [{service: db, kind: privileged, reason: Needs it}]}
-  refused: exception
-  compose: |
-    services: {app: {image: IMAGE, privileged: true}, db: {image: IMAGE}}
-- name: all rights with another kind of exception
-  app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
   refused: exception
   compose: |
     services: {app: {image: IMAGE, privileged: true}}
@@ -372,8 +431,9 @@
   refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: host}}
-- name: the network of the server with an exception
+- name: the network of the server, also with an exception
   app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
+  refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: host}}
 - name: the network of another container, also with an exception
@@ -381,6 +441,10 @@
   refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: "container:x"}}
+- name: a network without a name, which only the second reading finds
+  refused: meaning
+  compose: |
+    services: {app: {image: IMAGE, network_mode: ""}}
 
 # ---- Labels and memory ----
 
@@ -400,6 +464,10 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/tmp:size=10g"]}}
+- name: too much memory in small parts
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/a:size=256m", "/b:size=256m", "/c:size=256m", "/d:size=256m", "/e:size=1m"]}}
 - name: a folder in memory with a second size
   refused: memory
   compose: |
@@ -412,10 +480,41 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/:size=1m"]}}
+- name: a folder in memory over the kernel's own
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/proc/acpi:size=1m"]}}
 - name: too much shared memory
   refused: memory
   compose: |
     services: {app: {image: IMAGE, shm_size: 2g}}
+
+# ---- Times ----
+
+- name: a stop that takes days
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: 90000h}}
+- name: a stop before the start
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: -1s}}
+- name: a stop without any time, which can damage data
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, stop_grace_period: 0s}}
+- name: a health check without a pause
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", interval: 1ns}}}
+- name: a health check that takes days
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", timeout: 90000h}}}
+- name: an app that takes days to start
+  refused: time
+  compose: |
+    services: {app: {image: IMAGE, healthcheck: {test: "true", start_period: 90000h}}}
 
 # ---- Ports ----
 

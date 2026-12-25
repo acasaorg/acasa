@@ -12,11 +12,14 @@ Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57]
 
 - **Folders are exactly `${APP_DATA}/<name>`, listed under `data`.** The folder above belongs to root, so no app can swap its own for a link. A folder in a folder could be swapped by an app that has both. The name has no dot, so `.acasa`, where the note about secrets keeps them, can't be reached.
 - **The check changes one thing:** Docker would make a missing folder, also when a disk isn't there, and the short form of a folder asks for that. Refusing it would refuse every app of the catalogue. So the check turns it off, and `acasa-hostd` makes the folders.
-- **The file is checked twice, and the folders before every start.** Docker looks a folder up again after each restart, also when it starts an app by itself after a reboot. `CheckFolders` can't run then. That is safe only as long as an app can't change the folder above its own.
+- **The file is checked twice, and the folders before every start.** Docker looks a folder up again after each restart, also when it starts an app by itself after a reboot. `CheckFolders` can't run then. That is safe only as long as an app can't change the folder above its own. So `CheckFolders` asks for root as the owner of every folder up to `/`, and refuses an app folder that anybody else can open: an app could leave a program there that runs with the rights of root.
+- **App folders can't be in a folder of the system,** except in `/var/lib/acasa/apps`. This is a net: `acasa-hostd` chooses the place, and no doc has decided it yet.
 - **Volumes of Docker are refused,** because they lie outside the folder that a rollback and a backup hold.
 - **`$` is only `$$`, `${APP_DATA}` at the start of a folder, or a name that `acasa-hostd` gives, in a value of `environment`.** `environment` is always a map. This fits the proposed secrets, and today `acasa-hostd` gives no names.
-- **Ports come only from `app.yaml`.** The web page listens on `127.0.0.1`. The others are open for the network under the same number, never 22, 80, 443 or 8100 to 8999.
-- **Limits that no other doc has:** 256 MiB for each `tmpfs`, which needs a size, and 512 MiB of shared memory. They are easy to raise when an app shows that it needs more.
+- **Ports come only from `app.yaml`.** The web page listens on `127.0.0.1`. The others are open for the network under the same number, never 22, 80, 443 or 8100 to 8999. Acasa and SSH can use other ports, so `acasa-hostd` passes the real ones, and they are refused too.
+- **Everything is counted before `compose-go` reads the file.** It walks every way through `depends_on` and ignores a time limit: 41 services in 5.5 KB took 7 seconds, and 61 would take hours.
+- **Nothing lies over `/proc`, `/sys`, `/dev` or the whole container,** neither a folder nor `tmpfs`. No app needs it, and containers have escaped that way.
+- **Limits that no other doc has:** 32 KiB for the file, 16 services, 32 entries of `depends_on`, 256 variables, 256 MiB for each `tmpfs`, which needs a size, 512 MiB of shared memory for each service, 1 GiB for both kinds together, up to 10 minutes to stop, and up to 1 hour for each time of a health check. They are easy to raise when an app shows that it needs more.
 
 **Rejected:** settling folders by following links and comparing. The result is right only for that moment.
 
@@ -51,10 +54,18 @@ Everything in this table is refused until it is decided.
 - **People can swap folders there, unlike in an app's own folder.** So checking a path isn't enough. Mount the shared folder itself, which only root can swap, and no folder inside it.
 - They are never part of a rollback.
 
-**Three more questions:**
+## Exceptions, for the owner to decide
 
-- **An app with the network of the server isn't behind the gateway.** Its page is open for the whole network, against the rule in [apps.md](../architecture/apps.md). The format allows this exception, and no app uses it. Recommendation: decide with Home Assistant, and never use it for an app without its own sign-in.
-- **`privileged` and the Docker socket switch off everything else here.** Such an app can do what root can. Recommendation: accept none in the first release.
+The format of the catalogue lets `app.yaml` ask for an exception: all rights (`privileged`), the Docker socket, or the network of the server. The author of the app writes that file, so only the review and the signature of the catalogue would stand between an app and the server. **The check refuses all three, whatever `app.yaml` says.** No app of the catalogue asks for one today.
+
+The owner decides for each kind:
+
+- **All rights and the Docker socket: may an app ever have them?** Such an app can do what root can, and nothing else in this note protects against it. Recommendation: none in the first release.
+- **The network of the server: may an app have it?** Its page is then open for the whole network and not behind the gateway, against the rule in [apps.md](../architecture/apps.md). Recommendation: decide with Home Assistant, and never for an app without its own sign-in.
+- **If yes, where is it written down?** Recommendation: as a list of app, service and kind in `acasa-hostd`, not only in `app.yaml`. Then each new one is a change to the root boundary, with its review.
+
+**One more question:**
+
 - **Two apps can get the same container name:** `home` with a service `assistant-db`, and `home-assistant` with `db`. The second one wouldn't start. Recommendation: `tools/check.ts` compares all apps of the catalogue.
 
 ## How do we know it works?

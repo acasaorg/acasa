@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +47,19 @@ func TestStartsAndStopsWithoutAcasaHostd(t *testing.T) {
 	}
 	if err := <-stopped; err != nil {
 		t.Error(err)
+	}
+}
+
+func TestCopyDatabase(t *testing.T) {
+	from, to := filepath.Join(t.TempDir(), "acasa.db"), filepath.Join(t.TempDir(), "copy.db")
+	if err := copyDatabase(t.Context(), from, to); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(to); err != nil || info.Mode().Perm() != 0o600 || info.Size() == 0 {
+		t.Error(info, err)
+	}
+	if err := copyDatabase(t.Context(), from, to); err == nil {
+		t.Error("replaced a file")
 	}
 }
 

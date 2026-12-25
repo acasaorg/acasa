@@ -21,6 +21,7 @@ const sentences = new Map<string, TextId>([
   ["busy", "errorBusy"],
   ["not_found", "errorNotFound"],
   ["host_unavailable", "errorHostUnavailable"],
+  ["updating", "errorUpdating"],
   ["credentials_damaged", "damagedTitle"],
 ]);
 

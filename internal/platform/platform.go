@@ -11,8 +11,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -100,9 +103,99 @@ func Lsblk(ctx context.Context, columns ...string) ([]byte, error) {
 	return out, nil
 }
 
-func run(ctx context.Context, program string, args ...string) error {
-	out, err := exec.CommandContext(ctx, program, args...).CombinedOutput() //nolint:gosec // only the two programs above, and never a shell
+// Running returns the ID of the current start of a unit, or an error when it
+// doesn't run.
+func Running(ctx context.Context, unit string) (string, error) {
+	values, err := show(ctx, unit)
 	if err != nil {
+		return "", err
+	}
+	if values["ActiveState"] != "active" {
+		return "", fmt.Errorf("%s is %s", unit, values["ActiveState"])
+	}
+	return values["InvocationID"], nil
+}
+
+// Fails returns an error when a unit has failed, or crashes again and again. One
+// that has ended, or had nothing to do, is fine.
+func Fails(ctx context.Context, unit string) error {
+	values, err := show(ctx, unit)
+	if err != nil {
+		return err
+	}
+	return fails(unit, values)
+}
+
+func fails(unit string, values map[string]string) error {
+	if values["ActiveState"] == "failed" {
+		return fmt.Errorf("%s has failed", unit)
+	}
+	if restarts, _ := strconv.Atoi(values["NRestarts"]); restarts > 1 { // only a service has this number
+		return fmt.Errorf("%s has started again %d times", unit, restarts)
+	}
+	return nil
+}
+
+func show(ctx context.Context, unit string) (map[string]string, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=ActiveState,InvocationID,NRestarts", unit).Output() //nolint:gosec // never a shell
+	if err != nil {
+		return nil, err
+	}
+	values := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		values[key] = value
+	}
+	return values, nil
+}
+
+// RunAs runs one of acasa's own programs as another user, without any other
+// rights and without this program's environment.
+func RunAs(ctx context.Context, name, program string, args ...string) error {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return err
+	}
+	if uid == 0 || gid == 0 {
+		return fmt.Errorf("%s has root rights", name)
+	}
+	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // our own program, and never a shell
+	cmd.Env, cmd.Dir = []string{}, "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	return output(cmd)
+}
+
+// Version asks one of acasa's own programs for its name and version.
+func Version(ctx context.Context, program string) (string, error) {
+	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	out, err := exec.CommandContext(ctx, program, "version").Output() //nolint:gosec // our own program, and never a shell
+	if err != nil {
+		return "", fmt.Errorf("%s version: %w", program, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func run(ctx context.Context, program string, args ...string) error {
+	return output(exec.CommandContext(ctx, program, args...)) //nolint:gosec // only the programs above, and never a shell
+}
+
+// A child that a program left behind can hold its output open for ever.
+var waitForChildren = 10 * time.Second
+
+func output(cmd *exec.Cmd) error {
+	cmd.WaitDelay = waitForChildren
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		program, args := cmd.Args[0], cmd.Args[1:]
 		return errors.Join(fmt.Errorf("%s %s: %w", program, strings.Join(args, " "), err), errors.New(strings.TrimSpace(string(out))))
 	}
 	return nil

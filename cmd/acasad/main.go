@@ -38,12 +38,17 @@ func main() {
 	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
+	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
 	flag.Parse()
 
 	ctx, stop := service.Context()
 	defer stop()
-	if err := run(ctx, o); err != nil {
+	start := run
+	if *copyTo != "" {
+		start = func(ctx context.Context, o options) error { return copyDatabase(ctx, o.database, *copyTo) }
+	}
+	if err := start(ctx, o); err != nil {
 		slog.Error("acasad stopped", "error", err)
 		os.Exit(1)
 	}
@@ -139,6 +144,16 @@ func run(ctx context.Context, o options) (err error) {
 		o.ready()
 	}
 	return service.ServeHTTP(ctx, ln, routes(features))
+}
+
+// copyDatabase is for acasa-updater, which has stopped the other acasad. This one
+// has no root rights either, because the file could be prepared to do harm.
+func copyDatabase(ctx context.Context, path, to string) error {
+	store, err := database.Open(ctx, path, db.Migrations())
+	if err != nil {
+		return err
+	}
+	return errors.Join(store.Copy(ctx, to), store.Close())
 }
 
 func routes(features api.Services) http.Handler {
