@@ -60,4 +60,5 @@ Step 1 is done when a deliberately broken update with a schema migration rolls b
 ## Not yet
 
 - Finding, downloading and verifying a new version, the page "Updates" with proof from an admin, and updates at night. The [design](../design/2026-12-25-finding-updates.md) says in which order. The real signing keys and the first release need the owner, see [releases.md](releases.md).
+- `acasa doctor` doesn't read the journal or the result of an update yet. `journalctl -u acasa-update -u acasa-recover` shows both.
 - `acasa-hostd` doesn't compare its state with the real system yet, because it has no actions for disks and apps.
