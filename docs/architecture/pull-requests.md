@@ -46,7 +46,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 The script is in the `.github` repository, next to this one, and is run from its `main`. How it works, and what it can't protect against, is in [pull request automation](https://github.com/acasaorg/.github/blob/main/docs/pull-request-automation.md).
 
-`make verify` is `make check`, the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and Ubuntu at the same time.
+`make verify` is `make check` (including `check-licenses` in `tools/check-licenses`, which checks Go, `sdk/` Apache-2.0, and web dependency licenses), the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and Ubuntu at the same time.
 
 **External pull request merges** happen only after `tools/pull-request.sh` checks and an independent AI review pass. The label `hold` stops a pull request that the owner wants to read first.
 
@@ -71,6 +71,6 @@ None of its own. Every pull request goes through it.
 ## Not yet
 
 - A check that nothing in the API or `proto/` was removed or renamed without a new version.
-- A check of the licence of new dependencies, and that every feature folder has a doc.
+- A check that every feature folder has a doc.
 - A way to test code from forks in a virtual machine.
 - Renovate doesn't merge by itself.

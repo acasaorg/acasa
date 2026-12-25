@@ -37,7 +37,7 @@ Both projects solved many of the same problems, so ignoring them would waste yea
 
 ## Tests
 
-A check of the licences of new dependencies is planned. Copied code is checked in review.
+`make check-licenses` (`tools/check-licenses`) checks Go, `sdk/` Apache-2.0, and web dependency licenses on every run. Copied code is checked in review.
 
 ## Not yet
 
