@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 )
@@ -56,10 +57,17 @@ func (PrivateKey) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("[secret]"
 // MarshalText hides the key from JSON, and from the logs that use it.
 func (PrivateKey) MarshalText() ([]byte, error) { return []byte("[secret]"), nil }
 
-// DeviceSettings is the text of the QR code for a new device. It holds the
-// device's private key, so it is shown once and never saved or logged.
-// The host is the public name or address of the home.
-func (t *Tunnel) DeviceSettings(key PrivateKey, number uint8, host string, port uint16) (string, error) {
+// FormatDeviceSettings builds the text of the QR code for a new device without
+// requiring an open tunnel. It holds the device's private key, so it is shown
+// once and never saved or logged. The host is the public name or address of the
+// home.
+func FormatDeviceSettings(serverKey PublicKey, network netip.Prefix, key PrivateKey, number uint8, host string, port uint16) (string, error) {
+	if serverKey == (PublicKey{}) {
+		return "", errors.New("the server public key is empty")
+	}
+	if !network.IsValid() || !network.Addr().Is4() || network.Bits() != 23 || network.Masked() != network || !network.Addr().IsPrivate() {
+		return "", ErrBadNetwork
+	}
 	if number < 1 || number > 254 {
 		return "", ErrBadDevice
 	}
@@ -72,6 +80,12 @@ func (t *Tunnel) DeviceSettings(key PrivateKey, number uint8, host string, port 
 	}) {
 		return "", errors.New("not a name or an address")
 	}
+	addr := func(half, num uint8) netip.Addr {
+		a := network.Addr().As4()
+		a[2] += half
+		a[3] = num
+		return netip.AddrFrom4(a)
+	}
 	return fmt.Sprintf(`[Interface]
 PrivateKey = %s
 Address = %s/32
@@ -81,6 +95,13 @@ MTU = %d
 PublicKey = %s
 AllowedIPs = %s/24
 Endpoint = %s
-`, base64.StdEncoding.EncodeToString(key[:]), t.address(1, number), mtu,
-		t.key, t.address(0, 0), net.JoinHostPort(host, strconv.Itoa(int(port)))), nil
+`, base64.StdEncoding.EncodeToString(key[:]), addr(1, number), mtu,
+		serverKey, addr(0, 0), net.JoinHostPort(host, strconv.Itoa(int(port)))), nil
+}
+
+// DeviceSettings is the text of the QR code for a new device. It holds the
+// device's private key, so it is shown once and never saved or logged.
+// The host is the public name or address of the home.
+func (t *Tunnel) DeviceSettings(key PrivateKey, number uint8, host string, port uint16) (string, error) {
+	return FormatDeviceSettings(t.key, t.network, key, number, host, port)
 }

@@ -66,4 +66,4 @@ formatters:
       sections:
         - standard
         - default
-        - localmodule
+        - prefix(github.com/acasaorg/acasa)
