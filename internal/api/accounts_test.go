@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,6 +108,7 @@ func newServer(t *testing.T) *server {
 // request is one call. What isn't set stays out of it.
 type request struct {
 	method, path, body string
+	host               string
 	token              string
 	cookies            []*http.Cookie
 	headers            map[string]string
@@ -132,6 +135,9 @@ func (s *server) send(r request) answer {
 	}
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
+	}
+	if r.host != "" {
+		req.Host = r.host
 	}
 	rec := httptest.NewRecorder()
 	s.handler.ServeHTTP(rec, req)
@@ -409,4 +415,33 @@ func TestSigningInEndsTheSessionBefore(t *testing.T) {
 	s.want(me(first), 401, "signed_out")
 	s.want(me(second), 200, "")
 	s.want(s.send(request{method: "GET", path: "/api/v1/session", token: ana}), 200, "") // her other devices stay
+}
+
+// A script in the page of an app can add a session cookie next to the real one,
+// for a longer path. The browser sends both, and the added one first.
+// web/e2e tries it in a real browser, also for the whole name of the server.
+func TestASessionThatAScriptAdded(t *testing.T) {
+	s, _, _, _ := family(t)
+	ion := s.signIn("Ion", otherPassword)
+	home, _ := url.Parse("http://acasa/api/v1/session")
+	for _, path := range []string{"/api", "/api/", "/api/v1/", "/api/v1/session"} {
+		browser, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask := func(method, body string) answer {
+			a := s.send(request{method: method, path: home.Path, body: body, cookies: browser.Cookies(home), host: home.Host})
+			browser.SetCookies(home, a.Result().Cookies())
+			return a
+		}
+		s.want(ask("POST", fields("name", "Ana", "password", anaPassword)), 200, "")
+		browser.SetCookies(home, []*http.Cookie{{Name: accounts.PlainCookie, Value: ion, Path: path}}) //nolint:gosec // as a script does
+
+		s.want(ask("GET", ""), 401, "signed_out") // neither Ion nor a guess
+		a := ask("GET", "")
+		s.want(a, 200, "")
+		if a.json["name"] != "Ana" {
+			t.Errorf("after a cookie for %s: %s", path, a.Body)
+		}
+	}
 }

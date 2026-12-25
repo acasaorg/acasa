@@ -483,3 +483,15 @@ func TestAppsStopAsSoonAsAcasadDoes(t *testing.T) {
 	stop()
 	until(0) // nobody answers
 }
+
+// See ForgetAdded in internal/accounts.
+func TestASessionThatAScriptAddedOpensNoApp(t *testing.T) {
+	h := newHome(t)
+	h.add("photos", testApp(t, hello))
+	h.ok(h.Open(t.Context(), "photos"))
+	header := http.Header{"Cookie": {"acasa_session=" + token("ana")}}
+	h.want(h.first, "ana", 200, "hello")
+	if status, body := h.visit(h.first, "ion", header); status != 401 || !strings.Contains(body, "signed_out") {
+		t.Error(status, body)
+	}
+}

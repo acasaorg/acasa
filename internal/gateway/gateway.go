@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/acasaorg/acasa/internal/accounts"
 )
 
 // What Allow answers when somebody may not come in.
@@ -301,6 +303,7 @@ func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, app string, err
 		slog.Error("checking who opens an app", "app", app, "error", err)
 		answer(w, http.StatusInternalServerError, "internal_error")
 	default:
+		accounts.ForgetAdded(w.Header(), r)
 		if opensPage(r) {
 			if to := g.SignIn(r, app); to != "" {
 				w.Header().Set("Cache-Control", "no-store")

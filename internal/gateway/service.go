@@ -433,10 +433,7 @@ func tokenOf(r *http.Request) string {
 			return strings.TrimSpace(token)
 		}
 	}
-	if c, err := r.Cookie(accounts.CookieName(r.TLS != nil)); err == nil {
-		return c.Value
-	}
-	return ""
+	return accounts.SessionCookie(r)
 }
 
 // signIn is acasa on the address that the visitor already uses. It names the app

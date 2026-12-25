@@ -75,7 +75,13 @@ Browsers send a cookie to every port of an address. Without these rules, an app 
 - It removes acasa's cookie name from the answers of an app, so an app can't sign somebody in as another person.
 - The ports of apps listen only on `127.0.0.1`, behind the gateway.
 
-**Known limits:** a script in an app's page can still set a cookie for the whole address, and a program outside acasa on the same server can receive acasa's cookie. Only a separate name for each app, with HTTPS, solves this.
+- acasa sets one session cookie. If a browser sends more, a script in an app's page added them, and none counts. The person is signed out for that one request, and the answer removes the added ones. Taking the first one, as before, locked people out for good, or put them into the account of whoever wrote the app's script.
+
+**Known limits:** over plain HTTP, only a separate name for each app, with HTTPS, solves these:
+
+- **A script in an app's page can still put somebody into another account.** acasa sees only that a cookie came, not who set it. If the person isn't signed in, or if the script first sets so many cookies that the browser drops the real one, then the added cookie is the only one. The person then works in the account of the attacker, who needs an account on this server for it, and could leave files or passwords there. Only the page about one's own account shows whose account it is.
+- **The same script can sign people out** as often as they open that app.
+- A program outside acasa on the same server can receive acasa's cookie.
 
 ## Wrong passwords
 

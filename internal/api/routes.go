@@ -131,10 +131,7 @@ func tokenOf(req *http.Request) string {
 		}
 		return ""
 	}
-	if c, err := req.Cookie(accounts.CookieName(req.TLS != nil)); err == nil {
-		return c.Value
-	}
-	return ""
+	return accounts.SessionCookie(req)
 }
 
 // sessionCookie keeps a browser signed in. An empty token removes it.
@@ -180,6 +177,7 @@ func Protect(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
+			accounts.ForgetAdded(h, r)
 		}
 		next.ServeHTTP(w, r)
 	})

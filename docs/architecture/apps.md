@@ -87,6 +87,8 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **Known limit:** browsers treat all ports of an address as one site. A page of one app can therefore send requests to another app in the name of the visitor, unless that other app checks where requests come from, as most do. acasa itself refuses them. Only a separate name for each app solves this.
 
+**Known limit:** over plain HTTP, a script in an app's page can set a cookie with the name of acasa's session. acasa refuses a request with two of them and removes the added one. But it can't notice a single one, so a bad app can sign people out, or put them into the account of its author. See [accounts and sign-in](../design/2026-12-24-accounts-and-sign-in.md).
+
 **Known limit:** the gateway passes on every `Host`, because it has no list of its own names. A website that points its name at the server gets no session, so it doesn't reach an app. But whoever is signed in can send any name, so an app must not build links for others from it, and must not accept every host yet.
 
 **Known limit:** phone and TV apps, public pages of an app and calls from other services have no session of acasa, so the gateway refuses them. The options are in a [design note](../design/2026-12-25-apps-without-a-browser.md).
