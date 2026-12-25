@@ -125,3 +125,5 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Disk health and formatting](design/2026-12-25-disk-health-and-formatting.md) | Proposed: SMART through `acasa-hostd`, formatting one disk with proof, and why a disk of a ZFS pool is never offered |
 | [Device pairing and server certificate](design/2026-12-24-device-pairing.md) | Pinned self-signed TLS certificate, short-lived QR codes, and per-device tokens |
 | [Passkeys and plan-bound admin step-up](design/2026-12-24-passkeys-and-plan-signing.md) | Stdlib ES256/EdDSA WebAuthn assertion verifier, per-address HTTPS origin binding, and plan-digest-bound step-up challenges |
+| [Secrets of an app](design/2026-12-25-app-secrets.md) | Proposed: passwords that `acasa-hostd` makes and keeps next to the data they open, and a first start that survives a power cut |
+| [The address of an app](design/2026-12-25-app-address.md) | Proposed: one main address for each app, and a gateway that refuses names it doesn't know |
