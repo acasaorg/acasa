@@ -19,7 +19,7 @@ import (
 // supported are the systems on which every version is tested.
 var supported = map[string][]string{
 	"debian": {"13"},
-	"ubuntu": {"24.04", "26.04"},
+	"ubuntu": {"26.04"},
 }
 
 // System is the distribution of a server.
