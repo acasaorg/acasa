@@ -35,6 +35,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 | `nothing_found` | A real disk with a known connection, which udev has examined and on which it recognised nothing |
 
 - **`nothing_found` isn't "empty".** When signatures contradict each other, for example of ZFS and of an older ext4, udev writes down nothing at all. After a read error it does the same. Such a disk looks like a new one.
+- **`lsblk` leaves out the whole device mapper,** so LVM and open LUKS, because systemd hides `/dev/mapper` from `acasad`. So `internal/storage` also reads the `holders` of each device in `/sys/class/block`. If that isn't possible, the disk is unclear.
 - systemd hides mounts below `/home` and `/root` from `acasad`. So it also asks `/sys/fs`, which knows every open ext4, XFS, F2FS and Btrfs. Another file system that is mounted there shows as `data`.
 - Loop devices, memory, CD drives and USB readers without a card are left out.
 - `acasad --fake` shows example disks. `make dev` and `make e2e` use it.

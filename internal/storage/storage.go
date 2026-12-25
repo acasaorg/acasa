@@ -121,12 +121,14 @@ type reader struct {
 	lsblk    func(ctx context.Context, columns ...string) ([]byte, error)
 	udev     string // what udev knows about each device
 	sysfs    string // the file systems that the kernel has open
+	class    string // what the kernel says about each device
+	mounts   string // the mounts that this program sees
 	patience time.Duration
 }
 
 // List reads which disks the server has, and what each is used for.
 func List(ctx context.Context) ([]Disk, error) {
-	return reader{lsblk: platform.Lsblk, udev: "/run/udev/data", sysfs: "/sys/fs", patience: 10 * time.Second}.list(ctx)
+	return reader{lsblk: platform.Lsblk, udev: "/run/udev/data", sysfs: "/sys/fs", class: "/sys/class/block", mounts: "/proc/self/mountinfo", patience: 10 * time.Second}.list(ctx)
 }
 
 func (r reader) list(ctx context.Context) ([]Disk, error) {
@@ -148,6 +150,13 @@ func (r reader) list(ctx context.Context) ([]Disk, error) {
 		_, err := os.Stat(filepath.Join(r.udev, "b"+d.Number))
 		return d.Number != "" && err == nil
 	}}
+	mounted, err := r.mountinfo()
+	if err != nil {
+		return nil, err
+	}
+	for i := range devices {
+		r.addHolders(&devices[i], mounted)
+	}
 	s.group(devices)
 
 	var disks []Disk
@@ -172,6 +181,55 @@ func (r reader) list(ctx context.Context) ([]Disk, error) {
 	}
 	slices.SortFunc(disks, func(a, b Disk) int { return strings.Compare(a.Name, b.Name) })
 	return disks, nil
+}
+
+// holder is the type of a device that lsblk didn't mention.
+const holder = "holder"
+
+// addHolders adds what the kernel builds from a device and lsblk leaves out. LVM,
+// LUKS and everything else of the device mapper is missing in its answer when
+// /dev/mapper can't be seen, and systemd hides /dev from acasad.
+func (r reader) addHolders(d *device, mounted map[string][]string) {
+	entries, err := os.ReadDir(filepath.Join(r.class, d.KName, "holders"))
+	if err != nil || d.KName == "" {
+		d.incomplete = true
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if slices.ContainsFunc(d.Children, func(c device) bool { return c.KName == name }) {
+			continue
+		}
+		read := func(file string) string {
+			text, _ := os.ReadFile(filepath.Join(r.class, name, file)) //nolint:gosec // the kernel gives the name
+			return strings.TrimSpace(string(text))
+		}
+		child := device{Name: name, KName: name, Type: holder, Number: read("dev")}
+		child.MountPoints = slices.Concat(mounted[child.Number], mounted["/dev/mapper/"+read("dm/name")])
+		d.Children = append(d.Children, child)
+	}
+	for i := range d.Children {
+		r.addHolders(&d.Children[i], mounted)
+	}
+}
+
+// mountinfo says where each device is mounted, by its number and by its path.
+// Btrfs has a number of its own, so there only the path helps.
+func (r reader) mountinfo() (map[string][]string, error) {
+	text, err := os.ReadFile(r.mounts)
+	if err != nil {
+		return nil, err
+	}
+	mounted := map[string][]string{}
+	for line := range strings.Lines(string(text)) {
+		about, source, _ := strings.Cut(line, " - ")
+		a, b := strings.Fields(about), strings.Fields(source)
+		if len(a) < 5 || len(b) < 2 {
+			continue
+		}
+		mounted[a[2]] = append(mounted[a[2]], a[4])
+		mounted[b[1]] = append(mounted[b[1]], a[4])
+	}
+	return mounted, nil
 }
 
 // openFilesystems asks the kernel which file systems are mounted anywhere. systemd

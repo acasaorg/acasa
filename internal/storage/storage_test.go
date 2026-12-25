@@ -14,38 +14,73 @@ import (
 
 var systems = []string{"debian-13", "ubuntu-24.04", "ubuntu-26.04"}
 
-// look reads an answer of lsblk, on a server whose udev has examined every device.
-func look(t *testing.T, answer string) map[string]Disk {
+// server is a folder that looks like /run/udev, /sys and /proc.
+type server struct {
+	t      *testing.T
+	folder string
+}
+
+// newServer knows every device in an answer of lsblk.
+func newServer(t *testing.T, answer string) server {
 	t.Helper()
-	udev := t.TempDir()
+	s := server{t, t.TempDir()}
+	s.write("mountinfo", "")
 	var tree struct{ BlockDevices []device }
 	if err := json.Unmarshal([]byte(answer), &tree); err != nil {
 		t.Fatal(err)
 	}
 	for i := range tree.BlockDevices {
 		tree.BlockDevices[i].each(func(d *device) {
-			if err := os.WriteFile(filepath.Join(udev, "b"+d.Number), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			s.write("udev/b"+d.Number, "")
+			s.mkdir("class/" + d.KName + "/holders")
 		})
 	}
-	return lookWith(t, answer, udev, t.TempDir())
+	return s
 }
 
-func lookWith(t *testing.T, answer, udev, sysfs string) map[string]Disk {
-	t.Helper()
-	r := reader{udev: udev, sysfs: sysfs, patience: time.Minute, lsblk: func(context.Context, ...string) ([]byte, error) {
-		return []byte(answer), nil
-	}}
-	disks, err := r.list(t.Context())
+func (s server) write(name, text string) {
+	s.t.Helper()
+	file := filepath.Join(s.folder, name)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, []byte(text), 0o600)); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s server) mkdir(name string) {
+	s.t.Helper()
+	if err := os.MkdirAll(filepath.Join(s.folder, name), 0o700); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s server) remove(name string) {
+	s.t.Helper()
+	if err := os.RemoveAll(filepath.Join(s.folder, name)); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s server) reader(lsblk func(context.Context, ...string) ([]byte, error)) reader {
+	in := func(name string) string { return filepath.Join(s.folder, name) }
+	return reader{udev: in("udev"), sysfs: in("fs"), class: in("class"), mounts: in("mountinfo"), patience: time.Minute, lsblk: lsblk}
+}
+
+func (s server) look(answer string) map[string]Disk {
+	s.t.Helper()
+	disks, err := s.reader(func(context.Context, ...string) ([]byte, error) { return []byte(answer), nil }).list(s.t.Context())
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
 	byName := map[string]Disk{}
 	for _, d := range disks {
 		byName[d.Name] = d
 	}
 	return byName
+}
+
+func look(t *testing.T, answer string) map[string]Disk {
+	t.Helper()
+	return newServer(t, answer).look(answer)
 }
 
 func recording(t *testing.T, system, name string) string {
@@ -196,24 +231,28 @@ func TestAMissingColumnIsADoubt(t *testing.T) {
 }
 
 func TestADiskThatUdevHasNotExamined(t *testing.T) {
-	if got := say(lookWith(t, answer(t, blank()), t.TempDir(), t.TempDir())["sda"].Verdict); got != "in_use?" {
+	a := answer(t, blank())
+	s := newServer(t, a)
+	s.remove("udev")
+	if got := say(s.look(a)["sda"].Verdict); got != "in_use?" {
 		t.Errorf("got %s", got)
 	}
 }
 
 // systemd hides what is mounted below /home from acasad.
 func TestMountsThatAcasadCannotSee(t *testing.T) {
-	sysfs := t.TempDir()
-	for _, folder := range []string{"ext4/features", "ext4/sda", "btrfs/11111111-0000-4000-8000-000000000001"} {
-		if err := os.MkdirAll(filepath.Join(sysfs, folder), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	disks := lookWith(t, answer(t,
+	const uuid = "11111111-0000-4000-8000-000000000001"
+	a := answer(t,
 		with(blank(), "fstype", "ext4"),
-		with(blank(), "name", "sdb", "kname", "sdb", "fstype", "btrfs", "uuid", "11111111-0000-4000-8000-000000000001"),
+		with(blank(), "name", "sdb", "kname", "sdb", "fstype", "btrfs", "uuid", uuid),
 		with(blank(), "name", "sdc", "kname", "sdc", "fstype", "ext4"),
-	), t.TempDir(), sysfs)
+	)
+	s := newServer(t, a)
+	for _, name := range []string{"features/x", "sda/x"} {
+		s.write("fs/ext4/"+name, "")
+	}
+	s.write("fs/btrfs/"+uuid+"/x", "")
+	disks := s.look(a)
 	for name, want := range map[string]string{"sda": "in_use", "sdb": "in_use", "sdc": "data"} {
 		if got := say(disks[name].Verdict); got != want {
 			t.Errorf("%s: got %s, want %s", name, got, want)
@@ -221,15 +260,51 @@ func TestMountsThatAcasadCannotSee(t *testing.T) {
 	}
 }
 
+// Without /dev/mapper, lsblk says nothing about the device mapper.
+func TestHoldersThatLsblkLeavesOut(t *testing.T) {
+	a := answer(t, blank(),
+		with(blank(), "name", "sdb", "kname", "sdb", "fstype", "LVM2_member"),
+		with(blank(), "name", "sdc", "kname", "sdc", "fstype", "crypto_LUKS"),
+		with(blank(), "name", "sdd", "kname", "sdd"),
+	)
+	s := newServer(t, a)
+	s.write("class/sda/holders/dm-0", "")
+	s.mkdir("class/dm-0/holders")
+	s.write("class/sdb/holders/dm-1", "")
+	s.write("class/dm-1/dev", "252:1\n")
+	s.write("class/dm-1/holders/dm-2", "") // one on top of another
+	s.write("class/dm-2/dev", "252:2\n")
+	s.mkdir("class/dm-2/holders")
+	s.write("class/sdc/holders/dm-3", "")
+	s.write("class/dm-3/dm/name", "root\n")
+	s.mkdir("class/dm-3/holders")
+	s.write("mountinfo", "30 1 252:2 / / rw - ext4 /dev/mapper/vg-root rw\n31 1 0:35 /@ /var rw shared:1 - btrfs /dev/mapper/root rw\n")
+	s.remove("class/sdd/holders") // nobody can say who uses it
+	disks := s.look(a)
+	for name, want := range map[string]string{"sda": "in_use", "sdb": "system", "sdc": "system", "sdd": "in_use?"} {
+		if got := say(disks[name].Verdict); got != want {
+			t.Errorf("%s: got %s, want %s", name, got, want)
+		}
+	}
+}
+
 func TestFailures(t *testing.T) {
+	s := newServer(t, `{}`)
 	for name, lsblk := range map[string]func(context.Context, ...string) ([]byte, error){
 		"it fails":         func(context.Context, ...string) ([]byte, error) { return nil, errors.New("no") },
 		"nothing":          func(context.Context, ...string) ([]byte, error) { return nil, nil },
 		"something else":   func(context.Context, ...string) ([]byte, error) { return []byte(`{}`), nil },
 		"it never answers": func(ctx context.Context, _ ...string) ([]byte, error) { <-ctx.Done(); return nil, ctx.Err() },
 	} {
-		if disks, err := (reader{lsblk: lsblk, patience: time.Millisecond}).list(t.Context()); err == nil {
+		r := s.reader(lsblk)
+		r.patience = time.Millisecond
+		if disks, err := r.list(t.Context()); err == nil {
 			t.Errorf("%s: got %v", name, disks)
 		}
+	}
+	s.remove("mountinfo")
+	good := func(context.Context, ...string) ([]byte, error) { return []byte(`{"blockdevices": []}`), nil }
+	if _, err := s.reader(good).list(t.Context()); err == nil {
+		t.Error("it answers without knowing the mounts")
 	}
 }
