@@ -25,13 +25,51 @@ type server struct {
 
 	provider Provider
 
-	publishing   sync.Mutex // one Publish or Unpublish at a time
 	mu           sync.Mutex
 	publications map[string]publishedTarget
+	changing     map[string]*appLock // of apps with a Publish or Unpublish now
+}
+
+// appLock lets one Publish or Unpublish of an app run at a time.
+type appLock struct {
+	held  chan struct{} // full while somebody has the lock
+	users int           // who has it or waits for it, guarded by server.mu
+}
+
+// lockApp waits for other changes of the same app, but not for longer than the
+// caller does. A call that was given up must not change anything later.
+func (s *server) lockApp(ctx context.Context, id string) (unlock func(), err error) {
+	s.mu.Lock()
+	l := s.changing[id]
+	if l == nil {
+		l = &appLock{held: make(chan struct{}, 1)}
+		s.changing[id] = l
+	}
+	l.users++
+	s.mu.Unlock()
+	leave := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if l.users--; l.users == 0 {
+			delete(s.changing, id)
+		}
+	}
+	select {
+	case l.held <- struct{}{}:
+	case <-ctx.Done():
+		leave()
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	unlock = func() { <-l.held; leave() }
+	if err := ctx.Err(); err != nil { // both were ready
+		unlock()
+		return nil, status.FromContextError(err).Err()
+	}
+	return unlock, nil
 }
 
 func newServer(provider Provider) *server {
-	return &server{provider: provider, publications: map[string]publishedTarget{}}
+	return &server{provider: provider, publications: map[string]publishedTarget{}, changing: map[string]*appLock{}}
 }
 
 func (s *server) capabilities(ctx context.Context) (*v1alpha1.GetCapabilitiesResponse, error) {
@@ -103,8 +141,11 @@ func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1
 		return nil, status.Error(codes.InvalidArgument, "provider does not support this audience")
 	}
 	next := publishedTarget{audience: req.GetAudience(), protocol: req.GetProtocol()}
-	s.publishing.Lock()
-	defer s.publishing.Unlock()
+	unlock, err := s.lockApp(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	// The provider may change it before it returns, or fail halfway. Until it
 	// succeeds, whoever comes could be from the old or the new audience.
 	s.mu.Lock()
@@ -126,8 +167,11 @@ func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1
 }
 
 func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
-	s.publishing.Lock()
-	defer s.publishing.Unlock()
+	unlock, err := s.lockApp(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	res, err := s.provider.Unpublish(ctx, req)
 	if err != nil {
 		return nil, err

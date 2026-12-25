@@ -18,6 +18,9 @@ import (
 // When Publish changes the audience of an app, the provider forgets every
 // reference that it gave out for that app before. Otherwise a visitor from the
 // internet could count as somebody from the private network.
+//
+// Publish and Unpublish of different apps may run at the same time. A provider
+// that lets them wait checks the context before it goes on.
 type Provider interface {
 	GetCapabilities(context.Context, *v1alpha1.GetCapabilitiesRequest) (*v1alpha1.GetCapabilitiesResponse, error)
 	SetGatewayToken(context.Context, *v1alpha1.SetGatewayTokenRequest) (*v1alpha1.SetGatewayTokenResponse, error)
