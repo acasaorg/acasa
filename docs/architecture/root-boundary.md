@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, cmd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, and keeps the audit log. `acasad` uses it for the setup and for admin passwords. Nothing about disks and apps is built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, approves an update of acasa with proof, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates. Nothing about disks and apps is built.
 
 ## Rules
 
@@ -23,6 +23,8 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 - **After setup, a missing or damaged credentials file is an error,** never a server that isn't set up yet. The file and its folder are flushed to disk with every change.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
+- **An archive for an update comes as bytes, never as a path,** and only after an admin has approved its version. `acasa-hostd` takes no byte more than the signed size.
+- `acasa-hostd` can't start units. For an update, it changes one file that systemd watches.
 
 ## How it works
 
@@ -36,10 +38,13 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 **Audit log.** It is surfaced read-only in the Activity & Health timeline.
 
+**An update of acasa** is the first plan that isn't about admins. `acasa-hostd` checks the signed list with the key inside its own release, and remembers the highest numbers that it has seen. [self-update.md](self-update.md) has the steps.
+
 **During a self-update,** `acasa-updater` stops both services, copies `acasa.db` and the state of `acasa-hostd` as one matched set, and restores both together if the new version fails. The audit log is never restored. The rollback is added to it as a new entry, so an older version must accept entries written by a newer one. After a restore, `acasa-hostd` compares its state with the real system before it acts.
 
 ## When it fails
 
+- **`acasad` is taken over:** it can hide a new version. It can't install one of its own or an older one. A withdrawn version is refused once `acasa-hostd` has seen the list that withdraws it.
 - **A lost password** is reset only with `sudo acasa admin reset` on the server.
 - **A crash between the two copies of a credential:** `acasa-hostd` is right, and `acasad` repairs itself on start.
 
@@ -61,7 +66,7 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
 - `cmd/acasa/admin_test.go`: `acasa admin reset` prints the new setup code, warns when `audit_incomplete` is set, and reports non-root refusal, stale/missing socket, and stdout write failures.
-- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root. `update_test.go`: no change of an admin while an [update](self-update.md) is open. `release_test.go`: a wrong list, another archive, and approvals that ended.
 
 ## Not yet
 

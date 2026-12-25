@@ -1,6 +1,8 @@
 # Finding and starting an update of acasa
 
-Status: proposed · 25 December 2026 · Red
+Status: built, except updates at night · 25 December 2026 · Red
+
+The result is in [self-update.md](../architecture/self-update.md), and the format of the list in [releases.md](../architecture/releases.md).
 
 ## Problem
 

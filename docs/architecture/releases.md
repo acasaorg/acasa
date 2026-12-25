@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: internal/channel
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
 
-Working today: the format of the signed list and its check, with a test key. There is no real key, no website and no release.
+Working today: the format of the signed list, and servers that check it and download from it, all with a test key. There is no real key, no website and no release.
 
 ## Rules
 
@@ -36,11 +36,12 @@ GoReleaser builds the files. How a server installs them is in [self-update.md](s
 
 - **The number of the key counts before the number of the list.** A new release key therefore also ends a stolen one, even when the thief signed the highest number there is. A server that has seen the new key refuses all others, so there is no separate list of keys that no longer count.
 - `secure_from` is the oldest version without a known hole. An older one doesn't wait for its turn.
+- The website has `<channel>/release.json` and `<version>/acasa-<version>-linux-<processor>.tar.gz`. It must answer without a redirect, and allow a download to go on in the middle (`Range`).
 - `share` is how many servers of a hundred may know about the version already.
 - The file has at most 48 KB, so that it fits into one request to `acasa-hostd`.
 - **The version says the channel:** `v1.2.0` is `stable`, `v1.2.0-beta.1` is `beta`. One that somebody built belongs to none, and never looks. The stable version that ends a beta is offered to `beta` too, and the server is in `stable` from then on.
 
-`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it.
+`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it. `make programs TEST_SITE=<address>` makes one that does, for the tests in the browser and in virtual machines.
 
 ## When it fails
 
