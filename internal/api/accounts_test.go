@@ -26,6 +26,7 @@ import (
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
+	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -33,13 +34,14 @@ import (
 var anaPassword, ionPassword, otherPassword = rand.Text(), rand.Text(), rand.Text()
 
 type server struct {
-	t       *testing.T
-	handler http.Handler
-	routes  *routes
-	jobs    *jobs.Service
-	hub     *live.Hub
-	db      *database.DB
-	code    string
+	t             *testing.T
+	handler       http.Handler
+	routes        *routes
+	jobs          *jobs.Service
+	notifications *notifications.Service
+	hub           *live.Hub
+	db            *database.DB
+	code          string
 }
 
 func newServer(t *testing.T) *server {
@@ -76,6 +78,8 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
 	t.Cleanup(func() { _ = numbers.Close() })
+	alerts := notifications.New(d, hub)
+	t.Cleanup(alerts.Close)
 	services := Services{
 		Accounts: people,
 		Doctor: doctor.Config{
@@ -85,12 +89,13 @@ func newServer(t *testing.T) *server {
 			HostSocket:   socket,
 			SelfHealthy:  true,
 		},
-		Jobs:    work,
-		Live:    hub,
-		Metrics: numbers,
+		Jobs:          work,
+		Live:          hub,
+		Metrics:       numbers,
+		Notifications: alerts,
 	}
 	Register(mux, services)
-	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
+	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
 }
 
 // request is one call. What isn't set stays out of it.
@@ -352,10 +357,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
+		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
 		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
-		list-accounts:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password watch-events:signed-in`)
+		list-accounts:admins list-alert-deliveries:admins list-alerts:signed-in list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
+		sign-in:everybody sign-out:first-password test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
