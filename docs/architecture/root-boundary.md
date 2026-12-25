@@ -45,7 +45,7 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 ## When it fails
 
 - **`acasad` is taken over:** it can hide a new version. It can't install one of its own or an older one. A withdrawn version is refused once `acasa-hostd` has seen the list that withdraws it.
-- **A lost password** is reset only with `sudo acasa admin reset` on the server.
+- **A lost password** is reset only with `sudo acasa admin reset` on the server. It also works when the audit log can't be written or the journal of an update is damaged, and says so. Members stay, so look through them after a break-in.
 - **A crash between the two copies of a credential:** `acasa-hostd` is right, and `acasad` repairs itself on start.
 
 **Known limits, stated honestly:**
@@ -65,8 +65,8 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- `cmd/acasa/admin_test.go`: `acasa admin reset` prints the new setup code, warns when `audit_incomplete` is set, and reports non-root refusal, stale/missing socket, and stdout write failures.
-- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root. `update_test.go`: no change of an admin while an [update](self-update.md) is open. `release_test.go`: a wrong list, another archive, and approvals that ended.
+- `cmd/acasa/admin_test.go`: `acasa admin reset` prints the new setup code, warns when `audit_incomplete` is set or the journal of an update is damaged, changes nothing during an update, and reports non-root refusal, stale/missing socket, and stdout write failures.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, a reset by somebody who isn't root, one without the audit log, and a restart after it. `update_test.go`: no change of an admin while an [update](self-update.md) is open, and a reset with a damaged journal. `release_test.go`: a wrong list, another archive, and approvals that ended.
 
 ## Not yet
 

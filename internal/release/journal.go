@@ -48,16 +48,30 @@ const (
 	resultFile  = "result.json"
 )
 
+// JournalPath is where the journal is, for messages.
+func JournalPath(updater string) string { return filepath.Join(updater, journalFile) }
+
+// ErrDamaged says that the journal can be read, but means nothing. The updater
+// then changes nothing any more, also after a restart.
+var ErrDamaged = errors.New("the journal of the update is damaged")
+
 // OpenUpdate returns the journal in the updater's folder, or nil. A damaged one
 // is an error, because nobody may start another update over it. The versions are
 // names of folders that get deleted, so they must be there.
 func OpenUpdate(updater string) (*Journal, error) {
 	j, err := readJSON[Journal](filepath.Join(updater, journalFile))
-	if err != nil || j == nil {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
 		return nil, err
 	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	if j == nil {
+		return nil, nil
+	}
 	if !versionText.MatchString(j.From) || !versionText.MatchString(j.To) || j.From == j.To {
-		return nil, fmt.Errorf("the journal of the update has the versions %q and %q", j.From, j.To)
+		return nil, fmt.Errorf("%w: it has the versions %q and %q", ErrDamaged, j.From, j.To)
 	}
 	return j, nil
 }

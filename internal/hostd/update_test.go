@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,55 @@ func TestDuringAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.want("FAILED", h.confirm("any", withPassword(ana, anaPassword)))
+}
+
+// A damaged journal stops the updater, so nothing can bring the old admins back by
+// itself. While the updater runs, it still can: it read the journal before.
+func TestAResetWithADamagedJournal(t *testing.T) {
+	for name, text := range map[string]string{"empty": "", "half": `{"id":"x"`, "no versions": `{"id":"x","step":"switch"}`} {
+		t.Run(name, func(t *testing.T) {
+			h := claimed(t)
+			updater := filepath.Join(filepath.Dir(h.dir), "updater")
+			if err := errors.Join(os.MkdirAll(updater, 0o700), os.WriteFile(filepath.Join(updater, "journal.json"), []byte(text), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(filepath.Join(updater, "journal.json")) })
+			h.server.updateLock = filepath.Join(t.TempDir(), "lock")
+
+			unlock, free, err := release.Lock(h.server.updateLock)
+			if err != nil || !free {
+				t.Fatal(free, err)
+			}
+			_, err = h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+			h.want("UPDATE_OPEN", err)
+			h.wantState(hostdv1.SetupState_SETUP_STATE_DONE)
+			unlock()
+
+			res, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+			h.want("", err)
+			if !res.GetUpdateJournalDamaged() || res.GetAuditIncomplete() {
+				t.Errorf("the answer is %v", res)
+			}
+			h.want("", h.claim(res.GetSetupCode(), ion, ionPassword))
+			h.want("FAILED", h.confirm("any", withPassword(ion, ionPassword))) // everything else waits
+		})
+	}
+}
+
+// It may be readable again later, and then the updater goes back.
+func TestNoResetWithAJournalThatCannotBeRead(t *testing.T) {
+	h := claimed(t)
+	journal := filepath.Join(filepath.Dir(h.dir), "updater", "journal.json")
+	if err := os.MkdirAll(journal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.server.updateLock = filepath.Join(t.TempDir(), "lock")
+	_, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("FAILED", err)
+	if err == nil || !strings.Contains(err.Error(), journal) || !strings.Contains(err.Error(), "acasa-recover") {
+		t.Errorf("the message doesn't help: %v", err)
+	}
+	h.wantState(hostdv1.SetupState_SETUP_STATE_DONE)
 }
 
 func TestTheEndOfAnUpdateIsRecordedOnce(t *testing.T) {

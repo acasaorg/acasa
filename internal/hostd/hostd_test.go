@@ -902,6 +902,52 @@ func TestAnAuditLogThatCannotBeOpened(t *testing.T) {
 	}
 }
 
+// The reset is the way out, so it can't wait for the log. The code has to work too.
+func TestAResetWithoutTheAuditLog(t *testing.T) {
+	h := claimed(t)
+	path := filepath.Join(h.dir, auditFile)
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	h = h.again()
+	res, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+	h.want("", err)
+	if !res.GetAuditIncomplete() {
+		t.Error("the answer to the reset doesn't say what is missing")
+	}
+	h.want("WRONG_PROOF", h.claim("AAAA-AAAA-AAAA", eve, evePassword))
+	claim, err := h.client.ClaimServer(t.Context(), &hostdv1.ClaimServerRequest{SetupCode: res.GetSetupCode(), AccountId: ion, Password: ionPassword})
+	h.want("", err)
+	if !claim.GetAuditIncomplete() {
+		t.Error("the answer to the claim doesn't say what is missing")
+	}
+	// Everything else still waits for the log.
+	h.want("FAILED", h.confirm(h.plan(addAdmin(eve, evePassword)), withPassword(ion, ionPassword)))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if h.works(ana, anaPassword) || !h.works(ion, ionPassword) {
+		t.Error("wrong admin after the reset")
+	}
+}
+
+// When only the first entry is missing, the answer says so too.
+func TestAResetWhoseStartIsMissing(t *testing.T) {
+	h := claimed(t)
+	path := filepath.Join(h.dir, auditFile)
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	h = h.again()
+	complete, err := h.server.recordIfPossible("test", "root", nil, func() error { return os.Remove(path) })
+	if err != nil || complete {
+		t.Errorf("got %v, %v", complete, err)
+	}
+	if log := h.log(); len(log) != 1 || log[0] != "test  done root" {
+		t.Errorf("the log has %v", log)
+	}
+}
+
 // The new file is there, so the answer must not say that nothing changed.
 func TestAFolderThatCannotBeFlushed(t *testing.T) {
 	h := claimed(t)

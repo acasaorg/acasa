@@ -445,6 +445,22 @@ func (p Paths) Port() (int, error) {
 	return 0, fmt.Errorf("%s has no port", p.PortFile)
 }
 
+// Locked says whether another program holds the lock. It needs no right to write.
+func Locked(path string) (bool, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0) //nolint:gosec // our own path
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	err = unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB) //nolint:gosec // a file number always fits
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return true, f.Close()
+	}
+	return false, errors.Join(err, f.Close())
+}
+
 // Lock makes sure that only one program does something. Linux lets go of the
 // lock when that program ends, however it ends.
 func Lock(path string) (unlock func(), free bool, err error) {

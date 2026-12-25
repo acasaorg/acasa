@@ -25,6 +25,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/password"
+	"github.com/acasaorg/acasa/internal/release"
 )
 
 const (
@@ -71,6 +72,7 @@ type Server struct {
 	refusals   int
 
 	updater     string // the folder of acasa-updater
+	updateLock  string // held while it runs
 	notedUpdate string // the ID of the last update that is in the audit log
 
 	dir         string
@@ -107,7 +109,7 @@ func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(con
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
-		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate,
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)
@@ -237,7 +239,7 @@ func (s *Server) ClaimServer(ctx context.Context, req *hostdv1.ClaimServerReques
 	if ctx.Err() != nil { // the caller went away while this waited
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	if err := s.notDuringUpdate(); err != nil {
+	if _, err := s.unlessUpdating(); err != nil {
 		return nil, err
 	}
 	switch s.vault.state {
@@ -265,7 +267,7 @@ func (s *Server) ClaimServer(ctx context.Context, req *hostdv1.ClaimServerReques
 	if err != nil {
 		return nil, err
 	}
-	complete, err := s.record(actionClaim, "setup-code", details{detailAccount: account}, func() error {
+	complete, err := s.recordIfPossible(actionClaim, "setup-code", details{detailAccount: account}, func() error {
 		return s.vault.setPassword(account, hash)
 	})
 	if err != nil {
@@ -284,11 +286,12 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	if err := s.notDuringUpdate(); err != nil {
+	journalDamaged, err := s.unlessUpdating()
+	if err != nil {
 		return nil, err
 	}
 	var code string
-	complete, err := s.record("reset-admins", "root", nil, func() (err error) {
+	complete, err := s.recordIfPossible("reset-admins", "root", nil, func() (err error) {
 		code, err = s.vault.reset()
 		return err
 	})
@@ -298,7 +301,7 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	clear(s.plans)
 	clear(s.wrongs)
 	s.approved = nil
-	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete}, nil
+	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete, UpdateJournalDamaged: journalDamaged}, nil
 }
 
 // MakePlan implements the contract.
@@ -467,11 +470,24 @@ func (s *Server) prove(req *hostdv1.ConfirmPlanRequest, action string, about det
 // record runs a change between two entries in the audit log. Nothing runs
 // without the first one. It reports whether the second one is there too.
 func (s *Server) record(action, provenBy string, about details, run func() error) (complete bool, err error) {
+	return s.recordChange(action, provenBy, about, run, false)
+}
+
+// recordIfPossible also makes the change when the log can't be written. It is only
+// for the way back in: the reset, and the claim with the code that it returns.
+func (s *Server) recordIfPossible(action, provenBy string, about details, run func() error) (complete bool, err error) {
+	return s.recordChange(action, provenBy, about, run, true)
+}
+
+func (s *Server) recordChange(action, provenBy string, about details, run func() error, evenWithoutLog bool) (complete bool, err error) {
 	s.noteUpdate()
 	e := entry{Time: s.now().UTC(), Version: s.version, Action: action, ProvenBy: provenBy, Details: about, Result: resultStarted}
-	number, err := s.audit.add(e)
-	if err != nil {
-		return false, internal(err)
+	number, startErr := s.audit.add(e)
+	if startErr != nil {
+		slog.Error("the start of a change can't be written to the audit log", "action", action, "error", startErr)
+		if !evenWithoutLog {
+			return false, internal(startErr)
+		}
 	}
 	runErr := run()
 	close(s.watch) // look again, also after an error
@@ -487,7 +503,7 @@ func (s *Server) record(action, provenBy string, about details, run func() error
 	if runErr != nil {
 		return false, internal(runErr)
 	}
-	return err == nil, nil
+	return startErr == nil && err == nil, nil
 }
 
 // recordRefusal counts a wrong proof for an admin or for all strangers. The

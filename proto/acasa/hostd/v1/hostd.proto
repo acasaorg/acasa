@@ -180,8 +180,11 @@ message ResetAdminsRequest {}
 
 message ResetAdminsResponse {
   string setup_code = 1 [debug_redact = true];
-  // The change is made, but its result is missing in the audit log.
+  // The change is made, but it is missing in the audit log, or a part of it.
   bool audit_incomplete = 2;
+  // The change is made, although the journal of an update can't be understood.
+  // Whoever repairs that by hand can bring the old admins back.
+  bool update_journal_damaged = 3;
 }
 
 message ListAuditEntriesRequest {
