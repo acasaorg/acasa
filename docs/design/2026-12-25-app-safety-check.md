@@ -29,7 +29,7 @@ Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57]
 
 - **`acasa` owns the list,** because its check protects the server. `acasa-apps` keeps a copy as `tools/cases.yaml`. A target `make cases` there copies it from the `acasa` next to it, as `make texts` does for translations.
 - A test in `acasa-apps` reads each case with its YAML library, puts it into the example that `tools/tools.test.ts` has already, and calls `check()`. It compares only accepted or refused. A file that can't be read is refused.
-- **Today the check there accepts 28 of the 88 files that have to be refused,** and refuses none that should pass: YAML aliases (4), `$` (10), folders over the whole container (2), labels (2), memory (6) and ports (4). It needs the text of the file for aliases, because its library has already replaced them.
+- **Today the check there accepts 51 of the 110 files that have to be refused,** and refuses none that should pass: anchors, aliases and types of YAML (7), `$` (10), folders over the container or the kernel (6), labels (2), memory (11), times (6), ports (4), the number of services and dependencies (2), and exceptions (3). It needs the text of the file for aliases, because its library has already replaced them.
 
 ## Issue 57, for the owner to decide
 
