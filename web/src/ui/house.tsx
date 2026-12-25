@@ -50,8 +50,8 @@ export function House({ look }: { look: Look }) {
       <path d="M60 150h400v250H60z" fill={walls[look]} />
       <path d="M330 150h130v250H330z" fill="#303030" opacity=".24" />
       <path d="M60 150h400v20H60z" fill="#303030" opacity=".28" />
-      <path d="M30 156 104 46h312l74 110z" fill="#303030" />
-      <path d="M330 46h86l74 110H360z" fill="#1f1f1f" />
+      <path d="M30 156 104 46h312l74 110z" fill="#636363" />
+      <path d="M330 46h86l74 110H360z" fill="#474747" />
       <path d="M30 150h460v12H30z" fill="#fff" />
       <path d="M350 24h34v62h-34z" fill="#fff" />
       <path d="M344 18h46v12h-46z" fill="#a2a2a2" />
@@ -64,7 +64,11 @@ export function House({ look }: { look: Look }) {
       <Window x={386} y={296} lit={lit} />
       <path d="M206 290h108v110H206z" fill="#fff" />
       <path d="M214 298h92v102h-92z" fill="#303030" />
-      <path d="M226 312h30v34h-30zM264 312h30v34h-30z" fill={lit ? "#f8b5cb" : "#a2a2a2"} />
+      <path
+        d="M226 312h30v34h-30zM264 312h30v34h-30z"
+        fill={lit ? "#f8b5cb" : "#a2a2a2"}
+        className="transition-[fill] duration-500"
+      />
       <circle cx="294" cy="362" r="5" fill="#f8b5cb" />
     </svg>
   );
