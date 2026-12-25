@@ -42,11 +42,16 @@ linters:
             - pkg: os/exec
               desc: only internal/platform starts the system's programs, and the VM tests start QEMU
         small-updater:
-          files: ["**/cmd/acasa-updater/**"]
+          files: ["**/cmd/acasa-updater/**", "**/internal/updates/**", "**/internal/release/**", "**/internal/platform/**"]
           list-mode: strict
           allow:
             - $gostd
+            - golang.org/x/sys/unix
             - github.com/acasaorg/acasa/internal/brand
+            - github.com/acasaorg/acasa/internal/platform
+            - github.com/acasaorg/acasa/internal/release
+            - github.com/acasaorg/acasa/internal/updates
+            - github.com/acasaorg/acasa/internal/updates/appupdate
     forbidigo:
       analyze-types: true
       forbid:
