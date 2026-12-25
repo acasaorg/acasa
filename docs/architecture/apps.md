@@ -1,10 +1,10 @@
 # Apps
 
-Status: Partial · Step 3 · Risk: Red · Code: internal/apps, internal/gateway
+Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/apps, internal/gateway
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
 
-Working today: `internal/apps` checks a Compose file and writes the one that may run. Nothing calls it yet, and no app can be installed.
+Working today: `internal/apps` checks a Compose file against a strict allow-list and writes the resolved file that may run (`Check` and `CheckFolders`), and `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification with expiry and anti-rollback sequence checks, strict JSON parsing, SHA-256 payload verification, settings JSON Schema validation, server-side secret generation with log redaction, deterministic rollout bucketing, and bad-version blocklist refusal. Nothing wires them together to install an app yet.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -68,4 +68,4 @@ Nothing has been tried with Docker except in spike 1.
 
 ## Not yet
 
-Reading `app.yaml`, the signature, making the folders, installing, the Moby client and the store. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
+Wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`, making app folders, installing via the Compose binary and Moby client, the gateway reverse proxy, and the web app store screens. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.

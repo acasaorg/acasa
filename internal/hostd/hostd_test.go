@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -380,6 +382,178 @@ func TestAuditLog(t *testing.T) {
 	h.want("", err)
 	if len(page.GetEntries()) != 1 || page.GetEntries()[0].GetNumber() != 4 || page.GetEntries()[0].GetStartedAs() != 4 {
 		t.Errorf("wrong page: %v", page)
+	}
+}
+
+// The timeline shows the newest entries first, and asks for older ones.
+func TestTheNewestEntries(t *testing.T) {
+	h := claimed(t) // entries 1 and 2
+	for range 5 {
+		h.want("", h.confirm(h.plan(changePassword(ana, anaPassword)), withPassword(ana, anaPassword)))
+	}
+	for _, c := range []struct {
+		after, before int64
+		limit         int32
+		want          []int64
+	}{
+		{0, math.MaxInt64, 3, []int64{10, 11, 12}},
+		{0, 10, 3, []int64{7, 8, 9}},
+		{0, 3, 3, []int64{1, 2}},
+		{0, 1, 3, nil},
+		{8, 11, 3, []int64{9, 10}},
+		{0, 0, 3, []int64{1, 2, 3}},
+	} {
+		res, err := h.client.ListAuditEntries(t.Context(), &hostdv1.ListAuditEntriesRequest{After: c.after, Before: c.before, Limit: c.limit})
+		h.want("", err)
+		var got []int64
+		for _, e := range res.GetEntries() {
+			got = append(got, e.GetNumber())
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("after %d and before %d: got %v, want %v", c.after, c.before, got, c.want)
+		}
+	}
+}
+
+// Many years of changes. A page must not take longer because of them, or acasad
+// would stop waiting, and a change of a password would wait too.
+func TestAVeryLongAuditLog(t *testing.T) {
+	const entries = 100_000
+	file := filepath.Join(t.TempDir(), auditFile)
+	var text strings.Builder
+	for i := range entries {
+		fmt.Fprintf(&text, `{"number":%d,"time":"2026-12-25T06:00:00Z","version":"1.0.0","action":"test","result":"done"}`+"\n", i+1)
+	}
+	text.WriteString("damaged\n")
+	if err := os.WriteFile(file, []byte(text.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &auditLog{path: file}
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	for before := int64(math.MaxInt64); before > entries-50*200; {
+		page, damaged, err := l.list(0, before, 200)
+		if err != nil || len(page) != 200 || damaged != 1 {
+			t.Fatalf("got %d entries, %d damaged, %v", len(page), damaged, err)
+		}
+		if next := page[len(page)-1].Number; before != math.MaxInt64 && next != before-1 {
+			t.Fatalf("the page before %d ends with %d", before, next)
+		}
+		before = page[0].Number
+	}
+	if took := time.Since(began); took > 5*time.Second { // reading all of it each time takes 20
+		t.Errorf("50 pages took %v", took)
+	}
+}
+
+// Somebody with root rights can write into the file. The log must still say what is there.
+func TestAnAuditLogThatSomebodyElseChanges(t *testing.T) {
+	file := filepath.Join(t.TempDir(), auditFile)
+	l := &auditLog{path: file}
+	numbers := func(damaged int, want ...int64) {
+		t.Helper()
+		page, bad, err := l.list(0, math.MaxInt64, 10)
+		var got []int64
+		for _, e := range page {
+			got = append(got, e.Number)
+		}
+		if err != nil || bad != damaged || !slices.Equal(got, want) {
+			t.Errorf("got %v and %d damaged, %v, want %v and %d", got, bad, err, want, damaged)
+		}
+	}
+	add := func() {
+		t.Helper()
+		if _, err := l.add(entry{Action: "test", Result: resultDone}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add()
+	add()
+	numbers(0, 1, 2)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As long as before, but the first line is gone.
+	raw[0] = 'x'
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	numbers(1, 2)
+	// Half a line at the end, as after a power cut.
+	if err := os.WriteFile(file, append(raw, "{"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	numbers(2, 2)
+	add()
+	numbers(2, 2, 3)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.list(0, 0, 1); err == nil {
+		t.Error("a log that is gone looks empty")
+	}
+}
+
+// Only the message of an error can be long. A page of them must still arrive.
+func TestAPageAlwaysFits(t *testing.T) {
+	h := claimed(t)
+	about := details{}
+	for i := range 40 {
+		about[fmt.Sprintf("%02d", i)] = strings.Repeat("ș\u202e", 5000)
+	}
+	for range maxEntries {
+		if _, err := h.server.audit.add(entry{Action: strings.Repeat("a", 9000), Result: "new", Details: about}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := h.client.ListAuditEntries(t.Context(), &hostdv1.ListAuditEntriesRequest{Before: math.MaxInt64})
+	h.want("", err)
+	if n := len(res.GetEntries()); n != maxEntries {
+		t.Fatalf("got %d entries", n)
+	}
+	if e := res.GetEntries()[0]; len(e.GetDetails()) != maxDetails || !strings.HasSuffix(e.GetAction(), "a…") {
+		t.Errorf("got %v", e)
+	}
+}
+
+func TestWatchingTheAuditLog(t *testing.T) {
+	h := claimed(t)
+	stream, err := h.client.WatchAuditEntries(t.Context(), &hostdv1.WatchAuditEntriesRequest{})
+	h.want("", err)
+	first, err := stream.Recv()
+	h.want("", err)
+	if len(first.GetEntries()) != 0 {
+		t.Errorf("old entries are sent: %v", first)
+	}
+
+	// More than one message holds, while nobody reads.
+	const added = maxEntries + 10
+	for i := range added {
+		if _, err := h.server.audit.add(entry{Action: "test", Result: fmt.Sprint(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.want("WRONG_PROOF", h.confirm(h.plan(addAdmin(eve, evePassword)), withPassword(ana, evePassword)))
+	next := int64(3) // after the two of the claim
+	for next <= 3+added {
+		res, err := stream.Recv()
+		h.want("", err)
+		if err != nil || len(res.GetEntries()) == 0 {
+			t.Fatalf("got %v %v before entry %d", res, err, next)
+		}
+		for _, e := range res.GetEntries() {
+			if e.GetNumber() != next {
+				t.Fatalf("got entry %d, want %d", e.GetNumber(), next)
+			}
+			next++
+		}
+	}
+	h.server.Close()
+	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+		t.Errorf("after the stop: %v", err)
 	}
 }
 

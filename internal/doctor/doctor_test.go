@@ -37,8 +37,8 @@ func TestRunHealthyServer(t *testing.T) {
 	if report.Status != StatusOK {
 		t.Fatalf("overall status = %q, want ok; checks = %+v", report.Status, report.Checks)
 	}
-	if len(report.Checks) != 7 {
-		t.Fatalf("len(Checks) = %d, want 7", len(report.Checks))
+	if len(report.Checks) != 9 {
+		t.Fatalf("len(Checks) = %d, want 9", len(report.Checks))
 	}
 	for _, c := range report.Checks {
 		if c.Status != StatusOK {
@@ -895,8 +895,12 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 		HostSocket: socket,
 		APIURL:     apiSrv.URL,
 		ProcDir:    procDir,
+		SysDir:     t.TempDir(),
 		EtcDir:     etcDir,
 		RunDir:     runDir,
+		UnitState: func(context.Context, string) (string, error) {
+			return "active", nil
+		},
 		HTTPClient: apiSrv.Client(),
 		Now:        func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC) },
 		OwnerLookup: func(string) (int, int, bool) {

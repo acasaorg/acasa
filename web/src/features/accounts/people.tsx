@@ -1,16 +1,9 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
-import {
-  type Account,
-  createMember,
-  deleteMember,
-  listAccounts,
-  renameAccount,
-  resetMember,
-} from "../../api";
-import { ask, me } from "../../server";
+import { type Account, createMember, deleteMember, renameAccount, resetMember } from "../../api";
+import { ask, me, people } from "../../server";
 import { useInside } from "../../shell/inside";
 import { NotHere } from "../../shell/not-here";
 import { Page } from "../../shell/page";
@@ -21,8 +14,6 @@ import { Field } from "../../ui/field";
 import { ABOUT_NAME, Problem, useForm } from "../../ui/form";
 import { focusTitle } from "../../ui/title";
 import { makeFirstPassword } from "./first-password";
-
-const people = queryOptions({ queryKey: ["people"], queryFn: () => ask(listAccounts()) });
 
 type Open =
   | { what: "add" }

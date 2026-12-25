@@ -8,8 +8,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -490,16 +493,79 @@ func (s *Server) ListAuditEntries(_ context.Context, req *hostdv1.ListAuditEntri
 	if limit <= 0 || limit > maxEntries {
 		limit = maxEntries
 	}
-	entries, broken, err := s.audit.list(req.GetAfter(), limit)
+	entries, broken, err := s.audit.list(req.GetAfter(), req.GetBefore(), limit)
 	if err != nil {
 		return nil, internal(err)
 	}
-	res := &hostdv1.ListAuditEntriesResponse{DamagedLines: int32(min(broken, 1<<30))} //nolint:gosec // limited
-	for _, e := range entries {
-		res.Entries = append(res.Entries, &hostdv1.AuditEntry{
-			Number: e.Number, Time: timestamppb.New(e.Time), Version: e.Version, StartedAs: e.StartedAs,
-			Action: e.Action, Result: e.Result, ProvenBy: e.ProvenBy, Details: e.Details,
-		})
+	return &hostdv1.ListAuditEntriesResponse{
+		Entries: toWire(entries), DamagedLines: int32(min(broken, 1<<30)), //nolint:gosec // limited
+	}, nil
+}
+
+// A page of the log has to fit into one answer of 4 MB, whatever stands in it.
+const (
+	maxText    = 256 // bytes. Only the message of an error is ever longer
+	maxDetails = 10
+)
+
+func shorten(text string) string {
+	if len(text) <= maxText {
+		return text
 	}
-	return res, nil
+	return strings.ToValidUTF8(text[:maxText], "") + "…"
+}
+
+func toWire(entries []entry) []*hostdv1.AuditEntry {
+	out := make([]*hostdv1.AuditEntry, len(entries))
+	for i, e := range entries {
+		about := map[string]string{}
+		for _, key := range slices.Sorted(maps.Keys(e.Details)) {
+			if len(about) < maxDetails {
+				about[shorten(key)] = shorten(e.Details[key])
+			}
+		}
+		out[i] = &hostdv1.AuditEntry{
+			Number: e.Number, Time: timestamppb.New(e.Time), Version: shorten(e.Version), StartedAs: e.StartedAs,
+			Action: shorten(e.Action), Result: shorten(e.Result), ProvenBy: shorten(e.ProvenBy), Details: about,
+		}
+	}
+	return out
+}
+
+// WatchAuditEntries implements the contract.
+func (s *Server) WatchAuditEntries(_ *hostdv1.WatchAuditEntriesRequest, stream grpc.ServerStreamingServer[hostdv1.WatchAuditEntriesResponse]) error {
+	last, added, err := s.audit.newest()
+	if err != nil {
+		return internal(err)
+	}
+	if err := stream.Send(&hostdv1.WatchAuditEntriesResponse{}); err != nil {
+		return err
+	}
+	for full := false; ; {
+		if !full {
+			select {
+			case <-added:
+			case <-s.stopping:
+				return status.Error(codes.Unavailable, "acasa-hostd is stopping")
+			case <-stream.Context().Done():
+				return stream.Context().Err()
+			}
+		}
+		// The channel comes before the list, so nothing falls in between.
+		if _, added, err = s.audit.newest(); err != nil {
+			return internal(err)
+		}
+		entries, _, err := s.audit.list(last, 0, maxEntries)
+		if err != nil {
+			return internal(err)
+		}
+		full = len(entries) == maxEntries
+		if len(entries) == 0 {
+			continue
+		}
+		last = entries[len(entries)-1].Number
+		if err := stream.Send(&hostdv1.WatchAuditEntriesResponse{Entries: toWire(entries)}); err != nil {
+			return err
+		}
+	}
 }

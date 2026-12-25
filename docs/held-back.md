@@ -1,6 +1,6 @@
 # Held back
 
-Everything acasa uses is on its latest stable version, except what is listed here. An entry says why, what ends it, and when somebody last looked. Look at every entry again within 60 days. A check that enforces this doesn't exist yet.
+Everything acasa uses is on its latest stable version, except what is listed here. An entry says why, what ends it, and when somebody last looked. Look at every entry again within 60 days; `docs/held_back_test.go` enforces this in `make check`.
 
 ## Not on the latest version
 

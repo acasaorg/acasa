@@ -4,9 +4,13 @@ package remoteaccess_test
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
+	"testing"
 
 	"google.golang.org/protobuf/proto"
 
@@ -31,6 +35,7 @@ type fakeProvider struct {
 	state        v1alpha1.State
 	realm        string
 	publications map[string]*v1alpha1.Publication
+	requests     map[string]*v1alpha1.PublishRequest
 	order        []string
 	peers        map[string]*v1alpha1.IdentifyPeerResponse
 	devices      []*v1alpha1.Device
@@ -64,6 +69,7 @@ func newFakeProvider(opts fakeOptions) *fakeProvider {
 		},
 		state:        v1alpha1.State_STATE_OFF,
 		publications: map[string]*v1alpha1.Publication{},
+		requests:     map[string]*v1alpha1.PublishRequest{},
 		peers:        map[string]*v1alpha1.IdentifyPeerResponse{},
 		watch:        make(chan struct{}),
 	}
@@ -140,6 +146,14 @@ func (p *fakeProvider) Publish(_ context.Context, req *v1alpha1.PublishRequest) 
 	if !exists {
 		p.order = append(p.order, req.GetId())
 	}
+	if before := p.requests[req.GetId()]; before != nil && before.GetAudience() != req.GetAudience() {
+		for key := range p.peers {
+			if strings.HasPrefix(key, req.GetId()+"\x00") {
+				delete(p.peers, key)
+			}
+		}
+	}
+	p.requests[req.GetId()] = proto.Clone(req).(*v1alpha1.PublishRequest)
 	urls := []string{fmt.Sprintf("https://%s.fake/%d", req.GetName(), req.GetPort())}
 	p.publications[req.GetId()] = &v1alpha1.Publication{
 		Id:    req.GetId(),
@@ -157,6 +171,7 @@ func (p *fakeProvider) Unpublish(_ context.Context, req *v1alpha1.UnpublishReque
 		return &v1alpha1.UnpublishResponse{}, nil
 	}
 	delete(p.publications, req.GetId())
+	delete(p.requests, req.GetId())
 	kept := p.order[:0]
 	for _, id := range p.order {
 		if id != req.GetId() {
@@ -207,6 +222,33 @@ func (p *fakeProvider) seedPeer(publicationID, ref string, res *v1alpha1.Identif
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.peers[publicationID+"\x00"+ref] = proto.Clone(res).(*v1alpha1.IdentifyPeerResponse)
+}
+
+// visit makes Maria open a published app.
+func (p *fakeProvider) visit(t *testing.T, id string) {
+	t.Helper()
+	ref := rand.Text()
+	p.seedPeer(id, ref, &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "1001", DisplayName: "Maria", Email: "maria@example.com", Realm: "fake:realm",
+	})
+	p.mu.Lock()
+	target := p.requests[id].GetTarget()
+	p.mu.Unlock()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://photos.fake/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.forwardHeaders(req.Header, ref); err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", target)
+	}}
+	res, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
 }
 
 func (p *fakeProvider) forwardHeaders(headers http.Header, peerRef string) error {

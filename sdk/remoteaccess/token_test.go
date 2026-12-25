@@ -23,6 +23,22 @@ func TestHeadersWithUnderscoresAreStripped(t *testing.T) {
 	}
 }
 
+// The names in which other proxies say where a visitor is.
+func TestAddressesFromOtherProxiesAreStripped(t *testing.T) {
+	h := http.Header{"X-Cluster-Id": {"kept"}}
+	for _, name := range []string{
+		"X-Real-IP", "X-Client-IP", "True-Client-IP", "X-Cluster-Client-IP", "Fastly-Client-IP",
+		"Forwarded-For", "CF-Connecting-IP", "CF-Connecting-IPv6", "X-Original-Forwarded-For",
+	} {
+		h.Set(name, "203.0.113.1")
+	}
+	h["fastly_client_ip"] = []string{"203.0.113.1"}
+	remoteaccess.StripForwardHeaders(h)
+	if len(h) != 1 || h.Get("X-Cluster-Id") == "" {
+		t.Errorf("left: %v", h)
+	}
+}
+
 func TestTheGatewayTokenIsNeverPrinted(t *testing.T) {
 	const secret = "hunter2"
 	holder := struct{ token remoteaccess.GatewayToken }{}

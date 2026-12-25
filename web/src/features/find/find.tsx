@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+import { choose } from "../../settings";
 import { useInside } from "../../shell/inside";
 import { pagesFor } from "../../shell/pages";
 import { useSignOut } from "../../shell/sign-out";
@@ -40,6 +41,14 @@ export default function Find({ onClose }: { onClose: () => void }) {
         label: say(text),
         go: () => void navigate({ to }),
       })),
+    },
+    {
+      value: "themeLabel",
+      items: [
+        { value: "theme-auto", label: say("themeAuto"), go: () => choose("theme", "") },
+        { value: "theme-light", label: say("themeLight"), go: () => choose("theme", "light") },
+        { value: "theme-dark", label: say("themeDark"), go: () => choose("theme", "dark") },
+      ],
     },
     { value: "findActions", items: [{ value: "sign-out", label: say("signOut"), go: signOut }] },
   ];

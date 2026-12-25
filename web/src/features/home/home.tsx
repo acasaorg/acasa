@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import type { Metrics } from "../../api";
@@ -18,7 +19,7 @@ const almostFull = (m: Metrics | null | undefined): boolean => {
 };
 
 export function Home() {
-  const { live } = useInside();
+  const { live, person } = useInside();
   const lost = useLost(live);
   const intl = useIntl();
   const { data: now } = useQuery(metrics);
@@ -60,6 +61,16 @@ export function Home() {
           </p>
         </section>
         {now && <Numbers now={now} old={lost} />}
+        {person.role === "admin" && (
+          <p>
+            <Link
+              to="/activity"
+              className="inline-flex min-h-11 items-center font-medium text-act underline"
+            >
+              <FormattedMessage id="activityLink" />
+            </Link>
+          </p>
+        )}
       </main>
     </>
   );

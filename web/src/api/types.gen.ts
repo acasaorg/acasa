@@ -24,6 +24,42 @@ export type Account = {
     role: string;
 };
 
+export type Activity = {
+    /**
+     * So many lines of the server's own log can't be read
+     */
+    damaged_lines?: number;
+    /**
+     * Newest first
+     */
+    entries: Array<ActivityEntry>;
+    /**
+     * The changes are missing, because a part of the server doesn't answer. An event with the type activity says when it is worth asking again
+     */
+    host_unavailable?: boolean;
+    /**
+     * Send it as before to get the next page. Missing at the end
+     */
+    older?: string;
+};
+
+export type ActivityEntry = {
+    at: string;
+    /**
+     * Who confirmed it or started it: the ID of an account, setup-code, or root for a command on the server. An account may be gone. New values appear over time. Missing when nobody did, or for a job of acasa itself
+     */
+    by?: string;
+    /**
+     * Something that only the admins or root may do. An entry has this, or job, or something that a newer server knows
+     */
+    change?: Change;
+    /**
+     * Stays the same while something goes on. When an older page brings an ID again, that is an older state: ignore it
+     */
+    id: string;
+    job?: Job;
+};
+
 export type Alert = {
     /**
      * Stable code that apps translate into the user's language
@@ -63,6 +99,27 @@ export type AlertList = {
      * Total number of unread alerts visible to this caller
      */
     unread: number;
+};
+
+export type Change = {
+    /**
+     * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
+     */
+    action: string;
+    /**
+     * Such as account, for the account that it is about
+     */
+    details?: {
+        [key: string]: string;
+    };
+    /**
+     * started, as long as the end isn't known, or done, failed, refused, locked or damaged. Treat an unknown one like an unknown action
+     */
+    result: string;
+    /**
+     * The version of acasa that wrote this
+     */
+    version: string;
 };
 
 export type CreateChannelRequest = {
@@ -180,11 +237,12 @@ export type Event = {
      * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
      */
     account_id?: string;
+    activity?: ActivityEntry;
     alert?: Alert;
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value
      */
     type: string;
 };
@@ -633,6 +691,37 @@ export type ResetMemberResponses = {
 };
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
+
+export type ListActivityData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The value older of the page before
+         */
+        before?: string;
+        limit?: number;
+    };
+    url: '/api/v1/activity';
+};
+
+export type ListActivityErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListActivityError = ListActivityErrors[keyof ListActivityErrors];
+
+export type ListActivityResponses = {
+    /**
+     * OK
+     */
+    200: Activity;
+};
+
+export type ListActivityResponse = ListActivityResponses[keyof ListActivityResponses];
 
 export type ListAlertsData = {
     body?: never;

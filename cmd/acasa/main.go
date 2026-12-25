@@ -22,6 +22,7 @@ import (
 const usage = `usage:
   sudo acasa install [--port 8080]   put acasa on this server
   sudo acasa uninstall               remove acasa and keep all data
+  sudo acasa admin reset             reset all admin credentials and print a setup code
   acasa doctor [--json]              check server health
   acasa diag [--output path|-]       write a redacted diagnostic bundle
   acasa version
@@ -57,6 +58,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			break
 		}
 		err = installer.Uninstall(ctx, stdout)
+	case "admin":
+		return runAdmin(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "diag":

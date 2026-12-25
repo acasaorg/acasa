@@ -8,6 +8,7 @@ ignore (
 )
 
 require (
+	github.com/acasaorg/acasa/sdk v0.0.0
 	github.com/compose-spec/compose-go/v2 v2.17.0
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
@@ -49,3 +50,5 @@ tool (
 	google.golang.org/grpc/cmd/protoc-gen-go-grpc
 	google.golang.org/protobuf/cmd/protoc-gen-go
 )
+
+replace github.com/acasaorg/acasa/sdk => ./sdk

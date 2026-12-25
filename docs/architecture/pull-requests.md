@@ -10,36 +10,47 @@ Working today: all of it, except the checks under [Not yet](#not-yet).
 
 **Everything runs on the owner's own computer.** No check, review, virtual machine, build or release may rely on GitHub Actions or its minutes, and no repository has a workflow. The owner decided this on 24 December 2026.
 
-**A script sets the risk level from the changed files.** Nobody chooses it, and the highest level wins.
+**Direct commits on `main` for the owner and local agents.** The owner decided on 25 December 2026 to push small, bite-sized, traceable, human-readable commits directly to `main` (always rebasing onto `origin/main` first) instead of burning tokens on PR ceremony and landing multi-thousand-line squashed commits. Pull requests and full PR auditing stay for external contributors, and even pull requests must keep small, readable commits.
 
-| Level | Files | Before merging |
+**Risk levels set how much checking and review a change needs.** For external pull requests a script sets the level from the changed files; nobody chooses it, and the highest level wins.
+
+| Level | Files | Before pushing / merging |
 | --- | --- | --- |
-| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | All checks, and an AI review that takes extra care. A second review by another tool is welcome |
-| **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | All checks and one AI review |
-| **Green** | Web screens, interface texts, other docs, tests | All checks and one AI review |
+| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | `make check`, relevant slow/VM checks (`../.github/tools/checks.sh`), and an independent AI review that takes extra care |
+| **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | `make check` and relevant tests; external PRs also require `../.github/tools/checks.sh` and one AI review |
+| **Green** | Web screens, interface texts, other docs, tests | `make check`; external PRs also require `../.github/tools/checks.sh` and one AI review |
 
 Patch updates were green in the first plan. They are yellow now, because a script that looks only at file names can't tell a patch update from a new dependency.
 
-**Order of work:** `P0` first, then red pull requests that block others, then by age. An open pull request is finished before a new one starts, with at most three open agent pull requests.
+**Order of work:** `P0` first, then red changes that block others, then by age. Keep commits small and single-purpose so rebasing onto `origin/main` rarely conflicts and `git log` stays easy for a human to follow.
 
 **Code from a fork** never runs directly on the owner's computer. The script refuses it. It belongs in a virtual machine, after the owner read it.
 
 ## How it works
 
+### Direct commits on `main` (owner and local agents)
+
+1. Work in a dedicated git worktree so concurrent agents do not touch the same files.
+2. Make small, focused commits with clear messages (no links to AI chats) and matching doc updates.
+3. Run `make check` before every commit, and run `../.github/tools/checks.sh` (plus an independent review by a fresh AI run) for Red changes or system-level changes.
+4. Run `git fetch origin && git rebase origin/main` and push directly to `origin/main`.
+
+### External contributor pull requests
+
 | Step | Command | About |
 | --- | --- | --- |
-| Before opening it | `../.github/tools/checks.sh` | `make verify`, known vulnerabilities, and that every doc is listed and has a status line |
+| Before opening it | `../.github/tools/checks.sh` | `make verify`, known vulnerabilities, and that every doc is listed, has a status line, and covers every feature folder (`docs/feature_docs_test.go`) |
 | Check | `tools/pull-request.sh check acasa <number>` | Labels, and the same checks on the change merged with the newest `main` |
 | Review | `tools/pull-request.sh review acasa <number> <commit> approved <file>` | Posts the review of an AI run that did not write the change |
 | Merge | `tools/pull-request.sh merge acasa <number>` | Only the commit that passed both, and only while `main` is still the one it was tested with |
 
 The script is in the `.github` repository, next to this one, and is run from its `main`. How it works, and what it can't protect against, is in [pull request automation](https://github.com/acasaorg/.github/blob/main/docs/pull-request-automation.md).
 
-`make verify` is `make check`, the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and Ubuntu at the same time. A pull request can change that list, so its reviewer looks at it.
+`make verify` is `make check` (including `check-licenses` in `tools/check-licenses`, which checks Go, `sdk/` Apache-2.0, and web dependency licenses), `make check-contracts` (OpenAPI and Protobuf backwards compatibility), the race tests, the browser tests with the limits in [performance.md](performance.md), and a build for arm64. When files about the system changed, the [virtual machine tests](testing.md) run too, on Debian and Ubuntu at the same time.
 
-**The AI review merges,** also a red pull request. The owner decided this on 23 December 2026. The label `hold` stops a pull request that somebody wants to read first.
+**External pull request merges** happen only after `tools/pull-request.sh` checks and an independent AI review pass. The label `hold` stops a pull request that the owner wants to read first.
 
-**Commit messages** are written by the script, from the title, the problem and the approach. They never have a link to a chat with an AI. GitHub's own merge button would copy the whole description, so it isn't used.
+**Commit messages** never contain a link to a chat with an AI, whether pushed directly to `main` or merged from a pull request.
 
 ## When it fails
 
@@ -49,19 +60,15 @@ The script is in the `.github` repository, next to this one, and is run from its
 
 ## Why this way
 
-The first plan used GitHub Actions. In December 2026 its free minutes for private repositories ran out within two days, and nothing could be merged. Our own computer costs nothing, and starts virtual machines faster. The price is that GitHub no longer enforces anything: the script does, and whoever has write access could go around it.
+The first plan used GitHub Actions. In December 2026 its free minutes for private repositories ran out within two days, and nothing could be merged. Our own computer costs nothing, and starts virtual machines faster.
 
-Silo is the model for the rest, with two deliberate differences. Silo closes pull requests from people who have not had one merged before, or been invited. acasa needs strangers to test and update catalogue apps, so it stays open. Silo has several maintainers, and acasa has one, so its rules must never wait for a second person.
-
-The first plan was also that no AI review ever merges, and that a check called `Owner review` holds yellow and red pull requests until the owner adds the label `owner-reviewed`. The owner chose speed instead. When a second maintainer joins, add code owner approval.
+The second plan routed every solo-owner and agent change through pull requests and squashed merges. That burned too many tokens on PR verification, produced multi-thousand-line commits on `main`, and created rebase conflicts between parallel agents. Because acasa has a single owner, direct small commits on `main` (always rebased onto `origin/main` first) keep history readable and fast to iterate, while preserving pull requests and strict PR auditing for external contributors. When a second maintainer joins, add code owner approval.
 
 ## Tests
 
-None of its own. Every pull request goes through it.
+`docs/feature_docs_test.go` checks in `make check` that every doc is listed in `docs/README.md`, every architecture doc has a valid status line, and every folder in `internal/` and `web/src/features/` is covered by an architecture doc.
 
 ## Not yet
 
-- A check that nothing in the API or `proto/` was removed or renamed without a new version.
-- A check of the licence of new dependencies, and that every feature folder has a doc.
 - A way to test code from forks in a virtual machine.
 - Renovate doesn't merge by itself.

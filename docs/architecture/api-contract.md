@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: internal/api, api/openapi.jso
 
 How the web, Android and iOS apps talk to `acasad`, and how one file keeps all of them correct.
 
-Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, jobs, live events, metrics, host networking, disks and doctor/diagnostics.
+Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, activity, jobs, live events, metrics, host networking, disks and doctor/diagnostics.
 
 ## Rules
 
@@ -56,8 +56,8 @@ OpenAPI is a standard format with generators for all three platforms. The altern
 - `internal/api/accounts_test.go` calls every route in the description as a stranger, a member and an admin, also routes that are added later.
 - `internal/api/wire_test.go`: times, empty lists, open objects in the description, and unknown fields refused in requests.
 - `.golangci.yml` stops other packages from importing Huma.
-- The planned `Contracts` check fails when something is removed or renamed without a new version.
+- `make check-contracts` (run by `make verify`) fails when an OpenAPI path, operation, response field or Protobuf message is removed or changed incompatibly without a new version (`internal/api/openapi/breaking.go` and `buf breaking`).
 
 ## Not yet
 
-Versioning, other streams than the live events, the Android and iOS clients, and the `Contracts` check.
+Versioning, other streams than the live events, and the Android and iOS clients.
