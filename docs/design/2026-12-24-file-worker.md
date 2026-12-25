@@ -49,10 +49,12 @@ Each is its own pull request: uploads, trash, search, thumbnails, copying betwee
 
 ## What could lose data
 
-A move is one step for the kernel: after a power cut the file is in the old place or in the new one. If flushing fails after a move, the answer is `internal_error` although the file has moved, so an app must load the folder again after any error that isn't a refusal.
+A move is one step for the kernel: after a power cut the file is in the old place or in the new one. If flushing fails after a move or a new folder, the answer is `internal_error` although it has happened, so an app must load the folder again after any error that isn't a refusal.
 
 ## Not decided here
 
+- **Hidden folders that a power cut left behind** need somebody who removes them: the worker or `acasa-hostd`.
+- **How much memory one worker may use.** The systemd unit sets the limit with `MemoryMax`.
 - **A file that a program changes while it is being sent** can arrive mixed, as from any web server.
 - **The units for systemd.** They need the folder that holds everybody's files, so they come when storage has decided it.
 - **A data disk that is missing** leaves an empty folder in its place, and a worker would write to the system disk. Whoever starts workers has to check that first.
