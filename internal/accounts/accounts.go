@@ -180,10 +180,14 @@ func (s *Service) SetFirstPassword(ctx context.Context, id, address, firstPasswo
 	})
 }
 
-// DeleteMember deletes an account, but never its files.
+// DeleteMember deletes an account, but never its files. Whoever signed in to it
+// through a remote access provider is refused from then on.
 func (s *Service) DeleteMember(ctx context.Context, id string) error {
 	return s.write(ctx, func(q *store.Queries) error {
 		if err := wantMember(ctx, q, id); err != nil {
+			return err
+		}
+		if err := s.refuseIdentities(ctx, q, id); err != nil {
 			return err
 		}
 		n, err := q.DeleteAccount(ctx, id)
@@ -297,12 +301,13 @@ func (s *Service) FollowAdmins(ctx context.Context) {
 func (s *Service) syncAdmins(ctx context.Context) error {
 	s.admins.Lock()
 	defer s.admins.Unlock()
-	return s.syncAdminsLocked(ctx, "")
+	return s.syncAdminsLocked(ctx, Session{})
 }
 
 // syncAdminsLocked needs s.admins. It asks again each time, so an older list can
-// never replace a newer one.
-func (s *Service) syncAdminsLocked(ctx context.Context, keepSession string) error {
+// never replace a newer one. changed is the session in which an admin has just
+// changed their own password. It goes on, and so do the links of its account.
+func (s *Service) syncAdminsLocked(ctx context.Context, changed Session) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	stream, err := s.host.WatchAdmins(ctx, &hostdv1.WatchAdminsRequest{})
@@ -326,7 +331,11 @@ func (s *Service) syncAdminsLocked(ctx context.Context, keepSession string) erro
 			if Role(a.Role) != Admin {
 				continue
 			}
-			if err := s.syncAdmin(ctx, q, a.ID, hashes[a.ID], keepSession); err != nil {
+			keep := ""
+			if a.ID == changed.Account.ID {
+				keep = changed.ID
+			}
+			if err := s.syncAdmin(ctx, q, a.ID, hashes[a.ID], keep); err != nil {
 				return err
 			}
 			delete(hashes, a.ID)
@@ -346,6 +355,13 @@ func (s *Service) syncAdmin(ctx context.Context, q *store.Queries, id, hash, kee
 	}
 	if p.Secret == hash {
 		return nil
+	}
+	if hash == "" || keepSession == "" {
+		// Not a change by the admin in the browser. After a reset, whoever was
+		// linked before must not come back through a remote access provider.
+		if err := q.UnlinkAll(ctx, id); err != nil {
+			return err
+		}
 	}
 	if hash == "" {
 		if err := q.DeletePasswordHash(ctx, id); err != nil {

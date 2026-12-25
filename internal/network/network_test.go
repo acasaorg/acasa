@@ -356,6 +356,13 @@ func TestInterfaceKindsAndSentinels(t *testing.T) {
 	// Virtual ethernet (e.g. docker0 without /device or /bridge).
 	writeFixture(t, filepath.Join(r.sysDir, "class/net/dummy0/type"), "1\n")
 
+	// Cellular modem.
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/wwan0/type"), "1\n")
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/wwan0/uevent"), "DEVTYPE=wwan\n")
+
+	// Unknown hardware type with no uevent file.
+	writeFixture(t, filepath.Join(r.sysDir, "class/net/card0/type"), "778\n")
+
 	got, err := r.inspect(context.Background())
 	if err != nil {
 		t.Fatalf("inspect: %v", err)
@@ -370,15 +377,39 @@ func TestInterfaceKindsAndSentinels(t *testing.T) {
 	want := map[string]string{
 		"bond0":   "bond",
 		"br0":     "bridge",
+		"card0":   "other",
 		"dummy0":  "virtual",
 		"eth0.10": "vlan",
 		"vpn0":    "wireguard",
 		"wg0":     "wireguard",
+		"wwan0":   "cellular",
 	}
 	for name, wantKind := range want {
 		if kinds[name] != wantKind {
 			t.Errorf("interface %s kind = %q, want %q", name, kinds[name], wantKind)
 		}
+	}
+}
+
+func TestResolvConfIgnoresBadNameserverAndCommentsAndRepeatedSearch(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureReader(t.TempDir(), nil)
+	writeFixture(t, filepath.Join(r.etcDir, "resolv.conf"), ""+
+		"nameserver not-an-address\n"+
+		"nameserver 9.9.9.9 ; ignored 8.8.8.8\n"+
+		"search lan.example lan.example home.example ; ignored.example\n",
+	)
+
+	got, err := r.inspect(context.Background())
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	if !slices.Equal(got.DNS, []netip.Addr{netip.MustParseAddr("9.9.9.9")}) {
+		t.Errorf("DNS = %v, want [9.9.9.9]", got.DNS)
+	}
+	if !slices.Equal(got.SearchDomains, []string{"lan.example", "home.example"}) {
+		t.Errorf("SearchDomains = %v, want [lan.example home.example]", got.SearchDomains)
 	}
 }
 

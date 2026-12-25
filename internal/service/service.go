@@ -14,6 +14,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/coreos/go-systemd/v22/activation"
+	"github.com/coreos/go-systemd/v22/daemon"
 )
 
 // StopTimeout is how long open requests may take to finish after a stop signal.
@@ -62,6 +65,26 @@ func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, nil
+}
+
+// Inherited returns the port that systemd holds for this program, or nil when
+// somebody started it by hand.
+func Inherited() (net.Listener, error) {
+	all, err := activation.Listeners()
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	if len(all) > 1 || all[0] == nil {
+		return nil, errors.New("systemd should pass exactly one port")
+	}
+	return all[0], nil
+}
+
+// Ready tells systemd that the program works, if systemd started it.
+func Ready() {
+	if _, err := daemon.SdNotify(true, daemon.SdNotifyReady); err != nil {
+		slog.Warn("systemd can't be told that everything is ready", "error", err)
+	}
 }
 
 // ServeHTTP serves until ctx ends, then lets open requests finish.

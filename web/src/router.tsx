@@ -23,6 +23,11 @@ const routes = [
   }),
   createRoute({
     getParentRoute: () => root,
+    path: "/storage",
+    component: lazyRouteComponent(() => import("./features/storage/storage"), "Storage"),
+  }),
+  createRoute({
+    getParentRoute: () => root,
     path: "/account",
     component: lazyRouteComponent(() => import("./features/accounts/account"), "MyAccount"),
   }),

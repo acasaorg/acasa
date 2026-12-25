@@ -98,11 +98,12 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 - `make dev`: API, web and fake host with live reload
 - `make check`: format, lint, unit tests, generated files, docs links, in under a minute. Must pass before you say a task is done
 - `make build`: the web interface and all programs, into `bin/`
+- `make release`: the same as an archive for the installer, into `dist/`
 - `make verify`: `make check` and all slower checks. A pull request must pass it
 - `make race`: Go tests with the race detector. Slower
 - `make e2e`: the web interface in Chrome or Firefox, against the real programs in fake mode
 - `make texts`: loads your local copy of `acasa-translations`
-- `make vm-test T=<name> VM=<system>`: one scenario in a virtual machine. Downloads 1.8 GB of system images the first time
+- `make vm-test T=<name> VM=<system>`: one scenario in a virtual machine. Downloads 1.2 GB of system images the first time
 - `make generate`: OpenAPI, web client, Protobuf and SQL queries
 
 ## How to work

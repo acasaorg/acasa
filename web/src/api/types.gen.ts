@@ -24,15 +24,225 @@ export type Account = {
     role: string;
 };
 
+export type Activity = {
+    /**
+     * So many lines of the server's own log can't be read
+     */
+    damaged_lines?: number;
+    /**
+     * Newest first
+     */
+    entries: Array<ActivityEntry>;
+    /**
+     * The changes are missing, because a part of the server doesn't answer. An event with the type activity says when it is worth asking again
+     */
+    host_unavailable?: boolean;
+    /**
+     * Send it as before to get the next page. Missing at the end
+     */
+    older?: string;
+};
+
+export type ActivityEntry = {
+    at: string;
+    /**
+     * Who confirmed it or started it: the ID of an account, setup-code, or root for a command on the server. An account may be gone. New values appear over time. Missing when nobody did, or for a job of acasa itself
+     */
+    by?: string;
+    /**
+     * Something that only the admins or root may do. An entry has this, or job, or something that a newer server knows
+     */
+    change?: Change;
+    /**
+     * Stays the same while something goes on. When an older page brings an ID again, that is an older state: ignore it
+     */
+    id: string;
+    job?: Job;
+};
+
+export type Alert = {
+    /**
+     * Stable code that apps translate into the user's language
+     */
+    code: string;
+    created_at: string;
+    id: string;
+    /**
+     * Values for translating the alert; never secrets
+     */
+    params: {
+        [key: string]: string;
+    };
+    /**
+     * When the alert was marked as read
+     */
+    read_at?: string;
+    /**
+     * Urgency of the alert
+     */
+    severity: 'info' | 'warning' | 'critical';
+};
+
+export type AlertDelivery = {
+    attempted_at: string;
+    channel_id: string;
+    /**
+     * Redacted reason when delivery failed
+     */
+    error_code?: string;
+    state: 'sent' | 'failed';
+};
+
+export type AlertList = {
+    alerts: Array<Alert>;
+    /**
+     * Total number of unread alerts visible to this caller
+     */
+    unread: number;
+};
+
+export type Change = {
+    /**
+     * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
+     */
+    action: string;
+    /**
+     * Such as account, for the account that it is about
+     */
+    details?: {
+        [key: string]: string;
+    };
+    /**
+     * started, as long as the end isn't known, or done, failed, refused, locked or damaged. Treat an unknown one like an unknown action
+     */
+    result: string;
+    /**
+     * The version of acasa that wrote this
+     */
+    version: string;
+};
+
+export type CreateChannelRequest = {
+    config: NotificationChannelConfig;
+    enabled: boolean;
+    kind: 'email' | 'ntfy' | 'webhook';
+    min_severity?: 'info' | 'warning' | 'critical';
+    name: string;
+    /**
+     * Optional SMTP password, ntfy bearer token, or webhook HMAC secret
+     */
+    secret?: string;
+};
+
+export type Disk = {
+    /**
+     * Such as sata, usb or nvme. Show unknown values as given
+     */
+    connection?: string;
+    /**
+     * What was recognised on the disk and its partitions
+     */
+    contents: Array<DiskContents>;
+    model?: string;
+    /**
+     * What the system calls it now, such as sda. It can change with every restart, so never use it to remember a disk
+     */
+    name: string;
+    /**
+     * Only for the use pool: zfs, mdadm, lvm, luks, bcache, ceph or btrfs. Show unknown values as given
+     */
+    pool?: string;
+    read_only: boolean;
+    serial?: string;
+    /**
+     * 0 when the disk doesn't say it
+     */
+    size_bytes: number;
+    /**
+     * True when the disk counts as in use only because the server can't tell
+     */
+    unclear: boolean;
+    /**
+     * system: the server runs from it. pool: it belongs to something that another system manages, named in pool. in_use: it is mounted or used in another way, or unclear. data: it holds files, and nothing seems to use them. nothing_found: nothing was recognised on it, which doesn't prove that it is empty. Treat unknown values as in_use
+     */
+    use: string;
+};
+
+export type DiskContents = {
+    /**
+     * The name that somebody gave it
+     */
+    label?: string;
+    /**
+     * As the system calls it, such as ext4 or zfs_member
+     */
+    type: string;
+};
+
+export type Disks = {
+    disks: Array<Disk>;
+};
+
+export type DoctorCheck = {
+    /**
+     * Machine-readable status code, such as ok, unreachable, permission_denied or disk_low
+     */
+    code: string;
+    /**
+     * Structured key-value details for this check
+     */
+    details?: {
+        [key: string]: string;
+    };
+    /**
+     * Subsystem name, such as acasad, hostd, installation, storage, database, network or system
+     */
+    name: string;
+    /**
+     * ok, warn, unknown or fail. Treat unknown values as unknown
+     */
+    status: string;
+};
+
+export type DoctorReport = {
+    /**
+     * When the checks ran
+     */
+    checked_at: string;
+    /**
+     * One entry per checked subsystem
+     */
+    checks: Array<DoctorCheck>;
+    /**
+     * ok, warn, unknown or fail. Treat unknown values as unknown
+     */
+    status: string;
+    /**
+     * Version of the running server
+     */
+    version: string;
+};
+
+export type EmailChannelConfig = {
+    from: string;
+    host: string;
+    port: number;
+    tls_mode?: 'starttls' | 'tls' | 'none';
+    to: Array<string>;
+    username?: string;
+};
+
 export type Event = {
     /**
      * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
      */
     account_id?: string;
+    activity?: ActivityEntry;
+    alert?: Alert;
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value
      */
     type: string;
 };
@@ -205,6 +415,34 @@ export type NetworkInterface = {
     state: string;
 };
 
+export type NotificationChannel = {
+    config: NotificationChannelConfig;
+    created_at: string;
+    enabled: boolean;
+    /**
+     * True when a password, token, or signing secret is stored
+     */
+    has_secret: boolean;
+    id: string;
+    kind: 'email' | 'ntfy' | 'webhook';
+    last_error_code?: string;
+    last_sent_at?: string;
+    min_severity: 'info' | 'warning' | 'critical';
+    name: string;
+    updated_at: string;
+};
+
+export type NotificationChannelConfig = {
+    email?: EmailChannelConfig;
+    ntfy?: NtfyChannelConfig;
+    webhook?: WebhookChannelConfig;
+};
+
+export type NtfyChannelConfig = {
+    server: string;
+    topic: string;
+};
+
 export type PasswordInputBody = {
     /**
      * At least 12 characters
@@ -298,6 +536,29 @@ export type SignedIn = {
      * Only when the request asked for it. Send it as Authorization: Bearer
      */
     token?: string;
+};
+
+export type TestChannelResult = {
+    status: 'sent';
+};
+
+export type UpdateChannelRequest = {
+    /**
+     * When true, removes the stored secret
+     */
+    clear_secret?: boolean;
+    config: NotificationChannelConfig;
+    enabled: boolean;
+    min_severity?: 'info' | 'warning' | 'critical';
+    name: string;
+    /**
+     * When non-empty, replaces the stored secret
+     */
+    secret?: string;
+};
+
+export type WebhookChannelConfig = {
+    url: string;
 };
 
 export type ListAccountsData = {
@@ -431,6 +692,245 @@ export type ResetMemberResponses = {
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
 
+export type ListActivityData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The value older of the page before
+         */
+        before?: string;
+        limit?: number;
+    };
+    url: '/api/v1/activity';
+};
+
+export type ListActivityErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListActivityError = ListActivityErrors[keyof ListActivityErrors];
+
+export type ListActivityResponses = {
+    /**
+     * OK
+     */
+    200: Activity;
+};
+
+export type ListActivityResponse = ListActivityResponses[keyof ListActivityResponses];
+
+export type ListAlertsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+    };
+    url: '/api/v1/alerts';
+};
+
+export type ListAlertsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAlertsError = ListAlertsErrors[keyof ListAlertsErrors];
+
+export type ListAlertsResponses = {
+    /**
+     * OK
+     */
+    200: AlertList;
+};
+
+export type ListAlertsResponse = ListAlertsResponses[keyof ListAlertsResponses];
+
+export type MarkAllAlertsReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/alerts/read-all';
+};
+
+export type MarkAllAlertsReadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MarkAllAlertsReadError = MarkAllAlertsReadErrors[keyof MarkAllAlertsReadErrors];
+
+export type MarkAllAlertsReadResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkAllAlertsReadResponse = MarkAllAlertsReadResponses[keyof MarkAllAlertsReadResponses];
+
+export type DeleteAlertData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}';
+};
+
+export type DeleteAlertErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAlertError = DeleteAlertErrors[keyof DeleteAlertErrors];
+
+export type DeleteAlertResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAlertResponse = DeleteAlertResponses[keyof DeleteAlertResponses];
+
+export type ListAlertDeliveriesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}/deliveries';
+};
+
+export type ListAlertDeliveriesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAlertDeliveriesError = ListAlertDeliveriesErrors[keyof ListAlertDeliveriesErrors];
+
+export type ListAlertDeliveriesResponses = {
+    /**
+     * OK
+     */
+    200: Array<AlertDelivery>;
+};
+
+export type ListAlertDeliveriesResponse = ListAlertDeliveriesResponses[keyof ListAlertDeliveriesResponses];
+
+export type MarkAlertReadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{id}/read';
+};
+
+export type MarkAlertReadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MarkAlertReadError = MarkAlertReadErrors[keyof MarkAlertReadErrors];
+
+export type MarkAlertReadResponses = {
+    /**
+     * OK
+     */
+    200: Alert;
+};
+
+export type MarkAlertReadResponse = MarkAlertReadResponses[keyof MarkAlertReadResponses];
+
+export type GetDiagData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/diag';
+};
+
+export type GetDiagErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDiagError = GetDiagErrors[keyof GetDiagErrors];
+
+export type GetDiagResponses = {
+    /**
+     * Redacted diagnostic archive
+     */
+    200: Blob | File;
+};
+
+export type GetDiagResponse = GetDiagResponses[keyof GetDiagResponses];
+
+export type ListDisksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/disks';
+};
+
+export type ListDisksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDisksError = ListDisksErrors[keyof ListDisksErrors];
+
+export type ListDisksResponses = {
+    /**
+     * OK
+     */
+    200: Disks;
+};
+
+export type ListDisksResponse = ListDisksResponses[keyof ListDisksResponses];
+
+export type GetDoctorData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/doctor';
+};
+
+export type GetDoctorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDoctorError = GetDoctorErrors[keyof GetDoctorErrors];
+
+export type GetDoctorResponses = {
+    /**
+     * OK
+     */
+    200: DoctorReport;
+};
+
+export type GetDoctorResponse = GetDoctorResponses[keyof GetDoctorResponses];
+
 export type WatchEventsData = {
     body?: never;
     path?: never;
@@ -560,6 +1060,137 @@ export type GetHostNetworkResponses = {
 };
 
 export type GetHostNetworkResponse = GetHostNetworkResponses[keyof GetHostNetworkResponses];
+
+export type ListNotificationChannelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/channels';
+};
+
+export type ListNotificationChannelsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListNotificationChannelsError = ListNotificationChannelsErrors[keyof ListNotificationChannelsErrors];
+
+export type ListNotificationChannelsResponses = {
+    /**
+     * OK
+     */
+    200: Array<NotificationChannel>;
+};
+
+export type ListNotificationChannelsResponse = ListNotificationChannelsResponses[keyof ListNotificationChannelsResponses];
+
+export type CreateNotificationChannelData = {
+    body: CreateChannelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/channels';
+};
+
+export type CreateNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateNotificationChannelError = CreateNotificationChannelErrors[keyof CreateNotificationChannelErrors];
+
+export type CreateNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: NotificationChannel;
+};
+
+export type CreateNotificationChannelResponse = CreateNotificationChannelResponses[keyof CreateNotificationChannelResponses];
+
+export type DeleteNotificationChannelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}';
+};
+
+export type DeleteNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteNotificationChannelError = DeleteNotificationChannelErrors[keyof DeleteNotificationChannelErrors];
+
+export type DeleteNotificationChannelResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteNotificationChannelResponse = DeleteNotificationChannelResponses[keyof DeleteNotificationChannelResponses];
+
+export type UpdateNotificationChannelData = {
+    body: UpdateChannelRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}';
+};
+
+export type UpdateNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateNotificationChannelError = UpdateNotificationChannelErrors[keyof UpdateNotificationChannelErrors];
+
+export type UpdateNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: NotificationChannel;
+};
+
+export type UpdateNotificationChannelResponse = UpdateNotificationChannelResponses[keyof UpdateNotificationChannelResponses];
+
+export type TestNotificationChannelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/channels/{id}/test';
+};
+
+export type TestNotificationChannelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestNotificationChannelError = TestNotificationChannelErrors[keyof TestNotificationChannelErrors];
+
+export type TestNotificationChannelResponses = {
+    /**
+     * OK
+     */
+    200: TestChannelResult;
+};
+
+export type TestNotificationChannelResponse = TestNotificationChannelResponses[keyof TestNotificationChannelResponses];
 
 export type ChangePasswordData = {
     body: PasswordInputBody;

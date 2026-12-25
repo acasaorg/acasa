@@ -22,7 +22,7 @@ The speed limits are in [performance.md](performance.md).
 
 **The server is a house.** On the home screen, its windows are lit while it answers, and dark when nobody does. The wall turns red when something needs the person. Everything else stays quiet, so that the house can speak.
 
-- **One colour carries the page:** the blue of the wall. Red is only for problems, and the yellow of the lamps only for light and focus.
+- **Neutral grey with pink and dark grey accents:** the dark grey wall frames the page, neutral greys carry surfaces and secondary text, pink marks actions, lit windows and focus on the wall, and red stays reserved for problems.
 - **Type:** Onest, which has every Romanian letter. One large sentence on each page, and small text for the rest.
 - **Shape:** round buttons, softly rounded fields, thin lines between facts instead of boxes.
 - **A name for each colour says what it is for,** such as `act` for what can be pressed. `design/tokens.json` holds them all, with a value for light and one for dark. `make generate` writes `web/src/tokens.css` from it, and Tailwind knows only these colours.

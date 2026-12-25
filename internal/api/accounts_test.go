@@ -21,25 +21,29 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
+	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/service"
+	"github.com/acasaorg/acasa/internal/storage"
 )
 
 // Random, because the check for leaked secrets reads the tests too.
 var anaPassword, ionPassword, otherPassword = rand.Text(), rand.Text(), rand.Text()
 
 type server struct {
-	t       *testing.T
-	handler http.Handler
-	routes  *routes
-	jobs    *jobs.Service
-	hub     *live.Hub
-	db      *database.DB
-	code    string
+	t             *testing.T
+	handler       http.Handler
+	routes        *routes
+	jobs          *jobs.Service
+	notifications *notifications.Service
+	hub           *live.Hub
+	db            *database.DB
+	code          string
 }
 
 func newServer(t *testing.T) *server {
@@ -64,7 +68,8 @@ func newServer(t *testing.T) *server {
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	ok(err)
 	t.Cleanup(func() { _ = conn.Close() })
-	d, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "acasa.db"), db.Migrations())
+	dbPath := filepath.Join(t.TempDir(), "acasa.db")
+	d, err := database.Open(t.Context(), dbPath, db.Migrations())
 	ok(err)
 	t.Cleanup(func() { _ = d.Close() })
 
@@ -75,10 +80,26 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
 	t.Cleanup(func() { _ = numbers.Close() })
-	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
-	services := Services{Accounts: people, Activity: timeline, Jobs: work, Live: hub, Metrics: numbers}
+	alerts := notifications.New(d, hub)
+	t.Cleanup(alerts.Close)
+	services := Services{
+		Accounts: people,
+		Activity: activity.New(work, hostdv1.NewHostServiceClient(conn), hub),
+		Doctor: doctor.Config{
+			DataDir:      filepath.Dir(dbPath),
+			ConfigDir:    t.TempDir(),
+			DatabasePath: dbPath,
+			HostSocket:   socket,
+			SelfHealthy:  true,
+		},
+		Jobs:          work,
+		Live:          hub,
+		Metrics:       numbers,
+		Notifications: alerts,
+		Disks:         storage.Example,
+	}
 	Register(mux, services)
-	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, hub: hub, db: d}
+	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
 }
 
 // request is one call. What isn't set stays out of it.
@@ -340,10 +361,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-server:everybody create-member:admins delete-member:admins
-		end-session:signed-in get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
-		list-accounts:admins list-activity:admins list-jobs:signed-in list-sessions:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password watch-events:signed-in`)
+		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
+		sign-in:everybody sign-out:first-password test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

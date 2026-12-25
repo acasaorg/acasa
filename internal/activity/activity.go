@@ -41,7 +41,7 @@ type Entry struct {
 // Change is an entry of the audit log, as it was written. A newer acasa may have
 // written actions and results that this one doesn't know.
 type Change struct {
-	Version, Action, Result string
+	Action, Result, Version string
 	Details                 map[string]string
 }
 

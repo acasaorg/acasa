@@ -34,8 +34,8 @@ type auditLog struct {
 	path     string
 	file     *os.File // nil when it can't be opened. Every add tries again
 	last     int64
-	halfLine bool // the file ends in the middle of a line
-	failed   bool // the last add didn't work
+	halfLine bool          // the file ends in the middle of a line
+	failed   bool          // the last add didn't work
 	added    chan struct{} // closed when there is a new entry
 }
 
