@@ -253,7 +253,9 @@ for i in $(seq 300); do test -e /etc/systemd/system/acasa-job.timer || break; sl
 }
 
 // TestFullDisk starts the server with an open update and without any space. The
-// files of one version are whole in each of these steps, so it has to run.
+// files of one version are whole in each of these steps, so nothing may keep it
+// off. acasad can't open its database without any space, also without an update.
+// But it must try again, and answer as soon as there is some.
 func TestFullDisk(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, system string) {
 		m, old := withOwner(t, system)
@@ -268,9 +270,9 @@ mkdir /root/fill && sync; n=0
 for size in 4096M 512M 64M 8M 1M 4K; do while fallocate -l $size /root/fill/$((n++)) 2>/dev/null; do :; done; done
 if echo x > /root/fill/x; then exit 1; fi 2>/dev/null`)
 			m.restart()
-			m.answers(old)
-			m.want("systemctl is-active acasad.socket acasad.service acasa-hostd.service", "active\nactive\nactive")
+			m.want("systemctl is-active acasa-recover.service acasad.socket acasa-hostd.service", "active\nactive\nactive")
 			m.run("rm -r /root/fill")
+			m.answers(old)
 			m.restart() // whatever didn't fit is done now
 			m.is(old)
 			if t.Failed() {

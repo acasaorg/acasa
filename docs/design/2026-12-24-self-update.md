@@ -92,7 +92,7 @@ This makes an update some seconds longer. acasa and its apps can't be reached fo
 2. **Check that both copies are there,** delete the reserve, flush, and **write `undo`** and the reason.
 3. **Bring the data back.** While the copy of `acasa.db` exists: delete `acasa.db-wal`, flush, delete `-shm` and `acasa.db`, and move the copy there. While the copy of `state` exists: delete `hostd/state`, and move the copy there. Flush.
 4. **Switch back** the units, the link and `installation.json`. Open the port again, and let systemd read everything.
-5. Write the result, then **`undone`.** In this order, the audit log misses an update that went back only when there is no space for the result.
+5. Write the result, then **`undone`.** In this order, the audit log misses an update that went back only when there is no space for the result. An update can also end before anything stops. Then `acasa-hostd` finds the result when somebody opens the audit log, or when the next update asks it about the admins.
 6. **Start** the old version. `acasa-hostd` finds the result, and adds it to the audit log if the ID isn't there yet.
 7. **Delete** the new release, and the journal last.
 
@@ -143,7 +143,7 @@ So a root program must not trust anything in `core`, neither when `acasad` is ta
 | `acasa.db` can't be copied, for example because it is damaged | The old version starts again, unchanged |
 | Power cut, at any moment | See the table of steps |
 | Somebody visits during the update | The browser can't connect. An open page says so and tries again |
-| The disk is full | The update doesn't start. If it fills up later, it goes back. Also without any space, the version whose files are whole starts |
+| The disk is full | The update doesn't start. If it fills up later, it goes back. A start of the server on a full disk with an open update doesn't keep the whole version off. `acasad` itself can't open its database without any space, with or without an update. It tries again every 2 seconds, and runs as soon as there is some |
 | The updater itself crashes | systemd starts it again after a second, up to 5 times, and it goes back. After that, acasa can't be reached until a restart of the server |
 | `recover` fails | acasa doesn't start, and its port stays closed. `acasa doctor` and the journal of the unit say why |
 | Another program takes the port in these seconds | The new version works, but can't be reached. The command says so |
