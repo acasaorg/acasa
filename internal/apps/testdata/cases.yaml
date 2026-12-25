@@ -230,6 +230,105 @@
   compose: |
     services: {app: {image: IMAGE, environment: [HOME]}}
 
+# ---- Folders ----
+
+- name: folders of the app
+  app: {data: [db, media-1]}
+  compose: |
+    services:
+      app: {image: IMAGE, volumes: ["${APP_DATA}/db:/var/lib/db", "${APP_DATA}/media-1:/media:ro"]}
+- name: the whole folder of the app
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}:/x"]}}
+- name: the whole folder of the app, with a slash
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/:/x"]}}
+- name: the folder that belongs to acasa
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/.acasa:/x"]}}
+- name: a folder in a folder, which the app could swap for a link
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/db", "${APP_DATA}/db/sub:/x"]}}
+- name: a way out of the folder
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/../other/db:/x"]}}
+- name: a folder that app.yaml doesn't list
+  refused: data
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/db"]}}
+- name: a listed folder that nothing uses
+  app: {data: [db]}
+  refused: data
+  compose: |
+    services: {app: {image: IMAGE}}
+- name: a folder of the server
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/etc:/x"]}}
+- name: the whole server
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/:/x"]}}
+- name: a relative folder
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["./db:/x"]}}
+- name: a home folder
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["~/db:/x"]}}
+- name: a volume without a name
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/var/lib/db"]}}
+- name: a volume of Docker, which no rollback would bring back
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["data:/x"]}}
+- name: a declared volume of Docker
+  refused: field
+  compose: |
+    services: {app: {image: IMAGE}}
+    volumes: {data: {driver_opts: {type: none, o: bind, device: /}}}
+- name: the long form
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: [{type: bind, source: "${APP_DATA}/db", target: /x}]}}
+- name: another option of a folder
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/x:rshared"]}}
+- name: a folder in place of the whole container
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/"]}}
+- name: a way back to the whole container
+  app: {data: [db]}
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["${APP_DATA}/db:/x/.."]}}
+- name: the socket of Docker
+  refused: exception
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}}
+- name: the socket of Docker under another name
+  refused: volume
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/run/docker.sock:/x"]}}
+- name: the socket of Docker with an exception
+  app: {exceptions: [{service: app, kind: docker-socket, reason: Needs it}]}
+  compose: |
+    services: {app: {image: IMAGE, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}}
+
 # ---- Exceptions ----
 
 - name: all rights

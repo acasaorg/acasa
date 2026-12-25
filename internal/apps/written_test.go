@@ -9,6 +9,7 @@ import (
 // The whole file that Compose gets, for one app with everything in it.
 func TestWrittenFile(t *testing.T) {
 	app := example()
+	app.Data = []string{"db"}
 	app.Values = map[string]string{"SECRET_DB": "a$b${HOME}"}
 	file, err := Check(t.Context(), []byte(`
 services:
@@ -16,6 +17,7 @@ services:
     image: `+image+`
     command: ["echo", "$${HOME}"]
     environment: {URL: "postgres://x:${SECRET_DB}@db/$$x"}
+    volumes: ["${APP_DATA}/db:/db:ro"]
 `), app)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +33,13 @@ services:
         image: ` + image + `
         networks:
             default: null
+        volumes:
+            - type: bind
+              source: /srv/apps/some-app/db
+              target: /db
+              read_only: true
+              bind:
+                create_host_path: false
 networks:
     default:
         name: some-app_default
@@ -49,6 +58,8 @@ func TestValues(t *testing.T) {
 		"user":        `user: "${SECRET_DB}"`,
 		"name":        `environment: {"DB_${SECRET_DB}": "1"}`,
 		"list":        `environment: ["DB_${SECRET_DB}=1"]`,
+		"folder":      `volumes: ["${SECRET_DB}:/x"]`,
+		"target":      `volumes: ["${APP_DATA}/db:/${SECRET_DB}"]`,
 		"in reserve":  `environment: {A: "${SECRET_DB:-x}"}`,
 		"broken":      `restart: [], environment: {A: "${SECRET_DB}"}`,
 	} {
