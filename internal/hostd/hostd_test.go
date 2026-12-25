@@ -46,7 +46,7 @@ func start(t *testing.T, dir string) *host {
 	server.now = func() time.Time { return h.clock }
 
 	socket := filepath.Join(t.TempDir(), "s.sock")
-	ln, err := service.ListenUnix(t.Context(), socket)
+	ln, err := service.ListenUnix(t.Context(), socket, 0o660)
 	if err != nil {
 		t.Fatal(err)
 	}

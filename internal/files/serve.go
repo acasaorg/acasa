@@ -1,0 +1,214 @@
+package files
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// maxRequest is far above two of the longest paths that Linux knows.
+const maxRequest = 64 << 10
+
+// listing is the answer about a folder. Only acasad reads it.
+type listing struct {
+	Entries []entry `json:"entries"`
+	More    bool    `json:"more"`
+}
+
+type entry struct {
+	Name    string `json:"name"`
+	Damaged bool   `json:"damaged,omitempty"`
+	Kind    Kind   `json:"kind"`
+	Link    bool   `json:"link,omitempty"`
+	Size    int64  `json:"size"`
+	// A number, because a damaged date can be beyond the year 9999, which JSON times can't hold.
+	Changed int64 `json:"changed_unix_ms"`
+}
+
+// Routes answers acasad. Who asks is already settled: the socket belongs to one person.
+func Routes(t *Tree) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /files/list", func(w http.ResponseWriter, r *http.Request) {
+		q, ok := query(w, r)
+		if !ok {
+			return
+		}
+		entries, more, err := t.List(r.Context(), q.Get("path"))
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable) // nobody waits for it anymore
+			return
+		}
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		out := listing{Entries: make([]entry, len(entries)), More: more}
+		for i, e := range entries {
+			out.Entries[i] = entry{e.Name, e.Damaged, e.Kind, e.Link, e.Size, 0}
+			if !e.Changed.IsZero() {
+				out.Entries[i].Changed = e.Changed.UnixMilli()
+			}
+		}
+		answer(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("GET /files/content", func(w http.ResponseWriter, r *http.Request) { content(t, w, r) })
+	mux.HandleFunc("POST /files/folders", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Path string `json:"path"`
+		}
+		if read(w, r, &in) {
+			done(w, t.MakeFolder(in.Path))
+		}
+	})
+	mux.HandleFunc("POST /files/move", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		if read(w, r, &in) {
+			done(w, t.Move(in.From, in.To))
+		}
+	})
+	return mux
+}
+
+// shown are the kinds of files that a browser may open by itself. Everything
+// else is only downloaded: an HTML page or an SVG picture could run a script on
+// acasa's own address, with the rights of whoever opens it.
+var shown = map[string]string{
+	".aac": "audio/aac", ".avif": "image/avif", ".flac": "audio/flac", ".gif": "image/gif",
+	".heic": "image/heic", ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".m4a": "audio/mp4",
+	".m4v": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime", ".mp3": "audio/mpeg",
+	".mp4": "video/mp4", ".oga": "audio/ogg", ".ogg": "audio/ogg", ".ogv": "video/ogg",
+	".opus": "audio/ogg", ".pdf": "application/pdf", ".png": "image/png",
+	".txt": "text/plain; charset=utf-8", ".wav": "audio/wav", ".webm": "video/webm", ".webp": "image/webp",
+}
+
+// content sends a file, or the part that a player asks for.
+func content(t *Tree, w http.ResponseWriter, r *http.Request) {
+	q, ok := query(w, r)
+	if !ok {
+		return
+	}
+	f, info, err := t.Read(q.Get("path"))
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	name := path.Base(path.Clean(q.Get("path")))
+	kind, ok := shown[strings.ToLower(path.Ext(name))]
+	how := "inline"
+	if !ok {
+		kind, how = "application/octet-stream", "attachment"
+	}
+	if q.Has("download") {
+		how = "attachment"
+	}
+	h := w.Header()
+	h.Set("Content-Type", kind)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Disposition", mime.FormatMediaType(how, map[string]string{"filename": name}))
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Cache-Control", "private, no-cache") // ask again each time, because the rights may have changed
+	if kind != "application/pdf" {              // Chrome's viewer doesn't start in a sandbox
+		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	}
+	// Without it, two halves of a download could come from two versions of the file. The
+	// date is not sent as another way to compare: a program can set it, and it counts in seconds.
+	if tag := etag(info); tag != "" {
+		h.Set("ETag", tag)
+	}
+	http.ServeContent(w, r, name, time.Time{}, f)
+}
+
+// settled is far longer than one step of the clock that file systems use, which is up to 10 ms.
+const settled = 100 * time.Millisecond
+
+// etag names one version of a file. The kernel changes the last time with every
+// change, and nobody can set it back. Two changes within one step of its clock
+// have the same time, so a file that has just changed gets no name yet.
+func etag(info fs.FileInfo) string {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || time.Since(time.Unix(st.Ctim.Unix())) < settled {
+		return ""
+	}
+	return fmt.Sprintf(`"%x-%x-%x-%x"`, st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())
+}
+
+// query refuses what can't be read. Go would leave it out, and an answer about
+// the top folder would follow instead of one about a folder called "100%".
+func query(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || !q.Has("path") {
+		answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+	}
+	return q, err == nil && q.Has("path")
+}
+
+func read(w http.ResponseWriter, r *http.Request, in any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(in)
+	if err == nil {
+		if _, more := dec.Token(); !errors.Is(more, io.EOF) {
+			err = errors.New("something follows the request")
+		}
+	}
+	if err != nil {
+		answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+		return false
+	}
+	return true
+}
+
+func done(w http.ResponseWriter, err error) {
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var statuses = map[*Error]int{
+	ErrNotFound:   http.StatusNotFound,
+	ErrNotAllowed: http.StatusForbidden,
+	ErrOutside:    http.StatusForbidden,
+	ErrReadOnly:   http.StatusForbidden,
+	ErrNameTaken:  http.StatusConflict,
+	ErrOtherDisk:  http.StatusConflict,
+	ErrIntoItself: http.StatusConflict,
+	ErrBusy:       http.StatusConflict,
+	ErrDiskFull:   http.StatusInsufficientStorage,
+}
+
+func refuse(w http.ResponseWriter, err error) {
+	var e *Error
+	if !errors.As(err, &e) {
+		slog.Error("file work failed", "error", err)
+		answer(w, http.StatusInternalServerError, map[string]string{"code": "internal_error"})
+		return
+	}
+	status, ok := statuses[e]
+	if !ok {
+		status = http.StatusUnprocessableEntity
+	}
+	answer(w, status, map[string]string{"code": e.Code})
+}
+
+func answer(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
