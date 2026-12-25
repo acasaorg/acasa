@@ -26,6 +26,8 @@ type App struct {
 
 	// From the signed app.yaml.
 	Data       []string // folders inside Folder
+	Web        Web
+	Ports      []Port
 	Exceptions []Exception
 
 	// Values are the only variables besides ${APP_DATA}. They may stand in values
@@ -65,6 +67,8 @@ var fromCatalogue = strings.Fields(`services services.*
 // What compose-go and this package add to it.
 var added = strings.Fields(`name networks networks.default networks.default.name
 	services.*.networks services.*.networks.default
+	services.*.ports.host_ip services.*.ports.mode services.*.ports services.*.ports.protocol
+	services.*.ports.published services.*.ports.target
 	services.*.volumes.bind services.*.volumes.bind.create_host_path services.*.volumes.read_only
 	services.*.volumes.source services.*.volumes.target services.*.volumes.type`)
 
@@ -99,6 +103,9 @@ func Check(ctx context.Context, file []byte, app App) ([]byte, error) {
 		return nil, refuse("compose", "%v", err)
 	}
 	if err := checkProject(project, app); err != nil {
+		return nil, err
+	}
+	if err := publish(project, app); err != nil {
 		return nil, err
 	}
 	return write(ctx, project, app.ID)
