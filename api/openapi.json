@@ -853,6 +853,10 @@
           "email": {
             "$ref": "#/components/schemas/EmailChannelConfig"
           },
+          "language": {
+            "description": "Language for email and ntfy alerts (en or ro; defaults to en)",
+            "type": "string"
+          },
           "ntfy": {
             "$ref": "#/components/schemas/NtfyChannelConfig"
           },

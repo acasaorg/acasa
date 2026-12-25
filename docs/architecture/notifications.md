@@ -4,7 +4,7 @@ Status: Partial · Step 5 · Risk: Yellow · Code: internal/notifications, inter
 
 Tells the user when something needs attention, also when the browser is closed.
 
-Working today: the alert inbox, delivery tracking, live `alert` server-sent events, and three built-in channels (email, ntfy, webhook) with admin channel management and test sends.
+Working today: the alert inbox, delivery tracking, live `alert` server-sent events, three built-in channels (email, ntfy, webhook) with admin channel management, per-channel language (`en`/`ro`, stored in channel config with English default), shared localized alert texts from `acasa-translations` (via `internal/texts`) with header/HTML/link sanitization, and test sends.
 
 ## Rules
 
@@ -20,6 +20,7 @@ Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`a
 - Channel secrets (SMTP password, ntfy bearer token, webhook HMAC signing secret) are stored in a dedicated column, never returned by the API (only `has_secret`), and never logged. Updates preserve the existing secret unless a new value is sent or `clear_secret` is set, and refuse repointing a channel or dropping SMTP TLS while keeping the old secret.
 - URLs for `ntfy` and `webhook` must use `http` or `https` without embedded credentials, redirects are not followed, and header values are stripped of control characters. Webhooks sign payloads with `X-Acasa-Signature-256` when a secret is set.
 - SMTP supports `starttls` (default, or `tls` on port 465), `tls`, and explicit `none` (minimum TLS 1.2 when encrypted).
+- Email and ntfy channels render localized titles and bodies from the shared `acasa-translations` catalog via `internal/texts` using each channel's configured `language` (defaulting to `en`, preserving existing channels without a language). Untrusted parameter values are stripped of control/bidi characters, HTML angle brackets and link schemes before formatting; email subjects use RFC 2047 encoding. Webhooks continue sending structured `code` and `params` JSON without translated sentences.
 - **UnifiedPush** comes with the Android app, in step 6.
 - **Pushover** comes later.
 - **A stateless push relay** is an option after 1.0, only if push on iOS becomes essential.
@@ -37,11 +38,10 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 ## Tests
 
-- `internal/notifications`: inbox persistence when delivery fails, severity filtering, account isolation, read/unread/delete/prune, channel secret lifecycle, test sends without inbox noise, webhook HMAC signing and redirect rejection, ntfy headers and CRLF stripping, SMTP plain and required STARTTLS, and config validation.
+- `internal/notifications`: inbox persistence when delivery fails, severity filtering, account isolation, read/unread/delete/prune, channel secret lifecycle, test sends without inbox noise, webhook HMAC signing and redirect rejection, ntfy headers and CRLF stripping, SMTP plain and required STARTTLS, config validation, localized English/Romanian alert formatting (including Romanian 1/2/20 plurals, unknown codes, missing values, header/HTML/link sanitization), and legacy channels without a configured language.
 - `internal/api/notifications_test.go`: admin vs member authorization, secret redaction, secret preservation/clearing, test send 200/502 responses, and SSE `alert` event visibility.
 
 ## Not yet
 
-- Localized Go alert texts from `acasa-translations` (currently emails and ntfy messages send a structured fallback with severity, code and sorted params; see [i18n.md](i18n.md)).
 - Web interface screens for the alert inbox and channel settings.
-- UnifiedPush, Pushover, and wiring features (backups, storage, updates) to raise alerts automatically.
+- UnifiedPush, Pushover, and wiring features (doctor, backups, storage, updates) to raise alerts automatically.
