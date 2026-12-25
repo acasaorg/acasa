@@ -11,7 +11,7 @@ const unitsDir = "/etc/systemd/system/"
 func (m *machine) refuses(says string) {
 	m.t.Helper()
 	// Everything that the installer could change, with the time of the last change.
-	state := "find /etc /usr/local /usr/lib/systemd/system /var/lib/acasa -printf '%p %l %u %m %s %T@\\n' 2>/dev/null | sort | sha256sum; systemctl list-units --all --no-legend 'acasa*'"
+	state := "{ find /etc /usr/local /usr/lib/systemd/system /var/lib/acasa -printf '%p %l %u %m %s %T@\\n' 2>/dev/null || true; } | sort | sha256sum; systemctl list-units --all --no-legend 'acasa*'"
 	before := m.run(state)
 	if out, err := m.try(install); err == nil || !strings.Contains(out, says) {
 		m.t.Errorf("it doesn't refuse with %q: %v\n%s", says, err, out)
