@@ -194,14 +194,28 @@ func (l *auditLog) index() error {
 	}
 	l.places, l.damaged, l.size, l.halfLine = nil, 0, info.Size(), false
 	err = l.read(func(e entry) {
-		l.last = max(l.last, e.Number)
+		if n := len(l.places); n > 0 && e.Number <= l.places[n-1].number {
+			// Numbers only grow, so one of the two is wrong.
+			l.damaged++
+			if n > 1 && e.Number <= l.places[n-2].number {
+				return
+			}
+			l.places = l.places[:n-1]
+		}
 		l.places = append(l.places, e.place)
 	}, func() { l.damaged++ }, &l.halfLine)
+	if n := len(l.places); n > 0 {
+		l.last = max(l.last, l.places[n-1].number)
+	}
 	if err != nil {
 		l.size = -1 // try again next time
 	}
 	return err
 }
+
+// largestNumber is one that no log ever reaches. Counting on from a larger one
+// would soon end.
+const largestNumber = 1 << 53
 
 func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
 	f, err := os.Open(l.path)
@@ -217,7 +231,7 @@ func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			var e entry
-			if json.Unmarshal(line, &e) == nil && e.Number > 0 {
+			if json.Unmarshal(line, &e) == nil && e.Number > 0 && e.Number <= largestNumber {
 				e.place = place{number: e.Number, offset: offset, length: len(line)}
 				good(e)
 			} else {
