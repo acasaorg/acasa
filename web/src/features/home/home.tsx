@@ -7,6 +7,7 @@ import { metrics } from "../../server";
 import { useInside } from "../../shell/inside";
 import { size } from "../../texts/format";
 import type { TextId } from "../../texts/texts";
+import { UpdateLine } from "../selfupdate/line";
 import { Numbers } from "../metrics/numbers";
 import { House } from "../../ui/house";
 import { Title } from "../../ui/title";
@@ -18,7 +19,7 @@ const almostFull = (m: Metrics | null | undefined): boolean => {
 };
 
 export function Home() {
-  const { live } = useInside();
+  const { person, live } = useInside();
   const lost = useLost(live);
   const intl = useIntl();
   const { data: now } = useQuery(metrics);
@@ -51,6 +52,7 @@ export function Home() {
         </div>
       </div>
       <main className="mx-auto grid max-w-6xl gap-9 px-6 pt-9 pb-28 wide:pb-9">
+        {person.role === "admin" && <UpdateLine />}
         <section className="grid gap-3">
           <h2>
             <FormattedMessage id="appsTitle" />

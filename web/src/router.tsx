@@ -23,6 +23,11 @@ const routes = [
   }),
   createRoute({
     getParentRoute: () => root,
+    path: "/updates",
+    component: lazyRouteComponent(() => import("./features/selfupdate/updates"), "UpdatesPage"),
+  }),
+  createRoute({
+    getParentRoute: () => root,
     path: "/account",
     component: lazyRouteComponent(() => import("./features/accounts/account"), "MyAccount"),
   }),
