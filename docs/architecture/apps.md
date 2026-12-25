@@ -85,6 +85,8 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 **Known limit:** browsers treat all ports of an address as one site. A page of one app can therefore send requests to another app in the name of the visitor, unless that other app checks where requests come from, as most do. acasa itself refuses them. Only a separate name for each app solves this.
 
+**Known limit:** the gateway passes on every `Host`, because it has no list of its own names. A website that points its name at the server gets no session, so it doesn't reach an app. But whoever is signed in can send any name, so an app must not build links for others from it, and must not accept every host yet.
+
 **Known limit:** phone and TV apps, public pages of an app and calls from other services have no session of acasa, so the gateway refuses them. The options are in a [design note](../design/2026-12-25-apps-without-a-browser.md).
 
 ## Why this way
@@ -112,5 +114,6 @@ Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files,
 - Screens for the list of apps and for giving one to a member. The requests work.
 - Sign-in at the address that a remote access provider gives an app, and whether that address has HTTPS. The contract doesn't tell the gateway yet.
 - An app that can't have `X-Forwarded-For`.
+- Refusing an unknown `Host`. The check belongs at the start of `Handler` in `gateway.go`, before `Allow`, and needs a list of the server's names. In `Through`, only the name that the provider published counts.
 
 The catalogue holds one example app that proves its checks.

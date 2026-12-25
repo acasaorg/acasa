@@ -41,6 +41,7 @@ Rejected: option 5, because most of these apps can't do it, and option 6, becaus
 
 ## How it can fail
 
+- **A website points its name at the server** and uses a visitor's browser. Today the missing session stops it. With options 2, 3 and 4 nothing would, so the gateway has to refuse unknown names in `Host` first.
 - **An admin forgets that option 2 is on.** The list of apps has to show it.
 - **An update opens a new path** under one that option 3 allows. The review of an app has to look at these paths each time.
 - **A phone is lost.** Its owner or an admin removes the device, and its connections end within a minute.

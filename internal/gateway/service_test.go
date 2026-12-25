@@ -383,3 +383,25 @@ func TestADeletedMemberIsOut(t *testing.T) {
 		t.Error(list, err)
 	}
 }
+
+// A website can point its name at this server. The gateway doesn't know its own
+// names yet, but such a page has no session: browsers keep that for our name.
+func TestAWebsiteThatPointsItsNameHere(t *testing.T) {
+	h := newHome(t)
+	visits := 0
+	photos := h.add("photos", testApp(t, func(http.ResponseWriter, *http.Request) { visits++ }))
+	h.ok(h.Open(t.Context(), "photos"))
+	for _, accept := range []string{"*/*", "text/html"} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.Host = "evil.example:" + strconv.Itoa(int(photos.Port))
+		r.Header.Set("Accept", accept)
+		rec := httptest.NewRecorder()
+		h.gate.Handler("photos").ServeHTTP(rec, r)
+		if rec.Code != 401 && rec.Code != 303 {
+			t.Error(accept, rec.Code, rec.Body)
+		}
+	}
+	if visits != 0 {
+		t.Error("the website reached the app")
+	}
+}
