@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -39,11 +40,16 @@ const maxLists = 4
 // slow searches never starve interactive folder browsing.
 const maxSearches = 2
 
+// maxTrashOps caps concurrent recursive trash deletes/purges to bound FDs and I/O.
+const maxTrashOps = 2
+
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
 	root     *os.Root
 	lists    chan struct{} // holds one for each listing that runs
 	searches chan struct{} // holds one for each search that runs
+	trashOps chan struct{} // holds one for each recursive delete/purge
+	trashMu  sync.Mutex    // serializes trash metadata/orphan mutations
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
@@ -52,7 +58,12 @@ func Open(folder string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{root: root, lists: make(chan struct{}, maxLists), searches: make(chan struct{}, maxSearches)}, nil
+	return &Tree{
+		root:     root,
+		lists:    make(chan struct{}, maxLists),
+		searches: make(chan struct{}, maxSearches),
+		trashOps: make(chan struct{}, maxTrashOps),
+	}, nil
 }
 
 // Close ends all access.

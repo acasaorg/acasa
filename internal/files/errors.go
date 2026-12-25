@@ -14,19 +14,20 @@ func (e *Error) Error() string { return e.Code }
 
 // What can be refused. After each of them, nothing has changed on the disk.
 var (
-	ErrNotFound    = &Error{"not_found"}
-	ErrNotAllowed  = &Error{"not_allowed"} // by the kernel, for this person
-	ErrNameTaken   = &Error{"name_taken"}
-	ErrBadName     = &Error{"bad_name"}
-	ErrOutside     = &Error{"outside"} // a link leads out of the folders
-	ErrNotAFolder  = &Error{"not_a_folder"}
-	ErrNotAFile    = &Error{"not_a_file"}
-	ErrIntoItself  = &Error{"into_itself"}
-	ErrOtherDisk   = &Error{"other_disk"} // or another subvolume: a move would be a copy
-	ErrBusy        = &Error{"busy"}       // another program holds the file for a moment
-	ErrDiskFull    = &Error{"disk_full"}
-	ErrReadOnly    = &Error{"read_only"}
-	ErrNotPossible = &Error{"not_possible"} // this file system, or this folder, can't do it safely
+	ErrNotFound       = &Error{"not_found"}
+	ErrParentNotFound = &Error{"parent_not_found"}
+	ErrNotAllowed     = &Error{"not_allowed"} // by the kernel, for this person
+	ErrNameTaken      = &Error{"name_taken"}
+	ErrBadName        = &Error{"bad_name"}
+	ErrOutside        = &Error{"outside"} // a link leads out of the folders
+	ErrNotAFolder     = &Error{"not_a_folder"}
+	ErrNotAFile       = &Error{"not_a_file"}
+	ErrIntoItself     = &Error{"into_itself"}
+	ErrOtherDisk      = &Error{"other_disk"} // or another subvolume: a move would be a copy
+	ErrBusy           = &Error{"busy"}       // another program holds the file for a moment
+	ErrDiskFull       = &Error{"disk_full"}
+	ErrReadOnly       = &Error{"read_only"}
+	ErrNotPossible    = &Error{"not_possible"} // this file system, or this folder, can't do it safely
 )
 
 // translate finds the refusal behind an error of the kernel or of os.Root.

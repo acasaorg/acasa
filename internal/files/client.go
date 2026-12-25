@@ -502,19 +502,20 @@ func verifyPeerUID(conn net.Conn, allowed []uint32) error {
 }
 
 var knownErrorCodes = map[string]*Error{
-	ErrNotFound.Code:    ErrNotFound,
-	ErrNotAllowed.Code:  ErrNotAllowed,
-	ErrNameTaken.Code:   ErrNameTaken,
-	ErrBadName.Code:     ErrBadName,
-	ErrOutside.Code:     ErrOutside,
-	ErrNotAFolder.Code:  ErrNotAFolder,
-	ErrNotAFile.Code:    ErrNotAFile,
-	ErrIntoItself.Code:  ErrIntoItself,
-	ErrOtherDisk.Code:   ErrOtherDisk,
-	ErrBusy.Code:        ErrBusy,
-	ErrDiskFull.Code:    ErrDiskFull,
-	ErrReadOnly.Code:    ErrReadOnly,
-	ErrNotPossible.Code: ErrNotPossible,
+	ErrNotFound.Code:       ErrNotFound,
+	ErrParentNotFound.Code: ErrParentNotFound,
+	ErrNotAllowed.Code:     ErrNotAllowed,
+	ErrNameTaken.Code:      ErrNameTaken,
+	ErrBadName.Code:        ErrBadName,
+	ErrOutside.Code:        ErrOutside,
+	ErrNotAFolder.Code:     ErrNotAFolder,
+	ErrNotAFile.Code:       ErrNotAFile,
+	ErrIntoItself.Code:     ErrIntoItself,
+	ErrOtherDisk.Code:      ErrOtherDisk,
+	ErrBusy.Code:           ErrBusy,
+	ErrDiskFull.Code:       ErrDiskFull,
+	ErrReadOnly.Code:       ErrReadOnly,
+	ErrNotPossible.Code:    ErrNotPossible,
 }
 
 func decodeWorkerError(ctx context.Context, resp *http.Response) error {
