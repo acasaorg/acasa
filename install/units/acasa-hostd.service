@@ -1,0 +1,43 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: the part that may change the server
+Documentation=https://github.com/acasaorg/acasa
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/var/lib/acasa/releases/current/bin/acasa-hostd --socket /run/acasa/hostd.sock --dir /var/lib/acasa/hostd
+Restart=always
+RestartSec=2
+# Root, but only acasad may knock: the socket belongs to its group.
+Group=acasa
+RuntimeDirectory=acasa
+RuntimeDirectoryMode=0750
+UMask=0077
+
+# It has root for the disks and apps of later versions. Until then, it may
+# write only its own folder. Each new right is added here with its feature.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/acasa/hostd
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

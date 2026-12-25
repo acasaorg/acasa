@@ -20,6 +20,13 @@ programs:
 	mkdir -p bin
 	CGO_ENABLED=0 go build -trimpath -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
 
+# An archive for the installer, for this processor or with GOARCH=arm64.
+.PHONY: release
+release: build
+	mkdir -p dist
+	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa-linux-$$(go env GOARCH).tar.gz \
+		$(addprefix bin/,$(PROGRAMS)) -C install units
+
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
 	touch $@
@@ -32,7 +39,7 @@ dev: $(WEB_READY)
 	$(MAKE) -j3 dev-api dev-host dev-web
 
 dev-api:
-	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --database .dev/acasa.db --host-socket .dev/hostd.sock
+	watchexec --restart --exts go,json --ignore 'web/src/**' -- go run ./cmd/acasad --database $(CURDIR)/.dev/acasa.db --host-socket .dev/hostd.sock
 
 dev-host:
 	watchexec --restart --exts go -- go run ./cmd/acasa-hostd --fake --socket .dev/hostd.sock --dir .dev/hostd
@@ -63,7 +70,7 @@ texts:
 VM := debian-13 ubuntu-24.04 ubuntu-26.04
 T := .
 .PHONY: vm-test
-vm-test:
+vm-test: release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
@@ -72,7 +79,7 @@ vm-on-%:
 # ---- Checks ----
 
 # Go modules of their own. Each command for Go runs in them too.
-MODULES := . providers/wireguard
+MODULES := . sdk providers/wireguard
 in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
@@ -110,6 +117,7 @@ check-web-build:
 # Generates a second copy in .dev and compares it with what is committed.
 check-generated:
 	mkdir -p .dev/generated
+	rm -rf .dev/generated/proto
 	go run ./internal/api/openapi > .dev/generated/openapi.json
 	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
 	cd web && bun tokens.ts ../.dev/generated/tokens.css
@@ -118,6 +126,7 @@ check-generated:
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
 		&& diff -ru internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
+		&& diff -ru sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }
 
 # Compares the committed queries with what sqlc would write.
@@ -142,9 +151,9 @@ verify:
 	cd providers/wireguard && GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
-# A change to one of these is tried in the virtual machines.
-SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,api database doctor hostd \
-	installer network platform release service storage updates)
+# A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
+SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand database doctor hostd \
+	installer jobs live metrics network password platform release service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e

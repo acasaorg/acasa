@@ -24,6 +24,46 @@ export type Account = {
     role: string;
 };
 
+export type DoctorCheck = {
+    /**
+     * Machine-readable status code, such as ok, unreachable, permission_denied or disk_low
+     */
+    code: string;
+    /**
+     * Structured key-value details for this check
+     */
+    details?: {
+        [key: string]: string;
+    };
+    /**
+     * Subsystem name, such as acasad, hostd, installation, storage, database, network or system
+     */
+    name: string;
+    /**
+     * ok, warn, unknown or fail. Treat unknown values as unknown
+     */
+    status: string;
+};
+
+export type DoctorReport = {
+    /**
+     * When the checks ran
+     */
+    checked_at: string;
+    /**
+     * One entry per checked subsystem
+     */
+    checks: Array<DoctorCheck>;
+    /**
+     * ok, warn, unknown or fail. Treat unknown values as unknown
+     */
+    status: string;
+    /**
+     * Version of the running server
+     */
+    version: string;
+};
+
 export type Event = {
     /**
      * ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it
@@ -430,6 +470,56 @@ export type ResetMemberResponses = {
 };
 
 export type ResetMemberResponse = ResetMemberResponses[keyof ResetMemberResponses];
+
+export type GetDiagData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/diag';
+};
+
+export type GetDiagErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDiagError = GetDiagErrors[keyof GetDiagErrors];
+
+export type GetDiagResponses = {
+    /**
+     * Redacted diagnostic archive
+     */
+    200: Blob | File;
+};
+
+export type GetDiagResponse = GetDiagResponses[keyof GetDiagResponses];
+
+export type GetDoctorData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/doctor';
+};
+
+export type GetDoctorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDoctorError = GetDoctorErrors[keyof GetDoctorErrors];
+
+export type GetDoctorResponses = {
+    /**
+     * OK
+     */
+    200: DoctorReport;
+};
+
+export type GetDoctorResponse = GetDoctorResponses[keyof GetDoctorResponses];
 
 export type WatchEventsData = {
     body?: never;
