@@ -1,16 +1,23 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { me, metrics } from "../../server";
+import type { Job } from "../../api";
+import { me, metrics, updates } from "../../server";
 import { Connection, type News, type Wish } from "./connection";
 
 /** Short breaks are normal, for example while the server restarts. */
 const PATIENCE = 4000;
 
+/** An update never takes longer. After that, a lost connection means something else. */
+export const LONGEST_UPDATE = 10 * 60_000;
+
 /** Keeps this tab up to date for as long as somebody is signed in. */
 export class Live {
   private send: ((wish: Wish) => void) | undefined;
   private lost = false;
+  /** When the server said that it is being replaced, or 0. */
+  private updatingSince = 0;
+  private away = false;
   /** Whose data this tab holds: an ID, null for nobody, undefined before the first answer. */
   private person: string | null | undefined;
   private role = "";
@@ -79,7 +86,21 @@ export class Live {
         if ("metrics" in event && event.metrics)
           this.queries.setQueryData(metrics.queryKey, event.metrics);
         break;
+      case "updates":
+        if ("updates" in event && event.updates)
+          this.queries.setQueryData(updates.queryKey, event.updates);
+        break;
+      case "updating":
+        this.updatingSince = "updating_to" in event && event.updating_to ? Date.now() : 0;
+        break;
+      case "job":
+        if ("job" in event && event.job) this.hearJob(event.job);
+        break;
       case "lost":
+        if (Date.now() - this.updatingSince < LONGEST_UPDATE) {
+          this.away = true;
+          this.changed();
+        }
         this.worry ??= setTimeout(() => this.setLost(true), PATIENCE);
         // Perhaps the session has ended, and not the connection.
         void this.queries.invalidateQueries({ queryKey: me.queryKey });
@@ -88,11 +109,22 @@ export class Live {
     }
   }
 
+  private hearJob(job: Job) {
+    if (job.kind !== "update-acasa") return;
+    if (job.state === "running")
+      this.queries.setQueryData(updates.queryKey, (old) => old && { ...old, job });
+    else void this.queries.invalidateQueries({ queryKey: updates.queryKey });
+  }
+
   private setLost(lost: boolean) {
     clearTimeout(this.worry);
     this.worry = undefined;
     if (this.lost === lost) return;
     this.lost = lost;
+    this.changed();
+  }
+
+  private changed() {
     for (const listener of this.listeners) listener();
   }
 
@@ -102,7 +134,11 @@ export class Live {
   };
 
   readonly isLost = () => this.lost;
+  readonly isAway = () => this.away;
 }
+
+/** Whether acasa is being replaced right now. It stays so until the page loads again. */
+export const useAway = (live: Live) => useSyncExternalStore(live.subscribe, live.isAway);
 
 /** Whether the server has been silent for a while. */
 export const useLost = (live: Live) => useSyncExternalStore(live.subscribe, live.isLost);

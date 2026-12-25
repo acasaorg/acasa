@@ -1,7 +1,7 @@
 // Everything the pages ask the server.
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { type Account, getMe, getSetup, type Metrics, type Problem } from "./api";
+import { type Account, getMe, getSetup, getUpdates, type Metrics, type Problem } from "./api";
 import { client } from "./api/client.gen";
 
 client.setConfig({ throwOnError: true });
@@ -58,6 +58,9 @@ export const metrics = queryOptions<Metrics | null>({
   queryFn: () => null,
   staleTime: Infinity,
 });
+
+/** What an admin may know about new versions of acasa. */
+export const updates = queryOptions({ queryKey: ["updates"], queryFn: () => ask(getUpdates()) });
 
 export const newQueries = () =>
   new QueryClient({
