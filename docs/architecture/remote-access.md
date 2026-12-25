@@ -28,6 +28,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 | `MakeDevice`, `SetDevices` | Only for WireGuard: a new device, and the list of those that may come in, each with the apps that it may reach |
 
 - **The provider passes on an opaque reference to the caller,** not a network address, because Pangolin knows the caller from headers. `acasad` hands it back to `IdentifyPeer`.
+- **While an app changes its audience, the stricter one counts,** also after a change that failed. Otherwise a visitor from the internet could count as a person of the private network for a moment. The provider also forgets every reference that it gave out before the change.
 - **A provider never widens the reach.** If it can't publish to the private network only, it refuses.
 - **TCP has no identity.** The gateway can't check who is calling, and the interface says so.
 
@@ -36,8 +37,9 @@ The exact contract is in the [design note](../design/2026-12-24-remote-access-co
 **Working today:** the contract lives in [`proto/acasa/remote_access/v1alpha1/remote_access.proto`](../../proto/acasa/remote_access/v1alpha1/remote_access.proto) and generates Go and gRPC code into `sdk/remoteaccess/v1alpha1`. The Apache-2.0 Go module `github.com/acasaorg/acasa/sdk` provides:
 
 - `sdk/remoteaccess`: the `Provider` interface, guarded gRPC adapter, `Serve`/`ServeWithOptions`/`ListenUnix`, and `DialUnix` client.
-- `sdk/remoteaccess`: `GatewayToken` keeps the forwarding token in memory, compares it with `crypto/subtle`, replaces it on rotation, refuses forwarding before it is set, and strips `X-Forwarded-*`, `Forwarded`, `Remote-*` and `X-Acasa-*` before adding its own token and opaque peer reference.
+- `sdk/remoteaccess`: `GatewayToken` keeps the forwarding token in memory, compares it with `crypto/subtle`, replaces it on rotation, refuses forwarding before it is set, and strips `X-Forwarded-*`, `Forwarded`, `Remote-*` and `X-Acasa-*`, also written with underscores, before adding its own token and opaque peer reference.
 - `sdk/remoteaccess`: `LocalPeerAuth` and `AllowOnlySameProcess` check Unix socket peer credentials or loopback TCP `/proc/net/tcp` and `tcp6` inode owners against the plugin's own process tree.
+- `sdk/remoteaccess/v1alpha1/redact.go`: hides gateway tokens, settings, sign-in links and device keys when a message is printed or logged, because Go ignores `debug_redact`. It is written by hand. `String()` and `protojson` still show everything, so never log their result.
 - `sdk/remoteaccess/conformance`: a reusable contract test suite providers run against themselves.
 - `providers/wireguard/tunnel`: an in-process `wireguard-go` and gVisor userspace TCP-only tunnel with per-device/per-app rules, connection limits, keepalives, immediate `Abort()` on removal/revocation, and QR-code settings generation (`PrivateKey` redacted from formatting and JSON).
 - `providers/wireguard/provider` and `providers/wireguard/cmd/acasa-provider-wireguard`: implements `remote_access.v1alpha1` over the userspace tunnel with optional `server.key` persistence (`0600`), external UDP reachability check hook, per-app HTTP reverse proxy (gateway token check and header stripping) and TCP forwarder, ephemeral QR device generation, and immediate peer-ref invalidation on device removal.
@@ -78,7 +80,7 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 
 ## Tests
 
-- `sdk/remoteaccess` runs the conformance suite against a full fake and a private-only fake provider, and tests token rotation and header stripping, socket permissions and stale cleanup, identity downgrades, and local listener rejection of foreign processes and non-loopback callers.
+- `sdk/remoteaccess` runs the conformance suite against a full fake and a private-only fake provider, and tests token rotation and header stripping, socket permissions and stale cleanup, identity downgrades also while an app changes its audience, that no secret of the contract is printed, and local listener rejection of foreign processes and non-loopback callers.
 - `sdk/sdk_test.go` parses every Go file under `sdk/` and fails if one imports `github.com/acasaorg/acasa/internal/`.
 - Spike 3: publish one app through Tailscale, and verify isolation per app, HTTPS, the permanent user ID and detection of an existing daemon. Measure memory for 1, 5 and 10 nodes.
 - `providers/wireguard/tunnel` runs both ends of a WireGuard tunnel in one process. Its tests try to reach an app, a device or a port of the server that isn't allowed, to pose as another device, to disturb its connections, and to go on after being removed.
