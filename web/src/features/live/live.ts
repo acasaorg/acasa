@@ -112,6 +112,8 @@ export class Live {
           // It may be about somebody new.
           void this.queries.invalidateQueries({ queryKey: people.queryKey });
         } else {
+          // Some are missing, so what was heard before may be out of date.
+          this.queries.setQueryData(latest.queryKey, []);
           void this.queries.invalidateQueries({ queryKey: [ACTIVITY] });
         }
         break;
