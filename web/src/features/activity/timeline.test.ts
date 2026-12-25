@@ -24,6 +24,13 @@ test("news replace what is known, and the rest finds its place", () => {
   expect(says(join([], news, true))).toHaveLength(4);
 });
 
+test("what happens after the clock went back is new, whatever its time", () => {
+  const pages = [[change("change-9", 9), change("change-8", 8)]];
+  const news = [change("change-11", 2), change("change-10", 1), change("change-3", 1)];
+  const all = ["change-11 done", "change-10 done", "change-9 done", "change-8 done"];
+  expect(says(join(pages, news, false))).toEqual(all);
+});
+
 test("the newest of two that happened at once comes first", () => {
   expect(says(join([], [change("b", 1), change("a", 1)], true))).toEqual(["b done", "a done"]);
 });
