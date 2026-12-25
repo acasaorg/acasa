@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,9 +13,9 @@ import (
 var plainPath = regexp.MustCompile(`^(/[A-Za-z0-9_-][A-Za-z0-9._-]*){2,}$`)
 
 // checkFolder is a net under acasa-hostd, which chooses the folder. Nothing in
-// the path may mean something to YAML or Compose.
+// the path may mean something to YAML or Compose, and no part begins with a dot.
 func checkFolder(folder string) error {
-	if !plainPath.MatchString(folder) || path.Clean(folder) != folder {
+	if !plainPath.MatchString(folder) {
 		return refuse("app", "%q can't be the folder of an app", folder)
 	}
 	if strings.HasPrefix(folder, "/var/lib/acasa/apps/") { // the only place in /var

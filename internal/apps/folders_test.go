@@ -37,6 +37,7 @@ func TestCheckFolders(t *testing.T) {
 		{"a file in place of a folder", folder, "file", "folder", me},
 		{"a missing data folder", folder, "other", "folder", me},
 		{"a way out", folder, "..", "folder", me},
+		{"a file in place of the app folder", filepath.Join(folder, "file"), "db", "folder", me},
 		{"a missing app folder", folder + "-missing", "db", "folder", me},
 		{"a part of a path", "some-app", "db", "folder", me},
 		{"a way back through a link", top + "/apps-link/../apps/some-app", "db", "folder", me},
@@ -55,10 +56,11 @@ func TestCheckFolders(t *testing.T) {
 		})
 	}
 
-	// The real one starts at the top of the server, so it stops long before the app
-	// folder: at /tmp, which everybody can change, or at a folder that isn't root's.
+	// The real one starts at the top of the server, which belongs to root. It stops
+	// long before the app folder: at /tmp, which everybody can change, or at a folder
+	// of somebody else.
 	err := CheckFolders(App{Folder: folder, Data: []string{"db"}})
-	if code(err) != "folder" || strings.Contains(err.Error(), top) {
+	if code(err) != "folder" || strings.Contains(err.Error(), top) || strings.Contains(err.Error(), `"/"`) {
 		t.Errorf("got %v", err)
 	}
 }
