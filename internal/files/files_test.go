@@ -377,3 +377,18 @@ func TestASwappedFolderKeepsItsRights(t *testing.T) {
 		t.Skip("nobody was fast enough")
 	}
 }
+
+// JSON turns what isn't valid text into this sign, so it would get another name than somebody chose.
+func TestAReplacedLetterIsNoName(t *testing.T) {
+	tr, dir := tree(t)
+	h := Routes(tr)
+	write(t, dir+"/a", "x")
+	for target, body := range map[string]string{
+		"/files/folders": "{\"path\":\"b\xff\"}",
+		"/files/move":    `{"from":"a","to":"b\ud800"}`,
+	} {
+		if w := ask(t, h, "POST", target, body); w.Code != 422 {
+			t.Errorf("%s: got %d", target, w.Code)
+		}
+	}
+}

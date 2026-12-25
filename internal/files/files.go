@@ -312,7 +312,8 @@ func clean(p string) (string, error) {
 
 // newName refuses names that no app could show or ask for again.
 func newName(name string) error {
-	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+	// RuneError stands for everything that isn't valid UTF-8, also after JSON has replaced it.
+	if strings.ContainsRune(name, utf8.RuneError) || strings.ContainsFunc(name, unicode.IsControl) {
 		return ErrBadName
 	}
 	return nil

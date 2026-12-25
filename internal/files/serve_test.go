@@ -42,6 +42,10 @@ func TestRequests(t *testing.T) {
 		{"POST", "/files/move", `{"from":"New","to":"New/New"}`, 409, `{"code":"into_itself"}`},
 		{"GET", "/files/content?path=New", ``, 422, `{"code":"not_a_file"}`},
 		{"GET", "/files/list?path=nowhere", ``, 404, `{"code":"not_found"}`},
+		// Without a refusal, these would be answered for the top folder.
+		{"GET", "/files/list?path=100%", ``, 400, `{"code":"bad_request"}`},
+		{"GET", "/files/list?path=New;b", ``, 400, `{"code":"bad_request"}`},
+		{"GET", "/files/content?path=100%", ``, 400, `{"code":"bad_request"}`},
 	} {
 		w := ask(t, h, c.method, c.target, c.body)
 		if got := strings.TrimSpace(w.Body.String()); w.Code != c.status || got != c.answer {

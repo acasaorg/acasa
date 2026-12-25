@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"syscall"
@@ -38,7 +39,11 @@ type entry struct {
 func Routes(t *Tree) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /files/list", func(w http.ResponseWriter, r *http.Request) {
-		entries, more, err := t.List(r.URL.Query().Get("path"))
+		q, ok := query(w, r)
+		if !ok {
+			return
+		}
+		entries, more, err := t.List(q.Get("path"))
 		if err != nil {
 			refuse(w, err)
 			return
@@ -87,20 +92,24 @@ var shown = map[string]string{
 
 // content sends a file, or the part that a player asks for.
 func content(t *Tree, w http.ResponseWriter, r *http.Request) {
-	f, info, err := t.Read(r.URL.Query().Get("path"))
+	q, ok := query(w, r)
+	if !ok {
+		return
+	}
+	f, info, err := t.Read(q.Get("path"))
 	if err != nil {
 		refuse(w, err)
 		return
 	}
 	defer func() { _ = f.Close() }()
 
-	name := path.Base(path.Clean(r.URL.Query().Get("path")))
+	name := path.Base(path.Clean(q.Get("path")))
 	kind, ok := shown[strings.ToLower(path.Ext(name))]
 	how := "inline"
 	if !ok {
 		kind, how = "application/octet-stream", "attachment"
 	}
-	if r.URL.Query().Has("download") {
+	if q.Has("download") {
 		how = "attachment"
 	}
 	h := w.Header()
@@ -132,6 +141,16 @@ func etag(info fs.FileInfo) string {
 		return ""
 	}
 	return fmt.Sprintf(`"%x-%x-%x-%x"`, st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())
+}
+
+// query refuses what can't be read. Go would leave it out, and an answer about
+// the top folder would follow instead of one about a folder called "100%".
+func query(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		answer(w, http.StatusBadRequest, map[string]string{"code": "bad_request"})
+	}
+	return q, err == nil
 }
 
 func read(w http.ResponseWriter, r *http.Request, in any) bool {
