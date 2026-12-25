@@ -63,6 +63,24 @@ func Systemctl(ctx context.Context, args ...string) error {
 	return run(ctx, "systemctl", args...)
 }
 
+// UnitActiveState returns systemd's active state for unit (e.g. "active",
+// "inactive", "failed", "activating"). systemctl exits non-zero for inactive
+// or failed units while still printing the state to stdout.
+func UnitActiveState(ctx context.Context, unit string) (string, error) {
+	cmd := exec.CommandContext(ctx, "systemctl", "is-active", "--", unit) //nolint:gosec // argument list, never a shell
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	state := strings.TrimSpace(string(out))
+	if err == nil {
+		return state, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && state != "" {
+		return state, nil
+	}
+	return "", err
+}
+
 // AddUsers creates the system users that a file in /etc/sysusers.d describes.
 func AddUsers(ctx context.Context, file string) error {
 	return run(ctx, "systemd-sysusers", file)
