@@ -116,17 +116,6 @@ func (l *auditLog) add(e entry) (number int64, err error) {
 	return e.Number, l.file.Sync()
 }
 
-// newest returns the last number, and a channel that closes when it changes.
-func (l *auditLog) newest() (int64, <-chan struct{}, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.added == nil {
-		l.added = make(chan struct{})
-	}
-	err := l.openLocked()
-	return l.last, l.added, err
-}
-
 // list returns the entries after a number, oldest first, and how many lines of
 // the whole log can't be read. With before, it returns the last ones that are
 // older than that, and otherwise the first ones.
@@ -243,4 +232,15 @@ func (l *auditLog) read(good func(entry), bad func(), halfLine *bool) error {
 			return err
 		}
 	}
+}
+
+// newest returns the last number, and a channel that closes when it changes.
+func (l *auditLog) newest() (int64, <-chan struct{}, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.added == nil {
+		l.added = make(chan struct{})
+	}
+	err := l.openLocked()
+	return l.last, l.added, err
 }
