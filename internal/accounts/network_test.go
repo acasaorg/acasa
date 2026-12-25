@@ -145,6 +145,9 @@ func TestOnlyAPermanentIDSignsIn(t *testing.T) {
 		"a space":          func(p *Peer) { p.Subject = "1 2" },
 		"a space in realm": func(p *Peer) { p.Realm = "a b" },
 		"a very long ID":   func(p *Peer) { p.Subject = strings.Repeat("1", 1000) },
+		"an address":       func(p *Peer) { p.Subject = "somebody@example.com" },
+		"their address":    func(p *Peer) { p.Subject, p.Email = "Maria.Pop", " maria.pop" },
+		"their name":       func(p *Peer) { p.Subject, p.Name = "Maria", "maria " },
 		"passwords":        func(p *Peer) { p.Provider = "password" },
 		"a hidden letter":  func(p *Peer) { p.MustMatch = "maria\u200b" },
 	} {
@@ -155,7 +158,7 @@ func TestOnlyAPermanentIDSignsIn(t *testing.T) {
 		}
 	}
 	// A device is no person, so it has to wait even where people come in.
-	tv := Peer{Provider: "tailscale", Realm: tailnet, Subject: "tv", Kind: Device, Name: "TV"}
+	tv := Peer{Provider: "tailscale", Realm: tailnet, Subject: "tv-key", Kind: Device, Name: "TV"}
 	_, err := s.enter(tv)
 	s.want(ErrWaitForAdmin, err)
 }
