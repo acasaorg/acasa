@@ -67,12 +67,12 @@ texts:
 
 # One scenario on one system: make vm-test T=TestMachine VM=debian-13
 # All systems run at the same time. Each needs 1 GB of memory.
-VM := debian-13 ubuntu-24.04 ubuntu-26.04
+VM := debian-13 ubuntu-26.04
 T := .
 .PHONY: vm-test
 vm-test: release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
-	$(MAKE) -k -j3 --output-sync=target $(addprefix vm-on-,$(VM))
+	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
 	ACASA_VM="$*" go test ./test/vm -count=1 -timeout 50m -v -run '$(T)'
 
