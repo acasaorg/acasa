@@ -111,6 +111,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Accounts, setup and sign-in](design/2026-12-24-accounts-and-sign-in.md) | Tables, sessions, slowing down wrong passwords, and how `acasad` follows `acasa-hostd` |
 | [Admin proof and audit log](design/2026-12-24-admin-proof.md) | The first requests of `acasa-hostd`, its files, and what they mean after a crash |
 | [App update and rollback](design/2026-12-24-app-update-and-rollback.md) | Immich to a new major version and back, on Btrfs and ext4, and why ext4 copies twice |
+| [File worker](design/2026-12-24-file-worker.md) | What `acasa-filed` accepts and answers, and why nothing it does can replace a file |
 | [Files as each person, and root only with proof](design/2026-12-24-files-and-proof.md) | A staging folder per person, our own upload store, how a proof is tied to a plan, and the thumbnail libraries |
 | [Installation](design/2026-12-24-installation.md) | Where every file lives and who owns it, the order of the steps, and whom the first installation trusts |
 | [Self-update](design/2026-12-24-self-update.md) | The journal, the order of the steps forwards and back, and what happens after a power cut in each |

@@ -34,7 +34,7 @@ Everything else is planned. The [build order](docs/architecture/build-order.md) 
 | `acasa-updater` | Replaces the other programs, and rolls back if that fails | root, for one update at a time |
 | `acasa` | The command line | Whoever runs it |
 
-`acasad` and `acasa-hostd` talk to each other already. `acasa-filed` does nothing yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
+`acasad` and `acasa-hostd` talk to each other already. `acasa-filed` can look into folders, send files, make folders and move, but nothing starts it yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
 
 ## Build and run
 
