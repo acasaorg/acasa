@@ -113,13 +113,17 @@ test("signing out in one tab signs out all of them", async ({ page, context, ser
   });
 });
 
+async function sendPassword(page: Page, texts: Texts, person: { name: string; password: string }) {
+  await page.getByLabel(texts.nameLabel).fill(person.name);
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+}
+
 async function signIn(page: Page, texts: Texts, person: { name: string; password: string }) {
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible({
     timeout: 25_000,
   });
-  await page.getByLabel(texts.nameLabel).fill(person.name);
-  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(person.password);
-  await page.getByRole("button", { name: texts.signInButton }).click();
+  await sendPassword(page, texts, person);
   await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
 }
 
@@ -212,25 +216,82 @@ test("the first visit downloads less than 200 KB", async ({ page, server, texts 
   expect(total).toBeLessThan(200_000);
 });
 
-test("signing in leads on to the app that somebody wanted", async ({ page, server, texts }) => {
-  const app = createServer((_, answer) => answer.end("the photos"));
-  await new Promise<void>((done) => {
-    app.listen(0, "127.0.0.1", done);
+/** A small web server in place of a program. It remembers the cookies that it received. */
+async function program(text: string) {
+  const cookies: (string | undefined)[] = [];
+  const server = createServer((request, answer) => {
+    cookies.push(request.headers.cookie);
+    answer.setHeader("Content-Type", "text/html");
+    answer.end(text);
   });
-  const address = app.address();
+  await new Promise<void>((done) => {
+    server.listen(0, "127.0.0.1", done);
+  });
+  const address = server.address();
   if (typeof address !== "object" || !address) throw new Error("no free port");
-  const { port } = address;
-  await page.route("**/api/v1/apps", (route) =>
-    route.fulfill({ json: [{ id: "photos", port, state: "open" }] }),
-  );
+  return { server, cookies, port: address.port };
+}
+
+test("signing in leads on to the app that somebody wanted", async ({ page, server, texts }) => {
+  const app = await program("the photos");
   await server.claim(page);
+  const port = await server.addApp("photos", app.port);
+  await page.request.delete("/api/v1/session");
+
+  await page.goto(`http://127.0.0.1:${port}/`);
+  expect(page.url()).toBe(`${server.url}/?app=photos`);
+  await sendPassword(page, texts, server.owner);
+  await expect(page.getByText("the photos")).toBeVisible();
+  expect(new URL(page.url()).port).toBe(String(port));
+  expect(app.cookies.join()).not.toContain("acasa_session");
+  app.server.close();
+});
+
+test("signing in never leads to another program", async ({ page, server, texts }) => {
+  const other = await program("another program");
+  await server.claim(page);
+  // It has the port that belongs to the app.
+  await server.addApp("photos", 9, other.port);
   await page.request.delete("/api/v1/session");
 
   await page.goto("/?app=photos");
-  await page.getByLabel(texts.nameLabel).fill("Ana");
-  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(server.owner.password);
-  await page.getByRole("button", { name: texts.signInButton }).click();
+  const asked = page.waitForResponse("**/api/v1/apps");
+  await signIn(page, texts, server.owner);
+  expect(await (await asked).json()).toEqual([
+    { id: "photos", port: other.port, state: "no_port" },
+  ]);
+  // Going on would have happened by now.
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).origin).toBe(server.url);
+  expect(other.cookies).toEqual([]);
+  other.server.close();
+});
+
+test("an app can't add another session", async ({ page, server, texts }) => {
+  // With a name, because an address has no cookies for a whole domain.
+  const host = "acasa.localhost";
+  const home = server.url.replace("127.0.0.1", host);
+  const added = [
+    "acasa_session=other; path=/api",
+    "acasa_session=other; path=/api/v1/session",
+    `acasa_session=other; path=/; domain=${host}`,
+    "=acasa_session=other; path=/",
+  ];
+  const app = await program(
+    `the photos<script>for (const c of ${JSON.stringify(added)}) document.cookie = c</script>`,
+  );
+  await server.claim(page);
+  const port = await server.addApp("photos", app.port);
+  await page.goto(home);
+  await signIn(page, texts, server.owner);
+  await page.goto(`http://${host}:${port}/`);
   await expect(page.getByText("the photos")).toBeVisible();
-  expect(new URL(page.url()).port).toBe(String(port));
-  app.close();
+
+  // The first answer refuses to guess, and takes the added ones away.
+  const refused = page.waitForResponse("**/api/v1/session");
+  await page.goto(home);
+  expect((await refused).status()).toBe(401);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+  app.server.close();
 });

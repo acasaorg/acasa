@@ -1,9 +1,14 @@
 import { type App, listApps } from "../../api";
 import { ask } from "../../server";
 
-/** Where the app opens that somebody wanted before signing in, or undefined. */
+/**
+ * Where the app opens that somebody wanted before signing in, or undefined.
+ * Only a port that acasa holds counts. Browsers send the session to every port of
+ * this address, so on any other it would reach another program.
+ */
 export function addressOf(page: URL, apps: App[]): string | undefined {
-  const app = apps.find(({ id }) => id === page.searchParams.get("app"));
+  const wanted = page.searchParams.get("app");
+  const app = apps.find(({ id, state }) => id === wanted && ["open", "closed"].includes(state));
   return app && `${page.protocol}//${page.hostname}:${app.port}/`;
 }
 

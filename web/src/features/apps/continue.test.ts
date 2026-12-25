@@ -14,3 +14,14 @@ test.each([
 ])("%s goes on to %s", (page, address) => {
   expect(addressOf(new URL(page), apps)).toBe(address);
 });
+
+// With no_port, another program has the port, and would receive the session.
+test.each([
+  ["open", "http://acasa.local:8100/"],
+  ["closed", "http://acasa.local:8100/"],
+  ["no_port", undefined],
+  ["something new", undefined],
+])("an app that is %s", (state, address) => {
+  const page = new URL("http://acasa.local/?app=photos");
+  expect(addressOf(page, [{ id: "photos", port: 8100, state }])).toBe(address);
+});
