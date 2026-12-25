@@ -73,7 +73,7 @@ vm-on-%:
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -81,6 +81,8 @@ check: $(WEB_READY)
 
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
+check-licenses:
+	go list -m -json all | go run ./tools/check-licenses -root . -go-modules -
 check-go-format:
 	golangci-lint fmt --diff
 check-go-lint:

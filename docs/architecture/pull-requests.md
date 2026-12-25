@@ -61,7 +61,8 @@ None of its own. Every pull request goes through it.
 
 ## Not yet
 
+- `make check` runs `check-licenses` (`tools/check-licenses`) to verify Go and web dependency licenses and ensure no AGPL/GPL code enters Apache-2.0 paths (`sdk/`, `api/openapi.json`, `design/tokens.json`).
 - A check that nothing in the API or `proto/` was removed or renamed without a new version.
-- A check of the licence of new dependencies, and that every feature folder has a doc.
+- A check that every feature folder has a doc.
 - A way to test code from forks in a virtual machine.
 - Renovate doesn't merge by itself.
