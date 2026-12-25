@@ -332,6 +332,9 @@ func addNotifications(r *routes) {
 		Body updateChannelRequest
 	},
 	) (*struct{ Body NotificationChannel }, error) {
+		if in.Body.ClearSecret && in.Body.Secret != "" {
+			return nil, notifications.ErrInvalidChannel
+		}
 		setSecret := in.Body.ClearSecret || in.Body.Secret != ""
 		secret := in.Body.Secret
 		if in.Body.ClearSecret {

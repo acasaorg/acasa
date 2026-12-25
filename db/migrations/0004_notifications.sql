@@ -38,3 +38,5 @@ CREATE TABLE alert_deliveries (
     attempted_at INTEGER NOT NULL,
     PRIMARY KEY (alert_id, channel_id)
 ) STRICT;
+
+CREATE INDEX alert_deliveries_channel ON alert_deliveries (channel_id);

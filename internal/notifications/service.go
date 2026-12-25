@@ -162,6 +162,9 @@ func (s *Service) Notify(ctx context.Context, accountID string, severity Severit
 
 func (s *Service) deliver(alert Alert, channels []store.NotificationChannel) {
 	for _, ch := range channels {
+		if s.ctx.Err() != nil {
+			return
+		}
 		var cfg ChannelConfig
 		var sendErr error
 		if err := json.Unmarshal([]byte(ch.Config), &cfg); err != nil {
@@ -175,6 +178,10 @@ func (s *Service) deliver(alert Alert, channels []store.NotificationChannel) {
 				sendErr = sender.Send(sendCtx, alert)
 				cancel()
 			}
+		}
+		// Never record bogus failures caused by clean shutdown cancellation.
+		if s.ctx.Err() != nil || errors.Is(sendErr, context.Canceled) {
+			return
 		}
 
 		state := "sent"
@@ -279,9 +286,10 @@ func (s *Service) CountUnread(ctx context.Context, accountID string) (int64, err
 // MarkRead marks a single alert as read and returns its updated state.
 func (s *Service) MarkRead(ctx context.Context, accountID, id string) (Alert, error) {
 	now := s.now().UnixMilli()
-	var n int64
+	var row store.Alert
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
+		var n int64
 		var execErr error
 		if accountID == "" {
 			n, execErr = q.MarkAlertRead(ctx, store.MarkAlertReadParams{ReadAt: sql.NullInt64{Int64: now, Valid: true}, ID: id})
@@ -292,18 +300,19 @@ func (s *Service) MarkRead(ctx context.Context, accountID, id string) (Alert, er
 				AccountID: sql.NullString{String: accountID, Valid: true},
 			})
 		}
+		if execErr != nil {
+			return execErr
+		}
+		if n == 0 {
+			return ErrAlertNotFound
+		}
+		row, execErr = q.GetAlert(ctx, id)
 		return execErr
 	})
 	if err != nil {
 		return Alert{}, err
 	}
-	if n == 0 {
-		return Alert{}, ErrAlertNotFound
-	}
-	alert, err := s.GetAlert(ctx, accountID, id)
-	if err != nil {
-		return Alert{}, err
-	}
+	alert := alertFromStore(row)
 	s.publish(alert)
 	return alert, nil
 }
@@ -472,6 +481,15 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, in ChannelInput)
 		if err != nil {
 			return err
 		}
+		var existingCfg ChannelConfig
+		if err := json.Unmarshal([]byte(existing.Config), &existingCfg); err != nil {
+			return err
+		}
+		if !in.SetSecret && existing.Secret != "" && destinationChanged(kind, existingCfg, cfg) {
+			// Require replacing or clearing the stored secret when repointing a channel
+			// or downgrading SMTP transport encryption.
+			return ErrInvalidChannel
+		}
 		secret := existing.Secret
 		if in.SetSecret {
 			secret = in.Secret
@@ -549,6 +567,9 @@ func (s *Service) TestChannel(ctx context.Context, id string) error {
 		CreatedAt: time.UnixMilli(s.now().UnixMilli()),
 	})
 	cancel()
+	if ctx.Err() != nil || errors.Is(sendErr, context.Canceled) {
+		return context.Canceled
+	}
 
 	errCode := errorCode(sendErr)
 	var sentAt int64
@@ -614,4 +635,31 @@ func channelFromStore(row store.NotificationChannel) (ChannelRecord, error) {
 		rec.LastSentAt = time.UnixMilli(row.LastSentAt.Int64)
 	}
 	return rec, nil
+}
+
+func destinationChanged(kind Kind, oldCfg, newCfg ChannelConfig) bool {
+	switch kind {
+	case KindEmail:
+		if oldCfg.Email == nil || newCfg.Email == nil {
+			return true
+		}
+		if !strings.EqualFold(oldCfg.Email.Host, newCfg.Email.Host) ||
+			oldCfg.Email.Port != newCfg.Email.Port ||
+			oldCfg.Email.Username != newCfg.Email.Username {
+			return true
+		}
+		return oldCfg.Email.TLSMode != TLSModeNone && newCfg.Email.TLSMode == TLSModeNone
+	case KindNtfy:
+		if oldCfg.Ntfy == nil || newCfg.Ntfy == nil {
+			return true
+		}
+		return oldCfg.Ntfy.Server != newCfg.Ntfy.Server
+	case KindWebhook:
+		if oldCfg.Webhook == nil || newCfg.Webhook == nil {
+			return true
+		}
+		return oldCfg.Webhook.URL != newCfg.Webhook.URL
+	default:
+		return true
+	}
 }

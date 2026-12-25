@@ -88,6 +88,21 @@ func TestNotificationsAPIRolesSecretsAndSSE(t *testing.T) {
 	if err := json.Unmarshal(kept.Body.Bytes(), &ch); err != nil || !ch.HasSecret {
 		t.Fatalf("expected secret preserved: %s (err=%v)", kept.Body.String(), err)
 	}
+	// Conflicting secret and clear_secret is rejected.
+	s.want(s.send(request{
+		method: http.MethodPut,
+		path:   "/api/v1/notifications/channels/" + ch.ID,
+		token:  ana,
+		body: fields(
+			"name", "Home hook 2",
+			"enabled", true,
+			"min_severity", "warning",
+			"config", map[string]any{"webhook": map[string]any{"url": hook.URL}},
+			"secret", rand.Text(),
+			"clear_secret", true,
+		),
+	}), http.StatusUnprocessableEntity, "invalid_notification_channel")
+
 	cleared := s.send(request{
 		method: http.MethodPut,
 		path:   "/api/v1/notifications/channels/" + ch.ID,

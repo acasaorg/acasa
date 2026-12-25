@@ -246,6 +246,17 @@ func TestChannelSecretLifecycleAndTestSend(t *testing.T) {
 		t.Fatalf("secret was not preserved")
 	}
 
+	// Repointing a channel with a stored secret without replacing or clearing it is rejected.
+	if _, err := svc.UpdateChannel(t.Context(), ch.ID, ChannelInput{
+		Name:        "Phone renamed",
+		Enabled:     true,
+		MinSeverity: SeverityInfo,
+		Config:      ChannelConfig{Ntfy: &NtfyConfig{Server: "https://other.example", Topic: "acasa-alerts"}},
+		SetSecret:   false,
+	}); !errors.Is(err, ErrInvalidChannel) {
+		t.Fatalf("expected ErrInvalidChannel when changing destination with kept secret, got %v", err)
+	}
+
 	// Changing kind is rejected.
 	if _, err := svc.UpdateChannel(t.Context(), ch.ID, ChannelInput{
 		Kind:   KindWebhook,
@@ -281,5 +292,49 @@ func TestChannelSecretLifecycleAndTestSend(t *testing.T) {
 	}
 	if err := svc.DeleteChannel(t.Context(), ch.ID); !errors.Is(err, ErrChannelNotFound) {
 		t.Fatalf("expected ErrChannelNotFound, got %v", err)
+	}
+}
+
+func TestCancellationDoesNotRecordFailure(t *testing.T) {
+	svc, _, _ := openTestService(t)
+	canceledErr := &stubChannel{err: context.Canceled}
+	svc.build = func(_ Kind, _ ChannelConfig, _ string) (Channel, error) {
+		return canceledErr, nil
+	}
+
+	ch, err := svc.CreateChannel(t.Context(), ChannelInput{
+		Kind:        KindWebhook,
+		Name:        "Hook",
+		Enabled:     true,
+		MinSeverity: SeverityInfo,
+		Config:      ChannelConfig{Webhook: &WebhookConfig{URL: "https://hook.example"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := svc.TestChannel(ctx, ch.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	listed, err := svc.ListChannels(t.Context())
+	if err != nil || len(listed) != 1 || listed[0].LastErrorCode != "" {
+		t.Fatalf("expected empty last_error_code after cancellation, got %+v (err=%v)", listed, err)
+	}
+
+	// Background deliver cancellation during shutdown writes no failed delivery row.
+	alert, err := svc.Notify(t.Context(), "", SeverityInfo, "test_shutdown", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.wg.Wait()
+	deliveries, err := svc.ListDeliveries(t.Context(), "", alert.ID)
+	if err != nil || len(deliveries) != 0 {
+		t.Fatalf("expected no delivery row on canceled send, got %+v (err=%v)", deliveries, err)
+	}
+	listed, err = svc.ListChannels(t.Context())
+	if err != nil || len(listed) != 1 || listed[0].LastErrorCode != "" {
+		t.Fatalf("expected empty last_error_code after canceled deliver, got %+v (err=%v)", listed, err)
 	}
 }

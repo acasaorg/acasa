@@ -17,7 +17,7 @@ Working today: the alert inbox, delivery tracking, live `alert` server-sent even
 Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`alerts`, `notification_channels` and `alert_deliveries` in `acasa.db`, retention one year).
 
 - `Notify` writes the alert to `acasa.db` first, publishes an `alert` event on `internal/live`, and dispatches to enabled channels whose minimum severity matches. A failing channel never removes or blocks the alert in the inbox.
-- Channel secrets (SMTP password, ntfy bearer token, webhook HMAC signing secret) are stored in a dedicated column, never returned by the API (only `has_secret`), and never logged. Updates preserve the existing secret unless a new value is sent or `clear_secret` is set.
+- Channel secrets (SMTP password, ntfy bearer token, webhook HMAC signing secret) are stored in a dedicated column, never returned by the API (only `has_secret`), and never logged. Updates preserve the existing secret unless a new value is sent or `clear_secret` is set, and refuse repointing a channel or dropping SMTP TLS while keeping the old secret.
 - URLs for `ntfy` and `webhook` must use `http` or `https` without embedded credentials, redirects are not followed, and header values are stripped of control characters. Webhooks sign payloads with `X-Acasa-Signature-256` when a secret is set.
 - SMTP supports `starttls` (default, or `tls` on port 465), `tls`, and explicit `none` (minimum TLS 1.2 when encrypted).
 - **UnifiedPush** comes with the Android app, in step 6.

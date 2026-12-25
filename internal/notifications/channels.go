@@ -234,11 +234,17 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 		td := tls.Dialer{NetDialer: &dialer, Config: tlsCfg}
 		conn, err = td.DialContext(ctx, "tcp", addr)
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return classifyNetError(err, "tls_failed")
 		}
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return classifyNetError(err, "connection_failed")
 		}
 	}
@@ -254,6 +260,9 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 
 	client, err := smtp.NewClient(conn, e.cfg.Host)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return classifySMTPError(err)
 	}
 	defer func() { _ = client.Close() }()
@@ -265,6 +274,9 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 			return &Error{Code: "tls_failed"}
 		}
 		if err := client.StartTLS(tlsCfg); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return &Error{Code: "tls_failed"}
 		}
 		encrypted = true
@@ -276,6 +288,12 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 		}
 		auth := smtp.PlainAuth("", e.cfg.Username, e.password, e.cfg.Host)
 		if err := client.Auth(auth); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if e.cfg.TLSMode == TLSModeNone && strings.Contains(err.Error(), "unencrypted") {
+				return &Error{Code: "tls_failed"}
+			}
 			return &Error{Code: "auth_failed"}
 		}
 	}
@@ -285,6 +303,9 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 		return ErrInvalidChannel
 	}
 	if err := client.Mail(fromAddr.Address); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return classifySMTPError(err)
 	}
 	toHeaders := make([]string, 0, len(e.cfg.To))
@@ -294,6 +315,9 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 			return ErrInvalidChannel
 		}
 		if err := client.Rcpt(toAddr.Address); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return classifySMTPError(err)
 		}
 		toHeaders = append(toHeaders, sanitizeHeader(raw))
@@ -301,6 +325,9 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 
 	wc, err := client.Data()
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return classifySMTPError(err)
 	}
 	subject, body := formatAlertText(alert)
@@ -322,9 +349,15 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 
 	if _, err := io.WriteString(wc, msg.String()); err != nil {
 		_ = wc.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return classifySMTPError(err)
 	}
 	if err := wc.Close(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return classifySMTPError(err)
 	}
 	_ = client.Quit()
@@ -433,6 +466,9 @@ func (w *webhookChannel) Send(ctx context.Context, alert Alert) error {
 func doHTTPPost(client *http.Client, req *http.Request) error {
 	resp, err := client.Do(req) //nolint:gosec // URL is explicitly configured by an admin and validated
 	if err != nil {
+		if req.Context().Err() != nil {
+			return req.Context().Err()
+		}
 		return classifyNetError(err, "connection_failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -444,6 +480,9 @@ func doHTTPPost(client *http.Client, req *http.Request) error {
 }
 
 func classifyNetError(err error, fallback string) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &Error{Code: "timeout"}
 	}
@@ -468,6 +507,9 @@ func classifySMTPError(err error) error {
 func errorCode(err error) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
 	}
 	var known *Error
 	if errors.As(err, &known) && known.Code != "" {
