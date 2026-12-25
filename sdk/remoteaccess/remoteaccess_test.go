@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -380,4 +381,110 @@ func TestServeStopsStreamingWhenStopTimeoutEnds(t *testing.T) {
 		t.Fatal("open stream survived forced stop")
 	}
 	_ = client.Close()
+}
+
+func TestGatewayTokenConcurrentRotationAndDuplicateHeaders(t *testing.T) {
+	var token remoteaccess.GatewayToken
+	if err := token.Set(rand.Text()); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 200 {
+				if i%10 == 0 {
+					token.Clear()
+				}
+				_ = token.Set(rand.Text())
+			}
+		}()
+	}
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 200 {
+				h := http.Header{}
+				if err := token.ForwardHeaders(h, "peer"); err == nil {
+					_, _ = token.VerifyForwardHeaders(h)
+				}
+				_ = token.Check("wrong")
+			}
+		}()
+	}
+	wg.Wait()
+
+	valid := rand.Text()
+	if err := token.Set(valid); err != nil {
+		t.Fatal(err)
+	}
+	dupToken := http.Header{
+		remoteaccess.HeaderGatewayToken: {valid, "other"},
+		remoteaccess.HeaderPeerRef:      {"peer-1"},
+	}
+	if _, ok := token.VerifyForwardHeaders(dupToken); ok {
+		t.Fatal("duplicate gateway token header was accepted")
+	}
+	dupRef := http.Header{
+		remoteaccess.HeaderGatewayToken: {valid},
+		remoteaccess.HeaderPeerRef:      {"peer-1", "peer-2"},
+	}
+	if _, ok := token.VerifyForwardHeaders(dupRef); ok {
+		t.Fatal("duplicate peer reference header was accepted")
+	}
+}
+
+func TestIdentifyPeerRejectsZeroSubjectAndTCP(t *testing.T) {
+	provider := newFakeProvider(fakeOptions{})
+	client := startInProcess(t, provider)
+
+	const httpID = "http-app"
+	const tcpID = "tcp-app"
+	publish(t, client, httpID, v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK)
+	if _, err := client.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: tcpID, Name: "ssh", Protocol: v1alpha1.Protocol_PROTOCOL_TCP,
+		Target: "/tmp/gateway.sock", Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	provider.seedPeer(httpID, "zero", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "0",
+		DisplayName: "Zero", Realm: "ts:fixed", MustMatch: "zero",
+	})
+	provider.seedPeer(httpID, "spaces", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE, Subject: "   ",
+		Realm: "wg:key",
+	})
+	provider.seedPeer(httpID, "blank-realm", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "user-1",
+		Realm: "  ",
+	})
+	provider.seedPeer(tcpID, "user", &v1alpha1.IdentifyPeerResponse{
+		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "user-1",
+		DisplayName: "Maria", Email: "maria@example.com", Realm: "ts:fixed", MustMatch: "maria",
+	})
+
+	for _, ref := range []string{"zero", "spaces", "blank-realm"} {
+		res, err := client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: httpID, PeerRef: ref})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE ||
+			res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" {
+			t.Errorf("%s: got %v, want NONE with empty signing fields", ref, res)
+		}
+	}
+
+	res, err := client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: tcpID, PeerRef: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE ||
+		res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" ||
+		res.GetDisplayName() != "" || res.GetEmail() != "" {
+		t.Fatalf("TCP publication returned identity: %v", res)
+	}
 }

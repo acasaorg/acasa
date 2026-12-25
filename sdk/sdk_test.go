@@ -30,8 +30,11 @@ func TestNoInternalImports(t *testing.T) {
 		}
 		for _, spec := range file.Imports {
 			importPath := strings.Trim(spec.Path.Value, `"`)
-			if strings.HasPrefix(importPath, "github.com/acasaorg/acasa/internal/") {
-				t.Errorf("%s imports AGPL code: %s", path, importPath)
+			if importPath == "github.com/acasaorg/acasa" ||
+				(strings.HasPrefix(importPath, "github.com/acasaorg/acasa/") &&
+					importPath != "github.com/acasaorg/acasa/sdk" &&
+					!strings.HasPrefix(importPath, "github.com/acasaorg/acasa/sdk/")) {
+				t.Errorf("%s imports non-SDK repo code: %s", path, importPath)
 			}
 		}
 		return nil

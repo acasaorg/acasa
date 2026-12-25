@@ -67,12 +67,11 @@ func (g *GatewayToken) Has() bool {
 // Check compares a token with the configured one in constant time.
 func (g *GatewayToken) Check(token string) bool {
 	g.mu.RLock()
-	expected := g.token
-	g.mu.RUnlock()
-	if len(expected) == 0 || token == "" {
+	defer g.mu.RUnlock()
+	if len(g.token) == 0 || token == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare(expected, []byte(token)) == 1
+	return subtle.ConstantTimeCompare(g.token, []byte(token)) == 1
 }
 
 // ForwardHeaders removes untrusted forwarding and identity headers from h,
@@ -96,13 +95,21 @@ func (g *GatewayToken) ForwardHeaders(h http.Header, peerRef string) error {
 }
 
 // VerifyForwardHeaders checks the gateway token on a request to acasad and
-// returns the opaque caller reference. The caller must strip these headers
-// before forwarding to an app.
+// returns the opaque caller reference. Duplicate token or peer-ref headers are
+// refused. The caller must strip these headers before forwarding to an app.
 func (g *GatewayToken) VerifyForwardHeaders(h http.Header) (peerRef string, ok bool) {
-	if !g.Check(h.Get(HeaderGatewayToken)) {
+	tokens := h.Values(HeaderGatewayToken)
+	if len(tokens) != 1 || !g.Check(tokens[0]) {
 		return "", false
 	}
-	return h.Get(HeaderPeerRef), true
+	refs := h.Values(HeaderPeerRef)
+	if len(refs) > 1 {
+		return "", false
+	}
+	if len(refs) == 1 {
+		return refs[0], true
+	}
+	return "", true
 }
 
 // StripForwardHeaders removes headers from outside that could pretend to be a

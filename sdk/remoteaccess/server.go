@@ -5,6 +5,7 @@ package remoteaccess
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 
 	"google.golang.org/grpc"
@@ -14,17 +15,22 @@ import (
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
+type publishedTarget struct {
+	audience v1alpha1.Audience
+	protocol v1alpha1.Protocol
+}
+
 type server struct {
 	v1alpha1.UnimplementedRemoteAccessProviderServer
 
 	provider Provider
 
 	mu           sync.Mutex
-	publications map[string]v1alpha1.Audience
+	publications map[string]publishedTarget
 }
 
 func newServer(provider Provider) *server {
-	return &server{provider: provider, publications: map[string]v1alpha1.Audience{}}
+	return &server{provider: provider, publications: map[string]publishedTarget{}}
 }
 
 func (s *server) capabilities(ctx context.Context) (*v1alpha1.GetCapabilitiesResponse, error) {
@@ -100,7 +106,10 @@ func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1
 		return nil, err
 	}
 	s.mu.Lock()
-	s.publications[req.GetId()] = req.GetAudience()
+	s.publications[req.GetId()] = publishedTarget{
+		audience: req.GetAudience(),
+		protocol: req.GetProtocol(),
+	}
 	s.mu.Unlock()
 	if res == nil {
 		res = &v1alpha1.PublishResponse{}
@@ -131,9 +140,12 @@ func (s *server) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerReq
 		return nil, status.Error(codes.Internal, "provider returned no identity")
 	}
 	s.mu.Lock()
-	audience, known := s.publications[req.GetPublicationId()]
+	pub, known := s.publications[req.GetPublicationId()]
 	s.mu.Unlock()
-	internet := known && audience == v1alpha1.Audience_AUDIENCE_INTERNET
+	if known && pub.protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
+	}
+	internet := known && pub.audience == v1alpha1.Audience_AUDIENCE_INTERNET
 	return sanitizeIdentity(res, internet), nil
 }
 
@@ -232,7 +244,7 @@ func sanitizeIdentity(res *v1alpha1.IdentifyPeerResponse, internet bool) *v1alph
 	}
 	switch out.Kind {
 	case v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
-		if out.Subject == "" || out.Realm == "" {
+		if strings.TrimSpace(out.Subject) == "" || out.Subject == "0" || strings.TrimSpace(out.Realm) == "" {
 			out.Kind = v1alpha1.IdentityKind_IDENTITY_KIND_NONE
 			out.Subject, out.Realm, out.MustMatch = "", "", ""
 			return out
