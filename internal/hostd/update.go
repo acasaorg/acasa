@@ -62,12 +62,15 @@ func (s *Server) noteUpdate() {
 	if r == nil || r.ID == s.notedUpdate {
 		return
 	}
-	known, err := s.audit.has(func(e entry) bool { return e.Action == actionUpdate && e.Details["update"] == r.ID })
-	if err != nil {
-		slog.Error("can't read the audit log", "error", err)
-		return
+	known := false
+	if r.ID != s.missingUpdate { // this reads the whole log
+		if known, err = s.audit.has(func(e entry) bool { return e.Action == actionUpdate && e.Details["update"] == r.ID }); err != nil {
+			slog.Error("can't read the audit log", "error", err)
+			return
+		}
 	}
 	if !known {
+		s.missingUpdate = r.ID
 		e := entry{Time: r.Time, Version: s.version, Action: actionUpdate, Result: resultDone, Details: details{"update": r.ID, "from": r.From, "to": r.To}}
 		if !r.Worked {
 			e.Result, e.Details["reason"] = resultFailed, r.Reason

@@ -71,9 +71,10 @@ type Server struct {
 	refusalDay time.Time // when counting refusals began
 	refusals   int
 
-	updater     string // the folder of acasa-updater
-	updateLock  string // held while it runs
-	notedUpdate string // the ID of the last update that is in the audit log
+	updater       string // the folder of acasa-updater
+	updateLock    string // held while it runs
+	notedUpdate   string // the ID of the last update that is in the audit log
+	missingUpdate string // the ID of one that the audit log surely doesn't have
 
 	dir         string
 	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil

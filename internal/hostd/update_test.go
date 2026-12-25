@@ -3,6 +3,8 @@ package hostd
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,5 +210,57 @@ func TestTwoUpdatesWithoutARestart(t *testing.T) {
 	}
 	if len(found) != 2 {
 		t.Errorf("the audit log has only %v", found)
+	}
+}
+
+// While the disk is full, the end of an update can't be written. Pages of a long
+// log must stay quick meanwhile, and the entry follows later.
+func TestTheEndOfAnUpdateOnAFullDisk(t *testing.T) {
+	root := t.TempDir()
+	dir, updater := filepath.Join(root, "hostd"), filepath.Join(root, "updater")
+	if err := errors.Join(os.Mkdir(dir, 0o700), os.Mkdir(updater, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"number":%d,"version":"1.0.0","action":"test","result":"done"}` + "\n"
+	var text strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&text, line, i+1)
+	}
+	file := filepath.Join(dir, auditFile)
+	if err := os.WriteFile(file, []byte(text.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, dir)
+	works := h.server.audit.file // it has one more entry, about missing credentials
+	full, err := os.Open(file)   // can't be written
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.server.audit.file = full
+	if err := (release.Result{ID: "one", From: "v1.0.0", To: "v1.1.0", Worked: true, Time: time.Now()}).Save(updater); err != nil {
+		t.Fatal(err)
+	}
+	newest := func() *hostdv1.AuditEntry {
+		t.Helper()
+		res, err := h.client.ListAuditEntries(t.Context(), &hostdv1.ListAuditEntriesRequest{Before: math.MaxInt64, Limit: 1})
+		if err != nil || len(res.GetEntries()) != 1 {
+			t.Fatalf("got %v, %v", res, err)
+		}
+		return res.GetEntries()[0]
+	}
+	newest()
+	began := time.Now()
+	for range 50 {
+		newest()
+	}
+	if took := time.Since(began); took > 3*time.Second { // reading all of it each time takes at least 9
+		t.Errorf("50 pages took %v", took)
+	}
+	h.server.audit.file = works
+	if e := newest(); e.GetAction() != actionUpdate || e.GetNumber() != 100_002 {
+		t.Errorf("the update is missing: %v", e)
+	}
+	if e := newest(); e.GetNumber() != 100_002 {
+		t.Errorf("the update is there twice: %v", e)
 	}
 }
