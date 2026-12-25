@@ -30,7 +30,6 @@ type manifest struct {
 		Service, Protocol string
 		Port              uint16
 	}
-	Exceptions []struct{ Service, Kind string }
 }
 
 func (m manifest) app() App {
@@ -41,9 +40,6 @@ func (m manifest) app() App {
 	}
 	for _, p := range m.Ports {
 		app.Ports = append(app.Ports, Port{Service: p.Service, Number: p.Port, Protocol: p.Protocol})
-	}
-	for _, e := range m.Exceptions {
-		app.Exceptions = append(app.Exceptions, Exception{Service: e.Service, Kind: e.Kind})
 	}
 	return app
 }

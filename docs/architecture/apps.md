@@ -14,7 +14,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - acasa installs only apps from our own signed catalogue. There are no custom Compose files in v1.
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
-- No privileged containers, host networking or Docker socket unless the app cannot work without it. `acasa-hostd` enforces this by inspecting the file with `compose-go`. An exception needs the other AI tool and the owner, and a visible warning.
+- **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. The owner decides whether any app may ever have one, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
 - **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
 - **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
 - **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.

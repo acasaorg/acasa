@@ -365,8 +365,9 @@
   refused: volume
   compose: |
     services: {app: {image: IMAGE, volumes: ["/run/docker.sock:/x"]}}
-- name: the socket of Docker with an exception
+- name: the socket of Docker, also with an exception
   app: {exceptions: [{service: app, kind: docker-socket, reason: Needs it}]}
+  refused: exception
   compose: |
     services: {app: {image: IMAGE, volumes: ["/var/run/docker.sock:/var/run/docker.sock"]}}
 
@@ -390,22 +391,15 @@
     services: {app: {init: true}}
 
 # ---- Exceptions ----
+#
+# app.yaml can ask for one. Until the owner has decided, it changes nothing.
 
 - name: all rights
   refused: exception
   compose: |
     services: {app: {image: IMAGE, privileged: true}}
-- name: all rights with an exception
+- name: all rights, also with an exception
   app: {exceptions: [{service: app, kind: privileged, reason: Needs it}]}
-  compose: |
-    services: {app: {image: IMAGE, privileged: true}}
-- name: all rights with the exception of another service
-  app: {exceptions: [{service: db, kind: privileged, reason: Needs it}]}
-  refused: exception
-  compose: |
-    services: {app: {image: IMAGE, privileged: true}, db: {image: IMAGE}}
-- name: all rights with another kind of exception
-  app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
   refused: exception
   compose: |
     services: {app: {image: IMAGE, privileged: true}}
@@ -413,8 +407,9 @@
   refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: host}}
-- name: the network of the server with an exception
+- name: the network of the server, also with an exception
   app: {exceptions: [{service: app, kind: host-network, reason: Needs it}]}
+  refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: host}}
 - name: the network of another container, also with an exception
@@ -422,6 +417,10 @@
   refused: exception
   compose: |
     services: {app: {image: IMAGE, network_mode: "container:x"}}
+- name: a network without a name, which only the second reading finds
+  refused: meaning
+  compose: |
+    services: {app: {image: IMAGE, network_mode: ""}}
 
 # ---- Labels and memory ----
 

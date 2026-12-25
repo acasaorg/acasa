@@ -39,20 +39,13 @@ type App struct {
 	ServerPorts []uint16
 
 	// From the signed app.yaml.
-	Data       []string // folders inside Folder
-	Web        Web
-	Ports      []Port
-	Exceptions []Exception
+	Data  []string // folders inside Folder
+	Web   Web
+	Ports []Port
 
 	// Values are the only variables besides ${APP_DATA}. They may stand in values
 	// of environment, and nowhere else: everybody on the server can see a command.
 	Values map[string]string
-}
-
-// Exception is extra power for one service.
-type Exception struct {
-	Service string
-	Kind    string // privileged, host-network or docker-socket
 }
 
 // Refusal says why a file is refused. The text can repeat a part of the file.
