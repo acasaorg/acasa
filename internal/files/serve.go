@@ -281,6 +281,28 @@ func registerUploadRoutes(mux *http.ServeMux, t *Tree) {
 	}
 	mux.HandleFunc("OPTIONS /files/upload", handleOptions)
 	mux.HandleFunc("OPTIONS /files/upload/{id}", handleOptions)
+	mux.HandleFunc("GET /files/upload", func(w http.ResponseWriter, r *http.Request) {
+		open, err := t.ListUploads(r.Context())
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		type upload struct {
+			ID     string `json:"id"`
+			Path   string `json:"path"`
+			Size   int64  `json:"size"`
+			Offset int64  `json:"offset"`
+		}
+		out := make([]upload, len(open))
+		for i, u := range open {
+			out[i] = upload{u.ID, u.DestPath, u.Size, u.Offset}
+		}
+		answer(w, http.StatusOK, map[string][]upload{"uploads": out})
+	})
 	mux.HandleFunc("POST /files/upload", func(w http.ResponseWriter, r *http.Request) {
 		if !requireTusResumable(w, r) {
 			return
@@ -307,7 +329,7 @@ func registerUploadRoutes(mux *http.ServeMux, t *Tree) {
 			}
 		}
 
-		info, err := t.CreateUpload(destPath, size)
+		info, err := t.CreateUpload(r.Context(), destPath, size)
 		if err != nil {
 			refuse(w, err)
 			return

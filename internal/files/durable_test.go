@@ -246,7 +246,7 @@ func TestAnUploadIsOnTheDisk(t *testing.T) {
 	must(t, os.Mkdir(dir+"/docs", 0o755))
 	file := dir + "/docs/letter"
 	all := watchFlushes(t, file)
-	up, err := tr.CreateUpload("docs/letter", 4)
+	up, err := tr.CreateUpload(t.Context(), "docs/letter", 4)
 	must(t, err)
 	if !has(all(), up.ID+".json", -1) {
 		t.Error("an upload was promised that a power cut would lose")

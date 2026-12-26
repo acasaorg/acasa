@@ -13,12 +13,14 @@ Working today: `acasa-filed` lists folders, searches subtrees without following 
 - **Stage uploads in the same subvolume as the destination.** The same filesystem is not enough: Btrfs refuses to move a file between subvolumes (`EXDEV`). Each subvolume has a staging folder **for each person**, such as `.acasa-uploads/1002`.
 - **`acasa-hostd` creates the folders for uploads and the trash** when it gives somebody access. The parent folder belongs to root, and each folder inside it to its person, with mode `0700`. A member who may write in the shared folder can still rename the whole parent and put another one in its place. So this is tidiness, not protection. `acasa-hostd` repairs a missing or swapped one. The worker makes them itself only where the top folder of the subvolume belongs to its person. Everywhere else it can't, and refuses with `not_set_up` when they are missing.
 - **The worker trusts none of these folders.** It opens both parts of the path without following links, checks that each is a real folder with the right owner and mode and without an access list, and keeps the handle for the whole work. If a check fails, it refuses. The trash and the uploads use the same check, in `own.go`.
-- **One connection writes an upload at a time.** When a phone changes network, the old connection can still deliver bytes while the new one continues. A tusd locker ends the old one first.
+- **One connection writes an upload at a time.** When a phone changes network, the old connection can still deliver bytes while the new one continues. The new one ends the old one first.
 - **Nothing is moved into place before its size is right.** Compare the staged size with the announced one at every finish, also for "keep both".
 - **A finished upload takes group and rights from its destination,** not from the staging folder. Set both before the move. Otherwise people with access to a subfolder can't read what was uploaded there.
 - **Never overwrite silently.** Go's `os.Rename` replaces an existing file, and so does `os.Root`. So open both folders through `os.Root`, and move a single name between them with `renameat2` and `RENAME_NOREPLACE`. If the name is taken, ask: keep both, replace or skip.
-- **Flush the file and its folder to disk before reporting success.** tusd's file store does not do this.
-- **Use our own store for tusd, not its file store,** which works with plain paths. Ours does everything through `os.Root` and accepts only random IDs that we generated.
+- **Flush the file and its folder to disk before reporting success.**
+- **An upload is known by a random ID that we generated,** never by a path.
+- **An upload that nobody touched for 7 days is deleted,** when the worker starts, and when a new upload finds no space or 256 others. `GET /files/upload` lists the open ones, so an app can continue them or free their space. The dates come from the clock. One that is far ahead can end an upload too early, and the app then sends the file again.
+- **The last answer can get lost.** The worker remembers the last 1,000 finished uploads, so an app that asks again hears that all is well. A restart forgets them. The app then gets `not_found`, and `name_taken` if it sends the file again.
 - Check the free space before accepting an upload. Delete the unfinished part when the disk fills up anyway, because it would keep the disk full.
 - **A browser shows only a fixed list of file types.** Everything else is downloaded, because an HTML page or SVG picture could run a script on acasa's address.
 - **Never open a pipe or a device.** It could wait forever.
@@ -43,7 +45,7 @@ The file manager offers browse, search, preview, resumable `tus` uploads, trash 
 
 **Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
-**Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. Embedded `tusd` writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
+**Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. `acasa-filed` speaks `tus` itself (`uploads.go`). It writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
 
 **Fast reading on phones.** Downloads support HTTP `Range` (`206 Partial Content` through `http.ServeContent`), so jumping around in a video or song is instant.
 

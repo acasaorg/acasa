@@ -289,7 +289,7 @@ func TestUploadOversizedChunkMutatesNothingAndZeroByteUploads(t *testing.T) {
 	h := Routes(tr)
 
 	// Create 70 KiB upload, send 10 bytes first, then send an unknown-length 80 KiB chunk.
-	info, err := tr.CreateUpload("big.bin", 70*1024)
+	info, err := tr.CreateUpload(t.Context(), "big.bin", 70*1024)
 	must(t, err)
 	_, err = tr.WriteUploadChunk(t.Context(), info.ID, 0, strings.NewReader("0123456789"))
 	must(t, err)
@@ -338,7 +338,7 @@ func TestUploadTwentyConcurrentOnlyOneWins(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
-			info, err := tr.CreateUpload("race.txt", 4)
+			info, err := tr.CreateUpload(t.Context(), "race.txt", 4)
 			if err != nil {
 				t.Errorf("CreateUpload: %v", err)
 				return
@@ -365,28 +365,28 @@ func TestUploadSecurityStagingFreeSpaceTusProtocolAndCancel(t *testing.T) {
 	tr1, dir1 := tree(t)
 	outside := t.TempDir()
 	must(t, os.Symlink(outside, dir1+"/"+uploadsDirName))
-	wants(t, "symlink .acasa-uploads", func() error { _, err := tr1.CreateUpload("a.txt", 5); return err }(), ErrNotPossible)
+	wants(t, "symlink .acasa-uploads", func() error { _, err := tr1.CreateUpload(t.Context(), "a.txt", 5); return err }(), ErrNotPossible)
 
 	// 2. Non-0700 .acasa-uploads/<uid> refused.
 	tr2, dir2 := tree(t)
 	uidDir := filepath.Join(dir2, uploadsDirName, strconv.Itoa(os.Geteuid()))
 	must(t, os.MkdirAll(uidDir, 0o755))
 	must(t, os.Chmod(uidDir, 0o755))
-	wants(t, "0755 uid upload dir", func() error { _, err := tr2.CreateUpload("a.txt", 5); return err }(), ErrNotPossible)
+	wants(t, "0755 uid upload dir", func() error { _, err := tr2.CreateUpload(t.Context(), "a.txt", 5); return err }(), ErrNotPossible)
 
 	// 3. Free space check refuses uploads larger than available space.
 	tr3, dir3 := tree(t)
 	origReserve := uploadFreeReserve
 	uploadFreeReserve = ^uint64(0) / 2
 	t.Cleanup(func() { uploadFreeReserve = origReserve })
-	wants(t, "disk full", func() error { _, err := tr3.CreateUpload("huge.bin", 1024); return err }(), ErrDiskFull)
+	wants(t, "disk full", func() error { _, err := tr3.CreateUpload(t.Context(), "huge.bin", 1024); return err }(), ErrDiskFull)
 	uploadFreeReserve = origReserve
 
 	// 4. I4: Read-only destination folder fails immediately in CreateUpload!
 	if os.Geteuid() != 0 {
 		must(t, os.Mkdir(dir3+"/ro", 0o555))
 		t.Cleanup(func() { _ = os.Chmod(dir3+"/ro", 0o755) })
-		wants(t, "read-only dest", func() error { _, err := tr3.CreateUpload("ro/a.txt", 10); return err }(), ErrNotAllowed)
+		wants(t, "read-only dest", func() error { _, err := tr3.CreateUpload(t.Context(), "ro/a.txt", 10); return err }(), ErrNotAllowed)
 	}
 
 	// 5. OPTIONS on both /files/upload and /files/upload/{id}, HEAD empty body on 404,
@@ -446,6 +446,6 @@ func TestUploadSecurityStagingFreeSpaceTusProtocolAndCancel(t *testing.T) {
 
 	// Path traversal and .acasa-* destinations refused.
 	for _, bad := range []string{"../escape.txt", ".acasa-uploads/x", "a/.acasa-trash/x", "bad\ufffd.txt"} {
-		wants(t, "create "+bad, func() error { _, err := tr3.CreateUpload(bad, 1); return err }(), ErrBadName)
+		wants(t, "create "+bad, func() error { _, err := tr3.CreateUpload(t.Context(), bad, 1); return err }(), ErrBadName)
 	}
 }

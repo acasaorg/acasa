@@ -64,7 +64,7 @@ func TestTheTrashAndUploadsTrustNoFolder(t *testing.T) {
 				c.prepare(t, filepath.Join(dir, base))
 			}
 			_, trashed := tr.Trash(t.Context(), "photo")
-			_, created := tr.CreateUpload("new", 1)
+			_, created := tr.CreateUpload(t.Context(), "new", 1)
 			if c.want == nil {
 				must(t, trashed)
 				must(t, created)
@@ -84,7 +84,7 @@ func TestAMissingFolderOfAcasaSaysSo(t *testing.T) {
 	must(t, os.Chmod(dir, 0o770|os.ModeSetgid))
 	_, err := tr.Trash(t.Context(), "photo")
 	wants(t, "trash", err, ErrNotSetUp)
-	_, err = tr.CreateUpload("new", 1)
+	_, err = tr.CreateUpload(t.Context(), "new", 1)
 	wants(t, "upload", err, ErrNotSetUp)
 	if items, _, err := tr.ListTrash(t.Context(), ""); err != nil || len(items) != 0 {
 		t.Errorf("list: %v, %v", items, err)
