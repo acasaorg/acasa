@@ -81,6 +81,39 @@ func TestAResetWithADamagedJournal(t *testing.T) {
 	}
 }
 
+// acasa-updater uses release.At("/") too. A lock somewhere else would never be held,
+// so the reset would run in the middle of an update with a damaged journal.
+func TestTheLockIsTheOneOfTheUpdater(t *testing.T) {
+	s := New(t.TempDir(), "v1.0.0", nil, nil)
+	if want := release.At("/").Lock; s.updateLock != want || want != "/run/acasa-updater.lock" {
+		t.Errorf("acasa-hostd looks at %q, the updater holds %q", s.updateLock, want)
+	}
+}
+
+// The updater changes nothing with such a journal, so waiting doesn't help.
+func TestNoResetWithAnUnknownStep(t *testing.T) {
+	for _, step := range []release.Step{"", "later"} {
+		h := claimed(t)
+		updater := filepath.Join(filepath.Dir(h.dir), "updater")
+		if err := os.MkdirAll(updater, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		j := release.Journal{ID: "x", From: "v1.0.0", To: "v1.1.0", Step: step}
+		if err := j.Save(updater); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.client.ResetAdmins(t.Context(), &hostdv1.ResetAdminsRequest{})
+		h.want("UPDATE_OPEN", err)
+		if err == nil || !strings.Contains(err.Error(), release.JournalPath(updater)) || !strings.Contains(err.Error(), "acasa-recover") {
+			t.Errorf("step %q: the message doesn't help: %v", step, err)
+		}
+		h.wantState(hostdv1.SetupState_SETUP_STATE_DONE)
+		if err := j.Close(updater); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // It may be readable again later, and then the updater goes back.
 func TestNoResetWithAJournalThatCannotBeRead(t *testing.T) {
 	h := claimed(t)

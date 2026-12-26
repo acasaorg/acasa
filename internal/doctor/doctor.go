@@ -399,7 +399,7 @@ func checkHostd(ctx context.Context, cfg Config, apiVersion string) Check {
 	}
 	switch {
 	case resp.GetAuditLogBroken():
-		return result("hostd", StatusFail, "audit_log_broken", "acasa-hostd cannot write its audit log; admin changes are refused", details)
+		return result("hostd", StatusFail, "audit_log_broken", "acasa-hostd cannot write its audit log; admin changes are refused, except for sudo acasa admin reset and the setup after it", details)
 	case resp.GetSetupState() == hostdv1.SetupState_SETUP_STATE_DAMAGED:
 		return result("hostd", StatusFail, "credentials_damaged", "admin credentials are missing or damaged; run sudo acasa admin reset", details)
 	case apiVersion != "" && hostVersion != "" && apiVersion != hostVersion:

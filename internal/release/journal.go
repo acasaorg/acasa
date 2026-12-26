@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -23,6 +24,12 @@ const (
 	Undone Step = "undone" // the old version is back, and may have changed its data since
 	Keep   Step = "keep"   // the new version works. There is no way back
 )
+
+// Known is false for a step that this version doesn't have. The updater then
+// changes nothing.
+func (s Step) Known() bool {
+	return slices.Contains([]Step{Asked, Copy, Switch, Undo, Undone, Keep}, s)
+}
 
 // Journal exists only while an update is open.
 type Journal struct {

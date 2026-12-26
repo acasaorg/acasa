@@ -20,6 +20,10 @@ func (s *Server) notDuringUpdate() error {
 		return internal(fmt.Errorf("nobody knows whether an update is open. %s can't be used: %w. This says more: journalctl -u %s -u %s",
 			release.JournalPath(s.updater), err, release.UpdateUnit, release.RecoverUnit))
 	}
+	if j != nil && !j.Step.Known() {
+		return refuse(codes.FailedPrecondition, "UPDATE_OPEN", fmt.Sprintf("an update is open, but %s has the unknown step %q, so it can't go on by itself. This says more: journalctl -u %s -u %s",
+			release.JournalPath(s.updater), j.Step, release.UpdateUnit, release.RecoverUnit))
+	}
 	if j != nil {
 		return errUpdateOpen()
 	}
