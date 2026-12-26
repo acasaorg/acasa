@@ -91,7 +91,7 @@ func (s *Server) gather(ctx context.Context, folder string, set Set) (Set, error
 		fill func(io.Writer) error
 	}{
 		{databaseFile, func(w io.Writer) error { return s.acasad(ctx, nil, w, "--send-copy", "--database", s.database()) }},
-		{auditFile, func(w io.Writer) error { return copyLines(filepath.Join(s.Home, "hostd", auditFile), w) }},
+		{auditFile, func(w io.Writer) error { return copyLines(filepath.Join(s.Paths.Hostd, auditFile), w) }},
 	}
 	for _, f := range files {
 		made, err := writeNew(filepath.Join(folder, f.name), f.fill)
