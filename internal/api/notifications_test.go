@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/acasaorg/acasa/internal/notifications"
 )
@@ -185,4 +186,82 @@ func TestNotificationsAPIRolesSecretsAndSSE(t *testing.T) {
 	s.want(s.send(request{method: http.MethodPost, path: "/api/v1/alerts/read-all", token: ana}), http.StatusNoContent, "")
 	s.want(s.send(request{method: http.MethodDelete, path: "/api/v1/alerts/" + sysAlert.ID, token: ana}), http.StatusNoContent, "")
 	s.want(s.send(request{method: http.MethodDelete, path: "/api/v1/notifications/channels/" + ch.ID, token: ana}), http.StatusNoContent, "")
+}
+
+// For many services, whoever knows the address can write there.
+func TestTheAddressOfAWebhookIsNeverShown(t *testing.T) {
+	s, ana, _, _ := family(t)
+	status := http.StatusOK
+	paths := make(chan string, 10)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths <- r.URL.String()
+		w.WriteHeader(status)
+	}))
+	defer hook.Close()
+
+	const channels = "/api/v1/notifications/channels"
+	hidden := "/services/" + rand.Text()
+	body := func(webhook map[string]any) string {
+		return fields("kind", "webhook", "name", "Chat", "enabled", true, "config", map[string]any{"webhook": webhook})
+	}
+	update := func(webhook map[string]any) string {
+		return fields("name", "Chat", "enabled", true, "config", map[string]any{"webhook": webhook})
+	}
+	created := s.send(request{method: http.MethodPost, path: channels, token: ana, body: body(map[string]any{"url": hook.URL + hidden})})
+	s.want(created, http.StatusOK, "")
+	var ch NotificationChannel
+	if err := json.Unmarshal(created.Body.Bytes(), &ch); err != nil {
+		t.Fatal(err)
+	}
+	if ch.Config.Webhook.URL != "" || ch.Config.Webhook.Host != hook.URL {
+		t.Errorf("%+v", ch.Config.Webhook)
+	}
+	// An app sends back what it got, to switch the channel on or off.
+	raw, err := json.Marshal(ch.Config.Webhook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var same map[string]any
+	if err := json.Unmarshal(raw, &same); err != nil {
+		t.Fatal(err)
+	}
+	updated := s.send(request{method: http.MethodPut, path: channels + "/" + ch.ID, token: ana, body: update(same)})
+	s.want(updated, http.StatusOK, "")
+	listed := s.send(request{method: http.MethodGet, path: channels, token: ana})
+	s.want(listed, http.StatusOK, "")
+	s.want(s.send(request{method: http.MethodPost, path: channels + "/" + ch.ID + "/test", token: ana}), http.StatusOK, "")
+	if got := <-paths; got != hidden {
+		t.Errorf("sent to %q", got)
+	}
+	bad := s.send(request{method: http.MethodPut, path: channels + "/" + ch.ID, token: ana, body: update(map[string]any{"url": "ftp://x" + hidden})})
+	s.want(bad, http.StatusUnprocessableEntity, "invalid_notification_channel")
+	for _, answer := range []string{created.Body.String(), updated.Body.String(), listed.Body.String(), bad.Body.String()} {
+		if strings.Contains(answer, hidden) {
+			t.Errorf("the address is in %s", answer)
+		}
+	}
+	// A new channel needs one.
+	s.want(s.send(request{method: http.MethodPost, path: channels, token: ana, body: body(map[string]any{"url": ""})}), http.StatusUnprocessableEntity, "invalid_notification_channel")
+
+	// Whoever looks sees that another try follows.
+	status = http.StatusServiceUnavailable
+	alert, err := s.notifications.Notify(t.Context(), "", notifications.SeverityCritical, "x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deliveries []AlertDelivery
+	for range 200 {
+		w := s.send(request{method: http.MethodGet, path: "/api/v1/alerts/" + alert.ID + "/deliveries", token: ana})
+		s.want(w, http.StatusOK, "")
+		if err := json.Unmarshal(w.Body.Bytes(), &deliveries); err != nil {
+			t.Fatal(err)
+		}
+		if len(deliveries) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(deliveries) != 1 || deliveries[0].State != "failed" || deliveries[0].RetryAt == nil || !deliveries[0].RetryAt.After(deliveries[0].AttemptedAt) {
+		t.Errorf("%+v", deliveries)
+	}
 }
