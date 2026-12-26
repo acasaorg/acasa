@@ -53,6 +53,7 @@ type updates struct {
 	Offer     *struct{ Version string }
 	Result    *struct {
 		Number int64
+		From   string
 		To     string
 		Worked bool
 		Reason string
@@ -160,6 +161,21 @@ func TestUpdateFromTheWebInterface(t *testing.T) {
 		m.serve()
 		m.until("the question for the password", failedWith("proof_gone"))
 		m.is(oldOne)
+
+		// The disk fills up during the download, so the update can't even begin.
+		m.start()
+		m.until("half of it", isHalf)
+		m.run("fallocate -l $(($(df --output=avail -B1 " + home + " | tail -1) - 300000000)) /root/full; rm " + site + "/slow")
+		before = now.Result.Number
+		now = m.until("the reason", func(now updates) bool {
+			return failedWith("went_back")(now) && now.Result != nil && now.Result.Number > before
+		})
+		if !strings.Contains(now.Result.Reason, "MB are free") || now.Result.From != oldOne || now.Result.To != newOne {
+			t.Errorf("a full disk: %+v", now.Result)
+		}
+		m.want("ls -A "+home+"/hostd/download", "")
+		m.is(oldOne)
+		m.run("rm /root/full; touch " + site + "/slow")
 
 		// Then only the connection breaks, and the browser is closed.
 		m.start()

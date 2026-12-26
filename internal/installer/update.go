@@ -31,23 +31,44 @@ func Update(ctx context.Context, archive string, out io.Writer) error {
 }
 
 // UpdateDownloaded is Update for the archive that acasa-hostd has checked. The
-// web interface shows how it ends, so an early end must be written down, too.
+// web interface shows how it ends, so every early end must be written down, too.
 func UpdateDownloaded(ctx context.Context, out io.Writer) error {
-	from, unlock, err := begin(ctx)
-	if err != nil {
-		return err // perhaps because another update runs, which has its own end
-	}
-	defer unlock()
-	archive, version, err := release.Downloaded(at.Hostd)
-	if err != nil {
+	if err := wantRoot(); err != nil {
 		return err
 	}
-	started, err := replace(ctx, from, archive, version, sayTo(out))
+	archive, version, err := release.Downloaded(at.Hostd)
+	started := false
+	if err == nil {
+		started, err = updateDownloaded(ctx, archive, version, sayTo(out))
+	}
 	if err != nil && !started {
-		r := release.Result{ID: rand.Text(), From: from, To: version, Reason: err.Error(), Time: time.Now()}
-		return errors.Join(err, r.Save(at.Updater))
+		err = errors.Join(err, endEarly(version, err))
 	}
 	return err
+}
+
+func updateDownloaded(ctx context.Context, archive, version string, say say) (started bool, err error) {
+	from, unlock, err := begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	return replace(ctx, from, archive, version, say)
+}
+
+// endEarly deletes the archive, and says why nothing has changed. When another
+// update is open, that one has its own end.
+func endEarly(version string, why error) error {
+	var err error
+	if version != "" {
+		err = release.Remove(release.Archive(at.Hostd, version)) // first, because the disk may be full
+	}
+	if j, openErr := release.OpenUpdate(at.Updater); openErr != nil || j != nil {
+		return errors.Join(err, openErr)
+	}
+	s, stateErr := at.LoadState()
+	r := release.Result{ID: rand.Text(), From: s.Version, To: version, Reason: why.Error(), Time: time.Now()}
+	return errors.Join(err, stateErr, r.Save(at.Updater))
 }
 
 type say func(format string, args ...any)
@@ -56,10 +77,17 @@ func sayTo(out io.Writer) say {
 	return func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
 }
 
+func wantRoot() error {
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root. Use: sudo acasa update")
+	}
+	return nil
+}
+
 // begin returns the installed version when an update may start now.
 func begin(ctx context.Context) (from string, unlock func(), err error) {
-	if os.Geteuid() != 0 {
-		return "", nil, errors.New("this needs root. Use: sudo acasa update")
+	if err := wantRoot(); err != nil {
+		return "", nil, err
 	}
 	unix.Umask(0o022)
 	unlock, err = alone()
