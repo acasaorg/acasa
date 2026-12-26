@@ -58,6 +58,11 @@ const tailscaleSettingsSchema = `{
       "type": "boolean",
       "default": false,
       "description": "Publish household apps via Tailscale Services (requires tagged node and admin approval)"
+    },
+    "advertise_tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Optional ACL tags (e.g. tag:acasa) for hosting Tailscale Services"
     }
   },
   "additionalProperties": false
@@ -85,6 +90,7 @@ const headscaleSettingsSchema = `{
 var (
 	zeroIDRe   = regexp.MustCompile(`^(?:[+-]?0+|0[xX]0+|\{?0{8}-0{4}-0{4}-0{4}-0{12}\}?)$`)
 	hostnameRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	tagRe      = regexp.MustCompile(`^tag:[a-zA-Z][a-zA-Z0-9-]*$`)
 
 	// DefaultHostTailscaledSockets are checked to detect an existing host daemon (Danger 6).
 	DefaultHostTailscaledSockets = []string{
@@ -146,6 +152,12 @@ type AsyncConnector interface {
 	ConnectMainAsync(ctx context.Context, controlURL, hostname, authKey string, onStatus func(NodeStatus)) (NodeStatus, error)
 }
 
+// TaggedConnector is optionally implemented by backends that support ACL tags
+// on the main node (required by Tailscale Services).
+type TaggedConnector interface {
+	ConnectMainWithTags(ctx context.Context, controlURL, hostname, authKey string, tags []string, onStatus func(NodeStatus)) (NodeStatus, error)
+}
+
 // ListenerProvider is optionally implemented by backends (like TSNetBackend) that
 // return a real net.Listener for proxying HTTP/TCP traffic to acasad's Unix socket.
 type ListenerProvider interface {
@@ -178,9 +190,10 @@ type Config struct {
 }
 
 type tailscaleConnectSettings struct {
-	AuthKey     string `json:"auth_key"`
-	Hostname    string `json:"hostname"`
-	UseServices bool   `json:"use_services"`
+	AuthKey       string   `json:"auth_key"`
+	Hostname      string   `json:"hostname"`
+	UseServices   bool     `json:"use_services"`
+	AdvertiseTags []string `json:"advertise_tags"`
 }
 
 type headscaleConnectSettings struct {

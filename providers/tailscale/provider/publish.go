@@ -2,12 +2,14 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"tailscale.com/tsnet"
 
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
@@ -53,7 +55,7 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	p.mu.Lock()
 	placement := p.choosePlacementLocked(req.GetSharedOutside())
 	effectivePort := p.effectivePort(req.GetProtocol(), req.GetPort())
-	if err := p.checkMainNodeConflictLocked(req.GetId(), placement, req.GetProtocol(), effectivePort); err != nil {
+	if err := p.checkMainNodeConflictLocked(req.GetId(), placement, name, req.GetProtocol(), effectivePort); err != nil {
 		p.mu.Unlock()
 		return nil, err
 	}
@@ -132,22 +134,33 @@ func (p *Provider) activatePublication(ctx context.Context, pubID string) error 
 		st, err = p.backend.PublishApp(ctx, pubID, name, placement, protocol, port)
 	}
 	if err != nil {
+		errCode := "publish_failed"
+		grpcErr := status.Error(codes.Unavailable, "publish failed")
+		if errors.Is(err, tsnet.ErrUntaggedServiceHost) {
+			errCode = "untagged_service_host"
+			grpcErr = status.Error(codes.FailedPrecondition, "untagged_service_host: Tailscale Services require a tagged node")
+		}
 		p.mu.Lock()
 		if cur, stillOK := p.pubs[pubID]; stillOK && cur.gen == gen {
 			cur.state = v1alpha1.State_STATE_FAILED
-			cur.errorCode = "publish_failed"
+			cur.errorCode = errCode
 			cur.urls = nil
 			p.notifyLocked()
 		}
 		p.mu.Unlock()
-		return status.Error(codes.Unavailable, "publish failed")
+		return grpcErr
 	}
 
 	var runner *pubRunner
 	if ln != nil {
-		if protocol == v1alpha1.Protocol_PROTOCOL_HTTP {
+		switch {
+		case placement == PlacementService && protocol == v1alpha1.Protocol_PROTOCOL_HTTP:
+			runner = p.startServiceHTTPProxy(ln, pubID, target)
+		case placement == PlacementService:
+			runner = p.startServiceTCPProxy(ln, target)
+		case protocol == v1alpha1.Protocol_PROTOCOL_HTTP:
 			runner = p.startHTTPProxy(ln, pubID, target)
-		} else {
+		default:
 			runner = p.startTCPProxy(ln, target)
 		}
 	}
@@ -261,7 +274,15 @@ func (p *Provider) effectivePort(protocol v1alpha1.Protocol, port uint32) uint32
 	return 80
 }
 
-func (p *Provider) checkMainNodeConflictLocked(pubID string, placement Placement, protocol v1alpha1.Protocol, port uint32) error {
+func (p *Provider) checkMainNodeConflictLocked(pubID string, placement Placement, name string, protocol v1alpha1.Protocol, port uint32) error {
+	if placement == PlacementService {
+		for id, other := range p.pubs {
+			if id != pubID && other.placement == PlacementService && other.name == name {
+				return status.Errorf(codes.AlreadyExists, "Tailscale Service name %q is already published", name)
+			}
+		}
+		return nil
+	}
 	if placement != PlacementMainNode {
 		return nil
 	}
