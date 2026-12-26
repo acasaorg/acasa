@@ -16,35 +16,33 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/acasaorg/acasa/internal/backup/dbcopy"
 	"github.com/acasaorg/acasa/internal/backup/space"
 	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/release"
 )
 
 // Server is what a backup needs to know about this server.
 type Server struct {
-	Home        string // /var/lib/acasa
-	InstallLock string // which install, update and uninstall hold
-	Restic      string // the program
-	Version     string // of acasa
+	Paths   release.Paths
+	Restic  string // the program
+	Version string // of acasa
 
 	acasad func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error
 }
 
 // New describes a server. programs is the folder with acasad and acasa-restic.
-func New(home, installLock, programs, version string) *Server {
+func New(paths release.Paths, programs, version string) *Server {
 	return &Server{
-		Home: home, InstallLock: installLock, Restic: filepath.Join(programs, "acasa-restic"), Version: version,
+		Paths: paths, Restic: filepath.Join(programs, "acasa-restic"), Version: version,
 		acasad: func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
-			return platform.PipeAs(ctx, "acasa", in, out, filepath.Join(programs, "acasad"), args...)
+			return platform.PipeAs(ctx, release.Account, in, out, filepath.Join(programs, "acasad"), args...)
 		},
 	}
 }
 
-func (s *Server) database() string { return filepath.Join(s.Home, "core", databaseFile) }
-func (s *Server) own() string      { return filepath.Join(s.Home, "backup") }
+func (s *Server) database() string { return filepath.Join(s.Paths.Core, databaseFile) }
+func (s *Server) own() string      { return filepath.Join(s.Paths.Home, "backup") }
 func (s *Server) work() string     { return filepath.Join(s.own(), "work") }
 func (s *Server) root() string     { return filepath.Join(s.own(), "root") } // what restic sees as "/"
 
@@ -75,17 +73,11 @@ func (s *Server) alone(do func() error) error {
 }
 
 func lock(path string) (unlock func(), err error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0o600) //nolint:gosec // our own path
-	if err != nil {
-		return nil, err
+	unlock, free, err := release.Lock(path)
+	if err == nil && !free {
+		err = ErrBusy
 	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil { //nolint:gosec // a file number always fits
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			err = ErrBusy
-		}
-		return nil, errors.Join(err, f.Close())
-	}
-	return func() { _ = f.Close() }, nil
+	return unlock, err
 }
 
 // Create makes an empty folder ready for backups, and returns its ID. It is the
@@ -93,7 +85,7 @@ func lock(path string) (unlock func(), err error) {
 func (s *Server) Create(ctx context.Context, folder string, key Key) (p Place, err error) {
 	p = Place{Folder: folder, Key: key}
 	err = s.alone(func() error {
-		if err := checkFolder(folder, s.Home); err != nil {
+		if err := checkFolder(folder, s.Paths.Home); err != nil {
 			return err
 		}
 		if empty, err := isEmpty(folder); err != nil {
@@ -174,7 +166,7 @@ func (s *Server) Make(ctx context.Context, p Place) (good Good, err error) {
 
 // gatherAlone keeps installs and updates away while the set is gathered.
 func (s *Server) gatherAlone(ctx context.Context, folder string) (Set, error) {
-	unlock, err := lock(s.InstallLock)
+	unlock, err := lock(s.Paths.Alone)
 	if errors.Is(err, ErrBusy) {
 		return Set{}, errors.New("acasa is being installed, updated or removed right now")
 	}
@@ -182,7 +174,8 @@ func (s *Server) gatherAlone(ctx context.Context, folder string) (Set, error) {
 		return Set{}, err
 	}
 	defer unlock()
-	if _, err := os.Lstat(filepath.Join(s.Home, "updater", "journal.json")); !errors.Is(err, fs.ErrNotExist) {
+	// Also a journal that can't be read is an open update.
+	if open, err := release.OpenUpdate(s.Paths.Updater); err != nil || open != nil {
 		return Set{}, errors.Join(ErrUpdateOpen, err)
 	}
 	server, err := s.serverID()

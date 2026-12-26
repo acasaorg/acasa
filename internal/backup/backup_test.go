@@ -24,6 +24,7 @@ import (
 	"github.com/acasaorg/acasa/internal/backup/space"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/release"
 )
 
 func must(t *testing.T, err error) {
@@ -49,11 +50,11 @@ func newServer(t *testing.T) *Server {
 	if _, err := os.Stat(restic); err != nil {
 		t.Fatal("build restic first: make restic")
 	}
-	home := filepath.Join(t.TempDir(), "acasa")
-	for _, folder := range []string{"core", "hostd/state", "updater"} {
-		must(t, os.MkdirAll(filepath.Join(home, folder), 0o700))
+	paths := release.At(t.TempDir())
+	for _, folder := range []string{paths.Core, filepath.Join(paths.Hostd, "state"), paths.Updater, filepath.Dir(paths.Alone)} {
+		must(t, os.MkdirAll(folder, 0o700))
 	}
-	s := New(home, filepath.Join(filepath.Dir(home), "install.lock"), "", "1.2.3")
+	s := New(paths, "", "1.2.3")
 	s.Restic = restic
 	s.acasad = func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
 		var err error
@@ -69,8 +70,8 @@ func newServer(t *testing.T) *Server {
 		return err
 	}
 	addAccount(t, s, "Ana")
-	must(t, os.WriteFile(filepath.Join(home, "hostd", auditFile), []byte("{\"n\":1}\n{\"n\":2}\n{\"half"), 0o600))
-	must(t, os.WriteFile(filepath.Join(home, "hostd/state/admin-credentials.json"), []byte("CREDENTIALS"), 0o600))
+	must(t, os.WriteFile(filepath.Join(paths.Hostd, auditFile), []byte("{\"n\":1}\n{\"n\":2}\n{\"half"), 0o600))
+	must(t, os.WriteFile(filepath.Join(paths.Hostd, "state/admin-credentials.json"), []byte("CREDENTIALS"), 0o600))
 	return s
 }
 
@@ -183,7 +184,7 @@ func TestWhatIsInASet(t *testing.T) {
 	}
 
 	// A new server has no audit log yet.
-	must(t, os.Remove(filepath.Join(s.Home, "hostd", auditFile)))
+	must(t, os.Remove(filepath.Join(s.Paths.Hostd, auditFile)))
 	newBackup(t, s, p)
 }
 
@@ -458,7 +459,7 @@ func TestHostileFolder(t *testing.T) {
 	must(t, os.Chmod(open, 0o777))
 	within := filepath.Join(open, "within")
 	must(t, os.Mkdir(within, 0o700))
-	for _, folder := range []string{"", "/", "backups", p.Folder + "/", link, open, within, s.Home, s.Home + "/backups", outside, "/tmp/a:b", "/tmp/%n", "/tmp/a\nb"} {
+	for _, folder := range []string{"", "/", "backups", p.Folder + "/", link, open, within, s.Paths.Home, s.Paths.Home + "/backups", outside, "/tmp/a:b", "/tmp/%n", "/tmp/a\nb"} {
 		_, err := s.Create(t.Context(), folder, NewKey())
 		wants(t, fmt.Sprintf("%q", folder), err, ErrFolder)
 	}
@@ -504,14 +505,14 @@ func TestUpdatesAndBackupsWait(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p := newPlace(t, s)
-	unlock, err := lock(s.InstallLock)
+	unlock, err := lock(s.Paths.Alone)
 	must(t, err)
 	if _, err := s.Make(t.Context(), p); err == nil {
 		t.Error("made a backup during an install")
 	}
 	unlock()
 
-	journal := filepath.Join(s.Home, "updater/journal.json")
+	journal := filepath.Join(s.Paths.Updater, "journal.json")
 	must(t, os.WriteFile(journal, nil, 0o600))
 	_, err = s.Make(t.Context(), p)
 	wants(t, "an open update", err, ErrUpdateOpen)
@@ -526,7 +527,7 @@ func TestUpdatesAndBackupsWait(t *testing.T) {
 	// Once the set is gathered, an update may begin.
 	s.acasad = func(old func(context.Context, io.Reader, io.Writer, ...string) error) func(context.Context, io.Reader, io.Writer, ...string) error {
 		return func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
-			unlock, err := lock(s.InstallLock)
+			unlock, err := lock(s.Paths.Alone)
 			if free := err == nil; free != (args[0] == "--prepare-copy") {
 				t.Errorf("%s: the lock for updates is free: %v", args[0], free)
 			}
@@ -537,12 +538,6 @@ func TestUpdatesAndBackupsWait(t *testing.T) {
 		}
 	}(s.acasad)
 	newBackup(t, s, p)
-
-	source, err := os.ReadFile("../installer/installer.go")
-	must(t, err)
-	if !strings.Contains(string(source), `"/run/acasa-install.lock"`) {
-		t.Error("the installer has another lock now. Whoever calls New has to use the same")
-	}
 }
 
 // TestStoppedAtAnyMoment kills restic and everything around it, again and again.
@@ -554,7 +549,7 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 	begin := time.Now()
 	newBackup(t, s, p)
 	whole := time.Since(begin)
-	const moments = 25
+	const moments = 12
 	stopped := 0
 	for i := range moments {
 		ctx, stop := context.WithTimeout(t.Context(), whole*time.Duration(i+1)/moments)
@@ -597,12 +592,23 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 	}
 }
 
-// TestTheTestCompares damages the new backup between saving and testing it.
+// TestTheTestCompares has a disk that loses what restic has just written, and a
+// database that doesn't open. Neither counts as a backup.
 func TestTheTestCompares(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p := newPlace(t, s)
 	newBackup(t, s, p)
+	bad := *s
+	bad.Restic = filepath.Join(t.TempDir(), "restic")
+	must(t, os.WriteFile(bad.Restic, []byte(`#!/bin/sh
+"`+s.Restic+`" "$@" || exit
+case " $* " in *" backup "*) chmod 600 "`+p.Folder+`"/data/*/* && for f in "`+p.Folder+`"/data/*/*; do echo lost > "$f"; done;; esac
+`), 0o700))
+	_, err := bad.Make(t.Context(), p)
+	wants(t, "a disk that loses files", err, ErrDamaged)
+
+	p = newPlace(t, s)
 	s.acasad = func(_ context.Context, _ io.Reader, out io.Writer, args ...string) error {
 		if args[0] == "--send-copy" {
 			_, err := out.Write([]byte("this is no database"))

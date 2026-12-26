@@ -107,7 +107,7 @@ func (s *Server) repositoryID(ctx context.Context, p Place) (string, error) {
 
 // look checks the folder, the key, and that these are the backups from before.
 func (s *Server) look(ctx context.Context, p Place) error {
-	if err := checkFolder(p.Folder, s.Home); err != nil {
+	if err := checkFolder(p.Folder, s.Paths.Home); err != nil {
 		return err
 	}
 	if err := checkContent(ctx, p.Folder); err != nil {
