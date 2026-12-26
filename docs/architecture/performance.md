@@ -29,6 +29,7 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 - Browsers allow only a few connections to one plain HTTP address. All tabs share one live-update connection, or a seventh tab would freeze. A `SharedWorker` in `web/src/features/live` holds it. Where a browser has none, each tab connects by itself.
 - `acasad` sends scripts and styles compressed with gzip, which the build prepares. Browsers accept better ones only over HTTPS.
 - Show the last known state at once, then correct it. Use placeholders shaped like the content.
+- The first screen never waits in a `Suspense` of React. After a fallback, React holds the content back for up to 300 ms, also when it is there already. `main.tsx` loads the texts before the first page, and `shell/late.tsx` shows the wall until the code has come.
 - Only the current page's code is downloaded. The terminal, editor and charts load when first opened.
 
 ## When it fails

@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, use, useEffect } from "react";
+import { Suspense, use, useEffect } from "react";
 import { FormattedMessage, IntlProvider } from "react-intl";
 
 import { FirstPassword, Outside } from "./features/accounts/door";
@@ -7,17 +7,18 @@ import { continueToApp } from "./features/apps/continue";
 import { type Live, useAway } from "./features/live/live";
 import { me } from "./server";
 import { useChoice } from "./settings";
+import { late } from "./shell/late";
 import { Updating } from "./shell/updating";
 import { Waiting } from "./shell/waiting";
-import { chooseLanguage, loadTexts } from "./texts/texts";
+import { chooseLanguage, loadedTexts, loadTexts } from "./texts/texts";
 import { House } from "./ui/house";
 
-const SignedIn = lazy(() => import("./shell/signed-in"));
+const SignedIn = late(() => import("./shell/signed-in"));
 
 export function App({ live }: { live: Live }) {
   const chosen = useChoice("language");
   const language = chooseLanguage([chosen, ...navigator.languages]);
-  const texts = use(loadTexts(language));
+  const texts = loadedTexts(language) ?? use(loadTexts(language));
   const isAway = useAway(live);
   useEffect(() => {
     document.documentElement.lang = language;
@@ -55,11 +56,7 @@ function Door({ live }: { live: Live }) {
   }
   // The keys: what a page remembers belongs to one person and their role too.
   if (!inside) return <FirstPassword key={person.id} name={person.name} />;
-  return (
-    <Suspense fallback={<Waiting />}>
-      <SignedIn key={`${person.id} ${person.role}`} person={person} live={live} />
-    </Suspense>
-  );
+  return <SignedIn key={`${person.id} ${person.role}`} person={person} live={live} />;
 }
 
 function NoServer() {

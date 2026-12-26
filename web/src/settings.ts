@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
 
-function read(name: string): string {
+/** What was chosen, or "" for "decide for me". */
+export function choice(name: "theme" | "language"): string {
   try {
     return localStorage.getItem(name) ?? "";
   } catch {
@@ -33,11 +34,11 @@ function subscribe(listener: () => void) {
 }
 
 export const useChoice = (name: "theme" | "language") =>
-  useSyncExternalStore(subscribe, () => read(name));
+  useSyncExternalStore(subscribe, () => choice(name));
 
 /** Colours are pairs of light and dark, and this picks a side. */
 export function applyTheme() {
-  const theme = read("theme");
+  const theme = choice("theme");
   document.documentElement.style.colorScheme = theme === "light" || theme === "dark" ? theme : "";
 }
 subscribe(applyTheme);
