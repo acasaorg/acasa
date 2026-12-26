@@ -19,7 +19,7 @@ const (
 	testPlanID    = "plan_1234567890"
 )
 
-func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) {
+func TestDenyByDefaultFolderACLsAndLongestPrefixSpecificity(t *testing.T) {
 	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
 	member := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true}
 	tempMember := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true, MustChangePassword: true}
@@ -28,16 +28,13 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 	pol := NewPolicy()
 
 	// Member sees nothing by default; active admin sees everything valid.
-	if pol.CanAccessApp(member, "immich") {
-		t.Fatalf("member should not access ungranted app")
+	if !pol.CanAccessFolder(admin, "photos", PermWrite) {
+		t.Fatalf("admin should access a valid folder")
 	}
-	if !pol.CanAccessApp(admin, "immich") {
-		t.Fatalf("admin should access valid app")
-	}
-	if pol.CanAccessApp(AccountInfo{ID: "", Role: RoleAdmin}, "immich") {
+	if pol.CanAccessFolder(AccountInfo{ID: "", Role: RoleAdmin}, "photos", PermRead) {
 		t.Fatalf("invalid admin ID must be denied")
 	}
-	if pol.CanAccessApp(tempAdmin, "immich") {
+	if pol.CanAccessFolder(tempAdmin, "photos", PermRead) {
 		t.Fatalf("admin with MustChangePassword must be denied")
 	}
 	if pol.CanAccessFolder(member, "photos", PermRead) {
@@ -45,11 +42,11 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 	}
 
 	// Non-admin or MustChangePassword admin CANNOT mutate policy.
-	if err := pol.GrantApp(member, member.ID, "immich"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("member GrantApp err = %v, want ErrForbidden", err)
+	if err := pol.RevokeFolder(member, member.ID, "photos"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("member RevokeFolder err = %v, want ErrForbidden", err)
 	}
-	if err := pol.GrantApp(tempAdmin, member.ID, "immich"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("tempAdmin GrantApp err = %v, want ErrForbidden", err)
+	if err := pol.GrantFolder(tempAdmin, member.ID, "photos", PermRead); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("tempAdmin GrantFolder err = %v, want ErrForbidden", err)
 	}
 	if err := pol.GrantFolder(member, member.ID, "photos", PermWrite); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member GrantFolder err = %v, want ErrForbidden", err)
@@ -58,12 +55,9 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 		t.Fatalf("member ClearAccount err = %v, want ErrForbidden", err)
 	}
 
-	// Admin grants immich + overlapping folder permissions in BOTH directions:
+	// Admin grants overlapping folder permissions in BOTH directions:
 	//   "photos" (read) + "photos/holiday" (write) => holiday is writable
 	//   "shared" (write) + "shared/archive" (read) => archive is read-only!
-	if err := pol.GrantApp(admin, member.ID, "immich"); err != nil {
-		t.Fatalf("GrantApp: %v", err)
-	}
 	if err := pol.GrantFolder(admin, member.ID, "photos", PermRead); err != nil {
 		t.Fatalf("GrantFolder(photos): %v", err)
 	}
@@ -77,14 +71,8 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 		t.Fatalf("GrantFolder(shared/archive): %v", err)
 	}
 
-	if !pol.CanAccessApp(member, "immich") || pol.CanAccessApp(member, "jellyfin") {
-		t.Fatalf("app grants mismatch")
-	}
-	if pol.CanAccessApp(tempMember, "immich") || pol.CanAccessFolder(tempMember, "photos", PermRead) {
-		t.Fatalf("member with MustChangePassword must be denied all apps and folders")
-	}
-	if got := pol.AllowedApps(member.ID); !slices.Equal(got, []string{"immich"}) {
-		t.Fatalf("AllowedApps = %v, want [immich]", got)
+	if pol.CanAccessFolder(tempMember, "photos", PermRead) {
+		t.Fatalf("member with MustChangePassword must be denied all folders")
 	}
 
 	// Segment boundary check: "photos" MUST NOT grant "photos-private"!
@@ -113,12 +101,9 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 		t.Fatalf("child PermRead under parent PermWrite MUST deny write!")
 	}
 
-	// RevokeFolder and RevokeApp validate inputs (no silent no-op on trailing slash).
+	// RevokeFolder validates inputs (no silent no-op on trailing slash).
 	if err := pol.RevokeFolder(admin, member.ID, "photos/"); !errors.Is(err, ErrInvalidFolder) {
 		t.Fatalf("RevokeFolder trailing slash err = %v, want ErrInvalidFolder", err)
-	}
-	if err := pol.RevokeApp(admin, member.ID, "BAD_APP"); !errors.Is(err, ErrInvalidAppID) {
-		t.Fatalf("RevokeApp invalid app err = %v, want ErrInvalidAppID", err)
 	}
 	if err := pol.RevokeFolder(admin, member.ID, "photos/holiday"); err != nil {
 		t.Fatalf("RevokeFolder: %v", err)
@@ -137,7 +122,7 @@ func TestDenyByDefaultAppAndFolderACLsAndLongestPrefixSpecificity(t *testing.T) 
 	if err := pol.ClearAccount(admin, member.ID); err != nil {
 		t.Fatalf("ClearAccount: %v", err)
 	}
-	if pol.CanAccessApp(member, "immich") || pol.CanAccessFolder(member, "photos", PermRead) {
+	if pol.CanAccessFolder(member, "photos", PermRead) {
 		t.Fatalf("ClearAccount did not remove all grants")
 	}
 }
@@ -173,14 +158,6 @@ func TestValidateFolderPathHardening(t *testing.T) {
 func TestGrantLimitReached(t *testing.T) {
 	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
 	pol := NewPolicy()
-	for i := range maxAppsPerUser {
-		if err := pol.GrantApp(admin, testMember1ID, fmt.Sprintf("app-%03d", i)); err != nil {
-			t.Fatalf("GrantApp %d: %v", i, err)
-		}
-	}
-	if err := pol.GrantApp(admin, testMember1ID, "app-overflow"); !errors.Is(err, ErrGrantLimitReached) {
-		t.Fatalf("overflow GrantApp err = %v, want ErrGrantLimitReached", err)
-	}
 	for i := range maxFoldersPerUsr {
 		if err := pol.GrantFolder(admin, testMember1ID, fmt.Sprintf("dir-%03d", i), PermRead); err != nil {
 			t.Fatalf("GrantFolder %d: %v", i, err)
@@ -394,15 +371,11 @@ func TestPolicyAndAllocatorConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
-			app := fmt.Sprintf("app-%02d", n)
 			dir := fmt.Sprintf("dir-%02d", n)
-			_ = pol.GrantApp(admin, member.ID, app)
-			_ = pol.CanAccessApp(member, app)
 			_ = pol.GrantFolder(admin, member.ID, dir, PermRead)
 			_ = pol.CanAccessFolder(member, dir+"/file.txt", PermRead)
 			_ = pol.FolderGrants(member.ID)
 			_ = pol.RevokeFolder(admin, member.ID, dir)
-			_ = pol.RevokeApp(admin, member.ID, app)
 
 			id := fmt.Sprintf("AAAAAAAAAAAAAAAAAAAAAAAA%c%c", 'A'+rune(n/7), '2'+rune(n%6))
 			if _, err := alloc.Allocate(id); err != nil {

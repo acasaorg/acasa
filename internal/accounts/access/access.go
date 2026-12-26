@@ -1,4 +1,4 @@
-// Package access implements per-account app and folder authorization (deny by
+// Package access implements per-account folder authorization (deny by
 // default for members), reserved monotonic Linux UID/GID allocation for
 // socket-activated acasa-filed users, and step-up-gated admin promotion and
 // demotion policy.
@@ -55,7 +55,6 @@ const (
 
 	maxFolderPathLen   = 512
 	maxFolderSegLen    = 255 // Linux NAME_MAX
-	maxAppsPerUser     = 256
 	maxFoldersPerUsr   = 256
 	maxLinuxUserLen    = 32
 	maxSystemFileLineB = 4 * 1024 * 1024 // 4 MiB line cap for /etc/passwd & /etc/group
@@ -74,8 +73,6 @@ var (
 	ErrNotAdmin = errors.New("account is not an admin")
 	// ErrSelfDemotion is returned when an admin attempts to demote themselves.
 	ErrSelfDemotion = errors.New("an admin cannot demote themselves; another admin must do it")
-	// ErrInvalidAppID is returned for malformed app IDs.
-	ErrInvalidAppID = errors.New("invalid app ID")
 	// ErrInvalidFolder is returned for invalid, traversing, non-NFC, or internal .acasa* folder paths.
 	ErrInvalidFolder = errors.New("invalid folder path")
 	// ErrInvalidPermission is returned for unknown folder permission modes.
@@ -104,7 +101,6 @@ var (
 	// Matches crypto/rand.Text() account IDs used by internal/accounts and internal/hostd.
 	accountIDRe = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 	planIDRe    = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
-	appIDRe     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	linuxUserRe = regexp.MustCompile(`^acasa-u-[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
@@ -300,105 +296,19 @@ type FolderGrant struct {
 	Perm FolderPerm `json:"perm"`
 }
 
-// Policy stores per-account app and folder grants with deny-by-default
+// Policy stores per-account folder grants with deny-by-default
 // semantics for members, strict path-segment boundaries, and longest-prefix
 // specificity for overlapping folder grants.
 type Policy struct {
 	mu      sync.RWMutex
-	apps    map[string]map[string]struct{}   // accountID -> set(appID)
 	folders map[string]map[string]FolderPerm // accountID -> folderPath -> perm
 }
 
 // NewPolicy creates an empty deny-by-default authorization policy.
 func NewPolicy() *Policy {
 	return &Policy{
-		apps:    make(map[string]map[string]struct{}),
 		folders: make(map[string]map[string]FolderPerm),
 	}
-}
-
-// GrantApp grants member accountID access to appID. Requires an active admin actor.
-func (p *Policy) GrantApp(actor AccountInfo, accountID, appID string) error {
-	if err := validateAdminActor(actor); err != nil {
-		return err
-	}
-	if err := validateAccountID(accountID); err != nil {
-		return err
-	}
-	if !isValidAppID(appID) {
-		return fmt.Errorf("%w: %q", ErrInvalidAppID, appID)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.apps[accountID] == nil {
-		p.apps[accountID] = make(map[string]struct{})
-	}
-	if _, exists := p.apps[accountID][appID]; !exists && len(p.apps[accountID]) >= maxAppsPerUser {
-		return ErrGrantLimitReached
-	}
-	p.apps[accountID][appID] = struct{}{}
-	return nil
-}
-
-// RevokeApp removes appID from accountID's grants. Requires an active admin actor
-// and valid accountID/appID so malformed inputs never silently no-op.
-func (p *Policy) RevokeApp(actor AccountInfo, accountID, appID string) error {
-	if err := validateAdminActor(actor); err != nil {
-		return err
-	}
-	if err := validateAccountID(accountID); err != nil {
-		return err
-	}
-	if !isValidAppID(appID) {
-		return fmt.Errorf("%w: %q", ErrInvalidAppID, appID)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if set, ok := p.apps[accountID]; ok {
-		delete(set, appID)
-		if len(set) == 0 {
-			delete(p.apps, accountID)
-		}
-	}
-	return nil
-}
-
-// CanAccessApp reports whether acct may reach appID.
-// Accounts with MustChangePassword == true or invalid IDs are always denied.
-// Admins return true for valid app IDs; members return true ONLY if explicitly granted.
-func (p *Policy) CanAccessApp(acct AccountInfo, appID string) bool {
-	if err := validateAccountID(acct.ID); err != nil {
-		return false
-	}
-	if acct.MustChangePassword || !isValidAppID(appID) {
-		return false
-	}
-	if acct.Role == RoleAdmin {
-		return true
-	}
-	if acct.Role != RoleMember {
-		return false
-	}
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	_, ok := p.apps[acct.ID][appID]
-	return ok
-}
-
-// AllowedApps returns the sorted list of app IDs explicitly granted to accountID.
-func (p *Policy) AllowedApps(accountID string) []string {
-	if err := validateAccountID(accountID); err != nil {
-		return nil
-	}
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	set := p.apps[accountID]
-	out := make([]string, 0, len(set))
-	for id := range set {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // GrantFolder grants accountID read or write access to a clean relative NFC
@@ -454,7 +364,7 @@ func (p *Policy) RevokeFolder(actor AccountInfo, accountID, folderPath string) e
 	return nil
 }
 
-// ClearAccount removes all app and folder grants for accountID. Call on account
+// ClearAccount removes all folder grants for accountID. Call on account
 // deletion and on role promotion/demotion so stale grants never resurface.
 func (p *Policy) ClearAccount(actor AccountInfo, accountID string) error {
 	if err := validateAdminActor(actor); err != nil {
@@ -465,7 +375,6 @@ func (p *Policy) ClearAccount(actor AccountInfo, accountID string) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.apps, accountID)
 	delete(p.folders, accountID)
 	return nil
 }
@@ -953,8 +862,4 @@ func validateAccountID(id string) error {
 		return ErrInvalidAccountID
 	}
 	return nil
-}
-
-func isValidAppID(id string) bool {
-	return len(id) >= 2 && len(id) <= 48 && appIDRe.MatchString(id)
 }

@@ -1,10 +1,16 @@
 # Per-account app and folder access and Linux user allocation
 
-Status: proposed · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
+Status: proposed, changed on 26 December · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
 
 ## Problem
 
 acasa has two roles (`admin` and `member`). Members must start with zero access and see only the specific apps and folders an admin grants them, even if they can reach another app's address over a remote network. Accounts with file access also receive a dedicated Linux user with no login shell in a reserved UID/GID range so `acasa-filed@<user>.socket` enforces permissions in the kernel. Finally, promoting a member to admin or demoting an admin is a Red-risk privilege transition that must preserve the invariant that every admin has their own real password and at least one credentialed admin always exists.
+
+## Changed on 26 December
+
+A review found that three things were built in one package, and two of them existed already.
+
+- **App rights are gone from here.** The table `app_access` and `internal/gateway` decide who opens which app. A second list would sooner or later say something else.
 
 ## Options
 
