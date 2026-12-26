@@ -26,6 +26,15 @@ type AlertDelivery struct {
 	AttemptedAt int64
 }
 
+type MonitorState struct {
+	Family      string
+	Active      int64
+	Severity    string
+	Told        string
+	Returns     int64
+	LastAlertAt int64
+}
+
 type NotificationChannel struct {
 	ID            string
 	Kind          string

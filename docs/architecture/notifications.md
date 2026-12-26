@@ -14,14 +14,17 @@ Working today: the alert inbox, delivery tracking, live `alert` server-sent even
 
 ## How it works
 
-Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`alerts`, `notification_channels` and `alert_deliveries` in `acasa.db`, retention one year).
+Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`alerts`, `notification_channels`, `alert_deliveries` and `waiting_deliveries` in `acasa.db`). An alert is deleted after a year, but never one of the newest 500, because the clock may be wrong.
 
-- `Notify` writes the alert to `acasa.db` first, publishes an `alert` event on `internal/live`, and dispatches to enabled channels whose minimum severity matches. A failing channel never removes or blocks the alert in the inbox.
+- `Notify` writes the alert to `acasa.db`, together with one waiting message for each enabled channel whose minimum severity matches. It then publishes an `alert` event on `internal/live` and sends. A failing channel never removes or blocks the alert in the inbox, and never holds up another channel.
+- **A message that fails is tried again** after 1, 5 and 15 minutes, 1, 3, 6 and 12 hours, and twice after a day: ten tries in about three days. Tries are counted, not days, so a wrong clock can't end them. A stop of `acasad` counts as no try, and it goes on after the next start. Each try uses the channel as it is then. When a channel works again or is changed, everything that waits for it goes out at once. Deleting the alert, or switching off the channel, ends it.
+- **When `acasa.db` can't be written, alerts go out all the same,** because they may be about that very disk. Up to 100 alerts and the results wait in memory, and are written once that works. Until then the inbox doesn't show them. A stop before that loses them from the inbox.
+- **Twice is possible, never is worse.** A message arrives twice when the receiver got it but its answer was lost, or when `acasad` stops before it could write down the result. So each email has the same `Message-ID` at every try, ntfy the same sequence ID, and a webhook the same `id` in its body.
 - Channel secrets (SMTP password, ntfy bearer token, webhook HMAC signing secret) are stored in a dedicated column, never returned by the API (only `has_secret`), and never logged. Updates preserve the existing secret unless a new value is sent or `clear_secret` is set, and refuse repointing a channel or dropping SMTP TLS while keeping the old secret.
 - URLs for `ntfy` and `webhook` must use `http` or `https` without embedded credentials, redirects are not followed, and header values are stripped of control characters. Webhooks sign payloads with `X-Acasa-Signature-256` when a secret is set.
 - SMTP supports `starttls` (default, or `tls` on port 465), `tls`, and explicit `none` (minimum TLS 1.2 when encrypted).
 - Email and ntfy channels render localized titles and bodies from the shared `acasa-translations` catalog via `internal/texts` using each channel's configured `language` (defaulting to `en`, preserving existing channels without a language). Untrusted parameter values are stripped of control/bidi characters, HTML angle brackets and link schemes before formatting; email subjects use RFC 2047 encoding. Webhooks continue sending structured `code` and `params` JSON without translated sentences.
-- Background `acasa doctor` alerts (`internal/notifications/monitor.go`, started by `cmd/acasad`) reuse the existing non-root checks (`storage`, `btrfs`, `hostd`, `database`, `system`) via `doctor.RunChecks` every 5 minutes after a 30-second startup delay. Alerts fire once when a problem begins (with 2-check confirmation for threshold/transient faults, hysteresis margins for disk space and memory, and a 30-minute re-entry cooldown bypassed on severity escalation), send an `info` recovery alert when the problem ends, and reconstruct active state on restart from the existing `alerts` table. See [design/2026-12-26-alerts-from-doctor.md](../design/2026-12-26-alerts-from-doctor.md).
+- **Alerts from `acasa doctor`** (`internal/notifications/monitor.go`): `acasad` runs the checks that need no root (`storage`, `btrfs`, `hostd`, `database`, `system`) every 5 minutes, first 30 seconds after its start. It says when a problem begins, gets worse and ends, not that it goes on. What it last said is in the table `monitor_states`, so neither a restart nor deleting alerts changes what comes next. The limits and why they are so are in the [design note](../design/2026-12-26-alerts-from-doctor.md).
 - **UnifiedPush** comes with the Android app, in step 6.
 - **Pushover** comes later.
 - **A stateless push relay** is an option after 1.0, only if push on iOS becomes essential.
@@ -30,7 +33,9 @@ Channels are an internal Go interface. It becomes a public plugin contract after
 
 ## When it fails
 
-- **A channel doesn't work:** the alert is still in the inbox.
+- **A channel doesn't work:** the alert is still in the inbox, and the message is tried again. The page of channels shows the last error.
+- **The disk is full or read-only:** alerts still leave the server. `acasad` can't start with such a disk, so they end with its next stop.
+- **A disk hangs instead of failing:** the checks wait for it, and no alert goes out. Writing to the database may hang in the same way.
 - **The server is off:** nothing can send an alert. A server can't report its own absence without a service outside.
 
 ## Why this way

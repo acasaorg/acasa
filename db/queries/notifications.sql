@@ -38,13 +38,6 @@ SELECT * FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?;
 -- name: ListAlertsOf :many
 SELECT * FROM alerts WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
--- name: ListSystemAlertHistory :many
-SELECT code, severity, created_at
-FROM alerts
-WHERE account_id IS NULL
-ORDER BY created_at DESC, id DESC
-LIMIT ?;
-
 -- name: CountUnreadAlerts :one
 SELECT COUNT(*) FROM alerts WHERE read_at IS NULL;
 
@@ -101,3 +94,13 @@ SELECT sqlc.embed(a), w.channel_id, w.attempts, w.next_at
 FROM waiting_deliveries AS w
 JOIN alerts AS a ON a.id = w.alert_id
 ORDER BY a.rowid;
+
+-- name: ListMonitorStates :many
+SELECT * FROM monitor_states;
+
+-- name: SaveMonitorState :exec
+INSERT INTO monitor_states (family, active, severity, told, returns, last_alert_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (family) DO UPDATE
+SET active = excluded.active, severity = excluded.severity, told = excluded.told,
+    returns = excluded.returns, last_alert_at = excluded.last_alert_at;

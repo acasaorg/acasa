@@ -2,21 +2,24 @@ package notifications
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/notifications/store"
 )
 
 const (
 	defaultMonitorStartupDelay = 30 * time.Second
 	defaultMonitorInterval     = 5 * time.Minute
 	defaultMonitorCooldown     = 30 * time.Minute
-	monitorHistoryLimit        = 500
 	confirmProblemRuns         = 2
-	confirmHealthyRuns         = 2
+
+	// soon is how long a problem has to stay away to count as a new one.
+	soon = 24 * time.Hour
 
 	// Hysteresis clear thresholds sit safely above doctor's warning thresholds
 	// so values oscillating near a limit never generate a stream of alerts.
@@ -58,15 +61,37 @@ type observation struct {
 	severity  Severity
 	params    map[string]string
 	immediate bool
+	count     int          // more of it is worth another alert
+	also      *observation // a second problem of the same family at the same time
+}
+
+// healthyRuns is how many good checks end a problem. A fault that comes and goes
+// has to stay away longer each time, up to six hours. Until then it counts as
+// going on, so nobody is told that all is well when it isn't.
+var healthyRuns = []int{2, 2, 12, 72}
+
+// told is one problem that was reported since the family was last well.
+type told struct {
+	count int // such as the number of missing disks
+	seen  time.Time
 }
 
 type familyState struct {
 	active        bool
-	activeCode    string
 	activeSev     Severity
+	told          map[string]told // by alert code
+	returns       int             // how often it came back soon after its end
 	pendingCount  int
 	healthyCount  int
 	lastAlertedAt time.Time
+	unsaved       bool
+}
+
+// within reports whether then was less than d ago. When the clock went back,
+// nobody knows, and the answer is no: a repeated alert is better than none.
+func within(now, then time.Time, d time.Duration) bool {
+	ago := now.Sub(then)
+	return !then.IsZero() && ago >= 0 && ago < d
 }
 
 // MonitorOptions configures the background doctor alert monitor. Zero values
@@ -80,9 +105,9 @@ type MonitorOptions struct {
 }
 
 // Monitor periodically runs the non-root acasa doctor checks and raises system
-// alerts on state transitions (and info alerts on recovery). It keeps state in
-// memory and reconstructs active problems on startup from the existing alerts
-// table, so restarting during an ongoing problem does not re-alert.
+// alerts on state transitions (and info alerts on recovery). What it last said is
+// in the table monitor_states, so restarting during an ongoing problem does not
+// re-alert, whatever people deleted in the inbox.
 type Monitor struct {
 	svc          *Service
 	startupDelay time.Duration
@@ -92,6 +117,9 @@ type Monitor struct {
 	runDoctor    func(context.Context) doctor.Report
 	states       map[familyID]*familyState
 	hydrated     bool
+	failedReads  int
+	patience     time.Duration
+	running      <-chan doctor.Report
 }
 
 // NewMonitor builds a background doctor alert monitor backed by svc.
@@ -129,6 +157,7 @@ func NewMonitor(svc *Service, cfg doctor.Config, opts ...MonitorOptions) *Monito
 		cooldown:     cooldown,
 		now:          now,
 		runDoctor:    runDoctor,
+		patience:     time.Minute,
 		states:       make(map[familyID]*familyState, 7),
 	}
 }
@@ -161,51 +190,114 @@ func (m *Monitor) Run(ctx context.Context) {
 
 // Step runs one check cycle and applies state transitions. Exported for tests.
 func (m *Monitor) Step(ctx context.Context) {
-	if !m.hydrated {
-		m.hydrate(ctx)
+	// Without what was said before, every problem would be reported again. So one
+	// check is left out when it can't be read, but not more: the problem may be
+	// this very database.
+	if !m.hydrated && !m.hydrate(ctx) && m.failedReads < 2 {
+		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	report := m.runDoctor(ctx)
+	report, ok := m.check(ctx)
+	if !ok {
+		return
+	}
 	now := m.now()
 	for _, check := range report.Checks {
 		m.evaluateCheck(ctx, check, now)
 	}
+	m.save(ctx)
 }
 
-// hydrate restores active problem state per family from recent system alerts in
-// the existing alerts table so a restart during an ongoing problem never sends
-// a duplicate alert.
-func (m *Monitor) hydrate(ctx context.Context) {
-	m.hydrated = true
-	rows, err := m.svc.read.ListSystemAlertHistory(ctx, monitorHistoryLimit)
-	if err != nil {
-		slog.Warn("could not load system alert history for doctor monitor", "error", err)
-		return
+// check doesn't wait for ever: a broken disk can hold a question about its free
+// space, and with it the end of acasad. No second check starts beside the first.
+func (m *Monitor) check(ctx context.Context) (doctor.Report, bool) {
+	if m.running == nil {
+		running := make(chan doctor.Report, 1)
+		go func() { running <- m.runDoctor(ctx) }()
+		m.running = running
 	}
-	seen := make(map[familyID]bool, 7)
+	timer := time.NewTimer(m.patience)
+	defer timer.Stop()
+	select {
+	case report := <-m.running:
+		m.running = nil
+		return report, ctx.Err() == nil
+	case <-ctx.Done():
+	case <-timer.C:
+		slog.Warn("the background checks don't end; a disk may hang")
+	}
+	return doctor.Report{}, false
+}
+
+// hydrate reads what was said before the restart. A family about which something
+// was said since then keeps that.
+func (m *Monitor) hydrate(ctx context.Context) bool {
+	rows, err := m.svc.read.ListMonitorStates(ctx)
+	if err != nil {
+		m.failedReads++
+		slog.Warn("could not read what the doctor monitor reported before", "error", err)
+		return false
+	}
+	m.hydrated = true
 	for _, row := range rows {
-		fam, isRecovery, ok := classifyAlertCode(row.Code)
-		if !ok || seen[fam] {
+		st := m.stateFor(familyID(row.Family))
+		if st.unsaved {
 			continue
 		}
-		seen[fam] = true
-		at := time.UnixMilli(row.CreatedAt)
-		st := m.stateFor(fam)
-		st.lastAlertedAt = at
-		if !isRecovery {
-			st.active = true
-			st.activeCode = row.Code
-			st.activeSev = Severity(row.Severity)
+		var counts map[string]int
+		if err := json.Unmarshal([]byte(row.Told), &counts); err != nil {
+			slog.Warn("could not read what the doctor monitor reported before", "family", row.Family, "error", err)
+			continue
 		}
+		st.active = row.Active != 0
+		st.activeSev = Severity(row.Severity)
+		st.returns = int(row.Returns)
+		st.lastAlertedAt = time.UnixMilli(row.LastAlertAt)
+		for code, count := range counts {
+			st.told[code] = told{count, m.now()}
+		}
+	}
+	return true
+}
+
+// save tries again at the next check when the database can't be written.
+func (m *Monitor) save(ctx context.Context) {
+	for fam, st := range m.states {
+		if !st.unsaved {
+			continue
+		}
+		counts := make(map[string]int, len(st.told))
+		for code, t := range st.told {
+			counts[code] = t.count
+		}
+		raw, err := json.Marshal(counts)
+		if err != nil {
+			slog.Error("could not save what the doctor monitor reported", "error", err)
+			return
+		}
+		var active int64
+		if st.active {
+			active = 1
+		}
+		if err := m.svc.write(ctx, func(ctx context.Context, q *store.Queries) error {
+			return q.SaveMonitorState(ctx, store.SaveMonitorStateParams{
+				Family: string(fam), Active: active, Severity: string(st.activeSev), Told: string(raw),
+				Returns: int64(st.returns), LastAlertAt: st.lastAlertedAt.UnixMilli(),
+			})
+		}); err != nil {
+			slog.Warn("could not save what the doctor monitor reported", "error", err)
+			return
+		}
+		st.unsaved = false
 	}
 }
 
 func (m *Monitor) stateFor(fam familyID) *familyState {
 	st, ok := m.states[fam]
 	if !ok {
-		st = &familyState{}
+		st = &familyState{told: map[string]told{}}
 		m.states[fam] = st
 	}
 	return st
@@ -234,74 +326,82 @@ func (m *Monitor) apply(ctx context.Context, fam familyID, obs observation, now 
 	st := m.stateFor(fam)
 	switch obs.kind {
 	case obsNone:
-		return
 	case obsHysteresis:
 		st.pendingCount = 0
 		st.healthyCount = 0
-		return
 	case obsHealthy:
 		st.pendingCount = 0
 		if !st.active {
 			return
 		}
 		st.healthyCount++
-		if st.healthyCount < confirmHealthyRuns {
+		if st.healthyCount < healthyRuns[min(st.returns, len(healthyRuns)-1)] {
 			return
 		}
-		if _, err := m.svc.Notify(ctx, "", SeverityInfo, obs.code, obs.params); err != nil {
-			slog.Warn("could not raise recovery alert", "code", obs.code, "error", err)
+		if !m.raise(ctx, st, SeverityInfo, obs, now) {
 			return
 		}
 		st.active = false
-		st.activeCode = ""
 		st.activeSev = ""
 		st.healthyCount = 0
-		st.lastAlertedAt = now
-		return
+		clear(st.told)
 	case obsProblem:
-		st.healthyCount = 0
-		if !st.active {
-			st.pendingCount++
-			required := confirmProblemRuns
-			if obs.immediate {
-				required = 1
-			}
-			if st.pendingCount < required {
-				return
-			}
-			// Re-entry cooldown avoids noise if a threshold recovers briefly and
-			// dips again, while critical/hard faults bypass cooldown.
-			if !obs.immediate && obs.severity != SeverityCritical &&
-				!st.lastAlertedAt.IsZero() && now.Sub(st.lastAlertedAt) < m.cooldown {
-				return
-			}
-			if _, err := m.svc.Notify(ctx, "", obs.severity, obs.code, obs.params); err != nil {
-				slog.Warn("could not raise doctor alert", "code", obs.code, "error", err)
-				return
-			}
-			st.active = true
-			st.activeCode = obs.code
-			st.activeSev = obs.severity
-			st.pendingCount = 0
-			st.lastAlertedAt = now
-			return
+		m.applyProblem(ctx, st, obs, now)
+		if obs.also != nil && st.active {
+			m.applyProblem(ctx, st, *obs.also, now)
 		}
-
-		// Already active: only alert again on severity escalation (e.g. disk low
-		// -> disk critical) or a distinct immediate critical fault in the family.
-		escalated := obs.severity.rank() > st.activeSev.rank()
-		distinctCritical := obs.code != st.activeCode && obs.immediate && obs.severity == SeverityCritical
-		if !escalated && !distinctCritical {
-			return
-		}
-		if _, err := m.svc.Notify(ctx, "", obs.severity, obs.code, obs.params); err != nil {
-			slog.Warn("could not raise escalated doctor alert", "code", obs.code, "error", err)
-			return
-		}
-		st.activeCode = obs.code
-		st.activeSev = obs.severity
-		st.lastAlertedAt = now
 	}
+}
+
+func (m *Monitor) applyProblem(ctx context.Context, st *familyState, obs observation, now time.Time) {
+	st.healthyCount = 0
+	if !st.active {
+		st.pendingCount++
+		if !obs.immediate && st.pendingCount < confirmProblemRuns {
+			return
+		}
+		// Re-entry cooldown avoids noise if a threshold recovers briefly and
+		// dips again, while critical/hard faults bypass cooldown.
+		if !obs.immediate && obs.severity != SeverityCritical && within(now, st.lastAlertedAt, m.cooldown) {
+			return
+		}
+		returns := 0
+		if within(now, st.lastAlertedAt, soon) {
+			returns = st.returns + 1
+		}
+		if !m.raise(ctx, st, obs.severity, obs, now) {
+			return
+		}
+		st.active = true
+		st.returns = returns
+		st.pendingCount = 0
+		return
+	}
+
+	// Already active: say more only when it gets worse, when another hard fault
+	// joins, or when one comes back that had been away for a day.
+	before, known := st.told[obs.code]
+	news := obs.immediate || obs.severity.rank() > st.activeSev.rank()
+	if known {
+		news = obs.count > before.count || !within(now, before.seen, soon)
+		before.seen = now
+		st.told[obs.code] = before
+	}
+	if news && obs.severity.rank() >= st.activeSev.rank() {
+		m.raise(ctx, st, obs.severity, obs, now)
+	}
+}
+
+func (m *Monitor) raise(ctx context.Context, st *familyState, severity Severity, obs observation, now time.Time) bool {
+	if _, err := m.svc.Notify(ctx, "", severity, obs.code, obs.params); err != nil {
+		slog.Warn("could not raise doctor alert", "code", obs.code, "error", err)
+		return false
+	}
+	st.activeSev = severity
+	st.told[obs.code] = told{obs.count, now}
+	st.lastAlertedAt = now
+	st.unsaved = true
+	return true
 }
 
 func observeStorage(c doctor.Check) (mountObs, spaceObs observation) {
@@ -320,6 +420,10 @@ func observeStorage(c doctor.Check) (mountObs, spaceObs observation) {
 	if c.Details["readonly"] == "false" || c.Status == doctor.StatusOK ||
 		c.Code == "disk_low" || c.Code == "disk_critical" {
 		mountObs = observation{kind: obsHealthy, code: "disk_writable"}
+	}
+
+	if c.Code == "statfs_failed" {
+		return observation{kind: obsProblem, code: "disk_unreadable", severity: SeverityCritical}, observation{kind: obsNone}
 	}
 
 	params := diskSpaceParams(c.Details)
@@ -384,24 +488,24 @@ func observeBtrfs(c doctor.Check) observation {
 	if c.Status == doctor.StatusUnknown || c.Code == "permission_denied" {
 		return observation{kind: obsNone}
 	}
-	switch c.Code {
-	case "missing_device":
-		return observation{
-			kind:      obsProblem,
-			code:      "btrfs_missing_device",
-			severity:  SeverityCritical,
-			params:    map[string]string{"count": positiveOrOne(c.Details["missing_devices"])},
-			immediate: true,
+	problem := func(code, detail string) *observation {
+		n, err := strconv.Atoi(c.Details[detail])
+		if err != nil || n < 1 {
+			return nil
 		}
-	case "readonly":
-		return observation{
-			kind:      obsProblem,
-			code:      "btrfs_readonly",
-			severity:  SeverityCritical,
-			params:    map[string]string{"count": positiveOrOne(c.Details["readonly_mounts"])},
-			immediate: true,
+		return &observation{
+			kind: obsProblem, code: code, severity: SeverityCritical, immediate: true,
+			params: map[string]string{"count": strconv.Itoa(n)}, count: n,
 		}
-	case "ok", "none":
+	}
+	missing, readonly := problem("btrfs_missing_device", "missing_devices"), problem("btrfs_readonly", "readonly_mounts")
+	switch {
+	case missing != nil:
+		missing.also = readonly
+		return *missing
+	case readonly != nil:
+		return *readonly
+	case c.Code == "ok", c.Code == "none":
 		return observation{kind: obsHealthy, code: "btrfs_ok"}
 	default:
 		return observation{kind: obsNone}
@@ -505,48 +609,6 @@ func observeSystem(c doctor.Check) (clockObs, memObs observation) {
 		memObs = observation{kind: obsNone}
 	}
 	return clockObs, memObs
-}
-
-func classifyAlertCode(code string) (fam familyID, isRecovery, ok bool) {
-	switch code {
-	case "disk_space_low", "disk_space_critical":
-		return familyDiskSpace, false, true
-	case "disk_space_ok":
-		return familyDiskSpace, true, true
-	case "disk_readonly":
-		return familyDiskMount, false, true
-	case "disk_writable":
-		return familyDiskMount, true, true
-	case "btrfs_missing_device", "btrfs_readonly":
-		return familyBtrfs, false, true
-	case "btrfs_ok":
-		return familyBtrfs, true, true
-	case "hostd_unavailable", "hostd_audit_broken", "hostd_credentials_damaged":
-		return familyHostd, false, true
-	case "hostd_recovered":
-		return familyHostd, true, true
-	case "database_damaged":
-		return familyDatabase, false, true
-	case "database_ok":
-		return familyDatabase, true, true
-	case "memory_low":
-		return familyMemory, false, true
-	case "memory_ok":
-		return familyMemory, true, true
-	case "clock_wrong":
-		return familyClock, false, true
-	case "clock_ok":
-		return familyClock, true, true
-	default:
-		return "", false, false
-	}
-}
-
-func positiveOrOne(s string) string {
-	if n, err := strconv.Atoi(s); err == nil && n > 0 {
-		return strconv.Itoa(n)
-	}
-	return "1"
 }
 
 func parseUint(s string) (uint64, bool) {

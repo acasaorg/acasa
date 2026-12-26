@@ -421,30 +421,27 @@ func (q *Queries) ListEnabledChannels(ctx context.Context) ([]NotificationChanne
 	return items, nil
 }
 
-const listSystemAlertHistory = `-- name: ListSystemAlertHistory :many
-SELECT code, severity, created_at
-FROM alerts
-WHERE account_id IS NULL
-ORDER BY created_at DESC, id DESC
-LIMIT ?
+const listMonitorStates = `-- name: ListMonitorStates :many
+SELECT family, active, severity, told, returns, last_alert_at FROM monitor_states
 `
 
-type ListSystemAlertHistoryRow struct {
-	Code      string
-	Severity  string
-	CreatedAt int64
-}
-
-func (q *Queries) ListSystemAlertHistory(ctx context.Context, limit int64) ([]ListSystemAlertHistoryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSystemAlertHistory, limit)
+func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorStates)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListSystemAlertHistoryRow
+	var items []MonitorState
 	for rows.Next() {
-		var i ListSystemAlertHistoryRow
-		if err := rows.Scan(&i.Code, &i.Severity, &i.CreatedAt); err != nil {
+		var i MonitorState
+		if err := rows.Scan(
+			&i.Family,
+			&i.Active,
+			&i.Severity,
+			&i.Told,
+			&i.Returns,
+			&i.LastAlertAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -583,6 +580,35 @@ func (q *Queries) RecordChannelResult(ctx context.Context, arg RecordChannelResu
 		arg.Column2,
 		arg.LastSentAt,
 		arg.ID,
+	)
+	return err
+}
+
+const saveMonitorState = `-- name: SaveMonitorState :exec
+INSERT INTO monitor_states (family, active, severity, told, returns, last_alert_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (family) DO UPDATE
+SET active = excluded.active, severity = excluded.severity, told = excluded.told,
+    returns = excluded.returns, last_alert_at = excluded.last_alert_at
+`
+
+type SaveMonitorStateParams struct {
+	Family      string
+	Active      int64
+	Severity    string
+	Told        string
+	Returns     int64
+	LastAlertAt int64
+}
+
+func (q *Queries) SaveMonitorState(ctx context.Context, arg SaveMonitorStateParams) error {
+	_, err := q.db.ExecContext(ctx, saveMonitorState,
+		arg.Family,
+		arg.Active,
+		arg.Severity,
+		arg.Told,
+		arg.Returns,
+		arg.LastAlertAt,
 	)
 	return err
 }
