@@ -350,6 +350,13 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 	if _, err := p.SetGatewayToken(ctx, &v1alpha1.SetGatewayTokenRequest{Token: "gw-secret"}); err != nil {
 		t.Fatalf("SetGatewayToken: %v", err)
 	}
+	caps, err := p.GetCapabilities(ctx, &v1alpha1.GetCapabilitiesRequest{})
+	if err != nil {
+		t.Fatalf("GetCapabilities: %v", err)
+	}
+	if caps.GetProvider() != "headscale" || caps.GetProvidesHttps() || caps.GetSharesSingleApps() {
+		t.Fatalf("unexpected headscale caps: %+v", caps)
+	}
 	// Headscale refuses unknown field use_services and official Tailscale URL!
 	if _, err := p.Connect(ctx, &v1alpha1.ConnectRequest{Settings: `{"control_url":"https://hs.myhome.org","use_services":true}`}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("headscale use_services code = %v, want InvalidArgument", status.Code(err))
@@ -359,23 +366,26 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 	}
 	waitStatusState(t, p, v1alpha1.State_STATE_READY)
 
-	// App node on SAME URL but DIFFERENT ServerPubKey (rebuilt/MITM'd Headscale!) MUST get NO identity!
-	fb.pubStatus["pub-good"] = NodeStatus{ControlURL: "https://hs.myhome.org", ServerPubKey: "mkey-hs-abc", DNSName: "immich.hs.myhome.org"}
-	fb.pubStatus["pub-mitm"] = NodeStatus{ControlURL: "https://hs.myhome.org", ServerPubKey: "mkey-hs-EVIL", DNSName: "mitm.hs.myhome.org"}
-	fb.pubStatus["pub-empty"] = NodeStatus{ControlURL: "", ServerPubKey: "mkey-hs-abc", DNSName: "empty.hs.myhome.org"}
-	for _, id := range []string{"pub-good", "pub-mitm", "pub-empty"} {
-		if _, err := p.Publish(ctx, &v1alpha1.PublishRequest{
-			Id: id, Name: id, Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
-			Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK, SharedOutside: true,
-		}); err != nil {
-			t.Fatalf("Publish %s: %v", id, err)
-		}
+	// Headscale refuses sharing with another network (shared_outside=true).
+	if _, err := p.Publish(ctx, &v1alpha1.PublishRequest{
+		Id: "pub-outside", Name: "outside", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+		Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK, SharedOutside: true,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("headscale shared_outside code = %v, want InvalidArgument", status.Code(err))
 	}
 
+	// Publication on SAME URL but DIFFERENT ServerPubKey or empty ControlURL gets NO identity!
 	peerAddr := netip.MustParseAddrPort("100.64.0.7:44444")
 	fb.whoByAddr[peerAddr.String()] = WhoIsInfo{
 		NodeID: "hs-node-7", UserID: "1", LoginName: "maria", DisplayName: "Maria",
 		ControlURL: "https://hs.myhome.org",
+	}
+	fb.pubStatus["pub-good"] = NodeStatus{ControlURL: "https://hs.myhome.org", ServerPubKey: "mkey-hs-abc", DNSName: "immich.hs.myhome.org"}
+	if _, err := p.Publish(ctx, &v1alpha1.PublishRequest{
+		Id: "pub-good", Name: "immich", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+		Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); err != nil {
+		t.Fatalf("Publish pub-good: %v", err)
 	}
 	refGood, err := p.RegisterDirectPeer(ctx, "pub-good", peerAddr, http.Header{})
 	if err != nil || refGood == "" {
@@ -385,17 +395,31 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 	if err != nil || res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_USER || res.GetSubject() != "1" || res.GetMustMatch() != "maria" || res.GetRealm() != "hs|https://hs.myhome.org|mkey-hs-abc|node-42" {
 		t.Fatalf("Headscale IdentifyPeer = %+v, err=%v", res, err)
 	}
-	for _, badID := range []string{"pub-mitm", "pub-empty"} {
-		if r, err := p.RegisterDirectPeer(ctx, badID, peerAddr, http.Header{}); err != nil || r != "" {
-			t.Fatalf("%s got ref=%q err=%v, want empty ref", badID, r, err)
-		}
-	}
-
 	// Missing LoginName on Headscale -> no identity (must_match required!).
 	noLoginAddr := netip.MustParseAddrPort("100.64.0.8:44444")
 	fb.whoByAddr[noLoginAddr.String()] = WhoIsInfo{NodeID: "hs-node-8", UserID: "2", ControlURL: "https://hs.myhome.org"}
 	if r, err := p.RegisterDirectPeer(ctx, "pub-good", noLoginAddr, http.Header{}); err != nil || r != "" {
 		t.Fatalf("missing LoginName got ref=%q err=%v, want empty ref", r, err)
+	}
+
+	// Re-publishing with mismatched ServerPubKey or empty ControlURL fails closed!
+	for _, tc := range []struct {
+		name string
+		st   NodeStatus
+	}{
+		{"mitm", NodeStatus{ControlURL: "https://hs.myhome.org", ServerPubKey: "mkey-hs-EVIL", DNSName: "mitm.hs.myhome.org"}},
+		{"empty", NodeStatus{ControlURL: "", ServerPubKey: "mkey-hs-abc", DNSName: "empty.hs.myhome.org"}},
+	} {
+		fb.pubStatus["pub-good"] = tc.st
+		if _, err := p.Publish(ctx, &v1alpha1.PublishRequest{
+			Id: "pub-good", Name: "immich", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+			Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+		}); err != nil {
+			t.Fatalf("Publish %s: %v", tc.name, err)
+		}
+		if r, err := p.RegisterDirectPeer(ctx, "pub-good", peerAddr, http.Header{}); err != nil || r != "" {
+			t.Fatalf("%s got ref=%q err=%v, want empty ref", tc.name, r, err)
+		}
 	}
 
 	// Disconnect clears peerRefs and transitions publications to STATE_OFF!
