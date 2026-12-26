@@ -50,7 +50,7 @@ type outcome struct {
 	at       int64
 	attempts int
 	next     int64 // 0 when nothing more is tried
-	gone     bool  // the channel is off or deleted, so there was no try
+	gone     bool  // the channel is off, or one of both was deleted, so there was no try
 }
 
 // Resume deletes old alerts and goes on with what was waiting when acasad stopped.
@@ -212,7 +212,7 @@ func (s *Service) send(channel string, list []*waiting) {
 			continue // somebody deleted the alert
 		}
 		row, ok := s.channelNow(channel)
-		if !ok {
+		if !ok || s.isGone(w.alert.ID) {
 			s.finish(w, outcome{gone: true})
 			continue
 		}
@@ -255,6 +255,20 @@ func (s *Service) channelNow(id string) (store.NotificationChannel, bool) {
 		}
 	}
 	return store.NotificationChannel{ID: id}, true // fails, and is tried again
+}
+
+// isGone is for alerts that went away with their account.
+func (s *Service) isGone(alert string) bool {
+	s.mu.Lock()
+	unsaved := slices.ContainsFunc(s.unsaved, func(a Alert) bool { return a.ID == alert })
+	s.mu.Unlock()
+	if unsaved {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, saveTimeout)
+	defer cancel()
+	_, err := s.read.GetAlert(ctx, alert)
+	return errors.Is(err, sql.ErrNoRows)
 }
 
 func (s *Service) try(row store.NotificationChannel, alert Alert) error {

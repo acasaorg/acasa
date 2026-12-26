@@ -316,3 +316,16 @@ func TestAClockThatWentBackDoesntHoldMessages(t *testing.T) {
 		o.want(t, "a x")
 	})
 }
+
+// Deleting an account deletes its alerts, without telling this package.
+func TestAnAlertThatIsGoneIsntSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := newOffice(t, a)
+		o.fail(a, ErrDeliveryFailed)
+		o.notify("x")
+		o.want(t, "a x")
+		o.exec("DELETE FROM alerts")
+		time.Sleep(48 * time.Hour)
+		o.want(t)
+	})
+}
