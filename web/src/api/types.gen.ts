@@ -454,6 +454,10 @@ export type NotificationChannel = {
 
 export type NotificationChannelConfig = {
     email?: EmailChannelConfig;
+    /**
+     * Language for email and ntfy alerts (en or ro; defaults to en)
+     */
+    language?: string;
     ntfy?: NtfyChannelConfig;
     webhook?: WebhookChannelConfig;
 };

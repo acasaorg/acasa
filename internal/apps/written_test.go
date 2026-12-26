@@ -103,7 +103,7 @@ func TestPorts(t *testing.T) {
 		{"the page on the port of SSH", "port", func(a *App) { a.Web.Host = 2222 }},
 		{"nobody looked up the ports", "app", func(a *App) { a.ServerPorts = nil }},
 		{"the usual port of SSH", "port", func(a *App) { a.Ports = []Port{{"app", 22, "tcp"}} }},
-		{"HTTP", "port", func(a *App) { a.Ports = []Port{{"app", 80, "tcp"}} }},
+		{"HTTP", "port", func(a *App) { a.Web.Port, a.Ports = 81, []Port{{"app", 80, "tcp"}} }},
 		{"HTTPS", "port", func(a *App) { a.Ports = []Port{{"app", 443, "tcp"}} }},
 		{"HTTP/3", "port", func(a *App) { a.Ports = []Port{{"app", 443, "udp"}} }},
 		{"any port", "port", func(a *App) { a.Ports = []Port{{"app", 0, "tcp"}} }},

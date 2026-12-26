@@ -18,10 +18,11 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/acasaorg/acasa/internal/texts"
 )
 
 const (
@@ -69,6 +70,16 @@ func isValidTopic(topic string) bool {
 }
 
 func normalizeAndValidateConfig(kind Kind, cfg *ChannelConfig) error {
+	if cfg.Language != "" {
+		if hasControlChars(cfg.Language) {
+			return ErrInvalidChannel
+		}
+		norm, ok := texts.Normalize(cfg.Language)
+		if !ok {
+			return ErrInvalidChannel
+		}
+		cfg.Language = norm
+	}
 	switch kind {
 	case KindEmail:
 		if cfg.Email == nil || cfg.Ntfy != nil || cfg.Webhook != nil {
@@ -177,12 +188,12 @@ func buildChannel(kind Kind, cfg ChannelConfig, secret string, client *http.Clie
 		if cfg.Email == nil {
 			return nil, ErrInvalidChannel
 		}
-		return &emailChannel{cfg: *cfg.Email, password: secret}, nil
+		return &emailChannel{cfg: *cfg.Email, language: cfg.Language, password: secret}, nil
 	case KindNtfy:
 		if cfg.Ntfy == nil {
 			return nil, ErrInvalidChannel
 		}
-		return &ntfyChannel{cfg: *cfg.Ntfy, token: secret, client: client}, nil
+		return &ntfyChannel{cfg: *cfg.Ntfy, language: cfg.Language, token: secret, client: client}, nil
 	case KindWebhook:
 		if cfg.Webhook == nil {
 			return nil, ErrInvalidChannel
@@ -193,30 +204,9 @@ func buildChannel(kind Kind, cfg ChannelConfig, secret string, client *http.Clie
 	}
 }
 
-// formatAlertText returns a structured fallback subject and body using the alert
-// code and sorted parameters. Localized sentences from acasa-translations are
-// not generated for Go yet (docs/architecture/i18n.md).
-func formatAlertText(alert Alert) (subject, body string) {
-	subject = sanitizeHeader(fmt.Sprintf("acasa alert (%s): %s", alert.Severity, alert.Code))
-	var b strings.Builder
-	fmt.Fprintf(&b, "severity: %s\n", sanitizeHeader(string(alert.Severity)))
-	fmt.Fprintf(&b, "code: %s\n", sanitizeHeader(alert.Code))
-	fmt.Fprintf(&b, "time: %s\n", alert.CreatedAt.UTC().Format(time.RFC3339))
-	if len(alert.Params) > 0 {
-		keys := make([]string, 0, len(alert.Params))
-		for k := range alert.Params {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			fmt.Fprintf(&b, "%s: %s\n", sanitizeHeader(k), sanitizeHeader(alert.Params[k]))
-		}
-	}
-	return subject, b.String()
-}
-
 type emailChannel struct {
 	cfg      EmailConfig
+	language string
 	password string
 }
 
@@ -330,7 +320,7 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 		}
 		return classifySMTPError(err)
 	}
-	subject, body := formatAlertText(alert)
+	subject, body := formatAlertText(e.language, alert)
 	msgDomain := sanitizeHeader(e.cfg.Host)
 	if net.ParseIP(msgDomain) != nil {
 		msgDomain = "acasa.local"
@@ -339,7 +329,7 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "From: %s\r\n", sanitizeHeader(e.cfg.From))
 	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(toHeaders, ", "))
-	fmt.Fprintf(&msg, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&msg, "Subject: %s\r\n", encodeEmailHeader(subject))
 	fmt.Fprintf(&msg, "Date: %s\r\n", alert.CreatedAt.UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&msg, "Message-ID: %s\r\n", msgID)
 	msg.WriteString("MIME-Version: 1.0\r\n")
@@ -365,9 +355,10 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 }
 
 type ntfyChannel struct {
-	cfg    NtfyConfig
-	token  string
-	client *http.Client
+	cfg      NtfyConfig
+	language string
+	token    string
+	client   *http.Client
 }
 
 func (n *ntfyChannel) Send(ctx context.Context, alert Alert) error {
@@ -379,7 +370,7 @@ func (n *ntfyChannel) Send(ctx context.Context, alert Alert) error {
 		return ErrInvalidChannel
 	}
 	target := base.JoinPath(url.PathEscape(n.cfg.Topic)).String()
-	subject, body := formatAlertText(alert)
+	subject, body := formatAlertText(n.language, alert)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(body))
 	if err != nil {
 		return ErrInvalidChannel

@@ -47,3 +47,28 @@ func TestStoppingLeavesSlicesAlone(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+// Every unit shipped in install/units must carry the managed marker so install
+// and self-update never refuse our own release.
+func TestBundledUnitsAreMarked(t *testing.T) {
+	dir := filepath.Join("..", "..", "install", "units")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("no unit files in install/units")
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(raw), "# Managed by acasa.\n") {
+			t.Errorf("install/units/%s does not start with %q", e.Name(), "# Managed by acasa.")
+		}
+	}
+}

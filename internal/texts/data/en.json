@@ -1,0 +1,2477 @@
+{
+  "productName": [
+    {
+      "t": "text",
+      "v": "acasa"
+    }
+  ],
+  "exampleFileCount": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " file"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " files"
+          }
+        ]
+      }
+    }
+  ],
+  "cancel": [
+    {
+      "t": "text",
+      "v": "Cancel"
+    }
+  ],
+  "tryAgain": [
+    {
+      "t": "text",
+      "v": "Try again"
+    }
+  ],
+  "nameLabel": [
+    {
+      "t": "text",
+      "v": "Name"
+    }
+  ],
+  "passwordLabel": [
+    {
+      "t": "text",
+      "v": "Password"
+    }
+  ],
+  "passwordHelp": [
+    {
+      "t": "text",
+      "v": "At least 12 characters. A few words in a row are easy to remember."
+    }
+  ],
+  "passwordShow": [
+    {
+      "t": "text",
+      "v": "Show password"
+    }
+  ],
+  "setupTitle": [
+    {
+      "t": "text",
+      "v": "Make this server yours"
+    }
+  ],
+  "setupIntro": [
+    {
+      "t": "text",
+      "v": "You will be the admin. You choose the apps, and who else may use them."
+    }
+  ],
+  "setupCodeLabel": [
+    {
+      "t": "text",
+      "v": "Setup code"
+    }
+  ],
+  "setupCodeHelp": [
+    {
+      "t": "text",
+      "v": "The installer or the reset command showed it."
+    }
+  ],
+  "setupNameHelp": [
+    {
+      "t": "text",
+      "v": "You sign in with this name."
+    }
+  ],
+  "setupButton": [
+    {
+      "t": "text",
+      "v": "Set up"
+    }
+  ],
+  "signInTitle": [
+    {
+      "t": "text",
+      "v": "Welcome home"
+    }
+  ],
+  "signInButton": [
+    {
+      "t": "text",
+      "v": "Sign in"
+    }
+  ],
+  "signOut": [
+    {
+      "t": "text",
+      "v": "Sign out"
+    }
+  ],
+  "firstPasswordTitle": [
+    {
+      "t": "text",
+      "v": "Choose your own password"
+    }
+  ],
+  "firstPasswordIntro": [
+    {
+      "t": "text",
+      "v": "An admin gave you the first one. Nobody else will know the new one."
+    }
+  ],
+  "oldPasswordLabel": [
+    {
+      "t": "text",
+      "v": "Password you were given"
+    }
+  ],
+  "newPasswordLabel": [
+    {
+      "t": "text",
+      "v": "New password"
+    }
+  ],
+  "passwordSave": [
+    {
+      "t": "text",
+      "v": "Save password"
+    }
+  ],
+  "damagedTitle": [
+    {
+      "t": "text",
+      "v": "The admin passwords can't be checked"
+    }
+  ],
+  "damagedText": [
+    {
+      "t": "text",
+      "v": "You need a new setup code to choose an admin password again. This command on the server shows one:"
+    }
+  ],
+  "homeFine": [
+    {
+      "t": "text",
+      "v": "All quiet at home."
+    }
+  ],
+  "homeFineText": [
+    {
+      "t": "text",
+      "v": "The server is running."
+    }
+  ],
+  "homeDiskFull": [
+    {
+      "t": "text",
+      "v": "The disk is almost full."
+    }
+  ],
+  "homeDiskFullText": [
+    {
+      "t": "text",
+      "v": "Only "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " left. Nothing is lost, but apps can stop saving when it is full. Delete what you no longer need."
+    }
+  ],
+  "homeOffline": [
+    {
+      "t": "text",
+      "v": "No connection to the server."
+    }
+  ],
+  "homeOfflineText": [
+    {
+      "t": "text",
+      "v": "Check that it is switched on and that you are on the same network. This page tries again by itself."
+    }
+  ],
+  "houseLabel": [
+    {
+      "t": "text",
+      "v": "A house with lit windows"
+    }
+  ],
+  "houseDarkLabel": [
+    {
+      "t": "text",
+      "v": "A house with dark windows"
+    }
+  ],
+  "appsTitle": [
+    {
+      "t": "text",
+      "v": "Your apps"
+    }
+  ],
+  "appsNone": [
+    {
+      "t": "text",
+      "v": "There are no apps yet."
+    }
+  ],
+  "spaceTitle": [
+    {
+      "t": "text",
+      "v": "Space"
+    }
+  ],
+  "spaceFree": [
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": " free"
+    }
+  ],
+  "spaceUsed": [
+    {
+      "t": "arg",
+      "n": "used"
+    },
+    {
+      "t": "text",
+      "v": " of "
+    },
+    {
+      "t": "arg",
+      "n": "total"
+    },
+    {
+      "t": "text",
+      "v": " used"
+    }
+  ],
+  "memoryTitle": [
+    {
+      "t": "text",
+      "v": "Memory"
+    }
+  ],
+  "processorTitle": [
+    {
+      "t": "text",
+      "v": "Processor"
+    }
+  ],
+  "processorBusy": [
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": " busy"
+    }
+  ],
+  "processorTemperature": [
+    {
+      "t": "arg",
+      "n": "degrees"
+    },
+    {
+      "t": "text",
+      "v": " °C"
+    }
+  ],
+  "lastKnown": [
+    {
+      "t": "text",
+      "v": "Last heard from the server "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "errorGeneral": [
+    {
+      "t": "text",
+      "v": "Something went wrong. Check whether it worked before you try again."
+    }
+  ],
+  "errorOffline": [
+    {
+      "t": "text",
+      "v": "The server doesn't answer. Check that it is switched on."
+    }
+  ],
+  "errorWrongSetupCode": [
+    {
+      "t": "text",
+      "v": "This setup code is wrong. Compare it with the one that the server showed."
+    }
+  ],
+  "errorAlreadyClaimed": [
+    {
+      "t": "text",
+      "v": "This server already has an admin. Sign in instead."
+    }
+  ],
+  "errorBadName": [
+    {
+      "t": "text",
+      "v": "This name doesn't work. Use up to 64 letters, digits or signs that people can see."
+    }
+  ],
+  "errorNameTaken": [
+    {
+      "t": "text",
+      "v": "Somebody here already has this name."
+    }
+  ],
+  "errorPasswordTooShort": [
+    {
+      "t": "text",
+      "v": "This password is too short. Use at least 12 characters."
+    }
+  ],
+  "errorPasswordTooLong": [
+    {
+      "t": "text",
+      "v": "This password is too long. Use a shorter one."
+    }
+  ],
+  "errorPasswordCommon": [
+    {
+      "t": "text",
+      "v": "Many people use this password, so it is easy to guess. Choose another one."
+    }
+  ],
+  "errorPasswordSame": [
+    {
+      "t": "text",
+      "v": "This is the old password. Choose a new one."
+    }
+  ],
+  "errorWrongSignIn": [
+    {
+      "t": "text",
+      "v": "The name or the password is wrong."
+    }
+  ],
+  "errorFirstPasswordExpired": [
+    {
+      "t": "text",
+      "v": "This password only worked for 7 days. Ask an admin for a new one."
+    }
+  ],
+  "errorTooManyAttempts": [
+    {
+      "t": "text",
+      "v": "Too many wrong attempts. Try again in "
+    },
+    {
+      "t": "arg",
+      "n": "wait"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "errorBusy": [
+    {
+      "t": "text",
+      "v": "The server is busy. Try again in a moment."
+    }
+  ],
+  "errorHostUnavailable": [
+    {
+      "t": "text",
+      "v": "One part of the server isn't running, so this doesn't work right now. Restarting the server usually helps."
+    }
+  ],
+  "navHome": [
+    {
+      "t": "text",
+      "v": "Home"
+    }
+  ],
+  "navPeople": [
+    {
+      "t": "text",
+      "v": "People"
+    }
+  ],
+  "navAccount": [
+    {
+      "t": "text",
+      "v": "My account"
+    }
+  ],
+  "navLabel": [
+    {
+      "t": "text",
+      "v": "Pages"
+    }
+  ],
+  "find": [
+    {
+      "t": "text",
+      "v": "Find"
+    }
+  ],
+  "findPlaceholder": [
+    {
+      "t": "text",
+      "v": "What are you looking for?"
+    }
+  ],
+  "findNothing": [
+    {
+      "t": "text",
+      "v": "Nothing found."
+    }
+  ],
+  "findActions": [
+    {
+      "t": "text",
+      "v": "Actions"
+    }
+  ],
+  "done": [
+    {
+      "t": "text",
+      "v": "Done"
+    }
+  ],
+  "save": [
+    {
+      "t": "text",
+      "v": "Save"
+    }
+  ],
+  "remove": [
+    {
+      "t": "text",
+      "v": "Remove"
+    }
+  ],
+  "peopleIntro": [
+    {
+      "t": "text",
+      "v": "Everybody has their own name and password."
+    }
+  ],
+  "roleAdmin": [
+    {
+      "t": "text",
+      "v": "Admin"
+    }
+  ],
+  "roleMember": [
+    {
+      "t": "text",
+      "v": "Member"
+    }
+  ],
+  "peopleWaiting": [
+    {
+      "t": "text",
+      "v": "Hasn't chosen a password yet"
+    }
+  ],
+  "peopleYou": [
+    {
+      "t": "text",
+      "v": "You"
+    }
+  ],
+  "addPerson": [
+    {
+      "t": "text",
+      "v": "Add somebody"
+    }
+  ],
+  "addPersonText": [
+    {
+      "t": "text",
+      "v": "They can use the apps, but not manage the server."
+    }
+  ],
+  "add": [
+    {
+      "t": "text",
+      "v": "Add"
+    }
+  ],
+  "passwordGive": [
+    {
+      "t": "text",
+      "v": "Give "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " this password"
+    }
+  ],
+  "passwordGiveText": [
+    {
+      "t": "text",
+      "v": "It works for 7 days, and only for choosing their own password. You can't see it again later."
+    }
+  ],
+  "resetPerson": [
+    {
+      "t": "text",
+      "v": "New password"
+    }
+  ],
+  "resetPersonTitle": [
+    {
+      "t": "text",
+      "v": "Make a new password for "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "resetPersonText": [
+    {
+      "t": "text",
+      "v": "The old one stops working, and all their devices are signed out. Nothing else changes."
+    }
+  ],
+  "resetPersonButton": [
+    {
+      "t": "text",
+      "v": "Make a new password"
+    }
+  ],
+  "rename": [
+    {
+      "t": "text",
+      "v": "Change name"
+    }
+  ],
+  "renameText": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " signs in with the new name from now on."
+    }
+  ],
+  "removeTitle": [
+    {
+      "t": "text",
+      "v": "Remove "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "removeText": [
+    {
+      "t": "text",
+      "v": "This person can't sign in any more, and all their devices are signed out. You can't undo this."
+    }
+  ],
+  "devicesTitle": [
+    {
+      "t": "text",
+      "v": "Where you are signed in"
+    }
+  ],
+  "deviceThis": [
+    {
+      "t": "text",
+      "v": "This device"
+    }
+  ],
+  "deviceUsed": [
+    {
+      "t": "text",
+      "v": "Last used "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "deviceName": [
+    {
+      "t": "arg",
+      "n": "browser"
+    },
+    {
+      "t": "text",
+      "v": " on "
+    },
+    {
+      "t": "arg",
+      "n": "system"
+    }
+  ],
+  "deviceUnknown": [
+    {
+      "t": "text",
+      "v": "Unknown device"
+    }
+  ],
+  "passwordTitle": [
+    {
+      "t": "text",
+      "v": "Change password"
+    }
+  ],
+  "passwordCurrentLabel": [
+    {
+      "t": "text",
+      "v": "Current password"
+    }
+  ],
+  "passwordChanged": [
+    {
+      "t": "text",
+      "v": "Your password is changed. All other devices are signed out."
+    }
+  ],
+  "lookTitle": [
+    {
+      "t": "text",
+      "v": "Look and language"
+    }
+  ],
+  "themeLabel": [
+    {
+      "t": "text",
+      "v": "Colours"
+    }
+  ],
+  "themeAuto": [
+    {
+      "t": "text",
+      "v": "Like this device"
+    }
+  ],
+  "themeLight": [
+    {
+      "t": "text",
+      "v": "Light"
+    }
+  ],
+  "themeDark": [
+    {
+      "t": "text",
+      "v": "Dark"
+    }
+  ],
+  "languageLabel": [
+    {
+      "t": "text",
+      "v": "Language"
+    }
+  ],
+  "languageAuto": [
+    {
+      "t": "text",
+      "v": "Like this browser"
+    }
+  ],
+  "errorNotFound": [
+    {
+      "t": "text",
+      "v": "It is no longer here. Somebody else may have removed it."
+    }
+  ],
+  "brokenTitle": [
+    {
+      "t": "text",
+      "v": "This page stopped working."
+    }
+  ],
+  "brokenText": [
+    {
+      "t": "text",
+      "v": "Perhaps acasa was updated in the meantime. Loading the page again usually helps."
+    }
+  ],
+  "loadAgain": [
+    {
+      "t": "text",
+      "v": "Load again"
+    }
+  ],
+  "errorUpdating": [
+    {
+      "t": "text",
+      "v": "acasa is being updated. Try again in a minute."
+    }
+  ],
+  "navStorage": [
+    {
+      "t": "text",
+      "v": "Storage"
+    }
+  ],
+  "storageIntro": [
+    {
+      "t": "text",
+      "v": "The disks of your server. This page only looks and never changes them."
+    }
+  ],
+  "storageLoading": [
+    {
+      "t": "text",
+      "v": "Looking at the disks"
+    }
+  ],
+  "storageNone": [
+    {
+      "t": "text",
+      "v": "No disks found. On a rented server or in a container, acasa may not see them."
+    }
+  ],
+  "storageProblem": [
+    {
+      "t": "text",
+      "v": "The disks can't be read right now. Nothing on them has changed."
+    }
+  ],
+  "diskSystem": [
+    {
+      "t": "text",
+      "v": "The server runs from it"
+    }
+  ],
+  "diskPool": [
+    {
+      "t": "text",
+      "v": "Part of a pool that "
+    },
+    {
+      "t": "arg",
+      "n": "system"
+    },
+    {
+      "t": "text",
+      "v": " manages"
+    }
+  ],
+  "diskLocked": [
+    {
+      "t": "text",
+      "v": "Encrypted with LUKS"
+    }
+  ],
+  "diskInUse": [
+    {
+      "t": "text",
+      "v": "In use"
+    }
+  ],
+  "diskUnclear": [
+    {
+      "t": "text",
+      "v": "Treated as in use, because acasa can't tell what is on it"
+    }
+  ],
+  "diskData": [
+    {
+      "t": "text",
+      "v": "Has files on it"
+    }
+  ],
+  "diskNothing": [
+    {
+      "t": "text",
+      "v": "Nothing found on it. That doesn't prove that it is empty."
+    }
+  ],
+  "diskReadOnly": [
+    {
+      "t": "text",
+      "v": "Can only be read"
+    }
+  ],
+  "diskNoModel": [
+    {
+      "t": "text",
+      "v": "Disk without a name"
+    }
+  ],
+  "diskSerial": [
+    {
+      "t": "text",
+      "v": "Serial number "
+    },
+    {
+      "t": "arg",
+      "n": "serial"
+    }
+  ],
+  "diskLabels": [
+    {
+      "t": "text",
+      "v": "Labelled "
+    },
+    {
+      "t": "arg",
+      "n": "names"
+    }
+  ],
+  "navActivity": [
+    {
+      "t": "text",
+      "v": "Activity"
+    }
+  ],
+  "activityIntro": [
+    {
+      "t": "text",
+      "v": "What happened on your server, newest first. This page only shows it and can't change it."
+    }
+  ],
+  "activityLink": [
+    {
+      "t": "text",
+      "v": "See what happened on your server"
+    }
+  ],
+  "activityLoading": [
+    {
+      "t": "text",
+      "v": "Looking up what happened"
+    }
+  ],
+  "activityNone": [
+    {
+      "t": "text",
+      "v": "Nothing has happened yet."
+    }
+  ],
+  "activityOlder": [
+    {
+      "t": "text",
+      "v": "Show older ones"
+    }
+  ],
+  "activityIncomplete": [
+    {
+      "t": "text",
+      "v": "What admins changed is missing here, because one part of the server isn't running. Restarting the server usually helps."
+    }
+  ],
+  "activityDamaged": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "One entry can't be read and is missing here."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " entries can't be read and are missing here."
+          }
+        ]
+      }
+    }
+  ],
+  "activitySetup": [
+    {
+      "t": "text",
+      "v": "Setup of the server"
+    }
+  ],
+  "activityAdminNew": [
+    {
+      "t": "text",
+      "v": "New admin: "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminPhrase": [
+    {
+      "t": "text",
+      "v": "New password for the admin "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminGone": [
+    {
+      "t": "text",
+      "v": "No longer an admin: "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminsReset": [
+    {
+      "t": "text",
+      "v": "Reset of all admins"
+    }
+  ],
+  "activityStartDamaged": [
+    {
+      "t": "text",
+      "v": "At the start, the admin passwords couldn't be checked"
+    }
+  ],
+  "activityUpdate": [
+    {
+      "t": "text",
+      "v": "Update of acasa from "
+    },
+    {
+      "t": "arg",
+      "n": "from"
+    },
+    {
+      "t": "text",
+      "v": " to "
+    },
+    {
+      "t": "arg",
+      "n": "to"
+    }
+  ],
+  "activityUpdateFailed": [
+    {
+      "t": "text",
+      "v": "Didn't work. acasa is still version "
+    },
+    {
+      "t": "arg",
+      "n": "from"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "activityUnknown": [
+    {
+      "t": "text",
+      "v": "Something that this version of acasa doesn't know: "
+    },
+    {
+      "t": "arg",
+      "n": "action"
+    }
+  ],
+  "activityTask": [
+    {
+      "t": "text",
+      "v": "Task "
+    },
+    {
+      "t": "arg",
+      "n": "kind"
+    },
+    {
+      "t": "text",
+      "v": " for "
+    },
+    {
+      "t": "arg",
+      "n": "subject"
+    }
+  ],
+  "activityStarted": [
+    {
+      "t": "text",
+      "v": "Started. How it ended isn't known."
+    }
+  ],
+  "activityRunning": [
+    {
+      "t": "text",
+      "v": "Still going on"
+    }
+  ],
+  "activityFailed": [
+    {
+      "t": "text",
+      "v": "Didn't work"
+    }
+  ],
+  "activityInterrupted": [
+    {
+      "t": "text",
+      "v": "Interrupted, because the server stopped"
+    }
+  ],
+  "activityRefused": [
+    {
+      "t": "text",
+      "v": "Refused"
+    }
+  ],
+  "activityLocked": [
+    {
+      "t": "text",
+      "v": "Refused, after several wrong attempts in a row"
+    }
+  ],
+  "activityWrongFor": [
+    {
+      "t": "text",
+      "v": "Somebody entered a wrong password for "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityResult": [
+    {
+      "t": "text",
+      "v": "Result: "
+    },
+    {
+      "t": "arg",
+      "n": "result"
+    }
+  ],
+  "activityBy": [
+    {
+      "t": "text",
+      "v": "by "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityBySetupCode": [
+    {
+      "t": "text",
+      "v": "with the setup code"
+    }
+  ],
+  "activityByRoot": [
+    {
+      "t": "text",
+      "v": "with a command on the server"
+    }
+  ],
+  "activityNobody": [
+    {
+      "t": "text",
+      "v": "a deleted account"
+    }
+  ],
+  "activitySomebody": [
+    {
+      "t": "text",
+      "v": "an account"
+    }
+  ],
+  "navUpdates": [
+    {
+      "t": "text",
+      "v": "Updates"
+    }
+  ],
+  "updateInstalled": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " is installed."
+    }
+  ],
+  "updateNone": [
+    {
+      "t": "text",
+      "v": "acasa is up to date."
+    }
+  ],
+  "updateNotYet": [
+    {
+      "t": "text",
+      "v": "This version of acasa doesn't look for updates yet."
+    }
+  ],
+  "updateOwnBuild": [
+    {
+      "t": "text",
+      "v": "Somebody built this version of acasa themselves, so acasa doesn't look for updates."
+    }
+  ],
+  "updateNotLooked": [
+    {
+      "t": "text",
+      "v": "acasa hasn't looked for updates yet."
+    }
+  ],
+  "updateUnknown": [
+    {
+      "t": "text",
+      "v": "acasa can't tell whether there is an update."
+    }
+  ],
+  "updateNew": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " is here."
+    }
+  ],
+  "updateSecurity": [
+    {
+      "t": "text",
+      "v": "It closes a security hole. Install it soon."
+    }
+  ],
+  "updateWithdrawn": [
+    {
+      "t": "text",
+      "v": "The installed version has a serious mistake. Install a newer one as soon as there is one."
+    }
+  ],
+  "updateBefore": [
+    {
+      "t": "text",
+      "v": "The download has "
+    },
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": ". While acasa is being replaced, nobody can reach it for about 15 seconds. If the new version doesn't work, the old one comes back by itself."
+    }
+  ],
+  "updateNoSpace": [
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": " more must become free on the disk first."
+    }
+  ],
+  "updateWentBack": [
+    {
+      "t": "text",
+      "v": "This version didn't work on this server before."
+    }
+  ],
+  "updateButton": [
+    {
+      "t": "text",
+      "v": "Update"
+    }
+  ],
+  "updateTitle": [
+    {
+      "t": "text",
+      "v": "Update to acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "updateText": [
+    {
+      "t": "text",
+      "v": "The download starts now, and everything else follows by itself."
+    }
+  ],
+  "updateDownloading": [
+    {
+      "t": "text",
+      "v": "The new version is being downloaded."
+    }
+  ],
+  "updateProgress": [
+    {
+      "t": "arg",
+      "n": "done"
+    },
+    {
+      "t": "text",
+      "v": " of "
+    },
+    {
+      "t": "arg",
+      "n": "total"
+    }
+  ],
+  "updateStop": [
+    {
+      "t": "text",
+      "v": "Stop the download"
+    }
+  ],
+  "updateInstalling": [
+    {
+      "t": "text",
+      "v": "The new version is being installed. This page comes back by itself."
+    }
+  ],
+  "updateStopped": [
+    {
+      "t": "text",
+      "v": "The download was stopped. Nothing has changed."
+    }
+  ],
+  "updateProofGone": [
+    {
+      "t": "text",
+      "v": "The download took too long. Start it again with your password, and it continues where it was."
+    }
+  ],
+  "updateWorked": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " is running now."
+    }
+  ],
+  "updateFailed": [
+    {
+      "t": "text",
+      "v": "The update didn't work."
+    }
+  ],
+  "updateFailedText": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " is back with all its data."
+    }
+  ],
+  "updateReason": [
+    {
+      "t": "text",
+      "v": "For people who know servers: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "updateShow": [
+    {
+      "t": "text",
+      "v": "Show updates"
+    }
+  ],
+  "updateLookTitle": [
+    {
+      "t": "text",
+      "v": "Looking for updates"
+    }
+  ],
+  "updateLooked": [
+    {
+      "t": "text",
+      "v": "Last looked "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "updateLookedWell": [
+    {
+      "t": "text",
+      "v": "It last worked "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "updateLook": [
+    {
+      "t": "text",
+      "v": "Look now"
+    }
+  ],
+  "updateDaily": [
+    {
+      "t": "text",
+      "v": "Look once a day"
+    }
+  ],
+  "updateDailyHelp": [
+    {
+      "t": "text",
+      "v": "acasa sends nothing about this server."
+    }
+  ],
+  "updateOverdue": [
+    {
+      "t": "text",
+      "v": "acasa can't find out about updates."
+    }
+  ],
+  "updateUnreachable": [
+    {
+      "t": "text",
+      "v": "The website with the updates doesn't answer. Check the internet connection of the server."
+    }
+  ],
+  "updateUntrusted": [
+    {
+      "t": "text",
+      "v": "What came doesn't seem to be from acasa, so it isn't used. Your server is unchanged."
+    }
+  ],
+  "updateEnded": [
+    {
+      "t": "text",
+      "v": "The newest list of updates is too old. Perhaps somebody hides a newer one, or the clock of the server is wrong. It says "
+    },
+    {
+      "t": "arg",
+      "n": "time"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updateClock": [
+    {
+      "t": "text",
+      "v": "The clock of the server is behind, so acasa can't check the updates. It says "
+    },
+    {
+      "t": "arg",
+      "n": "time"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updatingTitle": [
+    {
+      "t": "text",
+      "v": "acasa is updating."
+    }
+  ],
+  "updatingText": [
+    {
+      "t": "text",
+      "v": "This page comes back by itself, usually in less than a minute."
+    }
+  ],
+  "updatingLongTitle": [
+    {
+      "t": "text",
+      "v": "acasa hasn't come back."
+    }
+  ],
+  "updatingLongText": [
+    {
+      "t": "text",
+      "v": "Somebody has to look at the server. Restarting it usually helps."
+    }
+  ],
+  "errorUpdateChanged": [
+    {
+      "t": "text",
+      "v": "The new version is another one by now. Look at it before you install it."
+    }
+  ],
+  "errorNoSpace": [
+    {
+      "t": "text",
+      "v": "There isn't enough space on the disk."
+    }
+  ],
+  "alertTestTitle": [
+    {
+      "t": "text",
+      "v": "Test alert from acasa"
+    }
+  ],
+  "alertTestBody": [
+    {
+      "t": "text",
+      "v": "This is a test alert. Your data is safe and nothing needs attention. Your notification channel is working."
+    }
+  ],
+  "alertDiskSpaceLowTitle": [
+    {
+      "t": "text",
+      "v": "Server disk space is getting low"
+    }
+  ],
+  "alertDiskSpaceLowBody": [
+    {
+      "t": "text",
+      "v": "Only "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) is free on the server disk. Your existing data is safe, but uploads and updates may stop working if the disk fills up. Free up space or add a larger disk."
+    }
+  ],
+  "alertDiskSpaceCriticalTitle": [
+    {
+      "t": "text",
+      "v": "Server disk is almost full"
+    }
+  ],
+  "alertDiskSpaceCriticalBody": [
+    {
+      "t": "text",
+      "v": "Only "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) is free on the server disk. New uploads, backups and settings changes may fail and unsaved work can be lost. Free up space right away."
+    }
+  ],
+  "alertDiskSpaceOkTitle": [
+    {
+      "t": "text",
+      "v": "Server disk space is back to normal"
+    }
+  ],
+  "alertDiskSpaceOkBody": [
+    {
+      "t": "text",
+      "v": "The server disk now has "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) free. Your data is safe and uploads and updates can continue normally. No further action is needed."
+    }
+  ],
+  "alertDiskReadonlyTitle": [
+    {
+      "t": "text",
+      "v": "Server disk switched to read-only"
+    }
+  ],
+  "alertDiskReadonlyBody": [
+    {
+      "t": "text",
+      "v": "The server data filesystem is mounted read-only. You can still read your data, but nothing new can be saved and the disk may be failing. Check disk health and server logs before restarting."
+    }
+  ],
+  "alertDiskWritableTitle": [
+    {
+      "t": "text",
+      "v": "Server disk is writable again"
+    }
+  ],
+  "alertDiskWritableBody": [
+    {
+      "t": "text",
+      "v": "The server data filesystem is writable again. Your data can be saved normally. Check your recent backups to be sure everything is intact."
+    }
+  ],
+  "alertBtrfsMissingDeviceTitle": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disk is missing from a Btrfs pool"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disks are missing from a Btrfs pool"
+          }
+        ]
+      }
+    }
+  ],
+  "alertBtrfsMissingDeviceBody": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disk in a Btrfs pool can no longer be reached."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disks in a Btrfs pool can no longer be reached."
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": " Your data is at risk of loss if another disk fails. Check cables and replace the missing disk before writing more data."
+    }
+  ],
+  "alertBtrfsReadonlyTitle": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " Btrfs pool switched to read-only"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " Btrfs pools switched to read-only"
+          }
+        ]
+      }
+    }
+  ],
+  "alertBtrfsReadonlyBody": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " Btrfs filesystem turned read-only to protect itself."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " Btrfs filesystems turned read-only to protect themselves."
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": " Your existing files can still be read, but writes are blocked. Back up important files and check disk health."
+    }
+  ],
+  "alertBtrfsOkTitle": [
+    {
+      "t": "text",
+      "v": "Btrfs storage is healthy again"
+    }
+  ],
+  "alertBtrfsOkBody": [
+    {
+      "t": "text",
+      "v": "All mounted Btrfs pools report every disk present and writable. Your data can be saved normally. No further action is needed."
+    }
+  ],
+  "alertHostdUnavailableTitle": [
+    {
+      "t": "text",
+      "v": "System helper stopped answering"
+    }
+  ],
+  "alertHostdUnavailableBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd is not answering requests. Your files are safe, but admin changes, disk actions and updates cannot run until it comes back. Check acasa-hostd on the server with acasa doctor."
+    }
+  ],
+  "alertHostdAuditBrokenTitle": [
+    {
+      "t": "text",
+      "v": "Audit log cannot be written"
+    }
+  ],
+  "alertHostdAuditBrokenBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd cannot write to its audit log. Your existing data is safe, but all admin changes are paused until the log works again. Check free disk space and permissions on the server."
+    }
+  ],
+  "alertHostdCredentialsDamagedTitle": [
+    {
+      "t": "text",
+      "v": "Admin credentials are damaged"
+    }
+  ],
+  "alertHostdCredentialsDamagedBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd cannot read the admin credentials file. Your files are untouched, but admin actions and sign-ins are blocked. Run acasa admin reset on the server to set a new admin login."
+    }
+  ],
+  "alertHostdRecoveredTitle": [
+    {
+      "t": "text",
+      "v": "System helper is healthy again"
+    }
+  ],
+  "alertHostdRecoveredBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd is answering normally again. Your data is safe and admin actions can run as usual. No further action is needed."
+    }
+  ],
+  "alertDatabaseDamagedTitle": [
+    {
+      "t": "text",
+      "v": "Server database check failed"
+    }
+  ],
+  "alertDatabaseDamagedBody": [
+    {
+      "t": "text",
+      "v": "acasa.db failed its integrity check or cannot be read. Your user files are untouched, but accounts and server settings may be affected. Run acasa doctor on the server and restore from a backup if needed."
+    }
+  ],
+  "alertDatabaseOkTitle": [
+    {
+      "t": "text",
+      "v": "Server database is healthy again"
+    }
+  ],
+  "alertDatabaseOkBody": [
+    {
+      "t": "text",
+      "v": "acasa.db passed its health check. Accounts and settings are readable and private. No further action is needed."
+    }
+  ],
+  "alertMemoryLowTitle": [
+    {
+      "t": "text",
+      "v": "Server memory is running low"
+    }
+  ],
+  "alertMemoryLowBody": [
+    {
+      "t": "text",
+      "v": "Only "
+    },
+    {
+      "t": "arg",
+      "n": "available"
+    },
+    {
+      "t": "text",
+      "v": " of memory is available. Your stored data is safe, but running apps may slow down or stop. Close unused apps or restart the server if this continues."
+    }
+  ],
+  "alertMemoryOkTitle": [
+    {
+      "t": "text",
+      "v": "Server memory is back to normal"
+    }
+  ],
+  "alertMemoryOkBody": [
+    {
+      "t": "text",
+      "v": "Available memory is back to "
+    },
+    {
+      "t": "arg",
+      "n": "available"
+    },
+    {
+      "t": "text",
+      "v": ". Your data is safe and apps can run normally. No further action is needed."
+    }
+  ],
+  "alertClockWrongTitle": [
+    {
+      "t": "text",
+      "v": "Server clock is wrong"
+    }
+  ],
+  "alertClockWrongBody": [
+    {
+      "t": "text",
+      "v": "The server clock is set to "
+    },
+    {
+      "t": "arg",
+      "n": "year"
+    },
+    {
+      "t": "text",
+      "v": ". Your files are safe, but secure connections, updates and scheduled tasks may fail. Check time synchronization on the server."
+    }
+  ],
+  "alertClockOkTitle": [
+    {
+      "t": "text",
+      "v": "Server clock is right again"
+    }
+  ],
+  "alertClockOkBody": [
+    {
+      "t": "text",
+      "v": "The server clock is back to a valid time. Your data is safe and secure connections and updates work normally again. No further action is needed."
+    }
+  ],
+  "alertUnknownTitle": [
+    {
+      "t": "text",
+      "v": "Server alert: "
+    },
+    {
+      "t": "arg",
+      "n": "code"
+    }
+  ],
+  "alertUnknownBody": [
+    {
+      "t": "text",
+      "v": "The server reported \""
+    },
+    {
+      "t": "arg",
+      "n": "code"
+    },
+    {
+      "t": "text",
+      "v": "\". Your data may need attention. Open acasa to see more details."
+    }
+  ],
+  "navAlerts": [
+    {
+      "t": "text",
+      "v": "Alerts"
+    }
+  ],
+  "navAlertChannels": [
+    {
+      "t": "text",
+      "v": "Alert channels"
+    }
+  ],
+  "alertsUnreadLabel": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "Alerts, "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " unread"
+          }
+        ],
+        "other": [
+          {
+            "t": "text",
+            "v": "Alerts, "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " unread"
+          }
+        ]
+      }
+    }
+  ],
+  "alertsIntro": [
+    {
+      "t": "text",
+      "v": "Problems and status changes from your server."
+    }
+  ],
+  "alertsLoading": [
+    {
+      "t": "text",
+      "v": "Loading alerts"
+    }
+  ],
+  "alertsNone": [
+    {
+      "t": "text",
+      "v": "No alerts right now. Everything is quiet."
+    }
+  ],
+  "alertsUnread": [
+    {
+      "t": "text",
+      "v": "Unread"
+    }
+  ],
+  "alertsRead": [
+    {
+      "t": "text",
+      "v": "Read"
+    }
+  ],
+  "alertsMarkRead": [
+    {
+      "t": "text",
+      "v": "Mark as read"
+    }
+  ],
+  "alertsMarkAllRead": [
+    {
+      "t": "text",
+      "v": "Mark all as read"
+    }
+  ],
+  "alertsDelete": [
+    {
+      "t": "text",
+      "v": "Delete"
+    }
+  ],
+  "alertsDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Delete this alert?"
+    }
+  ],
+  "alertsDeleteText": [
+    {
+      "t": "text",
+      "v": "It will be removed from the inbox. This does not change anything on the server."
+    }
+  ],
+  "alertsLimitNotice": [
+    {
+      "t": "text",
+      "v": "Showing the newest "
+    },
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " alert"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " alerts"
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": ". Older alerts are not listed here."
+    }
+  ],
+  "alertsShowDeliveries": [
+    {
+      "t": "text",
+      "v": "Delivery status"
+    }
+  ],
+  "alertsHideDeliveries": [
+    {
+      "t": "text",
+      "v": "Hide delivery status"
+    }
+  ],
+  "alertsDeliveriesLoading": [
+    {
+      "t": "text",
+      "v": "Loading delivery status"
+    }
+  ],
+  "alertsDeliveriesNone": [
+    {
+      "t": "text",
+      "v": "No channels sent this alert."
+    }
+  ],
+  "alertsDeliverySent": [
+    {
+      "t": "text",
+      "v": "Sent"
+    }
+  ],
+  "alertsDeliveryFailed": [
+    {
+      "t": "text",
+      "v": "Failed"
+    }
+  ],
+  "alertsDeliveryUnknownChannel": [
+    {
+      "t": "text",
+      "v": "Removed channel"
+    }
+  ],
+  "alertSeverityInfo": [
+    {
+      "t": "text",
+      "v": "Info"
+    }
+  ],
+  "alertSeverityWarning": [
+    {
+      "t": "text",
+      "v": "Warning"
+    }
+  ],
+  "alertSeverityCritical": [
+    {
+      "t": "text",
+      "v": "Critical"
+    }
+  ],
+  "channelsIntro": [
+    {
+      "t": "text",
+      "v": "Send alerts by email, ntfy or webhook when something needs attention."
+    }
+  ],
+  "channelsManageLink": [
+    {
+      "t": "text",
+      "v": "Manage channels"
+    }
+  ],
+  "channelsBackToInbox": [
+    {
+      "t": "text",
+      "v": "Back to alerts"
+    }
+  ],
+  "channelsLoading": [
+    {
+      "t": "text",
+      "v": "Loading notification channels"
+    }
+  ],
+  "channelsNone": [
+    {
+      "t": "text",
+      "v": "No channels yet. Alerts still appear in this inbox."
+    }
+  ],
+  "channelAdd": [
+    {
+      "t": "text",
+      "v": "Add channel"
+    }
+  ],
+  "channelAddText": [
+    {
+      "t": "text",
+      "v": "Choose how this server sends alerts outside the web interface."
+    }
+  ],
+  "channelEdit": [
+    {
+      "t": "text",
+      "v": "Edit"
+    }
+  ],
+  "channelEditTitle": [
+    {
+      "t": "text",
+      "v": "Edit "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "channelDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Delete "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "channelDeleteText": [
+    {
+      "t": "text",
+      "v": "This channel will stop receiving alerts. Alerts already in the inbox stay."
+    }
+  ],
+  "channelTest": [
+    {
+      "t": "text",
+      "v": "Send test"
+    }
+  ],
+  "channelTestSent": [
+    {
+      "t": "text",
+      "v": "Test alert sent."
+    }
+  ],
+  "channelTestFailed": [
+    {
+      "t": "text",
+      "v": "Test alert failed: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "channelKindLabel": [
+    {
+      "t": "text",
+      "v": "Kind"
+    }
+  ],
+  "channelKindEmail": [
+    {
+      "t": "text",
+      "v": "Email (SMTP)"
+    }
+  ],
+  "channelKindNtfy": [
+    {
+      "t": "text",
+      "v": "ntfy"
+    }
+  ],
+  "channelKindWebhook": [
+    {
+      "t": "text",
+      "v": "Webhook"
+    }
+  ],
+  "channelEnabled": [
+    {
+      "t": "text",
+      "v": "Enabled"
+    }
+  ],
+  "channelDisabled": [
+    {
+      "t": "text",
+      "v": "Disabled"
+    }
+  ],
+  "channelTurnOn": [
+    {
+      "t": "text",
+      "v": "Turn on"
+    }
+  ],
+  "channelTurnOff": [
+    {
+      "t": "text",
+      "v": "Turn off"
+    }
+  ],
+  "channelMinSeverityLabel": [
+    {
+      "t": "text",
+      "v": "Minimum severity"
+    }
+  ],
+  "channelLanguageLabel": [
+    {
+      "t": "text",
+      "v": "Alert language"
+    }
+  ],
+  "channelLanguageEnglish": [
+    {
+      "t": "text",
+      "v": "English"
+    }
+  ],
+  "channelLanguageRomanian": [
+    {
+      "t": "text",
+      "v": "Romanian"
+    }
+  ],
+  "channelHostLabel": [
+    {
+      "t": "text",
+      "v": "SMTP server"
+    }
+  ],
+  "channelPortLabel": [
+    {
+      "t": "text",
+      "v": "Port"
+    }
+  ],
+  "channelTlsLabel": [
+    {
+      "t": "text",
+      "v": "Encryption"
+    }
+  ],
+  "channelTlsStarttls": [
+    {
+      "t": "text",
+      "v": "STARTTLS (recommended)"
+    }
+  ],
+  "channelTlsTls": [
+    {
+      "t": "text",
+      "v": "TLS (port 465)"
+    }
+  ],
+  "channelTlsNone": [
+    {
+      "t": "text",
+      "v": "None (unencrypted)"
+    }
+  ],
+  "channelUsernameLabel": [
+    {
+      "t": "text",
+      "v": "Username (optional)"
+    }
+  ],
+  "channelFromLabel": [
+    {
+      "t": "text",
+      "v": "From address"
+    }
+  ],
+  "channelToLabel": [
+    {
+      "t": "text",
+      "v": "Recipients"
+    }
+  ],
+  "channelToHelp": [
+    {
+      "t": "text",
+      "v": "Separate several email addresses with commas."
+    }
+  ],
+  "channelNtfyServerLabel": [
+    {
+      "t": "text",
+      "v": "ntfy server URL"
+    }
+  ],
+  "channelNtfyTopicLabel": [
+    {
+      "t": "text",
+      "v": "Topic"
+    }
+  ],
+  "channelWebhookUrlLabel": [
+    {
+      "t": "text",
+      "v": "Webhook URL"
+    }
+  ],
+  "channelSecretEmailLabel": [
+    {
+      "t": "text",
+      "v": "SMTP secret"
+    }
+  ],
+  "channelSecretNtfyLabel": [
+    {
+      "t": "text",
+      "v": "Access secret (optional)"
+    }
+  ],
+  "channelSecretWebhookLabel": [
+    {
+      "t": "text",
+      "v": "Signing secret (optional)"
+    }
+  ],
+  "channelSecretStored": [
+    {
+      "t": "text",
+      "v": "Secret saved"
+    }
+  ],
+  "channelSecretNotSet": [
+    {
+      "t": "text",
+      "v": "No secret saved"
+    }
+  ],
+  "channelSecretKeepHelp": [
+    {
+      "t": "text",
+      "v": "A secret is already saved. Leave empty to keep it."
+    }
+  ],
+  "channelSecretClear": [
+    {
+      "t": "text",
+      "v": "Remove saved secret"
+    }
+  ],
+  "channelSecretDestinationHelp": [
+    {
+      "t": "text",
+      "v": "You changed the destination or turned off encryption. Enter the secret again or choose to remove it, so the old secret is never sent to a different server."
+    }
+  ],
+  "channelLastSent": [
+    {
+      "t": "text",
+      "v": "Last sent "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "channelNeverSent": [
+    {
+      "t": "text",
+      "v": "Never sent yet"
+    }
+  ],
+  "channelLastError": [
+    {
+      "t": "text",
+      "v": "Last error: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "channelErrorAuthFailed": [
+    {
+      "t": "text",
+      "v": "The server rejected the username or secret."
+    }
+  ],
+  "channelErrorTlsFailed": [
+    {
+      "t": "text",
+      "v": "Could not establish a secure TLS connection."
+    }
+  ],
+  "channelErrorConnectionFailed": [
+    {
+      "t": "text",
+      "v": "Could not connect to the destination server."
+    }
+  ],
+  "channelErrorTimeout": [
+    {
+      "t": "text",
+      "v": "The destination server took too long to answer."
+    }
+  ],
+  "channelErrorHttpError": [
+    {
+      "t": "text",
+      "v": "The destination server returned an error response."
+    }
+  ],
+  "channelErrorSmtpFailed": [
+    {
+      "t": "text",
+      "v": "The mail server refused the message."
+    }
+  ],
+  "channelErrorInvalidChannel": [
+    {
+      "t": "text",
+      "v": "The channel settings are not valid."
+    }
+  ],
+  "channelErrorSendFailed": [
+    {
+      "t": "text",
+      "v": "Sending the alert failed."
+    }
+  ],
+  "errorInvalidChannel": [
+    {
+      "t": "text",
+      "v": "Check the channel settings. If you changed the server or turned off encryption while a secret is saved, enter the secret again or remove it."
+    }
+  ],
+  "errorChannelNotFound": [
+    {
+      "t": "text",
+      "v": "That notification channel no longer exists."
+    }
+  ],
+  "errorAlertNotFound": [
+    {
+      "t": "text",
+      "v": "That alert no longer exists."
+    }
+  ],
+  "errorNotificationSendFailed": [
+    {
+      "t": "text",
+      "v": "The test alert could not be sent."
+    }
+  ]
+}

@@ -1,0 +1,2565 @@
+{
+  "productName": [
+    {
+      "t": "text",
+      "v": "acasa"
+    }
+  ],
+  "exampleFileCount": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " fișier"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " fișiere"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de fișiere"
+          }
+        ]
+      }
+    }
+  ],
+  "cancel": [
+    {
+      "t": "text",
+      "v": "Renunță"
+    }
+  ],
+  "tryAgain": [
+    {
+      "t": "text",
+      "v": "Încearcă din nou"
+    }
+  ],
+  "nameLabel": [
+    {
+      "t": "text",
+      "v": "Nume"
+    }
+  ],
+  "passwordLabel": [
+    {
+      "t": "text",
+      "v": "Parolă"
+    }
+  ],
+  "passwordHelp": [
+    {
+      "t": "text",
+      "v": "Cel puțin 12 caractere. Câteva cuvinte la rând se țin minte ușor."
+    }
+  ],
+  "passwordShow": [
+    {
+      "t": "text",
+      "v": "Arată parola"
+    }
+  ],
+  "setupTitle": [
+    {
+      "t": "text",
+      "v": "Configurează-ți serverul"
+    }
+  ],
+  "setupIntro": [
+    {
+      "t": "text",
+      "v": "Vei fi administrator. Tu alegi aplicațiile și cine altcineva le poate folosi."
+    }
+  ],
+  "setupCodeLabel": [
+    {
+      "t": "text",
+      "v": "Cod de configurare"
+    }
+  ],
+  "setupCodeHelp": [
+    {
+      "t": "text",
+      "v": "Ți l-a arătat programul de instalare sau comanda de resetare."
+    }
+  ],
+  "setupNameHelp": [
+    {
+      "t": "text",
+      "v": "Te conectezi cu acest nume."
+    }
+  ],
+  "setupButton": [
+    {
+      "t": "text",
+      "v": "Configurează"
+    }
+  ],
+  "signInTitle": [
+    {
+      "t": "text",
+      "v": "Bine ai venit acasă"
+    }
+  ],
+  "signInButton": [
+    {
+      "t": "text",
+      "v": "Conectează-te"
+    }
+  ],
+  "signOut": [
+    {
+      "t": "text",
+      "v": "Deconectează-te"
+    }
+  ],
+  "firstPasswordTitle": [
+    {
+      "t": "text",
+      "v": "Alege-ți propria parolă"
+    }
+  ],
+  "firstPasswordIntro": [
+    {
+      "t": "text",
+      "v": "Prima ți-a dat-o un administrator. Pe cea nouă n-o va ști nimeni altcineva."
+    }
+  ],
+  "oldPasswordLabel": [
+    {
+      "t": "text",
+      "v": "Parola pe care ai primit-o"
+    }
+  ],
+  "newPasswordLabel": [
+    {
+      "t": "text",
+      "v": "Parolă nouă"
+    }
+  ],
+  "passwordSave": [
+    {
+      "t": "text",
+      "v": "Salvează parola"
+    }
+  ],
+  "damagedTitle": [
+    {
+      "t": "text",
+      "v": "Parolele de administrator nu pot fi verificate"
+    }
+  ],
+  "damagedText": [
+    {
+      "t": "text",
+      "v": "Ai nevoie de un cod de configurare nou ca să alegi din nou o parolă de administrator. Comanda aceasta, rulată pe server, îți arată unul:"
+    }
+  ],
+  "homeFine": [
+    {
+      "t": "text",
+      "v": "E liniște acasă."
+    }
+  ],
+  "homeFineText": [
+    {
+      "t": "text",
+      "v": "Serverul funcționează."
+    }
+  ],
+  "homeDiskFull": [
+    {
+      "t": "text",
+      "v": "Discul e aproape plin."
+    }
+  ],
+  "homeDiskFullText": [
+    {
+      "t": "text",
+      "v": "Mai ai doar "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": ". Nu s-a pierdut nimic, dar când se umple, aplicațiile nu mai pot salva. Șterge ce nu-ți mai trebuie."
+    }
+  ],
+  "homeOffline": [
+    {
+      "t": "text",
+      "v": "Nu există conexiune cu serverul."
+    }
+  ],
+  "homeOfflineText": [
+    {
+      "t": "text",
+      "v": "Verifică dacă este pornit și dacă ești în aceeași rețea. Pagina încearcă singură din nou."
+    }
+  ],
+  "houseLabel": [
+    {
+      "t": "text",
+      "v": "O casă cu ferestre luminate"
+    }
+  ],
+  "houseDarkLabel": [
+    {
+      "t": "text",
+      "v": "O casă cu ferestre întunecate"
+    }
+  ],
+  "appsTitle": [
+    {
+      "t": "text",
+      "v": "Aplicațiile tale"
+    }
+  ],
+  "appsNone": [
+    {
+      "t": "text",
+      "v": "Încă nu există aplicații."
+    }
+  ],
+  "spaceTitle": [
+    {
+      "t": "text",
+      "v": "Spațiu"
+    }
+  ],
+  "spaceFree": [
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": " liberi"
+    }
+  ],
+  "spaceUsed": [
+    {
+      "t": "arg",
+      "n": "used"
+    },
+    {
+      "t": "text",
+      "v": " din "
+    },
+    {
+      "t": "arg",
+      "n": "total"
+    },
+    {
+      "t": "text",
+      "v": " ocupați"
+    }
+  ],
+  "memoryTitle": [
+    {
+      "t": "text",
+      "v": "Memorie"
+    }
+  ],
+  "processorTitle": [
+    {
+      "t": "text",
+      "v": "Procesor"
+    }
+  ],
+  "processorBusy": [
+    {
+      "t": "text",
+      "v": "Folosit "
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    }
+  ],
+  "processorTemperature": [
+    {
+      "t": "arg",
+      "n": "degrees"
+    },
+    {
+      "t": "text",
+      "v": " °C"
+    }
+  ],
+  "lastKnown": [
+    {
+      "t": "text",
+      "v": "Ultima veste de la server: "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "errorGeneral": [
+    {
+      "t": "text",
+      "v": "Ceva n-a mers. Verifică dacă s-a făcut înainte să încerci din nou."
+    }
+  ],
+  "errorOffline": [
+    {
+      "t": "text",
+      "v": "Serverul nu răspunde. Verifică dacă este pornit."
+    }
+  ],
+  "errorWrongSetupCode": [
+    {
+      "t": "text",
+      "v": "Codul de configurare e greșit. Compară-l cu cel arătat de server."
+    }
+  ],
+  "errorAlreadyClaimed": [
+    {
+      "t": "text",
+      "v": "Serverul are deja un administrator. Conectează-te."
+    }
+  ],
+  "errorBadName": [
+    {
+      "t": "text",
+      "v": "Numele acesta nu merge. Folosește cel mult 64 de litere, cifre sau semne vizibile."
+    }
+  ],
+  "errorNameTaken": [
+    {
+      "t": "text",
+      "v": "Cineva de aici are deja acest nume."
+    }
+  ],
+  "errorPasswordTooShort": [
+    {
+      "t": "text",
+      "v": "Parola e prea scurtă. Folosește cel puțin 12 caractere."
+    }
+  ],
+  "errorPasswordTooLong": [
+    {
+      "t": "text",
+      "v": "Parola e prea lungă. Alege una mai scurtă."
+    }
+  ],
+  "errorPasswordCommon": [
+    {
+      "t": "text",
+      "v": "Mulți oameni folosesc parola aceasta, deci e ușor de ghicit. Alege alta."
+    }
+  ],
+  "errorPasswordSame": [
+    {
+      "t": "text",
+      "v": "Aceasta e parola veche. Alege una nouă."
+    }
+  ],
+  "errorWrongSignIn": [
+    {
+      "t": "text",
+      "v": "Numele sau parola e greșită."
+    }
+  ],
+  "errorFirstPasswordExpired": [
+    {
+      "t": "text",
+      "v": "Parola aceasta a funcționat doar 7 zile. Cere-i unui administrator alta nouă."
+    }
+  ],
+  "errorTooManyAttempts": [
+    {
+      "t": "text",
+      "v": "Prea multe încercări greșite. Încearcă din nou peste "
+    },
+    {
+      "t": "arg",
+      "n": "wait"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "errorBusy": [
+    {
+      "t": "text",
+      "v": "Serverul e ocupat. Încearcă din nou peste o clipă."
+    }
+  ],
+  "errorHostUnavailable": [
+    {
+      "t": "text",
+      "v": "O parte a serverului nu funcționează, așa că acțiunea aceasta nu merge acum. De obicei ajută repornirea serverului."
+    }
+  ],
+  "navHome": [
+    {
+      "t": "text",
+      "v": "Acasă"
+    }
+  ],
+  "navPeople": [
+    {
+      "t": "text",
+      "v": "Persoane"
+    }
+  ],
+  "navAccount": [
+    {
+      "t": "text",
+      "v": "Contul meu"
+    }
+  ],
+  "navLabel": [
+    {
+      "t": "text",
+      "v": "Pagini"
+    }
+  ],
+  "find": [
+    {
+      "t": "text",
+      "v": "Caută"
+    }
+  ],
+  "findPlaceholder": [
+    {
+      "t": "text",
+      "v": "Ce cauți?"
+    }
+  ],
+  "findNothing": [
+    {
+      "t": "text",
+      "v": "Nu s-a găsit nimic."
+    }
+  ],
+  "findActions": [
+    {
+      "t": "text",
+      "v": "Acțiuni"
+    }
+  ],
+  "done": [
+    {
+      "t": "text",
+      "v": "Gata"
+    }
+  ],
+  "save": [
+    {
+      "t": "text",
+      "v": "Salvează"
+    }
+  ],
+  "remove": [
+    {
+      "t": "text",
+      "v": "Elimină"
+    }
+  ],
+  "peopleIntro": [
+    {
+      "t": "text",
+      "v": "Fiecare are propriul nume și propria parolă."
+    }
+  ],
+  "roleAdmin": [
+    {
+      "t": "text",
+      "v": "Administrator"
+    }
+  ],
+  "roleMember": [
+    {
+      "t": "text",
+      "v": "Membru"
+    }
+  ],
+  "peopleWaiting": [
+    {
+      "t": "text",
+      "v": "Încă nu și-a ales o parolă"
+    }
+  ],
+  "peopleYou": [
+    {
+      "t": "text",
+      "v": "Tu"
+    }
+  ],
+  "addPerson": [
+    {
+      "t": "text",
+      "v": "Adaugă pe cineva"
+    }
+  ],
+  "addPersonText": [
+    {
+      "t": "text",
+      "v": "Va putea folosi aplicațiile, dar nu va administra serverul."
+    }
+  ],
+  "add": [
+    {
+      "t": "text",
+      "v": "Adaugă"
+    }
+  ],
+  "passwordGive": [
+    {
+      "t": "text",
+      "v": "Parola pentru "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "passwordGiveText": [
+    {
+      "t": "text",
+      "v": "Funcționează 7 zile și doar pentru a-și alege propria parolă. Mai târziu nu o mai poți vedea."
+    }
+  ],
+  "resetPerson": [
+    {
+      "t": "text",
+      "v": "Parolă nouă"
+    }
+  ],
+  "resetPersonTitle": [
+    {
+      "t": "text",
+      "v": "Faci o parolă nouă pentru "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "resetPersonText": [
+    {
+      "t": "text",
+      "v": "Cea veche nu mai funcționează, iar toate dispozitivele acestei persoane sunt deconectate. Altceva nu se schimbă."
+    }
+  ],
+  "resetPersonButton": [
+    {
+      "t": "text",
+      "v": "Fă o parolă nouă"
+    }
+  ],
+  "rename": [
+    {
+      "t": "text",
+      "v": "Schimbă numele"
+    }
+  ],
+  "renameText": [
+    {
+      "t": "text",
+      "v": "De acum, "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " se conectează cu numele nou."
+    }
+  ],
+  "removeTitle": [
+    {
+      "t": "text",
+      "v": "Elimini contul "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "removeText": [
+    {
+      "t": "text",
+      "v": "Persoana aceasta nu se mai poate conecta, iar toate dispozitivele ei sunt deconectate. Nu poți anula acest lucru."
+    }
+  ],
+  "devicesTitle": [
+    {
+      "t": "text",
+      "v": "Dispozitive conectate"
+    }
+  ],
+  "deviceThis": [
+    {
+      "t": "text",
+      "v": "Acest dispozitiv"
+    }
+  ],
+  "deviceUsed": [
+    {
+      "t": "text",
+      "v": "Folosit ultima dată "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "deviceName": [
+    {
+      "t": "arg",
+      "n": "browser"
+    },
+    {
+      "t": "text",
+      "v": " pe "
+    },
+    {
+      "t": "arg",
+      "n": "system"
+    }
+  ],
+  "deviceUnknown": [
+    {
+      "t": "text",
+      "v": "Dispozitiv necunoscut"
+    }
+  ],
+  "passwordTitle": [
+    {
+      "t": "text",
+      "v": "Schimbă parola"
+    }
+  ],
+  "passwordCurrentLabel": [
+    {
+      "t": "text",
+      "v": "Parola actuală"
+    }
+  ],
+  "passwordChanged": [
+    {
+      "t": "text",
+      "v": "Parola a fost schimbată. Toate celelalte dispozitive au fost deconectate."
+    }
+  ],
+  "lookTitle": [
+    {
+      "t": "text",
+      "v": "Aspect și limbă"
+    }
+  ],
+  "themeLabel": [
+    {
+      "t": "text",
+      "v": "Culori"
+    }
+  ],
+  "themeAuto": [
+    {
+      "t": "text",
+      "v": "Ca pe acest dispozitiv"
+    }
+  ],
+  "themeLight": [
+    {
+      "t": "text",
+      "v": "Luminoase"
+    }
+  ],
+  "themeDark": [
+    {
+      "t": "text",
+      "v": "Întunecate"
+    }
+  ],
+  "languageLabel": [
+    {
+      "t": "text",
+      "v": "Limbă"
+    }
+  ],
+  "languageAuto": [
+    {
+      "t": "text",
+      "v": "Ca în acest browser"
+    }
+  ],
+  "errorNotFound": [
+    {
+      "t": "text",
+      "v": "Nu mai există. Poate a fost eliminat de altcineva."
+    }
+  ],
+  "brokenTitle": [
+    {
+      "t": "text",
+      "v": "Pagina aceasta nu mai merge."
+    }
+  ],
+  "brokenText": [
+    {
+      "t": "text",
+      "v": "Poate că acasa a fost actualizată între timp. De obicei ajută să reîncarci pagina."
+    }
+  ],
+  "loadAgain": [
+    {
+      "t": "text",
+      "v": "Reîncarcă"
+    }
+  ],
+  "errorUpdating": [
+    {
+      "t": "text",
+      "v": "acasa se actualizează. Încearcă din nou peste un minut."
+    }
+  ],
+  "navStorage": [
+    {
+      "t": "text",
+      "v": "Stocare"
+    }
+  ],
+  "storageIntro": [
+    {
+      "t": "text",
+      "v": "Discurile serverului tău. Pagina aceasta doar le citește și nu le schimbă niciodată."
+    }
+  ],
+  "storageLoading": [
+    {
+      "t": "text",
+      "v": "Se citesc discurile"
+    }
+  ],
+  "storageNone": [
+    {
+      "t": "text",
+      "v": "Nu am găsit niciun disc. Pe un server închiriat sau într-un container, acasa s-ar putea să nu le vadă."
+    }
+  ],
+  "storageProblem": [
+    {
+      "t": "text",
+      "v": "Discurile nu pot fi citite acum. Nimic de pe ele nu s-a schimbat."
+    }
+  ],
+  "diskSystem": [
+    {
+      "t": "text",
+      "v": "Serverul rulează de pe el"
+    }
+  ],
+  "diskPool": [
+    {
+      "t": "text",
+      "v": "Face parte dintr-un grup de discuri administrat de "
+    },
+    {
+      "t": "arg",
+      "n": "system"
+    }
+  ],
+  "diskLocked": [
+    {
+      "t": "text",
+      "v": "Criptat cu LUKS"
+    }
+  ],
+  "diskInUse": [
+    {
+      "t": "text",
+      "v": "În folosință"
+    }
+  ],
+  "diskUnclear": [
+    {
+      "t": "text",
+      "v": "Tratat ca fiind în folosință, pentru că acasa nu își poate da seama ce este pe el"
+    }
+  ],
+  "diskData": [
+    {
+      "t": "text",
+      "v": "Are fișiere pe el"
+    }
+  ],
+  "diskNothing": [
+    {
+      "t": "text",
+      "v": "Nu am găsit nimic pe el. Asta nu dovedește că este gol."
+    }
+  ],
+  "diskReadOnly": [
+    {
+      "t": "text",
+      "v": "Poate fi doar citit"
+    }
+  ],
+  "diskNoModel": [
+    {
+      "t": "text",
+      "v": "Disc fără nume"
+    }
+  ],
+  "diskSerial": [
+    {
+      "t": "text",
+      "v": "Număr de serie "
+    },
+    {
+      "t": "arg",
+      "n": "serial"
+    }
+  ],
+  "diskLabels": [
+    {
+      "t": "text",
+      "v": "Etichetat "
+    },
+    {
+      "t": "arg",
+      "n": "names"
+    }
+  ],
+  "navActivity": [
+    {
+      "t": "text",
+      "v": "Activitate"
+    }
+  ],
+  "activityIntro": [
+    {
+      "t": "text",
+      "v": "Ce s-a întâmplat pe serverul tău, începând cu cele mai noi. Pagina aceasta doar arată și nu poate schimba nimic."
+    }
+  ],
+  "activityLink": [
+    {
+      "t": "text",
+      "v": "Vezi ce s-a întâmplat pe serverul tău"
+    }
+  ],
+  "activityLoading": [
+    {
+      "t": "text",
+      "v": "Se caută ce s-a întâmplat"
+    }
+  ],
+  "activityNone": [
+    {
+      "t": "text",
+      "v": "Încă nu s-a întâmplat nimic."
+    }
+  ],
+  "activityOlder": [
+    {
+      "t": "text",
+      "v": "Arată-le pe cele mai vechi"
+    }
+  ],
+  "activityIncomplete": [
+    {
+      "t": "text",
+      "v": "Lipsesc schimbările făcute de administratori, pentru că o parte a serverului nu rulează. De obicei ajută să repornești serverul."
+    }
+  ],
+  "activityDamaged": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "O înregistrare nu poate fi citită și lipsește aici."
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " înregistrări nu pot fi citite și lipsesc aici."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de înregistrări nu pot fi citite și lipsesc aici."
+          }
+        ]
+      }
+    }
+  ],
+  "activitySetup": [
+    {
+      "t": "text",
+      "v": "Configurarea serverului"
+    }
+  ],
+  "activityAdminNew": [
+    {
+      "t": "text",
+      "v": "Administrator nou: "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminPhrase": [
+    {
+      "t": "text",
+      "v": "Parolă nouă pentru administratorul "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminGone": [
+    {
+      "t": "text",
+      "v": "Nu mai este administrator: "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityAdminsReset": [
+    {
+      "t": "text",
+      "v": "Resetarea tuturor administratorilor"
+    }
+  ],
+  "activityStartDamaged": [
+    {
+      "t": "text",
+      "v": "La pornire, parolele de administrator nu au putut fi verificate"
+    }
+  ],
+  "activityUpdate": [
+    {
+      "t": "text",
+      "v": "Actualizarea acasa de la "
+    },
+    {
+      "t": "arg",
+      "n": "from"
+    },
+    {
+      "t": "text",
+      "v": " la "
+    },
+    {
+      "t": "arg",
+      "n": "to"
+    }
+  ],
+  "activityUpdateFailed": [
+    {
+      "t": "text",
+      "v": "Nu a reușit. acasa a rămas la versiunea "
+    },
+    {
+      "t": "arg",
+      "n": "from"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "activityUnknown": [
+    {
+      "t": "text",
+      "v": "Ceva ce această versiune de acasa nu cunoaște: "
+    },
+    {
+      "t": "arg",
+      "n": "action"
+    }
+  ],
+  "activityTask": [
+    {
+      "t": "text",
+      "v": "Sarcina "
+    },
+    {
+      "t": "arg",
+      "n": "kind"
+    },
+    {
+      "t": "text",
+      "v": " pentru "
+    },
+    {
+      "t": "arg",
+      "n": "subject"
+    }
+  ],
+  "activityStarted": [
+    {
+      "t": "text",
+      "v": "A început. Nu se știe cum s-a încheiat."
+    }
+  ],
+  "activityRunning": [
+    {
+      "t": "text",
+      "v": "Încă în desfășurare"
+    }
+  ],
+  "activityFailed": [
+    {
+      "t": "text",
+      "v": "Nu a reușit"
+    }
+  ],
+  "activityInterrupted": [
+    {
+      "t": "text",
+      "v": "Întreruptă, pentru că serverul s-a oprit"
+    }
+  ],
+  "activityRefused": [
+    {
+      "t": "text",
+      "v": "Refuzat"
+    }
+  ],
+  "activityLocked": [
+    {
+      "t": "text",
+      "v": "Refuzat, după mai multe încercări greșite la rând"
+    }
+  ],
+  "activityWrongFor": [
+    {
+      "t": "text",
+      "v": "Cineva a introdus o parolă greșită pentru "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityResult": [
+    {
+      "t": "text",
+      "v": "Rezultat: "
+    },
+    {
+      "t": "arg",
+      "n": "result"
+    }
+  ],
+  "activityBy": [
+    {
+      "t": "text",
+      "v": "de "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "activityBySetupCode": [
+    {
+      "t": "text",
+      "v": "cu codul de configurare"
+    }
+  ],
+  "activityByRoot": [
+    {
+      "t": "text",
+      "v": "cu o comandă pe server"
+    }
+  ],
+  "activityNobody": [
+    {
+      "t": "text",
+      "v": "un cont șters"
+    }
+  ],
+  "activitySomebody": [
+    {
+      "t": "text",
+      "v": "un cont"
+    }
+  ],
+  "navUpdates": [
+    {
+      "t": "text",
+      "v": "Actualizări"
+    }
+  ],
+  "updateInstalled": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " este instalat."
+    }
+  ],
+  "updateNone": [
+    {
+      "t": "text",
+      "v": "acasa este la zi."
+    }
+  ],
+  "updateNotYet": [
+    {
+      "t": "text",
+      "v": "Această versiune de acasa nu caută încă actualizări."
+    }
+  ],
+  "updateOwnBuild": [
+    {
+      "t": "text",
+      "v": "Cineva a construit singur această versiune de acasa, așa că acasa nu caută actualizări."
+    }
+  ],
+  "updateNotLooked": [
+    {
+      "t": "text",
+      "v": "acasa nu a căutat încă actualizări."
+    }
+  ],
+  "updateUnknown": [
+    {
+      "t": "text",
+      "v": "acasa nu poate afla dacă există o actualizare."
+    }
+  ],
+  "updateNew": [
+    {
+      "t": "text",
+      "v": "A apărut acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updateSecurity": [
+    {
+      "t": "text",
+      "v": "Repară o problemă de securitate. Instaleaz-o cât mai repede."
+    }
+  ],
+  "updateWithdrawn": [
+    {
+      "t": "text",
+      "v": "Versiunea instalată are o greșeală gravă. Instalează una mai nouă imediat ce apare."
+    }
+  ],
+  "updateBefore": [
+    {
+      "t": "text",
+      "v": "Descărcarea are "
+    },
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": ". Cât timp acasa este înlocuit, nimeni nu îl poate folosi, cam 15 secunde. Dacă versiunea nouă nu merge, cea veche revine singură."
+    }
+  ],
+  "updateNoSpace": [
+    {
+      "t": "text",
+      "v": "Mai întâi trebuie eliberați încă "
+    },
+    {
+      "t": "arg",
+      "n": "size"
+    },
+    {
+      "t": "text",
+      "v": " pe disc."
+    }
+  ],
+  "updateWentBack": [
+    {
+      "t": "text",
+      "v": "Această versiune nu a mers pe acest server data trecută."
+    }
+  ],
+  "updateButton": [
+    {
+      "t": "text",
+      "v": "Actualizează"
+    }
+  ],
+  "updateTitle": [
+    {
+      "t": "text",
+      "v": "Actualizezi la acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "updateText": [
+    {
+      "t": "text",
+      "v": "Descărcarea începe acum, iar restul urmează de la sine."
+    }
+  ],
+  "updateDownloading": [
+    {
+      "t": "text",
+      "v": "Versiunea nouă se descarcă."
+    }
+  ],
+  "updateProgress": [
+    {
+      "t": "arg",
+      "n": "done"
+    },
+    {
+      "t": "text",
+      "v": " din "
+    },
+    {
+      "t": "arg",
+      "n": "total"
+    }
+  ],
+  "updateStop": [
+    {
+      "t": "text",
+      "v": "Oprește descărcarea"
+    }
+  ],
+  "updateInstalling": [
+    {
+      "t": "text",
+      "v": "Versiunea nouă se instalează. Această pagină revine singură."
+    }
+  ],
+  "updateStopped": [
+    {
+      "t": "text",
+      "v": "Descărcarea a fost oprită. Nu s-a schimbat nimic."
+    }
+  ],
+  "updateProofGone": [
+    {
+      "t": "text",
+      "v": "Descărcarea a durat prea mult. Pornește-o din nou cu parola ta și continuă de unde a rămas."
+    }
+  ],
+  "updateWorked": [
+    {
+      "t": "text",
+      "v": "Acum rulează acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updateFailed": [
+    {
+      "t": "text",
+      "v": "Actualizarea nu a reușit."
+    }
+  ],
+  "updateFailedText": [
+    {
+      "t": "text",
+      "v": "acasa "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " a revenit, cu toate datele."
+    }
+  ],
+  "updateReason": [
+    {
+      "t": "text",
+      "v": "Pentru cine se pricepe la servere: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "updateShow": [
+    {
+      "t": "text",
+      "v": "Vezi actualizările"
+    }
+  ],
+  "updateLookTitle": [
+    {
+      "t": "text",
+      "v": "Căutarea actualizărilor"
+    }
+  ],
+  "updateLooked": [
+    {
+      "t": "text",
+      "v": "Ultima căutare: "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "updateLookedWell": [
+    {
+      "t": "text",
+      "v": "A reușit ultima dată "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "updateLook": [
+    {
+      "t": "text",
+      "v": "Caută acum"
+    }
+  ],
+  "updateDaily": [
+    {
+      "t": "text",
+      "v": "Caută o dată pe zi"
+    }
+  ],
+  "updateDailyHelp": [
+    {
+      "t": "text",
+      "v": "acasa nu trimite nimic despre acest server."
+    }
+  ],
+  "updateOverdue": [
+    {
+      "t": "text",
+      "v": "acasa nu mai poate afla despre actualizări."
+    }
+  ],
+  "updateUnreachable": [
+    {
+      "t": "text",
+      "v": "Site-ul cu actualizări nu răspunde. Verifică conexiunea serverului la internet."
+    }
+  ],
+  "updateUntrusted": [
+    {
+      "t": "text",
+      "v": "Ce a venit nu pare să fie de la acasa, așa că nu este folosit. Serverul tău a rămas neschimbat."
+    }
+  ],
+  "updateEnded": [
+    {
+      "t": "text",
+      "v": "Cea mai nouă listă de actualizări este prea veche. Poate că cineva ascunde una mai nouă sau ceasul serverului este greșit. Arată "
+    },
+    {
+      "t": "arg",
+      "n": "time"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updateClock": [
+    {
+      "t": "text",
+      "v": "Ceasul serverului a rămas în urmă, așa că acasa nu poate verifica actualizările. Arată "
+    },
+    {
+      "t": "arg",
+      "n": "time"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "updatingTitle": [
+    {
+      "t": "text",
+      "v": "acasa se actualizează."
+    }
+  ],
+  "updatingText": [
+    {
+      "t": "text",
+      "v": "Această pagină revine singură, de obicei în mai puțin de un minut."
+    }
+  ],
+  "updatingLongTitle": [
+    {
+      "t": "text",
+      "v": "acasa nu a revenit."
+    }
+  ],
+  "updatingLongText": [
+    {
+      "t": "text",
+      "v": "Cineva trebuie să se uite la server. De obicei ajută să îl repornești."
+    }
+  ],
+  "errorUpdateChanged": [
+    {
+      "t": "text",
+      "v": "Între timp, versiunea nouă este alta. Uită-te la ea înainte să o instalezi."
+    }
+  ],
+  "errorNoSpace": [
+    {
+      "t": "text",
+      "v": "Nu este destul spațiu pe disc."
+    }
+  ],
+  "alertTestTitle": [
+    {
+      "t": "text",
+      "v": "Alertă de test de la acasa"
+    }
+  ],
+  "alertTestBody": [
+    {
+      "t": "text",
+      "v": "Aceasta este o alertă de test. Datele tale sunt în siguranță și nu trebuie să faci nimic. Canalul tău de notificări funcționează."
+    }
+  ],
+  "alertDiskSpaceLowTitle": [
+    {
+      "t": "text",
+      "v": "Spațiul pe discul serverului scade"
+    }
+  ],
+  "alertDiskSpaceLowBody": [
+    {
+      "t": "text",
+      "v": "Mai sunt doar "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) liberi pe discul serverului. Datele existente sunt în siguranță, dar încărcările și actualizările se pot opri dacă discul se umple. Eliberează spațiu sau adaugă un disc mai mare."
+    }
+  ],
+  "alertDiskSpaceCriticalTitle": [
+    {
+      "t": "text",
+      "v": "Discul serverului este aproape plin"
+    }
+  ],
+  "alertDiskSpaceCriticalBody": [
+    {
+      "t": "text",
+      "v": "Mai sunt doar "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) liberi pe discul serverului. Încărcările noi, copiile de siguranță și modificările pot eșua, iar datele nesalvate se pot pierde. Eliberează spațiu imediat."
+    }
+  ],
+  "alertDiskSpaceOkTitle": [
+    {
+      "t": "text",
+      "v": "Spațiul pe discul serverului a revenit la normal"
+    }
+  ],
+  "alertDiskSpaceOkBody": [
+    {
+      "t": "text",
+      "v": "Discul serverului are acum "
+    },
+    {
+      "t": "arg",
+      "n": "free"
+    },
+    {
+      "t": "text",
+      "v": " ("
+    },
+    {
+      "t": "arg",
+      "n": "percent"
+    },
+    {
+      "t": "text",
+      "v": "%) liberi. Datele tale sunt în siguranță, iar încărcările și actualizările pot continua normal. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertDiskReadonlyTitle": [
+    {
+      "t": "text",
+      "v": "Discul serverului a trecut în modul doar citire"
+    }
+  ],
+  "alertDiskReadonlyBody": [
+    {
+      "t": "text",
+      "v": "Sistemul de fișiere al serverului este montat doar pentru citire. Îți poți citi datele, dar nu se mai poate salva nimic nou și discul ar putea avea probleme. Verifică starea discului și jurnalele serverului înainte de a reporni."
+    }
+  ],
+  "alertDiskWritableTitle": [
+    {
+      "t": "text",
+      "v": "Discul serverului permite din nou scrierea"
+    }
+  ],
+  "alertDiskWritableBody": [
+    {
+      "t": "text",
+      "v": "Sistemul de fișiere al serverului permite din nou scrierea. Datele pot fi salvate normal. Verifică ultimele copii de siguranță ca să fii sigur că totul este intact."
+    }
+  ],
+  "alertBtrfsMissingDeviceTitle": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disc lipsește dintr-un grup de discuri Btrfs"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " discuri lipsesc dintr-un grup de discuri Btrfs"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de discuri lipsesc dintr-un grup de discuri Btrfs"
+          }
+        ]
+      }
+    }
+  ],
+  "alertBtrfsMissingDeviceBody": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disc dintr-un grup de discuri Btrfs nu mai răspunde."
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " discuri dintr-un grup de discuri Btrfs nu mai răspund."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de discuri dintr-un grup de discuri Btrfs nu mai răspund."
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": " Datele tale riscă să se piardă dacă cedează încă un disc. Verifică cablurile și înlocuiește discul lipsă înainte de a scrie date noi."
+    }
+  ],
+  "alertBtrfsReadonlyTitle": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " grup de discuri Btrfs a trecut în modul doar citire"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " grupuri de discuri Btrfs au trecut în modul doar citire"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de grupuri de discuri Btrfs au trecut în modul doar citire"
+          }
+        ]
+      }
+    }
+  ],
+  "alertBtrfsReadonlyBody": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " sistem de fișiere Btrfs a trecut în modul doar citire ca să se protejeze."
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " sisteme de fișiere Btrfs au trecut în modul doar citire ca să se protejeze."
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de sisteme de fișiere Btrfs au trecut în modul doar citire ca să se protejeze."
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": " Fișierele existente pot fi citite, dar scrierea este blocată. Fă o copie de siguranță a fișierelor importante și verifică starea discurilor."
+    }
+  ],
+  "alertBtrfsOkTitle": [
+    {
+      "t": "text",
+      "v": "Stocarea Btrfs este din nou sănătoasă"
+    }
+  ],
+  "alertBtrfsOkBody": [
+    {
+      "t": "text",
+      "v": "Toate grupurile de discuri Btrfs montate au toate discurile prezente și permit scrierea. Datele pot fi salvate normal. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertHostdUnavailableTitle": [
+    {
+      "t": "text",
+      "v": "Serviciul de sistem nu mai răspunde"
+    }
+  ],
+  "alertHostdUnavailableBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd nu mai răspunde la cereri. Fișierele tale sunt în siguranță, dar schimbările de administrator, acțiunile pe discuri și actualizările nu pot rula până nu revine. Verifică acasa-hostd pe server cu acasa doctor."
+    }
+  ],
+  "alertHostdAuditBrokenTitle": [
+    {
+      "t": "text",
+      "v": "Jurnalul de audit nu poate fi scris"
+    }
+  ],
+  "alertHostdAuditBrokenBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd nu poate scrie în jurnalul de audit. Datele existente sunt în siguranță, dar toate schimbările de administrator sunt oprite până când jurnalul funcționează din nou. Verifică spațiul liber și permisiunile pe server."
+    }
+  ],
+  "alertHostdCredentialsDamagedTitle": [
+    {
+      "t": "text",
+      "v": "Datele de conectare ale administratorilor sunt deteriorate"
+    }
+  ],
+  "alertHostdCredentialsDamagedBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd nu poate citi fișierul cu datele de conectare ale administratorilor. Fișierele tale nu au fost afectate, dar acțiunile de administrator și conectările sunt blocate. Rulează acasa admin reset pe server ca să setezi un nou cont de administrator."
+    }
+  ],
+  "alertHostdRecoveredTitle": [
+    {
+      "t": "text",
+      "v": "Serviciul de sistem funcționează din nou"
+    }
+  ],
+  "alertHostdRecoveredBody": [
+    {
+      "t": "text",
+      "v": "acasa-hostd răspunde din nou normal. Datele tale sunt în siguranță și acțiunile de administrator pot rula ca de obicei. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertDatabaseDamagedTitle": [
+    {
+      "t": "text",
+      "v": "Verificarea bazei de date a serverului a eșuat"
+    }
+  ],
+  "alertDatabaseDamagedBody": [
+    {
+      "t": "text",
+      "v": "acasa.db a eșuat verificarea de integritate sau nu poate fi citită. Fișierele tale personale nu au fost afectate, dar conturile și setările serverului pot fi afectate. Rulează acasa doctor pe server și restaurează dintr-o copie de siguranță dacă este nevoie."
+    }
+  ],
+  "alertDatabaseOkTitle": [
+    {
+      "t": "text",
+      "v": "Baza de date a serverului este din nou sănătoasă"
+    }
+  ],
+  "alertDatabaseOkBody": [
+    {
+      "t": "text",
+      "v": "acasa.db a trecut verificarea de sănătate. Conturile și setările sunt protejate și pot fi citite normal. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertMemoryLowTitle": [
+    {
+      "t": "text",
+      "v": "Memoria serverului este aproape plină"
+    }
+  ],
+  "alertMemoryLowBody": [
+    {
+      "t": "text",
+      "v": "Mai sunt doar "
+    },
+    {
+      "t": "arg",
+      "n": "available"
+    },
+    {
+      "t": "text",
+      "v": " de memorie disponibilă. Datele salvate sunt în siguranță, dar aplicațiile care rulează pot încetini sau se pot opri. Închide aplicațiile nefolosite sau repornește serverul dacă situația continuă."
+    }
+  ],
+  "alertMemoryOkTitle": [
+    {
+      "t": "text",
+      "v": "Memoria serverului a revenit la normal"
+    }
+  ],
+  "alertMemoryOkBody": [
+    {
+      "t": "text",
+      "v": "Memoria disponibilă a revenit la "
+    },
+    {
+      "t": "arg",
+      "n": "available"
+    },
+    {
+      "t": "text",
+      "v": ". Datele tale sunt în siguranță și aplicațiile pot rula normal. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertClockWrongTitle": [
+    {
+      "t": "text",
+      "v": "Ceasul serverului este greșit"
+    }
+  ],
+  "alertClockWrongBody": [
+    {
+      "t": "text",
+      "v": "Ceasul serverului este setat pe anul "
+    },
+    {
+      "t": "arg",
+      "n": "year"
+    },
+    {
+      "t": "text",
+      "v": ". Fișierele tale sunt în siguranță, dar conexiunile securizate, actualizările și sarcinile programate pot eșua. Verifică sincronizarea orei pe server."
+    }
+  ],
+  "alertClockOkTitle": [
+    {
+      "t": "text",
+      "v": "Ceasul serverului este din nou corect"
+    }
+  ],
+  "alertClockOkBody": [
+    {
+      "t": "text",
+      "v": "Ceasul serverului arată din nou o oră validă. Datele tale sunt în siguranță, iar conexiunile securizate și actualizările funcționează normal. Nu mai trebuie să faci nimic."
+    }
+  ],
+  "alertUnknownTitle": [
+    {
+      "t": "text",
+      "v": "Alertă de la server: "
+    },
+    {
+      "t": "arg",
+      "n": "code"
+    }
+  ],
+  "alertUnknownBody": [
+    {
+      "t": "text",
+      "v": "Serverul a raportat „"
+    },
+    {
+      "t": "arg",
+      "n": "code"
+    },
+    {
+      "t": "text",
+      "v": "”. Este posibil ca datele tale să aibă nevoie de atenție. Deschide acasa pentru mai multe detalii."
+    }
+  ],
+  "navAlerts": [
+    {
+      "t": "text",
+      "v": "Alerte"
+    }
+  ],
+  "navAlertChannels": [
+    {
+      "t": "text",
+      "v": "Canale de alerte"
+    }
+  ],
+  "alertsUnreadLabel": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "Alerte, "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " necitită"
+          }
+        ],
+        "few": [
+          {
+            "t": "text",
+            "v": "Alerte, "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " necitite"
+          }
+        ],
+        "other": [
+          {
+            "t": "text",
+            "v": "Alerte, "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de alerte necitite"
+          }
+        ]
+      }
+    }
+  ],
+  "alertsIntro": [
+    {
+      "t": "text",
+      "v": "Probleme și schimbări de stare de pe serverul tău."
+    }
+  ],
+  "alertsLoading": [
+    {
+      "t": "text",
+      "v": "Se încarcă alertele"
+    }
+  ],
+  "alertsNone": [
+    {
+      "t": "text",
+      "v": "Nicio alertă acum. Totul este liniștit."
+    }
+  ],
+  "alertsUnread": [
+    {
+      "t": "text",
+      "v": "Necitită"
+    }
+  ],
+  "alertsRead": [
+    {
+      "t": "text",
+      "v": "Citită"
+    }
+  ],
+  "alertsMarkRead": [
+    {
+      "t": "text",
+      "v": "Marchează ca citită"
+    }
+  ],
+  "alertsMarkAllRead": [
+    {
+      "t": "text",
+      "v": "Marchează tot ca citit"
+    }
+  ],
+  "alertsDelete": [
+    {
+      "t": "text",
+      "v": "Șterge"
+    }
+  ],
+  "alertsDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Ștergi această alertă?"
+    }
+  ],
+  "alertsDeleteText": [
+    {
+      "t": "text",
+      "v": "Va fi ștearsă din lista de alerte. Nu schimbă nimic pe server."
+    }
+  ],
+  "alertsLimitNotice": [
+    {
+      "t": "text",
+      "v": "Se afișează "
+    },
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "cea mai nouă "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " alertă"
+          }
+        ],
+        "few": [
+          {
+            "t": "text",
+            "v": "cele mai noi "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " alerte"
+          }
+        ],
+        "other": [
+          {
+            "t": "text",
+            "v": "cele mai noi "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de alerte"
+          }
+        ]
+      }
+    },
+    {
+      "t": "text",
+      "v": ". Alertele mai vechi nu sunt afișate aici."
+    }
+  ],
+  "alertsShowDeliveries": [
+    {
+      "t": "text",
+      "v": "Starea livrării"
+    }
+  ],
+  "alertsHideDeliveries": [
+    {
+      "t": "text",
+      "v": "Ascunde starea livrării"
+    }
+  ],
+  "alertsDeliveriesLoading": [
+    {
+      "t": "text",
+      "v": "Se încarcă starea livrării"
+    }
+  ],
+  "alertsDeliveriesNone": [
+    {
+      "t": "text",
+      "v": "Niciun canal nu a trimis această alertă."
+    }
+  ],
+  "alertsDeliverySent": [
+    {
+      "t": "text",
+      "v": "Trimisă"
+    }
+  ],
+  "alertsDeliveryFailed": [
+    {
+      "t": "text",
+      "v": "Eșuată"
+    }
+  ],
+  "alertsDeliveryUnknownChannel": [
+    {
+      "t": "text",
+      "v": "Canal șters"
+    }
+  ],
+  "alertSeverityInfo": [
+    {
+      "t": "text",
+      "v": "Informare"
+    }
+  ],
+  "alertSeverityWarning": [
+    {
+      "t": "text",
+      "v": "Avertisment"
+    }
+  ],
+  "alertSeverityCritical": [
+    {
+      "t": "text",
+      "v": "Critic"
+    }
+  ],
+  "channelsIntro": [
+    {
+      "t": "text",
+      "v": "Trimite alerte prin e-mail, ntfy sau webhook când ceva are nevoie de atenție."
+    }
+  ],
+  "channelsManageLink": [
+    {
+      "t": "text",
+      "v": "Gestionează canalele"
+    }
+  ],
+  "channelsBackToInbox": [
+    {
+      "t": "text",
+      "v": "Înapoi la alerte"
+    }
+  ],
+  "channelsLoading": [
+    {
+      "t": "text",
+      "v": "Se încarcă canalele de notificări"
+    }
+  ],
+  "channelsNone": [
+    {
+      "t": "text",
+      "v": "Niciun canal încă. Alertele apar totuși în această listă."
+    }
+  ],
+  "channelAdd": [
+    {
+      "t": "text",
+      "v": "Adaugă canal"
+    }
+  ],
+  "channelAddText": [
+    {
+      "t": "text",
+      "v": "Alege cum trimite acest server alerte în afara interfeței web."
+    }
+  ],
+  "channelEdit": [
+    {
+      "t": "text",
+      "v": "Modifică"
+    }
+  ],
+  "channelEditTitle": [
+    {
+      "t": "text",
+      "v": "Modifică "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "channelDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Ștergi "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "channelDeleteText": [
+    {
+      "t": "text",
+      "v": "Acest canal nu va mai primi alerte. Alertele deja existente rămân în listă."
+    }
+  ],
+  "channelTest": [
+    {
+      "t": "text",
+      "v": "Trimite test"
+    }
+  ],
+  "channelTestSent": [
+    {
+      "t": "text",
+      "v": "Alerta de test a fost trimisă."
+    }
+  ],
+  "channelTestFailed": [
+    {
+      "t": "text",
+      "v": "Alerta de test a eșuat: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "channelKindLabel": [
+    {
+      "t": "text",
+      "v": "Tip"
+    }
+  ],
+  "channelKindEmail": [
+    {
+      "t": "text",
+      "v": "E-mail (SMTP)"
+    }
+  ],
+  "channelKindNtfy": [
+    {
+      "t": "text",
+      "v": "ntfy"
+    }
+  ],
+  "channelKindWebhook": [
+    {
+      "t": "text",
+      "v": "Webhook"
+    }
+  ],
+  "channelEnabled": [
+    {
+      "t": "text",
+      "v": "Activ"
+    }
+  ],
+  "channelDisabled": [
+    {
+      "t": "text",
+      "v": "Dezactivat"
+    }
+  ],
+  "channelTurnOn": [
+    {
+      "t": "text",
+      "v": "Activează"
+    }
+  ],
+  "channelTurnOff": [
+    {
+      "t": "text",
+      "v": "Dezactivează"
+    }
+  ],
+  "channelMinSeverityLabel": [
+    {
+      "t": "text",
+      "v": "Severitate minimă"
+    }
+  ],
+  "channelLanguageLabel": [
+    {
+      "t": "text",
+      "v": "Limba alertelor"
+    }
+  ],
+  "channelLanguageEnglish": [
+    {
+      "t": "text",
+      "v": "Engleză"
+    }
+  ],
+  "channelLanguageRomanian": [
+    {
+      "t": "text",
+      "v": "Română"
+    }
+  ],
+  "channelHostLabel": [
+    {
+      "t": "text",
+      "v": "Server SMTP"
+    }
+  ],
+  "channelPortLabel": [
+    {
+      "t": "text",
+      "v": "Port"
+    }
+  ],
+  "channelTlsLabel": [
+    {
+      "t": "text",
+      "v": "Criptare"
+    }
+  ],
+  "channelTlsStarttls": [
+    {
+      "t": "text",
+      "v": "STARTTLS (recomandat)"
+    }
+  ],
+  "channelTlsTls": [
+    {
+      "t": "text",
+      "v": "TLS (port 465)"
+    }
+  ],
+  "channelTlsNone": [
+    {
+      "t": "text",
+      "v": "Fără criptare"
+    }
+  ],
+  "channelUsernameLabel": [
+    {
+      "t": "text",
+      "v": "Utilizator (opțional)"
+    }
+  ],
+  "channelFromLabel": [
+    {
+      "t": "text",
+      "v": "Adresa expeditorului"
+    }
+  ],
+  "channelToLabel": [
+    {
+      "t": "text",
+      "v": "Destinatari"
+    }
+  ],
+  "channelToHelp": [
+    {
+      "t": "text",
+      "v": "Separă mai multe adrese de e-mail prin virgulă."
+    }
+  ],
+  "channelNtfyServerLabel": [
+    {
+      "t": "text",
+      "v": "Adresa serverului ntfy"
+    }
+  ],
+  "channelNtfyTopicLabel": [
+    {
+      "t": "text",
+      "v": "Subiect (topic)"
+    }
+  ],
+  "channelWebhookUrlLabel": [
+    {
+      "t": "text",
+      "v": "Adresa webhook"
+    }
+  ],
+  "channelSecretEmailLabel": [
+    {
+      "t": "text",
+      "v": "Secret SMTP"
+    }
+  ],
+  "channelSecretNtfyLabel": [
+    {
+      "t": "text",
+      "v": "Secret de acces (opțional)"
+    }
+  ],
+  "channelSecretWebhookLabel": [
+    {
+      "t": "text",
+      "v": "Secret de semnare (opțional)"
+    }
+  ],
+  "channelSecretStored": [
+    {
+      "t": "text",
+      "v": "Secret salvat"
+    }
+  ],
+  "channelSecretNotSet": [
+    {
+      "t": "text",
+      "v": "Fără secret salvat"
+    }
+  ],
+  "channelSecretKeepHelp": [
+    {
+      "t": "text",
+      "v": "Există deja un secret salvat. Lasă gol ca să îl păstrezi."
+    }
+  ],
+  "channelSecretClear": [
+    {
+      "t": "text",
+      "v": "Șterge secretul salvat"
+    }
+  ],
+  "channelSecretDestinationHelp": [
+    {
+      "t": "text",
+      "v": "Ai schimbat destinația sau ai oprit criptarea. Introdu din nou secretul sau alege să îl ștergi, ca secretul vechi să nu fie trimis la alt server."
+    }
+  ],
+  "channelLastSent": [
+    {
+      "t": "text",
+      "v": "Ultima trimitere "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "channelNeverSent": [
+    {
+      "t": "text",
+      "v": "Nu s-a trimis încă"
+    }
+  ],
+  "channelLastError": [
+    {
+      "t": "text",
+      "v": "Ultima eroare: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "channelErrorAuthFailed": [
+    {
+      "t": "text",
+      "v": "Serverul a respins utilizatorul sau secretul."
+    }
+  ],
+  "channelErrorTlsFailed": [
+    {
+      "t": "text",
+      "v": "Nu s-a putut stabili o conexiune TLS securizată."
+    }
+  ],
+  "channelErrorConnectionFailed": [
+    {
+      "t": "text",
+      "v": "Nu s-a putut realiza conexiunea la serverul destinație."
+    }
+  ],
+  "channelErrorTimeout": [
+    {
+      "t": "text",
+      "v": "Serverul destinație a răspuns prea greu."
+    }
+  ],
+  "channelErrorHttpError": [
+    {
+      "t": "text",
+      "v": "Serverul destinație a întors o eroare."
+    }
+  ],
+  "channelErrorSmtpFailed": [
+    {
+      "t": "text",
+      "v": "Serverul de e-mail a refuzat mesajul."
+    }
+  ],
+  "channelErrorInvalidChannel": [
+    {
+      "t": "text",
+      "v": "Setările canalului nu sunt valide."
+    }
+  ],
+  "channelErrorSendFailed": [
+    {
+      "t": "text",
+      "v": "Trimiterea alertei a eșuat."
+    }
+  ],
+  "errorInvalidChannel": [
+    {
+      "t": "text",
+      "v": "Verifică setările canalului. Dacă ai schimbat serverul sau ai oprit criptarea cât timp există un secret salvat, introdu din nou secretul sau șterge-l."
+    }
+  ],
+  "errorChannelNotFound": [
+    {
+      "t": "text",
+      "v": "Acest canal de notificări nu mai există."
+    }
+  ],
+  "errorAlertNotFound": [
+    {
+      "t": "text",
+      "v": "Această alertă nu mai există."
+    }
+  ],
+  "errorNotificationSendFailed": [
+    {
+      "t": "text",
+      "v": "Alerta de test nu a putut fi trimisă."
+    }
+  ]
+}

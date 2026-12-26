@@ -1006,3 +1006,29 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 		t.Fatalf("chmod %s: %v", path, err)
 	}
 }
+
+func TestRunChecksSelectsOnlyRequestedChecks(t *testing.T) {
+	cfg := newHealthyFixture(t, false)
+	cfg.Network = func(context.Context) (network.Status, error) {
+		t.Error("network check must not run when not selected")
+		return network.Status{}, nil
+	}
+	cfg.UnitState = func(context.Context, string) (string, error) {
+		t.Error("systemd check must not run when not selected")
+		return "", nil
+	}
+
+	report := RunChecks(t.Context(), cfg, "storage", "btrfs", "database", "system")
+	if len(report.Checks) != 4 {
+		t.Fatalf("got %d checks, want 4: %+v", len(report.Checks), report.Checks)
+	}
+	want := []string{"storage", "btrfs", "database", "system"}
+	for i, name := range want {
+		if report.Checks[i].Name != name {
+			t.Errorf("check[%d] = %q, want %q", i, report.Checks[i].Name, name)
+		}
+		if report.Checks[i].Status != StatusOK {
+			t.Errorf("check %q = %s (%s), want ok", name, report.Checks[i].Status, report.Checks[i].Code)
+		}
+	}
+}

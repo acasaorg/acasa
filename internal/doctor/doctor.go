@@ -162,21 +162,58 @@ func result(name, status, code, summary string, details map[string]string) Check
 // Run executes every Step 1 health check. A failing or unreachable component
 // never stops the remaining checks from running.
 func Run(ctx context.Context, cfg Config) Report {
+	return RunChecks(ctx, cfg,
+		"acasad", "hostd", "installation", "storage", "database",
+		"network", "system", "btrfs", "systemd", "updates",
+	)
+}
+
+// RunChecks executes only the named health checks in the order given. Unknown
+// names are ignored. Used by background monitors in acasad to reuse the exact
+// same checks without probing root-only paths or spawning systemctl.
+func RunChecks(ctx context.Context, cfg Config, names ...string) Report {
 	cfg = cfg.withDefaults()
 	now := cfg.Now().UTC()
 
-	apiCheck, apiVersion := checkAPI(ctx, cfg)
-	checks := []Check{
-		apiCheck,
-		checkHostd(ctx, cfg, apiVersion),
-		checkInstallation(cfg),
-		checkStorage(cfg),
-		checkDatabase(cfg),
-		checkNetwork(ctx, cfg),
-		checkSystem(cfg, now),
-		checkBtrfs(cfg),
-		checkSystemd(ctx, cfg),
-		checkUpdates(cfg),
+	var (
+		apiVersion string
+		haveAPI    bool
+	)
+	if cfg.SelfHealthy {
+		apiVersion = brand.Version()
+		haveAPI = true
+	}
+
+	checks := make([]Check, 0, len(names))
+	for _, name := range names {
+		switch name {
+		case "acasad":
+			c, v := checkAPI(ctx, cfg)
+			apiVersion = v
+			haveAPI = true
+			checks = append(checks, c)
+		case "hostd":
+			if !haveAPI && cfg.SelfHealthy {
+				apiVersion = brand.Version()
+			}
+			checks = append(checks, checkHostd(ctx, cfg, apiVersion))
+		case "installation":
+			checks = append(checks, checkInstallation(cfg))
+		case "storage":
+			checks = append(checks, checkStorage(cfg))
+		case "database":
+			checks = append(checks, checkDatabase(cfg))
+		case "network":
+			checks = append(checks, checkNetwork(ctx, cfg))
+		case "system":
+			checks = append(checks, checkSystem(cfg, now))
+		case "btrfs":
+			checks = append(checks, checkBtrfs(cfg))
+		case "systemd":
+			checks = append(checks, checkSystemd(ctx, cfg))
+		case "updates":
+			checks = append(checks, checkUpdates(cfg))
+		}
 	}
 
 	return Report{

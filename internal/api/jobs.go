@@ -160,6 +160,8 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 			case notifications.Alert:
 				a := toAlert(data)
 				out = Event{Type: "alert", Alert: &a}
+			case notifications.AlertRefresh:
+				out = Event{Type: "alert"}
 			case activity.Entry:
 				entry := toActivityEntry(data)
 				out = Event{Type: "activity", Activity: &entry}

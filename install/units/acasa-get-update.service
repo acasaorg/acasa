@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: hands a downloaded version over to the updater
 Documentation=https://github.com/acasaorg/acasa

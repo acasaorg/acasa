@@ -132,3 +132,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [The safety check of apps](design/2026-12-25-app-safety-check.md) | Which values a Compose file may have, one list of test files for the server and the catalogue, and a recommendation for each change of issue 57 |
 | [Finding updates of acasa](design/2026-12-25-finding-updates.md) | How a server learns about a new version, and how an admin starts it in the web interface |
 | [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
+| [Alerts from `acasa doctor`](design/2026-12-26-alerts-from-doctor.md) | Which `doctor` checks raise background alerts in `acasad`, cadence, hysteresis and zero-migration restart state |
