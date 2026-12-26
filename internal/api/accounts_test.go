@@ -478,6 +478,22 @@ func TestSigningOutWithSeveralCookies(t *testing.T) {
 	}
 }
 
+func TestSigningInWithSeveralCookies(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	for _, first := range []string{"Ana", "Ion"} {
+		cookies := []*http.Cookie{{Name: accounts.PlainCookie, Value: ana}, {Name: accounts.PlainCookie, Value: ion}}
+		if first == "Ion" {
+			slices.Reverse(cookies)
+		}
+		a := s.send(request{method: "POST", path: "/api/v1/session", body: fields("name", "Ana", "password", anaPassword), cookies: cookies})
+		s.want(a, 200, "")
+		for _, c := range cookies {
+			s.want(s.send(request{method: "GET", path: "/api/v1/session", token: c.Value}), 401, "signed_out")
+		}
+		ana, ion = s.signIn("Ana", anaPassword), s.signIn("Ion", otherPassword)
+	}
+}
+
 func TestWhichOfSeveralCookiesCounts(t *testing.T) {
 	s, ana, ion, _ := family(t)
 	again := s.signIn("Ana", anaPassword)
