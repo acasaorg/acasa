@@ -20,7 +20,7 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 - These are starting values. Correct them after step 1 with real measurements, then only make them stricter.
 - Never raise a limit to make a check pass.
 - Show the result of safe actions immediately and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
-- No polling, no refresh button and no full-page spinner.
+- No polling, no refresh button and no full-page spinner. The only exception is an open page while [acasa is replaced](self-update.md).
 
 ## How it works
 
@@ -41,8 +41,14 @@ The limits are release requirements, so `make verify` checks them instead of tru
 
 ## Tests
 
-`make e2e` opens ten tabs at once, and measures the first download. It is about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once. See [pull-requests.md](pull-requests.md).
+`make e2e` opens ten tabs at once, and checks these limits:
+
+- **First download:** about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once.
+- **Home screen and keys:** the first visit, and how long the search takes to appear. A busy computer gets three attempts.
+- **Memory and processor** of all three programs when idle, after somebody has signed in.
+
+These run on the computer of the developer, not in the test VM. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
-All limits except the first download.
+Scrolling a folder of 50,000 files, which arrives with the file manager in step 2.

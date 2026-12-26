@@ -1,6 +1,6 @@
 # Design system
 
-Status: Partial · Step 1 · Risk: Green · Code: web, design/tokens.json
+Status: Partial · Step 1 · Risk: Green · Code: web, web/src/features/home, web/src/features/find, design/tokens.json
 
 The one idea behind every screen, and the rules that follow from it. For everyone who builds a part of the interface.
 
@@ -22,7 +22,7 @@ The speed limits are in [performance.md](performance.md).
 
 **The server is a house.** On the home screen, its windows are lit while it answers, and dark when nobody does. The wall turns red when something needs the person. Everything else stays quiet, so that the house can speak.
 
-- **Neutral grey with pink and dark grey accents:** the dark grey wall frames the page, neutral greys carry surfaces and secondary text, pink marks actions, lit windows and focus on the wall, and red stays reserved for problems.
+- **Neutral grey with dark grey and light pink accents:** the dark grey wall frames the page, neutral greys carry surfaces and secondary text, dark grey (`#303030`) marks actions in light mode while light pink (`#f8b5cb`) marks actions in dark mode, lit windows and focus on the wall, and red stays reserved for problems.
 - **Type:** Onest, which has every Romanian letter. One large sentence on each page, and small text for the rest.
 - **Shape:** round buttons, softly rounded fields, thin lines between facts instead of boxes.
 - **A name for each colour says what it is for,** such as `act` for what can be pressed. `design/tokens.json` holds them all, with a value for light and one for dark. `make generate` writes `web/src/tokens.css` from it, and Tailwind knows only these colours.
@@ -55,4 +55,4 @@ A desktop with windows was rejected in favour of a home screen with apps and wid
 
 ## Not yet
 
-Apps, files and settings. The command palette finds pages and signing out so far. The "disk is almost full" message has no test in a browser. Its rule moves to the server with `acasa doctor`.
+Apps, files and settings. The command palette finds pages, colours and signing out so far. The "disk is almost full" message has no test in a browser. Its rule moves to the server with `acasa doctor`.

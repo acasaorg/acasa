@@ -21,6 +21,9 @@ const (
 	// and ends after keepaliveCount questions without an answer.
 	quietTime      = 5 * time.Minute
 	keepaliveCount = 4
+	// unreadTime is how long a device may take to read the rest after an app has
+	// closed. An open connection has no such limit, because a film may be paused.
+	unreadTime = 5 * time.Minute
 )
 
 // Listen waits for devices at the address of an app. It returns only
@@ -109,7 +112,10 @@ func (t *Tunnel) admit(endpoint tcpip.Endpoint, events *waiter.Queue, sender tcp
 	}
 	open := 0
 	for c := range t.conns {
-		if c.from == from {
+		switch {
+		case c.ended():
+			delete(t.conns, c)
+		case c.from == from:
 			open++
 		}
 	}
@@ -148,12 +154,29 @@ type Conn struct {
 	app      uint8
 }
 
-// Close ends the connection. What was written before still arrives.
+// Close ends the connection. What was written before still arrives. Until then
+// the tunnel remembers it, so it counts for the limit and can be cut.
 func (c *Conn) Close() error {
+	limit := tcpip.TCPUserTimeoutOption(c.tunnel.unread)
+	if c.endpoint.SetSockOpt(&limit) != nil {
+		c.cut()
+	}
+	err := c.Conn.Close()
 	c.tunnel.mu.Lock()
-	delete(c.tunnel.conns, c)
-	c.tunnel.mu.Unlock()
-	return c.Conn.Close()
+	defer c.tunnel.mu.Unlock()
+	if c.ended() {
+		delete(c.tunnel.conns, c)
+	}
+	return err
+}
+
+// ended says that nothing is left to send.
+func (c *Conn) ended() bool {
+	switch tcp.EndpointState(c.endpoint.State()) { //nolint:gosec // the library stores its own small numbers
+	case tcp.StateTimeWait, tcp.StateClose, tcp.StateError:
+		return true
+	}
+	return false
 }
 
 // cut ends the connection at once and drops what was written but not sent. It

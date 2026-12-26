@@ -23,13 +23,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	HostService_GetStatus_FullMethodName        = "/acasa.hostd.v1.HostService/GetStatus"
-	HostService_ClaimServer_FullMethodName      = "/acasa.hostd.v1.HostService/ClaimServer"
-	HostService_WatchAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/WatchAdmins"
-	HostService_MakePlan_FullMethodName         = "/acasa.hostd.v1.HostService/MakePlan"
-	HostService_ConfirmPlan_FullMethodName      = "/acasa.hostd.v1.HostService/ConfirmPlan"
-	HostService_ResetAdmins_FullMethodName      = "/acasa.hostd.v1.HostService/ResetAdmins"
-	HostService_ListAuditEntries_FullMethodName = "/acasa.hostd.v1.HostService/ListAuditEntries"
+	HostService_GetStatus_FullMethodName         = "/acasa.hostd.v1.HostService/GetStatus"
+	HostService_ClaimServer_FullMethodName       = "/acasa.hostd.v1.HostService/ClaimServer"
+	HostService_WatchAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/WatchAdmins"
+	HostService_MakePlan_FullMethodName          = "/acasa.hostd.v1.HostService/MakePlan"
+	HostService_ConfirmPlan_FullMethodName       = "/acasa.hostd.v1.HostService/ConfirmPlan"
+	HostService_GetPlan_FullMethodName           = "/acasa.hostd.v1.HostService/GetPlan"
+	HostService_GetUpdate_FullMethodName         = "/acasa.hostd.v1.HostService/GetUpdate"
+	HostService_SendRelease_FullMethodName       = "/acasa.hostd.v1.HostService/SendRelease"
+	HostService_CancelUpdate_FullMethodName      = "/acasa.hostd.v1.HostService/CancelUpdate"
+	HostService_ResetAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/ResetAdmins"
+	HostService_ListAuditEntries_FullMethodName  = "/acasa.hostd.v1.HostService/ListAuditEntries"
+	HostService_WatchAuditEntries_FullMethodName = "/acasa.hostd.v1.HostService/WatchAuditEntries"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -49,10 +54,27 @@ type HostServiceClient interface {
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
 	// attempt.
 	ConfirmPlan(ctx context.Context, in *ConfirmPlanRequest, opts ...grpc.CallOption) (*ConfirmPlanResponse, error)
+	// GetPlan returns the real details of an open plan without secrets. Only for
+	// root on the server, so an admin can verify what a plan will do even if
+	// acasad was taken over.
+	GetPlan(ctx context.Context, in *GetPlanRequest, opts ...grpc.CallOption) (*GetPlanResponse, error)
+	// GetUpdate says how far an update of acasa is that an admin has approved.
+	GetUpdate(ctx context.Context, in *GetUpdateRequest, opts ...grpc.CallOption) (*GetUpdateResponse, error)
+	// SendRelease takes the archive of the approved version. When all of it is
+	// here and the checksum is right, the update starts. A broken connection keeps
+	// what has arrived.
+	SendRelease(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[SendReleaseRequest, SendReleaseResponse], error)
+	// CancelUpdate forgets the approval and what has arrived. An update that has
+	// started goes on.
+	CancelUpdate(ctx context.Context, in *CancelUpdateRequest, opts ...grpc.CallOption) (*CancelUpdateResponse, error)
 	// ResetAdmins removes all admin credentials and returns a new setup code. Only
 	// for root on the server.
 	ResetAdmins(ctx context.Context, in *ResetAdminsRequest, opts ...grpc.CallOption) (*ResetAdminsResponse, error)
+	// ListAuditEntries reads a page of the audit log, oldest entry first.
 	ListAuditEntries(ctx context.Context, in *ListAuditEntriesRequest, opts ...grpc.CallOption) (*ListAuditEntriesResponse, error)
+	// WatchAuditEntries sends every new entry. The first message is empty and comes
+	// at once: whatever is written after it will be sent.
+	WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error)
 }
 
 type hostServiceClient struct {
@@ -122,6 +144,49 @@ func (c *hostServiceClient) ConfirmPlan(ctx context.Context, in *ConfirmPlanRequ
 	return out, nil
 }
 
+func (c *hostServiceClient) GetPlan(ctx context.Context, in *GetPlanRequest, opts ...grpc.CallOption) (*GetPlanResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPlanResponse)
+	err := c.cc.Invoke(ctx, HostService_GetPlan_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) GetUpdate(ctx context.Context, in *GetUpdateRequest, opts ...grpc.CallOption) (*GetUpdateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetUpdateResponse)
+	err := c.cc.Invoke(ctx, HostService_GetUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) SendRelease(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[SendReleaseRequest, SendReleaseResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[1], HostService_SendRelease_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[SendReleaseRequest, SendReleaseResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_SendReleaseClient = grpc.ClientStreamingClient[SendReleaseRequest, SendReleaseResponse]
+
+func (c *hostServiceClient) CancelUpdate(ctx context.Context, in *CancelUpdateRequest, opts ...grpc.CallOption) (*CancelUpdateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelUpdateResponse)
+	err := c.cc.Invoke(ctx, HostService_CancelUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) ResetAdmins(ctx context.Context, in *ResetAdminsRequest, opts ...grpc.CallOption) (*ResetAdminsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResetAdminsResponse)
@@ -142,6 +207,25 @@ func (c *hostServiceClient) ListAuditEntries(ctx context.Context, in *ListAuditE
 	return out, nil
 }
 
+func (c *hostServiceClient) WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[2], HostService_WatchAuditEntries_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchAuditEntriesRequest, WatchAuditEntriesResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAuditEntriesClient = grpc.ServerStreamingClient[WatchAuditEntriesResponse]
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -159,10 +243,27 @@ type HostServiceServer interface {
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
 	// attempt.
 	ConfirmPlan(context.Context, *ConfirmPlanRequest) (*ConfirmPlanResponse, error)
+	// GetPlan returns the real details of an open plan without secrets. Only for
+	// root on the server, so an admin can verify what a plan will do even if
+	// acasad was taken over.
+	GetPlan(context.Context, *GetPlanRequest) (*GetPlanResponse, error)
+	// GetUpdate says how far an update of acasa is that an admin has approved.
+	GetUpdate(context.Context, *GetUpdateRequest) (*GetUpdateResponse, error)
+	// SendRelease takes the archive of the approved version. When all of it is
+	// here and the checksum is right, the update starts. A broken connection keeps
+	// what has arrived.
+	SendRelease(grpc.ClientStreamingServer[SendReleaseRequest, SendReleaseResponse]) error
+	// CancelUpdate forgets the approval and what has arrived. An update that has
+	// started goes on.
+	CancelUpdate(context.Context, *CancelUpdateRequest) (*CancelUpdateResponse, error)
 	// ResetAdmins removes all admin credentials and returns a new setup code. Only
 	// for root on the server.
 	ResetAdmins(context.Context, *ResetAdminsRequest) (*ResetAdminsResponse, error)
+	// ListAuditEntries reads a page of the audit log, oldest entry first.
 	ListAuditEntries(context.Context, *ListAuditEntriesRequest) (*ListAuditEntriesResponse, error)
+	// WatchAuditEntries sends every new entry. The first message is empty and comes
+	// at once: whatever is written after it will be sent.
+	WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -188,11 +289,26 @@ func (UnimplementedHostServiceServer) MakePlan(context.Context, *MakePlanRequest
 func (UnimplementedHostServiceServer) ConfirmPlan(context.Context, *ConfirmPlanRequest) (*ConfirmPlanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ConfirmPlan not implemented")
 }
+func (UnimplementedHostServiceServer) GetPlan(context.Context, *GetPlanRequest) (*GetPlanResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlan not implemented")
+}
+func (UnimplementedHostServiceServer) GetUpdate(context.Context, *GetUpdateRequest) (*GetUpdateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetUpdate not implemented")
+}
+func (UnimplementedHostServiceServer) SendRelease(grpc.ClientStreamingServer[SendReleaseRequest, SendReleaseResponse]) error {
+	return status.Error(codes.Unimplemented, "method SendRelease not implemented")
+}
+func (UnimplementedHostServiceServer) CancelUpdate(context.Context, *CancelUpdateRequest) (*CancelUpdateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelUpdate not implemented")
+}
 func (UnimplementedHostServiceServer) ResetAdmins(context.Context, *ResetAdminsRequest) (*ResetAdminsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetAdmins not implemented")
 }
 func (UnimplementedHostServiceServer) ListAuditEntries(context.Context, *ListAuditEntriesRequest) (*ListAuditEntriesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAuditEntries not implemented")
+}
+func (UnimplementedHostServiceServer) WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error {
+	return status.Error(codes.Unimplemented, "method WatchAuditEntries not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -298,6 +414,67 @@ func _HostService_ConfirmPlan_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_GetPlan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlanRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetPlan(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetPlan_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetPlan(ctx, req.(*GetPlanRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_GetUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUpdateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetUpdate(ctx, req.(*GetUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_SendRelease_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).SendRelease(&grpc.GenericServerStream[SendReleaseRequest, SendReleaseResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_SendReleaseServer = grpc.ClientStreamingServer[SendReleaseRequest, SendReleaseResponse]
+
+func _HostService_CancelUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelUpdateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CancelUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CancelUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CancelUpdate(ctx, req.(*CancelUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_ResetAdmins_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ResetAdminsRequest)
 	if err := dec(in); err != nil {
@@ -334,6 +511,17 @@ func _HostService_ListAuditEntries_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_WatchAuditEntries_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchAuditEntriesRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).WatchAuditEntries(m, &grpc.GenericServerStream[WatchAuditEntriesRequest, WatchAuditEntriesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WatchAuditEntriesServer = grpc.ServerStreamingServer[WatchAuditEntriesResponse]
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -358,6 +546,18 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_ConfirmPlan_Handler,
 		},
 		{
+			MethodName: "GetPlan",
+			Handler:    _HostService_GetPlan_Handler,
+		},
+		{
+			MethodName: "GetUpdate",
+			Handler:    _HostService_GetUpdate_Handler,
+		},
+		{
+			MethodName: "CancelUpdate",
+			Handler:    _HostService_CancelUpdate_Handler,
+		},
+		{
 			MethodName: "ResetAdmins",
 			Handler:    _HostService_ResetAdmins_Handler,
 		},
@@ -370,6 +570,16 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchAdmins",
 			Handler:       _HostService_WatchAdmins_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "SendRelease",
+			Handler:       _HostService_SendRelease_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "WatchAuditEntries",
+			Handler:       _HostService_WatchAuditEntries_Handler,
 			ServerStreams: true,
 		},
 	},

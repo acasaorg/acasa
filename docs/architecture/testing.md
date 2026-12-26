@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs and removes acasa on both systems, looks at extra disks, and tries the file worker with two Linux users.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs, updates and removes acasa on both systems, looks at extra disks, tries the file worker with two Linux users, checks the gateway, and reads the timeline.
 
 ## Rules
 
@@ -30,6 +30,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 - They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.2 GB of system images.
 - Every image and its checksum is pinned in `systems.json`, and checked before every test. A test never changes the image, so each one starts with a fresh system.
 - `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost. What it had written without a flush is not lost, unlike with a real disk, so a missing flush can go unnoticed.
+- `internal/channel/testsite` signs with the test key and plays the website, inside the machine. It can stop a download in the middle.
 - When a test fails, the text from the machine's screen is in `.dev/vm`.
 
 ### Update scenarios that must pass
@@ -58,4 +59,4 @@ This page is about them.
 
 ## Not yet
 
-VM scenarios for updates and for changing disks, most speed limits, and example data in the fake host.
+VM scenarios for updates and for changing disks, the speed of a large folder, and example data in the fake host.

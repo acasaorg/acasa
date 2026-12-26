@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
@@ -12,9 +13,12 @@ import { test as base, expect, type Page } from "@playwright/test";
 import en from "../src/texts/en.json" with { type: "json" };
 import ro from "../src/texts/ro.json" with { type: "json" };
 
+/** What "make build" made. */
 const programs = resolve(import.meta.dirname, "../../bin");
+/** The same as v98.0.0, but it trusts the test key. "make e2e" builds it. */
+export const testPrograms = resolve(import.meta.dirname, "../../.dev/e2e-bin");
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((done) => {
     probe.listen(0, "127.0.0.1", done);
@@ -27,12 +31,19 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+function isRunning(child: ChildProcess | undefined): child is ChildProcess {
+  return !!child && child.exitCode === null && child.signalCode === null;
+}
+
 /** Starts a program, and waits until it says that it is ready. */
 async function start(
+  folder: string,
   name: string,
   args: string[],
+  onSpawn?: (child: ChildProcess) => void,
 ): Promise<{ process: ChildProcess; output: string }> {
-  const child = spawn(join(programs, name), args, { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(join(folder, name), args, { stdio: ["ignore", "ignore", "pipe"] });
+  onSpawn?.(child);
   let output = "";
   await new Promise<void>((done, fail) => {
     child.on("error", fail);
@@ -46,7 +57,7 @@ async function start(
 }
 
 async function stop(child: ChildProcess | undefined) {
-  if (!child || child.exitCode !== null) return;
+  if (!isRunning(child)) return;
   await new Promise<void>((done) => {
     child.on("exit", () => done());
     child.kill();
@@ -60,10 +71,16 @@ export class Server {
   code = "";
   private acasad: ChildProcess | undefined;
   private hostd: ChildProcess | undefined;
-  private readonly folder: string;
+  private filed: ChildProcess | undefined;
+  readonly folder: string;
+  private readonly programs: string;
+  private readonly releases: string | undefined;
   private readonly port: number;
 
-  constructor(folder: string, port: number) {
+  /** With the address of a website with releases, it is a version for tests. */
+  constructor(folder: string, port: number, releases?: string) {
+    this.programs = releases ? testPrograms : programs;
+    this.releases = releases;
     this.folder = folder;
     this.port = port;
     this.url = `http://127.0.0.1:${port}`;
@@ -78,35 +95,144 @@ export class Server {
   }
 
   async start() {
-    const { process: child, output } = await start("acasa-hostd", [
-      "--fake",
-      "--socket",
-      join(this.folder, "h.sock"),
-      "--dir",
-      join(this.folder, "hostd"),
-    ]);
-    this.hostd = child;
+    const { output } = await start(
+      this.programs,
+      "acasa-hostd",
+      ["--fake", "--socket", join(this.folder, "h.sock"), "--dir", join(this.folder, "hostd")],
+      (child) => {
+        this.hostd = child;
+      },
+    );
     this.code = /^[A-Z0-9]{4}(-[A-Z0-9]{4})+$/m.exec(output)?.[0] ?? "";
     await this.switchOn();
   }
 
   async switchOn() {
-    const { process: child } = await start("acasad", [
-      "--fake",
-      "--listen",
-      `127.0.0.1:${this.port}`,
-      "--database",
-      join(this.folder, "acasa.db"),
-      "--host-socket",
-      join(this.folder, "h.sock"),
-    ]);
-    this.acasad = child;
+    await start(
+      this.programs,
+      "acasad",
+      [
+        "--fake",
+        "--listen",
+        `127.0.0.1:${this.port}`,
+        "--database",
+        join(this.folder, "acasa.db"),
+        "--host-socket",
+        join(this.folder, "h.sock"),
+        ...(this.releases ? ["--releases", this.releases] : []),
+      ],
+      (child) => {
+        this.acasad = child;
+      },
+    );
   }
 
   switchOff = () => stop(this.acasad);
 
+  /**
+   * The gateway knows an app, and its door is open. Nothing installs apps yet, so
+   * this writes it into the database while acasad is off. Returns the port of the app.
+   */
+  async addApp(id: string, target: number, port?: number): Promise<number> {
+    const its = port ?? (await freePort());
+    await this.switchOff();
+    const database = new DatabaseSync(join(this.folder, "acasa.db"));
+    database
+      .prepare("INSERT INTO apps (id, port, target, open) VALUES (?, ?, ?, 1)")
+      .run(id, its, `127.0.0.1:${target}`);
+    database.close();
+    await this.switchOn();
+    return its;
+  }
+
+  /**
+   * Seeds alerts (and optional delivery rows) directly into SQLite while acasad is
+   * paused, for deterministic inbox, member-isolation and delivery-status E2E tests.
+   */
+  async seedAlerts(
+    items: {
+      id: string;
+      accountName?: string | null;
+      severity: "info" | "warning" | "critical";
+      code: string;
+      params?: Record<string, string>;
+      createdAt?: number;
+      readAt?: number | null;
+    }[],
+    deliveries: {
+      alertId: string;
+      channelId: string;
+      state: "sent" | "failed";
+      errorCode?: string;
+      attemptedAt?: number;
+    }[] = [],
+  ) {
+    await this.switchOff();
+    const database = new DatabaseSync(join(this.folder, "acasa.db"));
+    const findAccount = database.prepare("SELECT id FROM accounts WHERE lower(name) = lower(?)");
+    const insertAlert = database.prepare(
+      "INSERT INTO alerts (id, account_id, severity, code, params, read_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    const insertDelivery = database.prepare(
+      "INSERT INTO alert_deliveries (alert_id, channel_id, state, error_code, attempted_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    const now = Date.now();
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item) continue;
+      let accountId: string | null = null;
+      if (item.accountName) {
+        const row = findAccount.get(item.accountName);
+        if (!row || typeof row["id"] !== "string")
+          throw new Error(`account not found: ${item.accountName}`);
+        accountId = row["id"];
+      }
+      insertAlert.run(
+        item.id,
+        accountId,
+        item.severity,
+        item.code,
+        JSON.stringify(item.params ?? {}),
+        item.readAt ?? null,
+        item.createdAt ?? now - (items.length - i) * 1000,
+      );
+    }
+    for (const d of deliveries) {
+      insertDelivery.run(d.alertId, d.channelId, d.state, d.errorCode ?? "", d.attemptedAt ?? now);
+    }
+    database.close();
+    await this.switchOn();
+  }
+
+  /** Starts acasa-filed on a temporary socket, for measuring all three programs together. */
+  async startFileWorker() {
+    if (isRunning(this.filed)) return;
+    await start(
+      programs,
+      "acasa-filed",
+      ["--socket", join(this.folder, "filed.sock"), "--folder", this.folder],
+      (child) => {
+        this.filed = child;
+      },
+    );
+  }
+
+  /** Process IDs of every running acasa program in this test server. */
+  pids(): { name: string; pid: number }[] {
+    const list: { name: string; pid: number }[] = [];
+    for (const [name, child] of [
+      ["acasad", this.acasad],
+      ["acasa-hostd", this.hostd],
+      ["acasa-filed", this.filed],
+    ] as const) {
+      if (isRunning(child) && child.pid) list.push({ name, pid: child.pid });
+    }
+    return list;
+  }
+
   async stop() {
     await this.switchOff();
+    await stop(this.filed);
     await stop(this.hostd);
     await rm(this.folder, { recursive: true });
   }
@@ -121,7 +247,8 @@ export class Server {
     return answer.status === 204 ? undefined : answer.json();
   }
 
-  private async tokenOf(person: { name: string; password: string }): Promise<string> {
+  /** Signs in like an app, which gets the session itself. */
+  async tokenOf(person: { name: string; password: string }): Promise<string> {
     return (await this.call("POST", "session", "", { ...person, want_token: true })).token;
   }
 
@@ -154,10 +281,11 @@ export class Server {
 
 export type Texts = typeof en;
 
-export const test = base.extend<{ server: Server; texts: Texts }>({
-  // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
-  server: async ({}, use) => {
-    const server = new Server(await mkdtemp(join(tmpdir(), "acasa-e2e-")), await freePort());
+export const test = base.extend<{ releases: string | undefined; server: Server; texts: Texts }>({
+  releases: [undefined, { option: true }],
+  server: async ({ releases }, use) => {
+    const folder = await mkdtemp(join(tmpdir(), "acasa-e2e-"));
+    const server = new Server(folder, await freePort(), releases);
     await server.start();
     await use(server);
     await server.stop();

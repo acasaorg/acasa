@@ -2,7 +2,6 @@ package accounts
 
 import (
 	"context"
-	"crypto/rand"
 	"sync"
 	"time"
 
@@ -48,11 +47,7 @@ type counter struct {
 func newGuard(now func() time.Time) *guard {
 	// Checking it for a name that doesn't exist takes as long as a real check,
 	// so the time gives nothing away.
-	nobody, err := password.Hash(rand.Text())
-	if err != nil {
-		panic(err) // 26 random characters are a good password
-	}
-	return &guard{now: now, nobody: nobody, slots: make(chan struct{}, checksAtOnce), counters: map[attempt]counter{}, checking: map[string]int{}}
+	return &guard{now: now, nobody: password.Dummy(), slots: make(chan struct{}, checksAtOnce), counters: map[attempt]counter{}, checking: map[string]int{}}
 }
 
 // enter waits for a place to check or hash one password.

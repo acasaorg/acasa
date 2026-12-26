@@ -5,11 +5,15 @@ package hostd
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +69,16 @@ type Server struct {
 
 	refusalDay time.Time // when counting refusals began
 	refusals   int
+
+	updater     string // the folder of acasa-updater
+	notedUpdate string // the ID of the last update that is in the audit log
+
+	dir         string
+	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil
+	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
+	approved    *approval
+	receiving   bool      // somebody sends the archive
+	installing  time.Time // when the update started. Zero when it has ended
 }
 
 // plan is one action that waits for proof.
@@ -73,7 +87,8 @@ type plan struct {
 	account string
 	expires time.Time
 	allowed func(account string) error // asked again just before run
-	run     func() error
+	run     func(provenBy string) error
+	about   details // for the audit log
 }
 
 // wrong counts the wrong proofs in a row.
@@ -86,11 +101,13 @@ type wrong struct {
 const strangers = ""
 
 // New reads the files in dir. When they are damaged, the server refuses every
-// change, but still starts and says what is wrong.
-func New(dir, version string) *Server {
+// change, but still starts and says what is wrong. Only releaseKey may say which
+// versions there are. startUpdate runs once an approved archive is there.
+func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
 	s := &Server{
-		version: version, now: time.Now, audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
+		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)
@@ -104,6 +121,7 @@ func New(dir, version string) *Server {
 			slog.Error("this is missing in the audit log", "error", err)
 		}
 	}
+	s.noteUpdate()
 	return s
 }
 
@@ -111,7 +129,7 @@ func New(dir, version string) *Server {
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.Creds(SocketCredentials()),
-		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds one password
+		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds a list of releases
 		grpc.MaxConcurrentStreams(32), // for each connection
 	}
 }
@@ -137,6 +155,9 @@ func internal(err error) error {
 func (s *Server) GetStatus(context.Context, *hostdv1.GetStatusRequest) (*hostdv1.GetStatusResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The updater asks before it begins, and later replaces the result of the
+	// update before.
+	s.noteUpdate()
 	return &hostdv1.GetStatusResponse{Version: s.version, SetupState: map[setupState]hostdv1.SetupState{
 		damaged: hostdv1.SetupState_SETUP_STATE_DAMAGED,
 		waiting: hostdv1.SetupState_SETUP_STATE_WAITING,
@@ -216,6 +237,9 @@ func (s *Server) ClaimServer(ctx context.Context, req *hostdv1.ClaimServerReques
 	if ctx.Err() != nil { // the caller went away while this waited
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
+	}
 	switch s.vault.state {
 	case damaged:
 		return nil, errDamaged()
@@ -260,6 +284,9 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
+	}
 	var code string
 	complete, err := s.record("reset-admins", "root", nil, func() (err error) {
 		code, err = s.vault.reset()
@@ -270,6 +297,7 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	}
 	clear(s.plans)
 	clear(s.wrongs)
+	s.approved = nil
 	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete}, nil
 }
 
@@ -321,13 +349,16 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 		newPassword = new(a.ChangePassword.GetPassword())
 	case *hostdv1.MakePlanRequest_RemoveAdmin:
 		p = plan{action: "remove-admin", account: a.RemoveAdmin.GetAccountId(), allowed: s.isNotLastAdmin}
-		p.run = func() error { return s.vault.removeAdmin(p.account) }
+		p.run = func(string) error { return s.vault.removeAdmin(p.account) }
+	case *hostdv1.MakePlanRequest_UpdateAcasa:
+		return s.planUpdate(a.UpdateAcasa)
 	default: // also an action that only a newer version knows
 		return plan{}, refuse(codes.InvalidArgument, "UNKNOWN_ACTION", "this version doesn't know the action")
 	}
 	if !accountID.MatchString(p.account) {
 		return plan{}, errBadAccount()
 	}
+	p.about = details{detailAccount: p.account}
 	if err := p.allowed(p.account); err != nil {
 		return plan{}, err
 	}
@@ -336,7 +367,7 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 		if err != nil {
 			return plan{}, err
 		}
-		p.run = func() error { return s.vault.setPassword(p.account, hash) }
+		p.run = func(string) error { return s.vault.setPassword(p.account, hash) }
 	}
 	return p, nil
 }
@@ -365,12 +396,52 @@ func (s *Server) isNotLastAdmin(account string) error {
 	return nil
 }
 
+// GetPlan implements the contract. It returns the non-secret details of an open
+// plan without consuming it, and refuses callers that are not root.
+func (s *Server) GetPlan(ctx context.Context, req *hostdv1.GetPlanRequest) (*hostdv1.GetPlanResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !callerIsUs(ctx) {
+		return nil, refuse(codes.PermissionDenied, "NOT_ROOT", "only root on the server may do this")
+	}
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	id := req.GetPlanId()
+	if !accountID.MatchString(id) {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	p, ok := s.plans[id]
+	if !ok {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	if !s.now().Before(p.expires) {
+		delete(s.plans, id)
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	about := make(map[string]string, min(len(p.about), maxDetails))
+	for _, key := range slices.Sorted(maps.Keys(p.about)) {
+		if len(about) < maxDetails {
+			about[shorten(key)] = shorten(p.about[key])
+		}
+	}
+	return &hostdv1.GetPlanResponse{
+		PlanId:    id,
+		Action:    shorten(p.action),
+		Details:   about,
+		ExpiresAt: timestamppb.New(p.expires),
+	}, nil
+}
+
 // ConfirmPlan implements the contract.
 func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if err := s.notDuringUpdate(); err != nil {
+		return nil, err
 	}
 	if err := s.wantAdmins(); err != nil {
 		return nil, err
@@ -381,7 +452,8 @@ func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanReques
 	if !ok || !s.now().Before(p.expires) {
 		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
 	}
-	about := details{detailAccount: p.account, "plan": id}
+	about := maps.Clone(p.about)
+	about["plan"] = id
 	provenBy, err := s.prove(req, p.action, about)
 	if err != nil {
 		return nil, err
@@ -393,7 +465,7 @@ func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanReques
 		}
 		return nil, err
 	}
-	complete, err := s.record(p.action, provenBy, about, p.run)
+	complete, err := s.record(p.action, provenBy, about, func() error { return p.run(provenBy) })
 	if err != nil {
 		return nil, err
 	}
@@ -432,6 +504,7 @@ func (s *Server) prove(req *hostdv1.ConfirmPlanRequest, action string, about det
 // record runs a change between two entries in the audit log. Nothing runs
 // without the first one. It reports whether the second one is there too.
 func (s *Server) record(action, provenBy string, about details, run func() error) (complete bool, err error) {
+	s.noteUpdate()
 	e := entry{Time: s.now().UTC(), Version: s.version, Action: action, ProvenBy: provenBy, Details: about, Result: resultStarted}
 	number, err := s.audit.add(e)
 	if err != nil {
@@ -486,20 +559,86 @@ func (s *Server) recordRefusal(who, action string, about details) {
 
 // ListAuditEntries implements the contract.
 func (s *Server) ListAuditEntries(_ context.Context, req *hostdv1.ListAuditEntriesRequest) (*hostdv1.ListAuditEntriesResponse, error) {
+	s.mu.Lock()
+	s.noteUpdate()
+	s.mu.Unlock()
 	limit := int(req.GetLimit())
 	if limit <= 0 || limit > maxEntries {
 		limit = maxEntries
 	}
-	entries, broken, err := s.audit.list(req.GetAfter(), limit)
+	entries, broken, err := s.audit.list(req.GetAfter(), req.GetBefore(), limit)
 	if err != nil {
 		return nil, internal(err)
 	}
-	res := &hostdv1.ListAuditEntriesResponse{DamagedLines: int32(min(broken, 1<<30))} //nolint:gosec // limited
-	for _, e := range entries {
-		res.Entries = append(res.Entries, &hostdv1.AuditEntry{
-			Number: e.Number, Time: timestamppb.New(e.Time), Version: e.Version, StartedAs: e.StartedAs,
-			Action: e.Action, Result: e.Result, ProvenBy: e.ProvenBy, Details: e.Details,
-		})
+	return &hostdv1.ListAuditEntriesResponse{
+		Entries: toWire(entries), DamagedLines: int32(min(broken, 1<<30)), //nolint:gosec // limited
+	}, nil
+}
+
+// A page of the log has to fit into one answer of 4 MB, whatever stands in it.
+const (
+	maxText    = 256 // bytes. Only the message of an error is ever longer
+	maxDetails = 10
+)
+
+func shorten(text string) string {
+	if len(text) <= maxText {
+		return text
 	}
-	return res, nil
+	return strings.ToValidUTF8(text[:maxText], "") + "…"
+}
+
+func toWire(entries []entry) []*hostdv1.AuditEntry {
+	out := make([]*hostdv1.AuditEntry, len(entries))
+	for i, e := range entries {
+		about := map[string]string{}
+		for _, key := range slices.Sorted(maps.Keys(e.Details)) {
+			if len(about) < maxDetails {
+				about[shorten(key)] = shorten(e.Details[key])
+			}
+		}
+		out[i] = &hostdv1.AuditEntry{
+			Number: e.Number, Time: timestamppb.New(e.Time), Version: shorten(e.Version), StartedAs: e.StartedAs,
+			Action: shorten(e.Action), Result: shorten(e.Result), ProvenBy: shorten(e.ProvenBy), Details: about,
+		}
+	}
+	return out
+}
+
+// WatchAuditEntries implements the contract.
+func (s *Server) WatchAuditEntries(_ *hostdv1.WatchAuditEntriesRequest, stream grpc.ServerStreamingServer[hostdv1.WatchAuditEntriesResponse]) error {
+	last, added, err := s.audit.newest()
+	if err != nil {
+		return internal(err)
+	}
+	if err := stream.Send(&hostdv1.WatchAuditEntriesResponse{}); err != nil {
+		return err
+	}
+	for full := false; ; {
+		if !full {
+			select {
+			case <-added:
+			case <-s.stopping:
+				return status.Error(codes.Unavailable, "acasa-hostd is stopping")
+			case <-stream.Context().Done():
+				return stream.Context().Err()
+			}
+		}
+		// The channel comes before the list, so nothing falls in between.
+		if _, added, err = s.audit.newest(); err != nil {
+			return internal(err)
+		}
+		entries, _, err := s.audit.list(last, 0, maxEntries)
+		if err != nil {
+			return internal(err)
+		}
+		full = len(entries) == maxEntries
+		if len(entries) == 0 {
+			continue
+		}
+		last = entries[len(entries)-1].Number
+		if err := stream.Send(&hostdv1.WatchAuditEntriesResponse{Entries: toWire(entries)}); err != nil {
+			return err
+		}
+	}
 }

@@ -252,3 +252,19 @@ func (s *Service) EndSession(ctx context.Context, account Account, id string) er
 		return wantOne(n, err)
 	})
 }
+
+// EndTokens ends the sessions of these tokens, whoever they belong to. Whoever
+// has a token may use it, so may end it too.
+func (s *Service) EndTokens(ctx context.Context, tokens []string) error {
+	if len(tokens) == 0 {
+		return nil
+	}
+	return s.write(ctx, func(q *store.Queries) error {
+		for _, token := range tokens {
+			if err := q.DeleteSessionByToken(ctx, hashToken(token)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

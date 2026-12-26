@@ -14,12 +14,15 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/acasaorg/acasa/internal/thumbs"
 )
 
 // ours starts the names that acasa keeps for itself, such as the staging folder of uploads.
@@ -35,23 +38,75 @@ var ( // smaller in a test
 // maxLists is how many listings run at once. A full one takes some 90 MB.
 const maxLists = 4
 
+// maxSearches is how many tree searches run at once, separate from maxLists so
+// slow searches never starve interactive folder browsing.
+const maxSearches = 2
+
+// maxTrashOps caps concurrent recursive trash deletes/purges to bound FDs and I/O.
+const maxTrashOps = 2
+
+// maxTransfers caps concurrent cross-disk copy/move operations to bound FDs and I/O.
+const maxTransfers = 2
+
 // Tree is the folder that holds everything a person can reach.
 type Tree struct {
-	root  *os.Root
-	lists chan struct{} // holds one for each listing that runs
+	rootDir    string
+	root       *os.Root
+	lists      chan struct{} // holds one for each listing that runs
+	searches   chan struct{} // holds one for each search that runs
+	trashOps   chan struct{} // holds one for each recursive delete/purge
+	trashMu    sync.Mutex    // serializes trash metadata/orphan mutations
+	transfers  chan struct{} // holds one for each cross-disk copy/move
+	uploadOnce sync.Once
+	uploadMgr  *uploadManager
+	thumbMu    sync.RWMutex
+	thumbGen   *thumbs.Generator
+	closed     bool
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
 func Open(folder string) (*Tree, error) {
+	if folder == "" {
+		return nil, &fs.PathError{Op: "open", Path: "", Err: syscall.ENOENT}
+	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{root, make(chan struct{}, maxLists)}, nil
+	realDir, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	realDir, err = filepath.Abs(realDir)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return &Tree{
+		rootDir:   realDir,
+		root:      root,
+		lists:     make(chan struct{}, maxLists),
+		searches:  make(chan struct{}, maxSearches),
+		trashOps:  make(chan struct{}, maxTrashOps),
+		transfers: make(chan struct{}, maxTransfers),
+	}, nil
 }
 
 // Close ends all access.
-func (t *Tree) Close() error { return t.root.Close() }
+func (t *Tree) Close() error {
+	t.thumbMu.Lock()
+	t.closed = true
+	gen := t.thumbGen
+	t.thumbGen = nil
+	t.thumbMu.Unlock()
+
+	var thumbErr error
+	if gen != nil {
+		thumbErr = gen.Close()
+	}
+	return errors.Join(thumbErr, t.root.Close())
+}
 
 // Kind says what an entry is, or what it leads to when it is a link.
 type Kind string
@@ -358,15 +413,21 @@ func (t *Tree) parent(p string) (*os.File, string, error) {
 }
 
 func (t *Tree) folder(name string) (*os.File, error) {
+	dir, _, err := t.folderWhere(name)
+	return dir, err
+}
+
+func (t *Tree) folderWhere(name string) (*os.File, string, error) {
 	dir, err := t.root.OpenFile(name, os.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
-		return nil, translate(err)
+		return nil, "", translate(err)
 	}
-	if _, err := t.where(dir); err != nil {
+	canon, err := t.where(dir)
+	if err != nil {
 		_ = dir.Close()
-		return nil, err
+		return nil, "", err
 	}
-	return dir, nil
+	return dir, canon, nil
 }
 
 // where returns the path of something open, without any links in it. It

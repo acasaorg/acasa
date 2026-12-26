@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/brand"
@@ -21,7 +22,11 @@ import (
 
 const usage = `usage:
   sudo acasa install [--port 8080]   put acasa on this server
+  sudo acasa update                  find the newest version, and replace acasa with it
+  sudo acasa update <archive>        the same with a version that you have downloaded
   sudo acasa uninstall               remove acasa and keep all data
+  sudo acasa admin reset             reset all admin credentials and print a setup code
+  sudo acasa plan show <plan-id>     show the real details of an open hostd plan
   acasa doctor [--json]              check server health
   acasa diag [--output path|-]       write a redacted diagnostic bundle
   acasa version
@@ -51,12 +56,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
 	case "install":
 		err = install(ctx, args[1:], stdout, stderr)
+	case "update":
+		switch {
+		case len(args) == 1:
+			err = installer.UpdateNewest(ctx, stdout)
+		case len(args) == 2 && args[1] == "--downloaded": // for acasa-get-update.service
+			err = installer.UpdateDownloaded(ctx, stdout)
+		case len(args) == 2 && !strings.HasPrefix(args[1], "-"):
+			err = installer.Update(ctx, args[1], stdout)
+		default:
+			err = errUsage
+		}
 	case "uninstall":
 		if len(args) != 1 {
 			err = errUsage
 			break
 		}
 		err = installer.Uninstall(ctx, stdout)
+	case "admin":
+		return runAdmin(ctx, args[1:], stdout, stderr)
+	case "plan":
+		return runPlan(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "diag":

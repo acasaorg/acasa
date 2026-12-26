@@ -20,6 +20,11 @@ SELECT * FROM jobs WHERE state = 'running' ORDER BY created_at, id;
 -- name: ListJobs :many
 SELECT * FROM jobs ORDER BY created_at DESC, id LIMIT ?;
 
+-- name: ListJobsBefore :many
+SELECT * FROM jobs
+WHERE created_at <= sqlc.arg(created_at) AND (created_at < sqlc.arg(created_at) OR id > sqlc.arg(id))
+ORDER BY created_at DESC, id LIMIT sqlc.arg(max);
+
 -- name: ListJobsOf :many
 SELECT * FROM jobs WHERE account_id = ? ORDER BY created_at DESC, id LIMIT ?;
 

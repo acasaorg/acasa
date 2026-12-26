@@ -21,7 +21,18 @@ const sentences = new Map<string, TextId>([
   ["busy", "errorBusy"],
   ["not_found", "errorNotFound"],
   ["host_unavailable", "errorHostUnavailable"],
+  ["updating", "errorUpdating"],
+  ["update_changed", "errorUpdateChanged"],
+  ["update_untrusted", "updateUntrusted"],
+  ["no_space", "errorNoSpace"],
+  ["stopped", "updateStopped"],
+  ["proof_gone", "updateProofGone"],
+  ["went_back", "updateFailed"],
   ["credentials_damaged", "damagedTitle"],
+  ["invalid_notification_channel", "errorInvalidChannel"],
+  ["notification_channel_not_found", "errorChannelNotFound"],
+  ["alert_not_found", "errorAlertNotFound"],
+  ["notification_send_failed", "errorNotificationSendFailed"],
 ]);
 
 /** Says in the person's language why something didn't work. */

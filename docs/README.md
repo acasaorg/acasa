@@ -110,7 +110,10 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | Note | What it decided |
 | --- | --- |
 | [Accounts, setup and sign-in](design/2026-12-24-accounts-and-sign-in.md) | Tables, sessions, slowing down wrong passwords, and how `acasad` follows `acasa-hostd` |
+| [Access grants and Linux users](design/2026-12-24-access-and-linux-users.md) | Per-account app/folder ACLs, reserved non-reused Linux UID/GID allocation, and admin role transitions |
+| [Authenticator codes and API tokens](design/2026-12-24-totp-and-api-tokens.md) | Pure-stdlib RFC 6238 TOTP with replay/rate-limit defenses, hashed recovery codes, and scoped API tokens |
 | [Admin proof and audit log](design/2026-12-24-admin-proof.md) | The first requests of `acasa-hostd`, its files, and what they mean after a crash |
+| [App catalogue verification and rollout](design/2026-12-24-app-catalogue.md) | Signed catalogue envelopes, `acasa-apps` manifest validation, bad-version blocklists, and rollout waves |
 | [App update and rollback](design/2026-12-24-app-update-and-rollback.md) | Immich to a new major version and back, on Btrfs and ext4, and why ext4 copies twice |
 | [File worker](design/2026-12-24-file-worker.md) | What `acasa-filed` accepts and answers, and why nothing it does can replace a file |
 | [Files as each person, and root only with proof](design/2026-12-24-files-and-proof.md) | A staging folder per person, our own upload store, how a proof is tied to a plan, and the thumbnail libraries |
@@ -122,3 +125,11 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Remote access contract](design/2026-12-24-remote-access-contract.md) | One contract that also fits Pangolin, NetBird and WireGuard |
 | [More remote access providers](design/2026-12-24-more-remote-access-providers.md) | Tailscale Services, Headscale, WireGuard, Pangolin and NetBird: what each can publish, who it says is calling, and six dangers |
 | [Disk health and formatting](design/2026-12-25-disk-health-and-formatting.md) | Proposed: SMART through `acasa-hostd`, formatting one disk with proof, and why a disk of a ZFS pool is never offered |
+| [Device pairing and server certificate](design/2026-12-24-device-pairing.md) | Pinned self-signed TLS certificate, short-lived QR codes, and per-device tokens |
+| [Passkeys and plan-bound admin step-up](design/2026-12-24-passkeys-and-plan-signing.md) | Stdlib ES256/EdDSA WebAuthn assertion verifier, per-address HTTPS origin binding, and plan-digest-bound step-up challenges |
+| [Secrets of an app](design/2026-12-25-app-secrets.md) | Proposed: passwords that `acasa-hostd` makes and keeps next to the data they open, and a first start that survives a power cut |
+| [The address of an app](design/2026-12-25-app-address.md) | Proposed: one main address for each app, and a gateway that refuses names it doesn't know |
+| [The safety check of apps](design/2026-12-25-app-safety-check.md) | Which values a Compose file may have, one list of test files for the server and the catalogue, and a recommendation for each change of issue 57 |
+| [Finding updates of acasa](design/2026-12-25-finding-updates.md) | How a server learns about a new version, and how an admin starts it in the web interface |
+| [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
+| [Alerts from `acasa doctor`](design/2026-12-26-alerts-from-doctor.md) | Which `doctor` checks raise background alerts in `acasad`, cadence, hysteresis and zero-migration restart state |

@@ -1,8 +1,10 @@
 # Plugins
 
-Status: Partial · Step 5 · Risk: Yellow · Code: proto/acasa/remote_access/v1alpha1, sdk/remoteaccess
+Status: Partial · Step 5 · Risk: Red · Code: proto/acasa/remote_access/v1alpha1, sdk/remoteaccess, internal/plugins
 
 Programs that extend acasa through a fixed contract. In v1 there is one public kind: [remote access](remote-access.md) providers.
+
+Working today: `internal/plugins` strictly parses `plugin.json` manifests (rejecting unknown and duplicate keys, `$ref` schemas, and JavaScript bundles; limiting v1 to `remote_access`), verifies domain-separated Ed25519 catalogue signatures before probing the filesystem, verifies the plugin binary's SHA-256 digest and permissions component-wise through `os.Root` without following symlinks or permitting setuid/world-writable binaries, flags unsigned plugins for admin step-up and all unsandboxed plugins with the full-control warning, and renders hardened systemd `acasa-plugin@<id>` units with an isolated `StateDirectory`.
 
 ## Rules
 
@@ -38,8 +40,8 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids AGPL imports under `sdk/`. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids AGPL imports under `sdk/`. `internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
 
 ## Not yet
 
-`internal/plugins`, `providers/`, `plugin.json` loading, systemd units, signed lists and settings screens don't exist. No provider plugin or `acasad` client uses the SDK yet.
+Live systemd unit installation/supervision, gRPC client wiring in `acasad`, signed lists, and settings screens.

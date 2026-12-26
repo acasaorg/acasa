@@ -16,16 +16,32 @@ build: web
 web: $(WEB_READY)
 	$(WEB) build
 
+# Only for tests of the update, and only from the command line: a variable of the
+# environment must never get into a real release.
+# TEST_SITE is only for tests, too: such a build trusts the test key, which
+# everybody can calculate, and looks for new versions at this address.
+ifneq ($(origin TEST_VERSION),command line)
+TEST_VERSION :=
+endif
+ifneq ($(origin TEST_SITE),command line)
+TEST_SITE :=
+endif
+BIN := bin
+MODULE := github.com/acasaorg/acasa/internal
 programs:
-	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -o bin/ $(addprefix ./cmd/,$(PROGRAMS))
+	mkdir -p $(BIN)
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
+		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
-# An archive for the installer, for this processor or with GOARCH=arm64.
+# An archive for the installer, for this processor or with GOARCH=arm64. One
+# with TEST_VERSION goes to another folder, so nobody installs it by mistake.
+RELEASES := $(if $(TEST_VERSION),.dev/releases,dist)
 .PHONY: release
 release: build
-	mkdir -p dist
-	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf dist/acasa-linux-$$(go env GOARCH).tar.gz \
-		$(addprefix bin/,$(PROGRAMS)) -C install units
+	mkdir -p $(RELEASES)
+	echo "$(or $(TEST_VERSION),$$(go version -m bin/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
+	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
+		$(addprefix bin/,$(PROGRAMS)) -C install units -C $(CURDIR)/$(RELEASES) version
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
@@ -70,7 +86,11 @@ texts:
 VM := debian-13 ubuntu-26.04
 T := .
 .PHONY: vm-test
-vm-test: release
+vm-test:
+	$(MAKE) release TEST_VERSION=v99.1.0 TEST_SITE=http://127.0.0.1:9000
+	$(MAKE) release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
+	CGO_ENABLED=0 go build -o .dev/releases/ ./internal/channel/testsite
+	$(MAKE) release
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
@@ -79,12 +99,12 @@ vm-on-%:
 # ---- Checks ----
 
 # Go modules of their own. Each command for Go runs in them too.
-MODULES := . sdk providers/wireguard
+MODULES := . sdk providers/wireguard providers/tailscale providers/pangolin
 in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -92,6 +112,13 @@ check: $(WEB_READY)
 
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
+check-licenses: $(WEB_READY)
+	@tmp_root=$$(mktemp) && tmp_sdk=$$(mktemp) && tmp_wg=$$(mktemp); \
+	trap 'rm -f "$$tmp_root" "$$tmp_sdk" "$$tmp_wg"' EXIT; \
+	go list -deps -test -json ./... > "$$tmp_root" && \
+	(cd sdk && go list -deps -test -json ./... > "$$tmp_sdk") && \
+	(cd providers/wireguard && go list -deps -test -json ./... > "$$tmp_wg") && \
+	go run ./tools/check-licenses -root . -go-modules "$$tmp_root,$$tmp_wg" -sdk-modules "$$tmp_sdk"
 check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:
@@ -145,22 +172,44 @@ check-secrets:
 .PHONY: verify
 verify:
 	$(MAKE) check
+	$(MAKE) check-contracts
 	$(MAKE) race
 	$(MAKE) e2e
 	GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/...
 	cd providers/wireguard && GOARCH=arm64 CGO_ENABLED=0 go build ./...
+	cd providers/tailscale && GOARCH=arm64 CGO_ENABLED=0 go build ./...
+	cd providers/pangolin && GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
-SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand database doctor files hostd \
-	installer jobs live metrics network password platform release service storage updates)
+SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand channel database doctor files gateway hostd \
+	installer jobs live metrics network notifications password platform release selfupdate service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
 .PHONY: e2e
 e2e: build
+	$(MAKE) programs BIN=.dev/e2e-bin PROGRAMS="acasad acasa-hostd" TEST_VERSION=v98.0.0 TEST_SITE=http://127.0.0.1:9
+	go build -o .dev/e2e-bin/ ./internal/channel/testsite
 	E2E_FIREFOX="$$([ -e /opt/google/chrome/chrome ] || command -v firefox)" $(WEB) e2e --trace off
 
 # Slower. Needs a C compiler.
 .PHONY: race
 race:
 	$(call in-modules,CGO_ENABLED=1 go test -race ./...)
+
+# Checks that api/openapi.json and proto/ make no breaking changes relative to BASE.
+BASE ?= origin/main
+export BASE
+.PHONY: check-contracts
+check-contracts:
+	@base_sha="$$(git rev-parse --verify --end-of-options "$${BASE}^{commit}")" || { echo "Base ref '$${BASE}' not found."; exit 1; }; \
+	merge_base="$$(git merge-base "$$base_sha" HEAD)" || { echo "Could not find merge-base for '$${BASE}'."; exit 1; }; \
+	failed=0; \
+	if git cat-file -e "$${merge_base}:api/openapi.json" 2>/dev/null; then \
+		tmp="$$(mktemp)"; \
+		trap 'rm -f "$$tmp"' EXIT; \
+		git show "$${merge_base}:api/openapi.json" > "$$tmp"; \
+		go run ./internal/api/openapi -breaking "$$tmp" api/openapi.json || failed=1; \
+	fi; \
+	buf breaking --against ".git#ref=$${merge_base}" || failed=1; \
+	exit "$$failed"

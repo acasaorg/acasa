@@ -7,11 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"os/user"
-	"strconv"
 	"strings"
 	"syscall"
-	"time"
 	"unicode"
 )
 
@@ -26,30 +23,16 @@ func (e *Exit) Error() string {
 	return fmt.Sprintf("%s ended with %d: %s", e.Program, e.Code, e.Problem)
 }
 
-// PipeAs runs one of acasa's own programs as another user, without other groups
-// and without this program's environment. It reads in and writes to out, so this
-// program doesn't open a file that the other user could have prepared.
+// PipeAs is RunAs for a program that reads in and writes to out. So this program
+// doesn't open a file that the other user could have prepared.
 func PipeAs(ctx context.Context, name string, in io.Reader, out io.Writer, program string, args ...string) error {
-	u, err := user.Lookup(name)
+	who, err := withoutRoot(name)
 	if err != nil {
 		return err
-	}
-	uid, err := strconv.ParseUint(u.Uid, 10, 32)
-	if err != nil {
-		return err
-	}
-	gid, err := strconv.ParseUint(u.Gid, 10, 32)
-	if err != nil {
-		return err
-	}
-	if uid == 0 || gid == 0 {
-		return fmt.Errorf("%s has root rights", name)
 	}
 	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // our own program, and never a shell
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)},
-		Pdeathsig:  syscall.SIGKILL,
-	}
+	// The kernel ends it with us, so it never works on without a reader.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: who, Pdeathsig: syscall.SIGKILL}
 	return pipe(cmd, in, out)
 }
 
@@ -63,7 +46,7 @@ func pipe(cmd *exec.Cmd, in io.Reader, out io.Writer) error {
 	if cmd.Dir == "" {
 		cmd.Dir = "/"
 	}
-	cmd.WaitDelay = 10 * time.Second // for a child that keeps the output open
+	cmd.WaitDelay = waitForChildren
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && cmd.Err == nil {

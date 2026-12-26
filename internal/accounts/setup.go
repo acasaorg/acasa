@@ -135,22 +135,41 @@ func (s *Service) ownerAccount(ctx context.Context, shown, key string) (id strin
 	return id, created, err
 }
 
-// changeAdminPassword makes a plan and proves it with the old password.
+// changeAdminPassword proves the change with the old password.
 func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassword, newPassword string) error {
 	ctx, stop := finish(ctx)
 	defer stop()
 	s.admins.Lock()
 	defer s.admins.Unlock()
 	id := who.Account.ID
-	p, err := s.host.MakePlan(ctx, &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_ChangePassword{
+	err := s.prove(ctx, id, oldPassword, &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_ChangePassword{
 		ChangePassword: &hostdv1.ChangePassword{AccountId: id, Password: newPassword},
 	}})
+	if err != nil {
+		return err
+	}
+	return s.syncAdminsLocked(ctx, who)
+}
+
+// Prove lets acasa-hostd carry out a plan of another feature, with the password
+// that the admin has just typed. Wrong ones are slowed down as for signing in.
+func (s *Service) Prove(ctx context.Context, who Session, address, text string, plan *hostdv1.MakePlanRequest) error {
+	if _, _, err := s.checkPassword(ctx, who.Account.Name, address, text); err != nil {
+		return err
+	}
+	ctx, stop := finish(ctx)
+	defer stop()
+	return s.prove(ctx, who.Account.ID, text, plan)
+}
+
+func (s *Service) prove(ctx context.Context, account, text string, plan *hostdv1.MakePlanRequest) error {
+	p, err := s.host.MakePlan(ctx, plan)
 	if err != nil {
 		return fromHost(err)
 	}
 	done, err := s.host.ConfirmPlan(ctx, &hostdv1.ConfirmPlanRequest{
 		PlanId: p.GetPlanId(),
-		Proof:  &hostdv1.ConfirmPlanRequest_Password{Password: &hostdv1.PasswordProof{AccountId: id, Password: oldPassword}},
+		Proof:  &hostdv1.ConfirmPlanRequest_Password{Password: &hostdv1.PasswordProof{AccountId: account, Password: text}},
 	})
 	if hostSays(err, "WRONG_PROOF") {
 		return ErrWrongPassword
@@ -159,7 +178,7 @@ func (s *Service) changeAdminPassword(ctx context.Context, who Session, oldPassw
 		return fromHost(err)
 	}
 	noteIncomplete(done.GetAuditIncomplete())
-	return s.syncAdminsLocked(ctx, who)
+	return nil
 }
 
 // noteIncomplete is not an error: the change is made, and the status of the

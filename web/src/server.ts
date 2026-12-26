@@ -1,7 +1,18 @@
 // Everything the pages ask the server.
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { type Account, getMe, getSetup, type Metrics, type Problem } from "./api";
+import {
+  type Account,
+  type ActivityEntry,
+  getMe,
+  getSetup,
+  getUpdates,
+  listAccounts,
+  listAlerts,
+  listNotificationChannels,
+  type Metrics,
+  type Problem,
+} from "./api";
 import { client } from "./api/client.gen";
 
 client.setConfig({ throwOnError: true });
@@ -52,11 +63,43 @@ export const me = queryOptions<Account | null>({
 
 export const setup = queryOptions({ queryKey: ["setup"], queryFn: () => ask(getSetup()) });
 
+/** Everybody who uses the server. Only for admins. */
+export const people = queryOptions({ queryKey: ["people"], queryFn: () => ask(listAccounts()) });
+
+/** The first part of the key of everything that the timeline asks for. */
+export const ACTIVITY = "activity";
+
+/** What happened since the timeline was asked for. Only the live connection writes it. */
+export const news = queryOptions<ActivityEntry[]>({
+  queryKey: ["news"],
+  queryFn: () => [],
+  staleTime: Infinity,
+  gcTime: Infinity,
+});
+
 /** The newest numbers. Only the live connection writes them. */
 export const metrics = queryOptions<Metrics | null>({
   queryKey: ["metrics"],
   queryFn: () => null,
   staleTime: Infinity,
+});
+
+/** What an admin may know about new versions of acasa. */
+export const updates = queryOptions({ queryKey: ["updates"], queryFn: () => ask(getUpdates()) });
+
+/** Maximum alerts returned by the inbox endpoint without paging. */
+export const ALERT_LIST_LIMIT = 200;
+
+/** Alert inbox and unread count visible to the signed-in person. */
+export const alerts = queryOptions({
+  queryKey: ["alerts"],
+  queryFn: () => ask(listAlerts({ query: { limit: ALERT_LIST_LIMIT } })),
+});
+
+/** Configured notification channels without secrets. Admins only. */
+export const notificationChannels = queryOptions({
+  queryKey: ["notification-channels"],
+  queryFn: () => ask(listNotificationChannels()),
 });
 
 export const newQueries = () =>
