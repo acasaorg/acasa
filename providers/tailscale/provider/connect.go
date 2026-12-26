@@ -26,10 +26,11 @@ import (
 // explicitly pinned in code and verified against the running node (Danger 6).
 func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*v1alpha1.ConnectResponse, error) {
 	var (
-		controlURL  string
-		hostname    string
-		authKey     string
-		useServices bool
+		controlURL    string
+		hostname      string
+		authKey       string
+		useServices   bool
+		advertiseTags []string
 	)
 
 	if p.mode == ModeTailscale {
@@ -37,11 +38,17 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		if err := decodeSettingsJSON(req.GetSettings(), &s, !p.allowUnknownSettings); err != nil {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
+		for _, tag := range s.AdvertiseTags {
+			if !tagRe.MatchString(tag) {
+				return nil, status.Errorf(codes.InvalidArgument, "invalid tag %q", tag)
+			}
+		}
 		// Danger 6: always pin Tailscale's control URL in code, ignoring TS_CONTROL_URL.
 		controlURL = p.expectedTailscaleControlURL()
 		hostname = s.Hostname
 		authKey = s.AuthKey
 		useServices = s.UseServices
+		advertiseTags = s.AdvertiseTags
 	} else {
 		var s headscaleConnectSettings
 		if err := decodeSettingsJSON(req.GetSettings(), &s, !p.allowUnknownSettings); err != nil {
@@ -102,11 +109,11 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		<-prevDone
 	}
 
-	go p.runConnect(connCtx, done, gen, controlURL, hostname, authKey, detectedHost) //nolint:gosec // connCtx is canceled by Disconnect/Close
+	go p.runConnect(connCtx, done, gen, controlURL, hostname, authKey, advertiseTags, detectedHost) //nolint:gosec // connCtx is canceled by Disconnect/Close
 	return &v1alpha1.ConnectResponse{}, nil
 }
 
-func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint64, controlURL, hostname, authKey string, detectedHost bool) {
+func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint64, controlURL, hostname, authKey string, advertiseTags []string, detectedHost bool) {
 	defer close(done)
 
 	onStatus := func(st NodeStatus) {
@@ -117,7 +124,9 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 		st  NodeStatus
 		err error
 	)
-	if ac, ok := p.backend.(AsyncConnector); ok {
+	if tc, ok := p.backend.(TaggedConnector); ok && len(advertiseTags) > 0 {
+		st, err = tc.ConnectMainWithTags(ctx, controlURL, hostname, authKey, advertiseTags, onStatus)
+	} else if ac, ok := p.backend.(AsyncConnector); ok {
 		st, err = ac.ConnectMainAsync(ctx, controlURL, hostname, authKey, onStatus)
 	} else {
 		st, err = p.backend.ConnectMain(ctx, controlURL, hostname, authKey)

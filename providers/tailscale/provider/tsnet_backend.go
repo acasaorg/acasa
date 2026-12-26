@@ -112,6 +112,12 @@ func (b *TSNetBackend) ConnectMain(ctx context.Context, controlURL, hostname, au
 // (ignoring TS_CONTROL_URL), emits sign-in links via onStatus, verifies the
 // active control URL from LocalClient.GetPrefs, and returns when Running.
 func (b *TSNetBackend) ConnectMainAsync(ctx context.Context, controlURL, hostname, authKey string, onStatus func(NodeStatus)) (NodeStatus, error) {
+	return b.ConnectMainWithTags(ctx, controlURL, hostname, authKey, nil, onStatus)
+}
+
+// ConnectMainWithTags starts acasa's main tsnet node with optional ACL tags
+// (required for hosting Tailscale Services).
+func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, hostname, authKey string, tags []string, onStatus func(NodeStatus)) (NodeStatus, error) {
 	dir := filepath.Join(b.stateDir, "main")
 	if err := ensurePrivateDir(dir); err != nil {
 		return NodeStatus{}, err
@@ -125,12 +131,13 @@ func (b *TSNetBackend) ConnectMainAsync(ctx context.Context, controlURL, hostnam
 	}
 
 	srv := &tsnet.Server{
-		Dir:        dir,
-		Hostname:   hostname,
-		AuthKey:    authKey,
-		ControlURL: controlURL,
-		Logf:       logger.Discard,
-		UserLogf:   logger.Discard,
+		Dir:           dir,
+		Hostname:      hostname,
+		AuthKey:       authKey,
+		ControlURL:    controlURL,
+		AdvertiseTags: slices.Clone(tags),
+		Logf:          logger.Discard,
+		UserLogf:      logger.Discard,
 	}
 	if err := srv.Start(); err != nil {
 		_ = srv.Close()
@@ -312,9 +319,26 @@ func (b *TSNetBackend) ListenApp(ctx context.Context, pubID, name string, placem
 	addr := ":" + strconv.FormatUint(uint64(listenPort), 10)
 
 	var ln net.Listener
-	if protocol == v1alpha1.Protocol_PROTOCOL_HTTP && b.mode == ModeTailscale && !b.allowInsecureTestHTTP {
+	switch {
+	case placement == PlacementService:
+		// Danger 5: Services use TCP mode with PROXY protocol v2 so we can verify
+		// both the PROXY sender and local connection peer via double-WhoIs.
+		sl, slErr := srv.ListenService("svc:"+name, tsnet.ServiceModeTCP{
+			Port:                 uint16(listenPort), //nolint:gosec // validated 0..65535 by Publish
+			TerminateTLS:         protocol == v1alpha1.Protocol_PROTOCOL_HTTP && !b.allowInsecureTestHTTP,
+			PROXYProtocolVersion: 2,
+		})
+		if slErr != nil {
+			b.mu.Lock()
+			delete(b.apps, pubID)
+			b.mu.Unlock()
+			return NodeStatus{}, nil, slErr
+		}
+		st.DNSName = strings.TrimSuffix(sl.FQDN, ".")
+		ln = sl
+	case protocol == v1alpha1.Protocol_PROTOCOL_HTTP && b.mode == ModeTailscale && !b.allowInsecureTestHTTP:
 		ln, err = srv.ListenTLS("tcp", addr)
-	} else {
+	default:
 		ln, err = srv.Listen("tcp", addr)
 	}
 	if err != nil {
