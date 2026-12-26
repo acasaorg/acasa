@@ -34,8 +34,10 @@ type App struct {
 	ID     string
 	Folder string // the app's own folder on the server, chosen by acasa-hostd
 
-	// ServerPorts are the ports that acasa and SSH use on this server. Both can be
-	// changed, so acasa-hostd looks them up before each check.
+	// ServerPorts are the ports that this server uses itself: those of acasa and SSH,
+	// of remote access, such as 51820/udp for WireGuard, and those from 18000 to 18999
+	// that internal/https gives to web pages of apps. They can be changed, so
+	// acasa-hostd looks them up before each check.
 	ServerPorts []uint16
 
 	// From the signed app.yaml.

@@ -80,16 +80,18 @@ type pubRunner struct {
 
 func (r *pubRunner) trackConn(c net.Conn) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
+	closed := r.closed
+	if !closed {
+		if r.conns == nil {
+			r.conns = map[net.Conn]struct{}{}
+		}
+		r.conns[c] = struct{}{}
+	}
+	r.mu.Unlock()
+	if closed { // Close takes the lock too
 		_ = c.Close()
-		return false
 	}
-	if r.conns == nil {
-		r.conns = map[net.Conn]struct{}{}
-	}
-	r.conns[c] = struct{}{}
-	return true
+	return !closed
 }
 
 func (r *pubRunner) untrackConn(c net.Conn) {
@@ -129,6 +131,12 @@ type peerContextKey struct{}
 type trackedConn struct {
 	net.Conn
 	peerRef string
+	runner  *pubRunner
+}
+
+func (c *trackedConn) Close() error {
+	c.runner.untrackConn(c)
+	return c.Conn.Close()
 }
 
 type trackedListener struct {
@@ -363,15 +371,18 @@ func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRun
 		proxy.ServeHTTP(w, r)
 	})
 
+	// It closes the connections itself, because an http.Server forgets those that
+	// became a WebSocket.
+	runner := &pubRunner{done: make(chan struct{})}
 	wrapped := &trackedListener{
 		Listener: ln,
 		onAccept: func(tc *tunnel.Conn) (*trackedConn, error) {
-			ref := rand.Text()
-			p.registerPeerRef(pubID, ref, tc.Device)
-			return &trackedConn{
-				Conn:    tc,
-				peerRef: ref,
-			}, nil
+			conn := &trackedConn{Conn: tc, peerRef: rand.Text(), runner: runner}
+			if !runner.trackConn(conn) {
+				return nil, net.ErrClosed
+			}
+			p.registerPeerRef(pubID, conn.peerRef, tc.Device)
+			return conn, nil
 		},
 	}
 
@@ -386,13 +397,13 @@ func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRun
 			return ctx
 		},
 	}
-	done := make(chan struct{})
+	runner.ln, runner.server = wrapped, srv
 	go func() {
-		defer close(done)
+		defer close(runner.done)
 		_ = srv.Serve(wrapped)
 		transport.CloseIdleConnections()
 	}()
-	return &pubRunner{ln: wrapped, server: srv, done: done}
+	return runner
 }
 
 func (p *Provider) startTCPProxy(ln net.Listener, target string) *pubRunner {

@@ -18,7 +18,7 @@ Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57]
 - **`$` is only `$$`, `${APP_DATA}` at the start of a folder, or a name that `acasa-hostd` gives, in a value of `environment`.** `environment` is always a map. This fits the proposed secrets, and today `acasa-hostd` gives no names.
 - **Ports come only from `app.yaml`.** The web page listens on `127.0.0.1`. The others are open for the network under the same number, never 22, 80, 443 or 8100 to 8999. Acasa and SSH can use other ports, so `acasa-hostd` passes the real ones, and they are refused too.
 - **Everything is counted before `compose-go` reads the file.** It walks every way through `depends_on` and ignores a time limit: 41 services in 5.5 KB took 7 seconds, and 61 would take hours.
-- **Nothing lies over `/proc`, `/sys`, `/dev` or the whole container,** neither a folder nor `tmpfs`. No app needs it, and containers have escaped that way.
+- **Nothing lies over `/proc`, `/sys`, `/dev` or the whole container,** neither a folder nor `tmpfs`. No app needs it, and containers have escaped that way. The check sees only the text and can't look into an image: when an image has a link, such as `/x` to `/proc`, a folder at `/x` is accepted, and only Docker itself protects against it.
 - **Limits that no other doc has:** 32 KiB for the file, 16 services, 32 entries of `depends_on`, 256 variables, 256 MiB for each `tmpfs`, which needs a size, 512 MiB of shared memory for each service, 1 GiB for both kinds together, up to 10 minutes to stop, and up to 1 hour for each time of a health check. They are easy to raise when an app shows that it needs more.
 
 **Rejected:** settling folders by following links and comparing. The result is right only for that moment.
@@ -29,7 +29,7 @@ Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57]
 
 - **`acasa` owns the list,** because its check protects the server. `acasa-apps` keeps a copy as `tools/cases.yaml`. A target `make cases` there copies it from the `acasa` next to it, as `make texts` does for translations.
 - A test in `acasa-apps` reads each case with its YAML library, puts it into the example that `tools/tools.test.ts` has already, and calls `check()`. It compares only accepted or refused. A file that can't be read is refused.
-- **Today the check there accepts 51 of the 110 files that have to be refused,** and refuses none that should pass: anchors, aliases and types of YAML (7), `$` (10), folders over the container or the kernel (6), labels (2), memory (11), times (6), ports (4), the number of services and dependencies (2), and exceptions (3). It needs the text of the file for aliases, because its library has already replaced them.
+- **Today the check there accepts 52 of the 111 files that have to be refused,** and refuses none that should pass: anchors, aliases and types of YAML (7), `$` (10), folders over the container or the kernel (6), labels (2), memory (12), times (6), ports (4), the number of services and dependencies (2), and exceptions (3). It needs the text of the file for aliases, because its library has already replaced them.
 
 ## Issue 57, for the owner to decide
 

@@ -24,6 +24,7 @@ type server struct {
 	v1alpha1.UnimplementedRemoteAccessProviderServer
 
 	provider Provider
+	stopping <-chan struct{} // closed when the program stops, or nil
 
 	mu           sync.Mutex
 	publications map[string]publishedTarget
@@ -112,12 +113,25 @@ func (s *server) Disconnect(ctx context.Context, req *v1alpha1.DisconnectRequest
 }
 
 func (s *server) WatchStatus(req *v1alpha1.WatchStatusRequest, stream grpc.ServerStreamingServer[v1alpha1.WatchStatusResponse]) error {
-	return s.provider.WatchStatus(stream.Context(), req, func(res *v1alpha1.WatchStatusResponse) error {
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stopping:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	err := s.provider.WatchStatus(ctx, req, func(res *v1alpha1.WatchStatusResponse) error {
 		if res == nil || res.GetState() == v1alpha1.State_STATE_UNSPECIFIED {
 			return status.Error(codes.Internal, "provider sent a status without a state")
 		}
 		return stream.Send(res)
 	})
+	if ctx.Err() != nil && stream.Context().Err() == nil {
+		return status.Error(codes.Unavailable, "the provider stops")
+	}
+	return err
 }
 
 func (s *server) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
@@ -172,6 +186,14 @@ func (s *server) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) 
 		return nil, err
 	}
 	defer unlock()
+	// If this fails, nobody knows who can still reach the app. Nobody signs in to
+	// it until it is published again.
+	s.mu.Lock()
+	if pub, known := s.publications[req.GetId()]; known {
+		pub.protocol = v1alpha1.Protocol_PROTOCOL_TCP
+		s.publications[req.GetId()] = pub
+	}
+	s.mu.Unlock()
 	res, err := s.provider.Unpublish(ctx, req)
 	if err != nil {
 		return nil, err

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,10 +26,9 @@ import (
 // Run tests a provider against the remote_access.v1alpha1 contract. The
 // factory must return a new, unconnected provider for each call.
 //
-// Visit makes somebody whom the provider knows send one HTTP request to a
-// published app. It connects the provider first if it has to. With nil, the
-// tests about callers are skipped.
-func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, visit Visit) {
+// Without guests, everything about visitors, open connections and failed stops
+// is skipped.
+func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, guests *Guests) {
 	t.Helper()
 	if newProvider == nil {
 		t.Fatal("conformance: newProvider is nil")
@@ -64,139 +62,22 @@ func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, vis
 		client := start(t, newProvider(t))
 		testDevices(t, client)
 	})
-	t.Run("permanent IDs", func(t *testing.T) {
-		testPermanentID(t, newProvider(t), visit)
+
+	home := func(t *testing.T) *home {
+		t.Helper()
+		guests.check(t)
+		return newHome(t, newProvider(t), guests)
+	}
+	t.Run("nothing is ready without Connect", func(t *testing.T) {
+		guests.check(t)
+		testNotReady(t, newProvider(t))
 	})
-	t.Run("a changed audience", func(t *testing.T) {
-		testChangedAudience(t, newProvider(t), visit)
-	})
-}
-
-// Visit is described at Run.
-type Visit func(t *testing.T, client *remoteaccess.Client, publicationID string)
-
-// callers publishes one app at a gateway of its own, and learns the references
-// that the provider gives to its callers.
-type callers struct {
-	provider remoteaccess.Provider
-	client   *remoteaccess.Client
-	visit    Visit
-	id       string
-	socket   string
-	refs     chan string
-}
-
-func newCallers(t *testing.T, provider remoteaccess.Provider, visit Visit) *callers {
-	t.Helper()
-	if visit == nil {
-		t.Skip("this provider brings no caller")
-	}
-	c := &callers{
-		provider: provider, client: start(t, provider), visit: visit,
-		id: rand.Text(), socket: filepath.Join(t.TempDir(), "gateway.sock"), refs: make(chan string, 16),
-	}
-	if !containsProtocol(capabilities(t, c.client).GetProtocols(), v1alpha1.Protocol_PROTOCOL_HTTP) {
-		t.Skip("without HTTP, there are no references to callers")
-	}
-	var token remoteaccess.GatewayToken
-	secret := rand.Text()
-	if err := token.Set(secret); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.client.SetGatewayToken(t.Context(), &v1alpha1.SetGatewayTokenRequest{Token: secret}); err != nil {
-		t.Fatal(err)
-	}
-	ln, err := remoteaccess.ListenUnix(t.Context(), c.socket, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ref, ok := token.VerifyForwardHeaders(r.Header)
-		if !ok {
-			http.Error(w, "not from the provider", http.StatusForbidden)
-			return
-		}
-		c.refs <- ref
-	})}
-	go func() { _ = gateway.Serve(ln) }()
-	t.Cleanup(func() { _ = gateway.Close() })
-	return c
-}
-
-func (c *callers) publish(t *testing.T, audience v1alpha1.Audience) {
-	t.Helper()
-	if _, err := c.client.Publish(t.Context(), &v1alpha1.PublishRequest{
-		Id: c.id, Name: "photos", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP, Target: c.socket, Audience: audience,
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// caller returns the reference of somebody who visits the app now.
-func (c *callers) caller(t *testing.T) string {
-	t.Helper()
-	c.visit(t, c.client, c.id)
-	select {
-	case ref := <-c.refs:
-		if ref == "" {
-			t.Fatal("the provider gave no reference to its caller")
-		}
-		return ref
-	case <-time.After(10 * time.Second):
-		t.Fatal("no request with the token of the gateway arrived")
-		return ""
-	}
-}
-
-// identify asks the provider itself, because the SDK would hide its mistakes.
-func (c *callers) identify(t *testing.T, ref string) *v1alpha1.IdentifyPeerResponse {
-	t.Helper()
-	res, err := c.provider.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: c.id, PeerRef: ref})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res
-}
-
-func signsIn(res *v1alpha1.IdentifyPeerResponse) bool {
-	return res.GetKind() == v1alpha1.IdentityKind_IDENTITY_KIND_USER || res.GetKind() == v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE
-}
-
-func testPermanentID(t *testing.T, provider remoteaccess.Provider, visit Visit) {
-	c := newCallers(t, provider, visit)
-	if !containsAudience(capabilities(t, c.client).GetAudiences(), v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK) {
-		t.Skip("nobody signs in through this provider")
-	}
-	c.publish(t, v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK)
-	res := c.identify(t, c.caller(t))
-	if !signsIn(res) {
-		return // says that it doesn't know a permanent ID
-	}
-	subject := strings.TrimSpace(res.GetSubject())
-	switch {
-	case subject == "" || subject == "0" || strings.TrimSpace(res.GetRealm()) == "":
-		t.Errorf("an empty ID or realm is no identity: %v", res)
-	case strings.Contains(subject, "@"), strings.EqualFold(subject, strings.TrimSpace(res.GetEmail())),
-		strings.EqualFold(subject, strings.TrimSpace(res.GetDisplayName())):
-		t.Errorf("an address or a name isn't permanent, so the kind has to be NAME_ONLY: %v", res)
-	}
-}
-
-func testChangedAudience(t *testing.T, provider remoteaccess.Provider, visit Visit) {
-	c := newCallers(t, provider, visit)
-	audiences := capabilities(t, c.client).GetAudiences()
-	private, internet := v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK, v1alpha1.Audience_AUDIENCE_INTERNET
-	if !containsAudience(audiences, private) || !containsAudience(audiences, internet) {
-		t.Skip("this provider has only one audience")
-	}
-	c.publish(t, private)
-	for _, next := range []v1alpha1.Audience{internet, private} {
-		old := c.caller(t)
-		c.publish(t, next)
-		if res := c.identify(t, old); res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE {
-			t.Errorf("after the change to %v, a reference from before is still %v", next, res)
-		}
-	}
+	t.Run("permanent IDs", func(t *testing.T) { testPermanentID(t, home(t)) })
+	t.Run("a changed audience", func(t *testing.T) { testChangedAudience(t, home(t)) })
+	t.Run("addresses in headers of the visitor", func(t *testing.T) { testVisitorHeaders(t, home(t)) })
+	t.Run("access taken away", func(t *testing.T) { testRevoked(t, home(t)) })
+	t.Run("open connections", func(t *testing.T) { testOpenConnections(t, home) })
+	t.Run("failures", func(t *testing.T) { testFailures(t, home) })
 }
 
 func start(t *testing.T, provider remoteaccess.Provider) *remoteaccess.Client {
@@ -530,6 +411,7 @@ func testPublish(t *testing.T, client *remoteaccess.Client) {
 	_, err = client.Publish(t.Context(), unsupportedProtocol)
 	assertCode(t, err, codes.InvalidArgument)
 
+	connect(t, client)
 	first := base()
 	first.Name = "first"
 	if _, err := client.Publish(t.Context(), first); err != nil {
@@ -573,6 +455,7 @@ func testIdentifyPeer(t *testing.T, client *remoteaccess.Client) {
 	t.Helper()
 	caps := capabilities(t, client)
 	audience, protocol := supportedPair(t, caps)
+	connect(t, client)
 	id := rand.Text()
 	if _, err := client.Publish(t.Context(), &v1alpha1.PublishRequest{
 		Id: id, Name: "photos", Protocol: protocol, Target: "/tmp/gateway.sock", Audience: audience,

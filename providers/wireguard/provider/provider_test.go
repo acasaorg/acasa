@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,21 +33,11 @@ import (
 )
 
 func TestConformance(t *testing.T) {
-	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
+	var phone *http.Client // of the guest, in the tunnel of the newest provider
+	comeIn := func(t *testing.T, client *remoteaccess.Client, id string) *http.Client {
 		t.Helper()
-		p, err := provider.New(provider.Config{
-			DefaultEndpoint: "127.0.0.1",
-			DefaultPort:     0,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = p.Close() })
-		return p
-	}, func(t *testing.T, client *remoteaccess.Client, id string) {
-		t.Helper()
-		if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`}); err != nil {
-			t.Fatal(err)
+		if phone != nil {
+			return phone
 		}
 		device, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: 1})
 		if err != nil {
@@ -57,11 +48,57 @@ func TestConformance(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := doGet(t, newClientFromSettings(t, device.GetSettings()), waitForURLs(t, client, id))
+		phone = newClientFromSettings(t, device.GetSettings())
+		return phone
+	}
+	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
+		t.Helper()
+		phone = nil
+		p, err := provider.New(provider.Config{
+			DefaultEndpoint: "127.0.0.1",
+			DefaultPort:     0,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = res.Body.Close()
+		t.Cleanup(func() { _ = p.Close() })
+		return p
+	}, &conformance.Guests{
+		Visit: func(t *testing.T, client *remoteaccess.Client, id string, headers http.Header) error {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, waitForURLs(t, client, id), nil)
+			if err != nil {
+				return err
+			}
+			req.Header = headers.Clone()
+			res, err := comeIn(t, client, id).Do(req)
+			if err != nil {
+				return err
+			}
+			return res.Body.Close()
+		},
+		Dial: func(t *testing.T, client *remoteaccess.Client, id string) (net.Conn, error) {
+			t.Helper()
+			app, err := url.Parse(waitForURLs(t, client, id))
+			if err != nil {
+				return nil, err
+			}
+			address := app.Host
+			if app.Port() == "" {
+				address += ":80"
+			}
+			return comeIn(t, client, id).Transport.(*http.Transport).DialContext(t.Context(), "tcp", address)
+		},
+		Revoke: func(t *testing.T, client *remoteaccess.Client) {
+			t.Helper()
+			if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		OtherAddress:   "10.199.0.2",
+		NothingOutside: "the tunnel runs inside the provider, and there is no server of the network",
 	})
 }
 

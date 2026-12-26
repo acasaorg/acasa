@@ -508,6 +508,10 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/proc/acpi:size=1m"]}}
+- name: a way back to the kernel's own folders
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/x/../proc:size=1m"]}}
 - name: too much shared memory
   refused: memory
   compose: |
