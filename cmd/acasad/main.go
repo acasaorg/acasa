@@ -19,6 +19,7 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/backup/dbcopy"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -38,12 +39,26 @@ func main() {
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
+	sendCopy := flag.Bool("send-copy", false, "write a copy of the database to the output, and stop")
+	prepareCopy := flag.Bool("prepare-copy", false, "read a database from the input, prepare it for this version, write it to the output, and stop")
 	flag.Parse()
 
 	ctx, stop := service.Context()
 	defer stop()
-	if err := run(ctx, o); err != nil {
+	start := run
+	switch {
+	case *sendCopy:
+		start = func(ctx context.Context, o options) error { return dbcopy.Send(ctx, o.database, os.Stdout) }
+	case *prepareCopy:
+		start = func(ctx context.Context, o options) error {
+			return dbcopy.Prepare(ctx, o.database, os.Stdin, os.Stdout)
+		}
+	}
+	if err := start(ctx, o); err != nil {
 		slog.Error("acasad stopped", "error", err)
+		if errors.Is(err, database.ErrNewer) {
+			os.Exit(dbcopy.ExitNewer)
+		}
 		os.Exit(1)
 	}
 }
