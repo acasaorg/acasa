@@ -41,7 +41,7 @@ GoReleaser builds the files. How a server installs them is in [self-update.md](s
 - The file has at most 48 KB, so that it fits into one request to `acasa-hostd`.
 - **The version says the channel:** `v1.2.0` is `stable`, `v1.2.0-beta.1` is `beta`. One that somebody built belongs to none, and never looks. The stable version that ends a beta is offered to `beta` too, and the server is in `stable` from then on.
 
-`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it. `make programs TEST_SITE=<address>` makes one that does, for the tests in the browser and in virtual machines.
+`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it. `make programs TEST_VERSION=v99.0.0 TEST_SITE=<address>` makes one that does, for the tests in the browser and in virtual machines. It needs a version for tests and stays in `.dev`, and `make release` stops when a program of a real release has the test key.
 
 ## When it fails
 
