@@ -10,6 +10,7 @@ Working today: `internal/plugins` strictly parses `plugin.json` manifests (rejec
 
 - **There is no sandbox.** A plugin may ask to run as root. The install screen says "This plugin can control your whole server".
 - Each plugin runs as a Linux user of its own, never used by an app or another plugin, unless it asked for root.
+- **The ID in the manifest is the name of the provider,** such as `tailscale` or `headscale`. `acasad` compares it with what the plugin at the socket calls itself.
 - Catalogue plugins are signed. Unsigned ones need step-up verification by an admin.
 - Only the remote access contract is public in v1.
 - Once stable, contracts only grow. Removing or renaming anything means a new version, such as `remote_access.v2`. An `alpha` contract may change in any release.

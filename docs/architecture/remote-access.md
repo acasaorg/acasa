@@ -35,6 +35,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - **An app is ready only while its provider is.** Before `Connect` and after `Disconnect`, no app shows an address.
 - **`IdentifyPeer` asks at that moment,** never from memory. Whoever lost access is nobody, also with a reference from before, and so is everybody while the provider can't find out.
 - **A header of the visitor never decides who they are.** The SDK lists the headers in which proxies name an address.
+- **The socket decides which provider it is,** not the plugin. `acasad` knows which plugin it started there, refuses any other name before handing over the token, and gives every identity that name. A plugin that lies can only invent people of its own provider.
 - **TCP has no identity.** The gateway can't check who is calling, and the interface says so.
 
 The exact contract is in the [design note](../design/2026-12-24-remote-access-contract.md). What each provider can do, and what changes in the contract for it, is in [a second one](../design/2026-12-24-more-remote-access-providers.md).

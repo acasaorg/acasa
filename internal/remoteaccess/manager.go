@@ -1,5 +1,7 @@
 // Package remoteaccess manages acasad's provider-agnostic connection to a
 // remote_access.v1alpha1 provider plugin over a Unix socket, enforcing:
+//   - Whoever is at the socket is the provider that acasad expects there, by the
+//     name in its own list, never by what the plugin says about itself.
 //   - Fresh in-memory gateway token rotation coupled atomically to connection
 //     generation (connGen) on every connect/reconnect.
 //   - Background WatchStatus supervision with bounded reconnect attempts and
@@ -50,6 +52,7 @@ var (
 
 // Errors returned by Manager.
 var (
+	ErrWrongProvider      = errors.New("remoteaccess: another provider answers at the socket")
 	ErrDisconnected       = errors.New("remoteaccess: provider plugin is not connected")
 	ErrUnsupportedFeature = errors.New("remoteaccess: provider does not support requested audience, protocol, or device management")
 	ErrUntrustedRequest   = errors.New("remoteaccess: request did not carry a valid gateway token")
@@ -191,7 +194,10 @@ func (v VerifiedCaller) AccountPeer() (accounts.Peer, bool) {
 
 // Config configures a remote access plugin Manager.
 type Config struct {
-	SocketPath      string
+	SocketPath string
+	// Provider is who has to be at the socket: the ID in the manifest of the
+	// plugin that acasad started there. All identities belong to this name.
+	Provider        string
 	IdentifyTimeout time.Duration
 	ConnectTimeout  time.Duration
 	ReconnectDelay  time.Duration
@@ -211,6 +217,7 @@ type trackedPub struct {
 // Manager supervises one remote_access.v1alpha1 provider plugin over a Unix socket.
 type Manager struct {
 	socketPath      string
+	provider        string
 	identifyTimeout time.Duration
 	connectTimeout  time.Duration
 	reconnectDelay  time.Duration
@@ -245,6 +252,9 @@ func Open(ctx context.Context, cfg Config) (*Manager, error) {
 	if strings.TrimSpace(cfg.SocketPath) == "" {
 		return nil, errors.New("remoteaccess: socket path is required")
 	}
+	if !validProviderName(cfg.Provider) {
+		return nil, errors.New("remoteaccess: the name of the expected provider is required")
+	}
 	idTimeout := cfg.IdentifyTimeout
 	if idTimeout <= 0 {
 		idTimeout = defaultIdentifyTimeout
@@ -261,6 +271,7 @@ func Open(ctx context.Context, cfg Config) (*Manager, error) {
 	watchCtx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		socketPath:      cfg.SocketPath,
+		provider:        cfg.Provider,
 		identifyTimeout: idTimeout,
 		connectTimeout:  connTimeout,
 		reconnectDelay:  reconn,
@@ -296,7 +307,7 @@ func (m *Manager) Close() error {
 		clear(m.pubs)
 		c := m.client
 		m.client = nil
-		m.status = StatusSnapshot{Connected: false, Provider: m.caps.Provider}
+		m.status = StatusSnapshot{Connected: false, Provider: m.provider}
 		m.mu.Unlock()
 		if c != nil {
 			closeErr = c.Close()
@@ -532,7 +543,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 	peerRef, ok := m.gatewayToken.VerifyForwardHeaders(headers)
 	c := m.client
 	connGen := m.connGen
-	provider := m.caps.Provider
+	provider := m.provider
 	bestID := m.caps.BestIdentity
 	realm := m.status.Realm
 	state := m.status.State
@@ -651,10 +662,10 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 		_ = c.Close()
 		return fmt.Errorf("remoteaccess: GetCapabilities: %w", err)
 	}
-	provName := capsResp.GetProvider()
-	if !validProviderName(provName) {
+	// Before it gets the token.
+	if name := capsResp.GetProvider(); name != m.provider {
 		_ = c.Close()
-		return errors.New("remoteaccess: provider reported invalid or reserved name")
+		return fmt.Errorf("%w: %.40q instead of %q", ErrWrongProvider, name, m.provider)
 	}
 
 	var validAudiences []v1alpha1.Audience
@@ -678,7 +689,7 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 	}
 
 	caps := Capabilities{
-		Provider:         provName,
+		Provider:         m.provider,
 		SharesSingleApps: capsResp.GetSharesSingleApps(),
 		ProvidesHTTPS:    capsResp.GetProvidesHttps(),
 		Audiences:        validAudiences,
@@ -688,18 +699,12 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 		ManagesDevices:   capsResp.GetManagesDevices(),
 	}
 
-	// C3 & C4: Atomically validate provider continuity, rotate gateway token,
-	// swap client, clear stale publications & status, and bump connGen under m.mu!
+	// C3 & C4: Atomically rotate the gateway token, swap client, clear stale publications & status, and bump connGen under m.mu!
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 		_ = c.Close()
 		return ErrDisconnected
-	}
-	if m.caps.Provider != "" && m.caps.Provider != caps.Provider {
-		m.mu.Unlock()
-		_ = c.Close()
-		return fmt.Errorf("remoteaccess: provider changed across reconnect from %q to %q", m.caps.Provider, caps.Provider)
 	}
 	if err := m.gatewayToken.Set(token); err != nil {
 		m.mu.Unlock()
@@ -797,7 +802,7 @@ func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint6
 		}
 		m.status = StatusSnapshot{
 			Connected:    true,
-			Provider:     m.caps.Provider,
+			Provider:     m.provider,
 			State:        msg.GetState(),
 			ActionURL:    msg.GetActionUrl(),
 			ErrorCode:    msg.GetErrorCode(),
@@ -821,7 +826,7 @@ func (m *Manager) markDisconnected() {
 	m.client = nil
 	m.status = StatusSnapshot{
 		Connected: false,
-		Provider:  m.caps.Provider,
+		Provider:  m.provider,
 		State:     v1alpha1.State_STATE_UNSPECIFIED,
 	}
 	snap := cloneSnapshot(m.status)

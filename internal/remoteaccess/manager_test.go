@@ -228,6 +228,7 @@ func TestManagerLifecycleVerifyRequestRealmAndAudienceGuards(t *testing.T) {
 	readyCh := make(chan ra.StatusSnapshot, 8)
 	mgr := openWithRetry(t, ra.Config{
 		SocketPath: sock,
+		Provider:   "pangolin",
 		OnStatus: func(s ra.StatusSnapshot) {
 			if s.State == v1alpha1.State_STATE_READY {
 				select {
@@ -421,7 +422,7 @@ func TestManagerReconnectRotatesTokenClearsStalePubsAndRedactsActionURL(t *testi
 	badSock := filepath.Join(t.TempDir(), "reserved.sock")
 	startStub(t, badSock, newStubProvider("password", v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK))
 	time.Sleep(50 * time.Millisecond)
-	if _, err := ra.Open(t.Context(), ra.Config{SocketPath: badSock}); err == nil {
+	if _, err := ra.Open(t.Context(), ra.Config{SocketPath: badSock, Provider: "password"}); err == nil {
 		t.Fatal("accepted reserved provider name 'password'")
 	}
 
@@ -434,6 +435,7 @@ func TestManagerReconnectRotatesTokenClearsStalePubsAndRedactsActionURL(t *testi
 
 	mgr := openWithRetry(t, ra.Config{
 		SocketPath:     sock,
+		Provider:       "wireguard",
 		ReconnectDelay: 30 * time.Millisecond,
 	})
 	if err := mgr.Connect(t.Context(), `{}`); err != nil {
