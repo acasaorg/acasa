@@ -40,8 +40,12 @@ func TestTheNewestVersion(t *testing.T) {
 		})
 	}
 	file, sent := list(5), content
+	var meanwhile func()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "release.json") {
+			if meanwhile != nil {
+				meanwhile()
+			}
 			_, _ = w.Write(file)
 			return
 		}
@@ -63,6 +67,21 @@ func TestTheNewestVersion(t *testing.T) {
 	file = list(4)
 	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
 		t.Errorf("an older list: %v", err)
+	}
+
+	// acasa-hostd sees a newer list while this one arrives.
+	file = list(6)
+	seenFile := filepath.Join(at.Hostd, channel.SeenFile)
+	meanwhile = func() {
+		if err := (channel.Seen{Key: 1, List: 7}).Save(seenFile); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
+		t.Errorf("another program saw a newer list: %v", err)
+	}
+	if seen, err := channel.LoadSeen(seenFile); err != nil || seen.List != 7 {
+		t.Errorf("the numbers went back: %v, %v", seen, err)
 	}
 
 	// A part is here from before, and one of another version.
