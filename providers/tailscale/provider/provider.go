@@ -334,7 +334,7 @@ func (p *Provider) GetCapabilities(context.Context, *v1alpha1.GetCapabilitiesReq
 	if p.mode == ModeHeadscale {
 		return &v1alpha1.GetCapabilitiesResponse{
 			Provider:         string(ModeHeadscale),
-			SharesSingleApps: true,
+			SharesSingleApps: false,
 			ProvidesHttps:    false,
 			Audiences:        []v1alpha1.Audience{v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK},
 			Protocols:        []v1alpha1.Protocol{v1alpha1.Protocol_PROTOCOL_HTTP, v1alpha1.Protocol_PROTOCOL_TCP},
