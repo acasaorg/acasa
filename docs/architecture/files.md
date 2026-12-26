@@ -71,7 +71,7 @@ Videos show an icon. The library choice for more formats is in [stack.md](stack.
 | Power cut after "done" | The file is there, because it was flushed first |
 | A move between disks stops halfway | The original still exists. It is deleted only after the checksum matches. The next worker removes the half copy |
 | A file changes while it moves to another disk | It stays where it was, with its new content |
-| The clock of the server is wrong | The trash keeps everything for longer, never shorter |
+| The clock of the server is wrong | The trash keeps things for longer. A jump of the clock can cost one of the 30 days, not more |
 | acasa's own folders are missing or swapped | Trash, uploads and copies are refused, and nothing changes |
 | FFmpeg is missing | Videos show an icon |
 
@@ -81,7 +81,8 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, bounded `O_NOFOLLOW` tree search, per-subvolume 30-day trash, resumable `tus` 1.0.0 uploads, cross-disk copy/move (SHA-256 verification after `FADV_DONTNEED`, `mtime` preservation, manifest-verified source deletion preserving late-arriving files, `.acasa-*` and read-only source guards, mid-copy cancellation cleanup, and concurrent destination races), `GET /files/thumb` + upload background queueing + `Client.StreamThumb` hardening, and the Unix-socket `Client`.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, bounded `O_NOFOLLOW` tree search, the trash with wrong clocks, long paths and deletions that were cut off, acasa's own folders when somebody changed them, old, open and finished uploads, resumable `tus` 1.0.0 uploads, cross-disk copy/move (SHA-256 verification after `FADV_DONTNEED`, `mtime` preservation, files that change or arrive during a move, what is flushed before a source goes, copies that were cut off or stopped, `.acasa-*` and read-only source guards, mid-copy cancellation cleanup, and concurrent destination races), `GET /files/thumb` + upload background queueing + `Client.StreamThumb` hardening, and the Unix-socket `Client`.
+- `internal/thumbs`: the most memory that a picture may take, pictures with endless work, a file that changes after its check, and the limit of the cache.
 - `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. They have the same main group. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after a new folder and right after a move.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 
@@ -92,4 +93,10 @@ Planned, with uploads:
 
 ## Not yet
 
-Wiring an OS FFmpeg video renderer into `acasa-filed`, `gen2brain/h265` HEIC decoding, `gen2brain/vpx` WebP encoding/decoding, embedded EXIF preview extraction, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, systemd unit files for `acasa-filed@`, the requests in `acasad`, and the web screens.
+- **Nothing starts the purge of the trash.** `acasad` has to ask for it every day, for each person and subvolume (`POST /files/trash/purge`).
+- A copy between disks happens within its request. The [design note](../design/2026-12-24-file-worker.md) wants a job with progress. `Copy` and `CrossMove` already report progress, but nothing passes it on.
+- On a full disk, putting something into the trash can fail, because its description needs space first. Deleting what is already in the trash works. There is no way to delete a file without the trash.
+- A disk that is mounted inside a folder goes into the trash with that folder, and then can't be deleted there.
+- A thumbnail stays in the person's private cache after its picture was deleted, until the cache is full.
+
+Also missing: wiring an OS FFmpeg video renderer into `acasa-filed`, `gen2brain/h265` HEIC decoding, `gen2brain/vpx` WebP encoding/decoding, embedded EXIF preview extraction, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, systemd unit files for `acasa-filed@`, the requests in `acasad`, and the web screens.
