@@ -113,12 +113,13 @@ check: $(WEB_READY)
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-licenses: $(WEB_READY)
-	@tmp_root=$$(mktemp) && tmp_sdk=$$(mktemp) && tmp_wg=$$(mktemp); \
-	trap 'rm -f "$$tmp_root" "$$tmp_sdk" "$$tmp_wg"' EXIT; \
-	go list -deps -test -json ./... > "$$tmp_root" && \
-	(cd sdk && go list -deps -test -json ./... > "$$tmp_sdk") && \
-	(cd providers/wireguard && go list -deps -test -json ./... > "$$tmp_wg") && \
-	go run ./tools/check-licenses -root . -go-modules "$$tmp_root,$$tmp_wg" -sdk-modules "$$tmp_sdk"
+	@mkdir -p .dev/licenses
+	@lists=; for m in $(filter-out sdk,$(MODULES)); do \
+		list=.dev/licenses/$$(echo "$$m" | tr / -).json; lists=$$lists,$$list; \
+		(cd "$$m" && go list -deps -test -json ./...) > $$list || exit 1; \
+	done; \
+	(cd sdk && go list -deps -test -json ./...) > .dev/licenses/sdk.json && \
+	go run ./tools/check-licenses -root . -go-modules "$${lists#,}" -sdk-modules .dev/licenses/sdk.json
 check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:
