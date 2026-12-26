@@ -46,6 +46,10 @@ func (t *Tree) tidyUploads(ctx context.Context, index, dir *os.File) error {
 			errs = append(errs, t.tidyCopy(ctx, index, id))
 			continue
 		}
+		if id, ok := strings.CutSuffix(name, copyEnd); ok && validUploadID(id) {
+			errs = append(errs, tidyLostCopy(ctx, index, dir, name, id))
+			continue
+		}
 		id, ok := strings.CutSuffix(name, ".json")
 		if !ok {
 			id, ok = strings.CutSuffix(name, ".part")
@@ -84,6 +88,29 @@ func removeFile(dir *os.File, name string) error {
 	}
 	return nil
 }
+
+// tidyLostCopy removes a copy whose description is gone, for example because
+// somebody renamed the shared folder that it is in. Its own date is that of the
+// source, so the kernel's time counts.
+func tidyLostCopy(ctx context.Context, index, dir *os.File, name, id string) error {
+	if described, err := exists(index, id+descriptionEnd); err != nil || described {
+		return translate(err)
+	}
+	var st unix.Stat_t
+	if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		return translate(err)
+	}
+	if time.Since(time.Unix(st.Ctim.Unix())) < lostAfter {
+		return nil
+	}
+	return translate(removeAt(ctx, dir, name, st.Dev))
+}
+
+// lostAfter is far longer than any copy takes. Shorter in a test.
+var lostAfter = uploadRetention
 
 // unusedFor says whether a file was last changed so long ago, or isn't there at all.
 func unusedFor(dir *os.File, name string, age time.Duration) (bool, error) {

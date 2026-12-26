@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -107,5 +108,23 @@ func TestAStopEndsACopyCleanly(t *testing.T) {
 	}
 	if err := tr.Copy(t.Context(), "album", "again", nil); err == nil {
 		t.Error("a copy starts after the end")
+	}
+}
+
+func TestACopyWithoutADescription(t *testing.T) {
+	tr, dir := tree(t)
+	must(t, os.Mkdir(dir+"/a", 0o755))
+	must(t, tr.Copy(t.Context(), "a", "b", nil)) // makes the folders
+	lost := dir + "/" + uploadsDirName + "/" + strconv.Itoa(os.Geteuid()) + "/LOSTCOPY.copy"
+	write(t, lost+"/film", "x")
+	year := time.Now().Add(-365 * 24 * time.Hour)
+	must(t, os.Chtimes(lost, year, year))
+	must(t, tr.Tidy(t.Context()))
+	reads(t, lost+"/film", "x") // the date is that of the source, so it may still be going on
+	lostAfter = 0
+	t.Cleanup(func() { lostAfter = uploadRetention })
+	must(t, tr.Tidy(t.Context()))
+	if left := uploadFiles(t, dir); len(left) != 0 {
+		t.Errorf("left: %q", left)
 	}
 }
