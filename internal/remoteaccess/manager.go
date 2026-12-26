@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,6 +51,7 @@ const (
 	defaultReconnectDelay  = 250 * time.Millisecond
 	maxReconnectDelay      = 5 * time.Second
 	maxPeerFieldLen        = 512
+	maxShownName           = 256
 )
 
 // Codes that the manager itself puts into a status.
@@ -60,10 +62,13 @@ const (
 	CodeUnpublishFailed = "unpublish_failed"
 	// CodeDisconnectFailed says that the provider may still be connected.
 	CodeDisconnectFailed = "disconnect_failed"
+	// CodeUnknown replaces what isn't a code.
+	CodeUnknown = "unknown"
 )
 
 var (
 	goodProviderRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+	goodCodeRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 	reservedNames  = map[string]bool{"password": true, "passkey": true, "oidc": true}
 )
 
@@ -715,8 +720,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 	}
 
 	kind := res.GetKind()
-	disp := strings.TrimSpace(res.GetDisplayName())
-	email := strings.TrimSpace(res.GetEmail())
+	disp, email := toShow(res.GetDisplayName()), toShow(res.GetEmail())
 
 	// Validate the reported kind BEFORE any internet downgrade so NONE/invalid
 	// responses are never upgraded into NAME_ONLY (I2).
@@ -733,7 +737,8 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 		if !validIDField(resRealm) {
 			return none, nil
 		}
-		if !validSubject(kind, sub, disp, email) {
+		// Also as the plugin wrote them, because a long one was cut.
+		if !validSubject(kind, sub, disp, email) || !validSubject(kind, sub, res.GetDisplayName(), res.GetEmail()) {
 			// Email-like or display-name USER IDs downgrade to NAME_ONLY; empty/zero/bad IDs yield NONE.
 			if kind == v1alpha1.IdentityKind_IDENTITY_KIND_USER && !isZeroOrEmptySubject(sub) && validIDField(sub) {
 				return nameOnlyOrNone(provider, disp, email), nil
@@ -905,9 +910,9 @@ func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint6
 			pubs = append(pubs, PublicationStatus{
 				ID:        p.GetId(),
 				State:     p.GetState(),
-				URLs:      slices.Clone(p.GetUrls()),
-				ActionURL: p.GetActionUrl(),
-				ErrorCode: p.GetErrorCode(),
+				URLs:      slices.DeleteFunc(slices.Clone(p.GetUrls()), func(u string) bool { return !linkWith(u, "https", "http", "tcp") }),
+				ActionURL: signInLink(p.GetActionUrl()),
+				ErrorCode: goodCode(p.GetErrorCode()),
 			})
 		}
 		realm := msg.GetRealm()
@@ -923,8 +928,8 @@ func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint6
 			Connected:    true,
 			Provider:     m.provider,
 			State:        msg.GetState(),
-			ActionURL:    msg.GetActionUrl(),
-			ErrorCode:    msg.GetErrorCode(),
+			ActionURL:    signInLink(msg.GetActionUrl()),
+			ErrorCode:    goodCode(msg.GetErrorCode()),
 			Realm:        realm,
 			Publications: pubs,
 		}
@@ -984,6 +989,42 @@ func cloneSnapshot(s StatusSnapshot) StatusSnapshot {
 		out.Publications[i] = p
 	}
 	return out
+}
+
+// linkWith reports whether a link from the plugin has one of these schemes. The
+// interface shows it as a link, so it must not be a script.
+func linkWith(link string, schemes ...string) bool {
+	u, err := url.Parse(link)
+	return err == nil && slices.Contains(schemes, u.Scheme) && u.Host != "" && u.User == nil
+}
+
+// signInLink returns the link, or nothing if it isn't safe to open.
+func signInLink(link string) string {
+	if !linkWith(link, "https") {
+		return ""
+	}
+	return link
+}
+
+func goodCode(code string) string {
+	if code == "" || goodCodeRe.MatchString(code) {
+		return code
+	}
+	return CodeUnknown
+}
+
+// toShow makes a name from outside safe to show.
+func toShow(text string) string {
+	if len(text) > 16*maxShownName { // enough for any name, before looking at each letter
+		text = text[:16*maxShownName]
+	}
+	kept := []rune(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(text, "")))
+	return strings.TrimSpace(string(kept[:min(len(kept), maxShownName)]))
 }
 
 func validProviderName(name string) bool {
