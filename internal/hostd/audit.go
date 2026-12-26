@@ -3,6 +3,7 @@ package hostd
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -193,17 +194,10 @@ func (l *auditLog) index() error {
 		return err
 	}
 	l.places, l.damaged, l.size, l.halfLine = nil, 0, info.Size(), false
-	err = l.read(func(e entry) {
-		if n := len(l.places); n > 0 && e.Number <= l.places[n-1].number {
-			// Numbers only grow, so one of the two is wrong.
-			l.damaged++
-			if n > 1 && e.Number <= l.places[n-2].number {
-				return
-			}
-			l.places = l.places[:n-1]
-		}
-		l.places = append(l.places, e.place)
-	}, func() { l.damaged++ }, &l.halfLine)
+	var all []place
+	err = l.read(func(e entry) { all = append(all, e.place) }, func() { l.damaged++ }, &l.halfLine)
+	l.places = growing(all)
+	l.damaged += len(all) - len(l.places)
 	if n := len(l.places); n > 0 {
 		l.last = max(l.last, l.places[n-1].number)
 	}
@@ -211,6 +205,42 @@ func (l *auditLog) index() error {
 		l.size = -1 // try again next time
 	}
 	return err
+}
+
+// growing leaves out the places with a wrong number. Numbers only grow, so it keeps
+// the longest row that does, which hides as few entries as possible.
+func growing(all []place) []place {
+	isWhole := true
+	for i := 1; i < len(all) && isWhole; i++ {
+		isWhole = all[i-1].number < all[i].number
+	}
+	if isWhole {
+		return all // nearly always
+	}
+	// ends[n] is the end of a row of n+1 places, the one with the smallest number.
+	// before[i] is what comes before place i in its row.
+	var ends []int
+	before := make([]int, len(all))
+	for i, p := range all {
+		n, _ := slices.BinarySearchFunc(ends, p.number, func(end int, number int64) int {
+			return cmp.Compare(all[end].number, number)
+		})
+		if n > 0 {
+			before[i] = ends[n-1]
+		}
+		if n == len(ends) {
+			ends = append(ends, i)
+		} else {
+			ends[n] = i
+		}
+	}
+	row := make([]place, len(ends))
+	i := ends[len(ends)-1]
+	for n := range slices.Backward(row) {
+		row[n] = all[i]
+		i = before[i]
+	}
+	return row
 }
 
 // largestNumber is one that no log ever reaches. Counting on from a larger one

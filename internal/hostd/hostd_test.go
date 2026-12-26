@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	mathrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -542,6 +543,9 @@ func TestADamagedNumber(t *testing.T) {
 		"none":                   {[]int64{1, 0, 3}, []int64{1, 3}, 4},
 		"the largest, and last":  {[]int64{1, 2, math.MaxInt64}, []int64{1, 2}, 3},
 		"below the largest":      {[]int64{1, 2, math.MaxInt64 - 1}, []int64{1, 2}, 3},
+		"two that are too large": {[]int64{1, 2, 40, 50, 5, 6, 7, 8, 9, 10}, []int64{1, 2, 5, 6, 7, 8, 9, 10}, 11},
+		"two that are too small": {[]int64{1, 2, 3, 4, 1, 2, 7, 8}, []int64{1, 2, 3, 4, 7, 8}, 9},
+		"too large at the end":   {[]int64{1, 2, 90, 4}, []int64{1, 2, 4}, 5},
 		"a line deleted by root": {[]int64{1, 2, 9, 10}, []int64{1, 2, 9, 10}, 11},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -578,6 +582,51 @@ func TestADamagedNumber(t *testing.T) {
 				l = &auditLog{path: file} // after a restart
 			}
 		})
+	}
+}
+
+// Leaving out wrong numbers hides as few entries as possible, also in a long log.
+func TestGrowing(t *testing.T) {
+	random := mathrand.New(mathrand.NewPCG(1, 2))
+	for range 2000 {
+		all := make([]place, random.IntN(12))
+		longest := make([]int, len(all)) // of the rows that end here
+		want := 0
+		for i := range all {
+			all[i] = place{number: random.Int64N(12) + 1, offset: int64(i)}
+			longest[i] = 1
+			for j := range i {
+				if all[j].number < all[i].number {
+					longest[i] = max(longest[i], longest[j]+1)
+				}
+			}
+			want = max(want, longest[i])
+		}
+		got := growing(all)
+		if len(got) != want {
+			t.Fatalf("%v: kept %v, but %d are possible", all, got, want)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i-1].number >= got[i].number || got[i-1].offset >= got[i].offset {
+				t.Fatalf("%v: kept %v, which doesn't grow", all, got)
+			}
+		}
+	}
+
+	const many = 1_000_000
+	all := make([]place, many)
+	for i := range all {
+		all[i].number = int64(i + 1)
+	}
+	for i := 10; i < 1000; i++ {
+		all[i].number += many
+	}
+	began := time.Now()
+	if got := len(growing(all)); got != many-990 {
+		t.Errorf("kept %d of %d", got, many)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("a million entries took %v", took)
 	}
 }
 
