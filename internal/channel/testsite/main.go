@@ -1,8 +1,8 @@
 // Command testsite makes a website with releases for tests, signed with the test
 // key. Without archives, it prints the public half of that key for a build.
 //
-//	make release VERSION=v99.0.0
-//	go run ./internal/channel/testsite -folder .dev/site -version v99.0.0 dist/acasa-v99.0.0-linux-amd64.tar.gz
+//	make release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
+//	go run ./internal/channel/testsite -folder .dev/site -version v99.0.0 .dev/releases/acasa-v99.0.0-linux-amd64.tar.gz
 //	go run ./internal/channel/testsite -folder .dev/site -listen 127.0.0.1:9000
 package main
 
