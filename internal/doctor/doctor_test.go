@@ -37,8 +37,8 @@ func TestRunHealthyServer(t *testing.T) {
 	if report.Status != StatusOK {
 		t.Fatalf("overall status = %q, want ok; checks = %+v", report.Status, report.Checks)
 	}
-	if len(report.Checks) != 7 {
-		t.Fatalf("len(Checks) = %d, want 7", len(report.Checks))
+	if len(report.Checks) != 10 {
+		t.Fatalf("len(Checks) = %d, want 10", len(report.Checks))
 	}
 	for _, c := range report.Checks {
 		if c.Status != StatusOK {
@@ -895,8 +895,12 @@ func newHealthyFixture(t *testing.T, claimed bool) Config {
 		HostSocket: socket,
 		APIURL:     apiSrv.URL,
 		ProcDir:    procDir,
+		SysDir:     t.TempDir(),
 		EtcDir:     etcDir,
 		RunDir:     runDir,
+		UnitState: func(context.Context, string) (string, error) {
+			return "active", nil
+		},
 		HTTPClient: apiSrv.Client(),
 		Now:        func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC) },
 		OwnerLookup: func(string) (int, int, bool) {
@@ -929,7 +933,7 @@ func startTestHostd(t *testing.T, dir, version string) string {
 		t.Fatalf("ListenUnix: %v", err)
 	}
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, version))
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, version, nil, nil))
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 	return socket
@@ -1000,5 +1004,31 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 	}
 	if err := os.Chmod(path, perm); err != nil {
 		t.Fatalf("chmod %s: %v", path, err)
+	}
+}
+
+func TestRunChecksSelectsOnlyRequestedChecks(t *testing.T) {
+	cfg := newHealthyFixture(t, false)
+	cfg.Network = func(context.Context) (network.Status, error) {
+		t.Error("network check must not run when not selected")
+		return network.Status{}, nil
+	}
+	cfg.UnitState = func(context.Context, string) (string, error) {
+		t.Error("systemd check must not run when not selected")
+		return "", nil
+	}
+
+	report := RunChecks(t.Context(), cfg, "storage", "btrfs", "database", "system")
+	if len(report.Checks) != 4 {
+		t.Fatalf("got %d checks, want 4: %+v", len(report.Checks), report.Checks)
+	}
+	want := []string{"storage", "btrfs", "database", "system"}
+	for i, name := range want {
+		if report.Checks[i].Name != name {
+			t.Errorf("check[%d] = %q, want %q", i, report.Checks[i].Name, name)
+		}
+		if report.Checks[i].Status != StatusOK {
+			t.Errorf("check %q = %s (%s), want ok", name, report.Checks[i].Status, report.Checks[i].Code)
+		}
 	}
 }

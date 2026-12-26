@@ -1,10 +1,10 @@
 # Root boundary
 
-Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, cmd/acasa, internal/hostd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, and keeps the audit log. `acasad` uses it for the setup and for admin passwords. Nothing about disks and apps is built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates. Nothing about disks and apps is built.
 
 ## Rules
 
@@ -13,9 +13,9 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 - `acasad` asks for "install app `immich` version X with these settings". It never sends Compose text, or file paths that `acasa-hostd` would trust.
 - `acasa-hostd` loads the app from the catalogue, checks the signature, and validates the Compose YAML through `compose-go` itself. It then writes out the checked, fully resolved result and gives Compose *that* file, never the original. What was checked is exactly what runs.
 - **The written file must mean the same when it is read again.** `compose-go` writes `$$` as `$`, and Compose would then replace variables a second time. So `acasa-hostd` doubles `$` in values, reads its own file again, compares, and runs nothing if anything differs. See the [design note](../design/2026-12-24-one-binary-and-compose.md).
-- **Only Compose fields on a fixed list are accepted, everything else is refused.** Compose has fields that nobody expects: `provider` starts a program on the host, as root. The list lives in `internal/hostd`, so changing it is always a red change.
-- `privileged` and `network_mode` are accepted only for a service whose exception is in the signed `app.yaml`. See [apps.md](apps.md).
-- **The list alone is not enough, because an allowed field can hold a dangerous value.** Until values are checked too, no app is installed. Folders that an app mounts stay inside its own data folder, also when a part of the path is a symbolic link that the app made later. Volume names belong to the app. The Docker socket needs an exception.
+- **Only Compose fields on a fixed list are accepted, everything else is refused.** Compose has fields that nobody expects: `provider` starts a program on the host, as root. The list lives in `internal/apps/check.go`. Changing it is always a red change.
+- `privileged`, `network_mode` and the Docker socket are refused for every app, also with an exception in `app.yaml`. Allowing one is a change to this boundary that the owner decides. See [apps.md](apps.md).
+- **The list alone is not enough, because an allowed field can hold a dangerous value.** So `internal/apps` checks the values too: an app gets only folders directly in its own data folder, which only root can swap for a link, and no volumes of Docker.
 - **The file must stand on its own.** One YAML document only. No variable without a value, no `env_file`, `label_file`, `extends` or `include`, and no configs or secrets that come from elsewhere. Compose runs with an empty environment, `--env-file /dev/null` and an explicit `-f`, in a folder that only root can write.
 - Disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
 - `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/state/admin-credentials.json` (`0600`).
@@ -23,6 +23,8 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 - **After setup, a missing or damaged credentials file is an error,** never a server that isn't set up yet. The file and its folder are flushed to disk with every change.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
+- **An archive for an update comes as bytes, never as a path,** and only after an admin has approved its version. `acasa-hostd` takes no byte more than the signed size.
+- `acasa-hostd` can't start units. For an update, it changes one file that systemd watches.
 
 ## How it works
 
@@ -36,10 +38,13 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 **Audit log.** It is surfaced read-only in the Activity & Health timeline.
 
+**An update of acasa** is the first plan that isn't about admins. `acasa-hostd` checks the signed list with the key inside its own release, and remembers the highest numbers that it has seen. [self-update.md](self-update.md) has the steps.
+
 **During a self-update,** `acasa-updater` stops both services, copies `acasa.db` and the state of `acasa-hostd` as one matched set, and restores both together if the new version fails. The audit log is never restored. The rollback is added to it as a new entry, so an older version must accept entries written by a newer one. After a restore, `acasa-hostd` compares its state with the real system before it acts.
 
 ## When it fails
 
+- **`acasad` is taken over:** it can hide a new version. It can't install one of its own or an older one. A withdrawn version is refused once `acasa-hostd` has seen the list that withdraws it.
 - **A lost password** is reset only with `sudo acasa admin reset` on the server.
 - **A crash between the two copies of a credential:** `acasa-hostd` is right, and `acasad` repairs itself on start.
 
@@ -60,8 +65,10 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 ## Tests
 
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
-- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, and a reset by somebody who isn't root.
+- `cmd/acasa/admin_test.go`: `acasa admin reset` prints the new setup code, warns when `audit_incomplete` is set, and reports non-root refusal, stale/missing socket, and stdout write failures.
+- `cmd/acasa/plan_test.go`: `acasa plan show` prints the real action, details, and expiry of an open plan without secrets or consuming it, strips terminal control/bidi characters, and reports non-root refusal or expired plans.
+- `internal/hostd`: the attempts of spike 4 over a real socket, what the files mean after a crash, a damaged audit log, a reset by somebody who isn't root, and root-only `GetPlan` without secret leakage. `update_test.go`: no change of an admin while an [update](self-update.md) is open. `release_test.go`: a wrong list, another archive, and approvals that ended.
 
 ## Not yet
 
-Passkeys, actions for disks and apps, catalogue checks, `sudo acasa admin reset` as a command (the request exists), `acasa plan show`, and refusing changes of an admin while an update is open, which arrives with [self-update](self-update.md).
+Passkeys, actions for disks and apps, and wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`.

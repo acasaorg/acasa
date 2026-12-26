@@ -134,13 +134,14 @@ func addAccounts(r *routes) {
 		return &accountOutput{toAccount(callerOf(ctx).session.Account)}, nil
 	})
 
-	add(r, firstPassword, huma.Operation{
+	// For everybody, because with the cookies of two people nobody is signed in, and
+	// both sessions still have to end.
+	add(r, everybody, huma.Operation{
 		OperationID: "sign-out", Method: http.MethodDelete, Path: "/api/v1/session",
 		Summary: "Sign out",
 	}, func(ctx context.Context, _ *none) (*signedOutOutput, error) {
 		c := callerOf(ctx)
-		err := s.EndSession(ctx, c.session.Account, c.session.ID)
-		return &signedOutOutput{sessionCookie("", c.secure)}, err
+		return &signedOutOutput{sessionCookie("", c.secure)}, s.EndTokens(ctx, c.tokens)
 	})
 
 	add(r, firstPassword, huma.Operation{
@@ -231,11 +232,10 @@ func (r *routes) signedIn(ctx context.Context, token string, wantToken bool, err
 	c := callerOf(ctx)
 	out.SetCookie = []http.Cookie{sessionCookie(token, c.secure)}
 	// This browser forgets who was signed in before, so that session ends too.
-	// Otherwise an open page could still show the news of that person.
-	if before, err := r.Accounts.Authenticate(ctx, c.token); err == nil {
-		if err := r.Accounts.EndSession(ctx, before.Account, before.ID); err != nil {
-			slog.Warn("the session before this one can't be ended", "error", err)
-		}
+	// Otherwise an open page could still show the news of that person. A session
+	// that a script added ends here too, so it can't get in the way again.
+	if err := r.Accounts.EndTokens(ctx, c.tokens); err != nil {
+		slog.Warn("the sessions before this one can't be ended", "error", err)
 	}
 	return out, nil
 }

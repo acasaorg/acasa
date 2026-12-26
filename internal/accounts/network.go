@@ -131,6 +131,11 @@ func (p Peer) check() (Peer, error) {
 		strings.ContainsFunc(p.MustMatch, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return Peer{}, ErrNoIdentity
 	}
+	// Somebody else can get an address or a name later.
+	if strings.Contains(p.Subject, "@") || strings.EqualFold(p.Subject, strings.TrimSpace(p.Email)) ||
+		strings.EqualFold(p.Subject, strings.TrimSpace(p.Name)) {
+		return Peer{}, ErrNoIdentity
+	}
 	p.Name, p.Email = toShow(p.Name), toShow(p.Email)
 	return p, nil
 }

@@ -1,6 +1,6 @@
 # Accounts
 
-Status: Partial · Step 1 · Risk: Red · Code: internal/accounts
+Status: Partial · Step 1 · Risk: Red · Code: internal/accounts, internal/accounts/access, internal/accounts/mfa, internal/accounts/passkey, internal/password, web/src/features/accounts
 
 Who can sign in to acasa, how they prove who they are, and what they may see.
 
@@ -49,11 +49,13 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Tests
 
 - The tests in `internal/accounts` run against a real `acasa-hostd` with files of its own. They stop the setup in the middle, reset the server, and let strangers try at the same time.
+- `internal/accounts/access/access_test.go` verifies reserved Linux UID/GID allocation (systemd-safe `60514..61183` bounds, fail-closed `/etc/passwd` and `/etc/group` collision checks, persisted `HighWaterUID` monotonic non-reuse across restarts, `--`-terminated `useradd`/`groupadd` args, `/usr/sbin/nologin` shell, `acasa-filed@<user>.socket` naming), deny-by-default app and folder ACLs (segment-boundary matching preventing sibling-prefix leaks, longest-prefix specificity for overlapping read/write grants, NFC and `.acasa*` folder denial, `MustChangePassword` blocking), bound expiring step-up admin promotion/demotion rules (including self-demotion and zombie-admin guards), and `-race` concurrency.
+- `internal/accounts/mfa/mfa_test.go` verifies RFC 6238 TOTP vectors, two-step enrollment, monotonic replay rejection, 5-failure rate limiting, single-use hashed recovery codes, scoped API token hashing/expiry/revocation, and JSON/slog secret redaction.
+- `internal/accounts/passkey/passkey_test.go` verifies HTTPS-only canonical RP-ID/origin rules, canonical Ed25519/P-256 public key validation (rejecting all 8 small-order Ed25519 torsion points), per-address passkey availability reporting, isolated sign-in vs step-up challenge pools, typed `VerifySignIn`/`VerifyStepUpPlan` cross-ceremony/cross-plan protection, strict `clientDataJSON` and `authenticatorData` (`UP`/`UV`/`AT`/`ED`/`BE`/`BS`) checks, `signCount` rollback detection across restarts, last-auth-method protection, and `-race` concurrency.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
 - Changes here are red. See [pull-requests.md](pull-requests.md).
 
 ## Not yet
 
 - The screens. The requests work, and `api/openapi.json` lists them.
-- The rules for apps on the same address, which come with the gateway.
-- Passkeys, authenticator codes, API tokens, Linux users, making a member an admin, and access to single apps and folders.
+- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and SQLite/API/`acasa-hostd` wiring for `internal/accounts/access` (Linux user creation, role promotion, and per-folder grant persistence). Access to single apps is in [apps.md](apps.md).

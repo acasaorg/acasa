@@ -69,13 +69,37 @@ An admin can set a new first password for a member who forgot theirs. That ends 
 
 ## Apps on the same address
 
-Browsers send a cookie to every port of an address. Without these rules, an app at `acasa.local:8081` would receive the session of everybody who opens it. They are built with the gateway, in step 2:
+Browsers send a cookie to every port of an address. Without these rules, an app at `acasa.local:8081` would receive the session of everybody who opens it. The gateway follows them, see [apps.md](../architecture/apps.md):
 
 - The gateway removes acasa's cookie from requests to an app, and `Authorization` when it holds a token that starts with `acasa_`.
 - It removes acasa's cookie name from the answers of an app, so an app can't sign somebody in as another person.
 - The ports of apps listen only on `127.0.0.1`, behind the gateway.
+- acasa sets one session cookie, but a script in an app's page can add more, for a longer path or for the whole domain. See below.
 
-**Known limits:** a script in an app's page can still set a cookie for the whole address, and a program outside acasa on the same server can receive acasa's cookie. Only a separate name for each app, with HTTPS, solves this.
+### More than one session cookie
+
+Browsers don't say who set a cookie, or for which path. So acasa looks up each one that came:
+
+- **Those that mean nothing don't count.** An app that adds invented ones changes nothing.
+- **All that are valid belong to one person:** that is who is signed in.
+- **They belong to two people:** nobody is signed in for this request. One was added, and acasa never guesses which. The answer removes the added ones from the browser, and the real one stays.
+- **Signing in and signing out end the session of every cookie that came.** So signing out holds also when something was added, and it needs no session itself.
+- More than 200 are refused. Browsers keep fewer for one address.
+
+The removal names every path and domain that a cookie of this request can have. It never names `Path=/` without a domain, because that is the real one. All its lines together are at most 16 KB.
+
+**Not chosen:**
+
+- **Taking the first one,** as before. Browsers send the added one first, so people were in the account of whoever wrote the app's script.
+- **Accepting none as soon as there are two.** Then every invented cookie signs somebody out, and strangers can make acasa work on the removal.
+- **Ending both sessions instead of removing anything.** It needs less code. But then the real cookie means nothing any more, and a script that adds another session right after that puts the person into that account.
+- **Refusing without removing.** Signing in again would not help where the added cookie is only for a longer path, because the request to sign in doesn't carry it.
+
+**Known limits:** over plain HTTP, only a separate name for each app, with HTTPS, solves these:
+
+- **A script in an app's page can still put somebody into another account.** acasa sees only that a cookie came, not who set it. If the person isn't signed in, or their session has ended, or if the script first sets so many cookies that the browser drops the real one, then the added cookie is the only one. The person then works in the account of the attacker, who needs an account on this server for it, and could leave files or passwords there. Only the page about one's own account shows whose account it is.
+- **The same script can sign people out** as often as they open that app.
+- A program outside acasa on the same server can receive acasa's cookie.
 
 ## Wrong passwords
 
@@ -98,7 +122,7 @@ This doesn't stop somebody with many addresses, and with IPv6 every device can h
 | `POST /api/v1/setup` | Everybody, with the code | Creates the first admin and signs them in |
 | `POST /api/v1/session` | Everybody | Signs in |
 | `GET /api/v1/session` | Signed in | Who I am |
-| `DELETE /api/v1/session` | Signed in | Signs out |
+| `DELETE /api/v1/session` | Everybody | Signs out: ends the session of every cookie that came |
 | `GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id}` | Signed in | My sessions |
 | `POST /api/v1/password/change` | Signed in, also with a first password | A new password, with the old one. For an admin, it goes to `acasa-hostd` as a plan with its proof |
 | `GET`, `POST /api/v1/accounts`, `PATCH`, `DELETE /api/v1/accounts/{id}`, `POST /api/v1/accounts/{id}/password/reset` | Admins | The family. **`PATCH` changes only the name, and `DELETE` and a first password are refused for an admin.** Removing an admin needs a plan and its proof in `acasa-hostd` |

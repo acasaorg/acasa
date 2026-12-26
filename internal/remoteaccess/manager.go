@@ -1,0 +1,941 @@
+// Package remoteaccess manages acasad's provider-agnostic connection to a
+// remote_access.v1alpha1 provider plugin over a Unix socket, enforcing:
+//   - Fresh in-memory gateway token rotation coupled atomically to connection
+//     generation (connGen) on every connect/reconnect.
+//   - Background WatchStatus supervision with bounded reconnect attempts and
+//     automatic state/publication reset on plugin restart.
+//   - Strict capability checks (never widening reach to unsupported audiences or
+//     exceeding BestIdentity).
+//   - Audience-transition guardrails: never trusting PRIVATE_NETWORK before
+//     Publish succeeds, and tightening immediately on PRIVATE -> INTERNET.
+//   - Constant-time gateway token verification, unconditional header stripping,
+//     and fail-closed IdentifyPeer conversion into accounts.Peer.
+package remoteaccess
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/acasaorg/acasa/internal/accounts"
+	sdk "github.com/acasaorg/acasa/sdk/remoteaccess"
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
+)
+
+const (
+	defaultIdentifyTimeout = 5 * time.Second
+	defaultConnectTimeout  = 5 * time.Second
+	defaultReconnectDelay  = 250 * time.Millisecond
+	maxReconnectDelay      = 5 * time.Second
+	maxPeerFieldLen        = 512
+)
+
+var (
+	goodProviderRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+	reservedNames  = map[string]bool{"password": true, "passkey": true, "oidc": true}
+)
+
+// Errors returned by Manager.
+var (
+	ErrDisconnected       = errors.New("remoteaccess: provider plugin is not connected")
+	ErrUnsupportedFeature = errors.New("remoteaccess: provider does not support requested audience, protocol, or device management")
+	ErrUntrustedRequest   = errors.New("remoteaccess: request did not carry a valid gateway token")
+)
+
+// Capabilities summarizes a provider plugin's immutable GetCapabilities reply.
+type Capabilities struct {
+	Provider         string
+	SharesSingleApps bool
+	ProvidesHTTPS    bool
+	Audiences        []v1alpha1.Audience
+	Protocols        []v1alpha1.Protocol
+	BestIdentity     v1alpha1.IdentityKind
+	SettingsSchema   string
+	ManagesDevices   bool
+}
+
+// PublicationStatus is the latest reported status of one published app.
+// ActionURL is a secret sign-in link and is redacted by Format and LogValue.
+type PublicationStatus struct {
+	ID        string
+	State     v1alpha1.State
+	URLs      []string
+	ActionURL string
+	ErrorCode string
+}
+
+// Format hides ActionURL from fmt verbs.
+func (p PublicationStatus) Format(f fmt.State, _ rune) {
+	action := ""
+	if p.ActionURL != "" {
+		action = "[secret]"
+	}
+	_, _ = fmt.Fprintf(f, "{ID:%q State:%s URLs:%q ActionURL:%q ErrorCode:%q}", p.ID, p.State, p.URLs, action, p.ErrorCode)
+}
+
+// LogValue hides ActionURL from slog.
+func (p PublicationStatus) LogValue() slog.Value {
+	action := ""
+	if p.ActionURL != "" {
+		action = "[secret]"
+	}
+	return slog.GroupValue(
+		slog.String("id", p.ID),
+		slog.String("state", p.State.String()),
+		slog.String("action_url", action),
+		slog.String("error_code", p.ErrorCode),
+	)
+}
+
+// StatusSnapshot is the latest status reported by a provider plugin.
+// ActionURL is a secret sign-in link and is redacted by Format and LogValue.
+type StatusSnapshot struct {
+	Connected    bool
+	Provider     string
+	State        v1alpha1.State
+	ActionURL    string
+	ErrorCode    string
+	Realm        string
+	Publications []PublicationStatus
+}
+
+// Format hides ActionURL from fmt verbs.
+func (s StatusSnapshot) Format(f fmt.State, _ rune) {
+	action := ""
+	if s.ActionURL != "" {
+		action = "[secret]"
+	}
+	_, _ = fmt.Fprintf(f, "{Connected:%t Provider:%q State:%s ActionURL:%q ErrorCode:%q Realm:%q Publications:%v}",
+		s.Connected, s.Provider, s.State, action, s.ErrorCode, s.Realm, s.Publications)
+}
+
+// LogValue hides ActionURL from slog.
+func (s StatusSnapshot) LogValue() slog.Value {
+	action := ""
+	if s.ActionURL != "" {
+		action = "[secret]"
+	}
+	return slog.GroupValue(
+		slog.Bool("connected", s.Connected),
+		slog.String("provider", s.Provider),
+		slog.String("state", s.State.String()),
+		slog.String("action_url", action),
+		slog.String("error_code", s.ErrorCode),
+		slog.String("realm", s.Realm),
+		slog.Int("publications", len(s.Publications)),
+	)
+}
+
+// PublishSpec describes one publication managed by acasad.
+type PublishSpec struct {
+	ID            string
+	Name          string
+	Protocol      v1alpha1.Protocol
+	Port          uint32
+	Target        string
+	Audience      v1alpha1.Audience
+	SharedOutside bool
+}
+
+// VerifiedCaller is the gateway-verified identity of an incoming request that
+// passed constant-time X-Acasa-Gateway-Token verification.
+type VerifiedCaller struct {
+	Kind        v1alpha1.IdentityKind
+	Provider    string
+	Realm       string
+	Subject     string
+	DisplayName string
+	Email       string
+	MustMatch   string
+}
+
+// AccountPeer converts a VerifiedCaller into an accounts.Peer suitable for
+// passwordless sign-in ONLY when Kind is USER or DEVICE with strictly valid,
+// non-zero, non-email Subject, Realm, and Provider.
+func (v VerifiedCaller) AccountPeer() (accounts.Peer, bool) {
+	var kind accounts.PeerKind
+	switch v.Kind {
+	case v1alpha1.IdentityKind_IDENTITY_KIND_USER:
+		kind = accounts.User
+	case v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
+		kind = accounts.Device
+	default:
+		return accounts.Peer{}, false
+	}
+	if !validProviderName(v.Provider) || !validIDField(v.Realm) || !validSubject(v.Kind, v.Subject, v.DisplayName, v.Email) {
+		return accounts.Peer{}, false
+	}
+	return accounts.Peer{
+		Provider:  v.Provider,
+		Realm:     v.Realm,
+		Subject:   v.Subject,
+		Kind:      kind,
+		MustMatch: v.MustMatch,
+		Name:      v.DisplayName,
+		Email:     v.Email,
+	}, true
+}
+
+// Config configures a remote access plugin Manager.
+type Config struct {
+	SocketPath      string
+	IdentifyTimeout time.Duration
+	ConnectTimeout  time.Duration
+	ReconnectDelay  time.Duration
+	// OnStatus runs synchronously on the watcher goroutine when status changes.
+	// Callbacks must be fast, non-blocking, and must NOT call Close().
+	// After a plugin restart (Connected: false -> true), callers must
+	// re-reconcile publications and device lists.
+	OnStatus func(StatusSnapshot)
+}
+
+type trackedPub struct {
+	audience v1alpha1.Audience
+	protocol v1alpha1.Protocol
+	gen      uint64
+}
+
+// Manager supervises one remote_access.v1alpha1 provider plugin over a Unix socket.
+type Manager struct {
+	socketPath      string
+	identifyTimeout time.Duration
+	connectTimeout  time.Duration
+	reconnectDelay  time.Duration
+	onStatus        func(StatusSnapshot)
+
+	opLock chan struct{} // buffered(1) context-aware lock for lifecycle RPCs
+
+	mu           sync.Mutex
+	gatewayToken sdk.GatewayToken
+	client       *sdk.Client
+	connGen      uint64
+	nextPubGen   uint64
+	caps         Capabilities
+	status       StatusSnapshot
+	pubs         map[string]*trackedPub
+	closed       bool
+
+	closeOnce  sync.Once
+	stopCancel context.CancelFunc
+	watchDone  chan struct{}
+}
+
+// Format avoids dumping internal fields or tokens via fmt.
+func (m *Manager) Format(f fmt.State, _ rune) {
+	_, _ = io.WriteString(f, "remoteaccess.Manager{socket:"+m.socketPath+"}")
+}
+
+// Open connects to the provider plugin at cfg.SocketPath, reads capabilities,
+// installs a fresh in-memory gateway token, and starts the background
+// WatchStatus supervisor loop. Call Close to stop cleanly.
+func Open(ctx context.Context, cfg Config) (*Manager, error) {
+	if strings.TrimSpace(cfg.SocketPath) == "" {
+		return nil, errors.New("remoteaccess: socket path is required")
+	}
+	idTimeout := cfg.IdentifyTimeout
+	if idTimeout <= 0 {
+		idTimeout = defaultIdentifyTimeout
+	}
+	connTimeout := cfg.ConnectTimeout
+	if connTimeout <= 0 {
+		connTimeout = defaultConnectTimeout
+	}
+	reconn := cfg.ReconnectDelay
+	if reconn <= 0 {
+		reconn = defaultReconnectDelay
+	}
+
+	watchCtx, cancel := context.WithCancel(context.Background())
+	m := &Manager{
+		socketPath:      cfg.SocketPath,
+		identifyTimeout: idTimeout,
+		connectTimeout:  connTimeout,
+		reconnectDelay:  reconn,
+		onStatus:        cfg.OnStatus,
+		opLock:          make(chan struct{}, 1),
+		pubs:            make(map[string]*trackedPub),
+		stopCancel:      cancel,
+		watchDone:       make(chan struct{}),
+	}
+
+	if err := m.connectOnce(ctx); err != nil {
+		cancel()
+		close(m.watchDone)
+		return nil, err
+	}
+
+	go m.watchLoop(watchCtx)
+	return m, nil
+}
+
+// Close stops the background watcher, clears the in-memory gateway token, and
+// closes the plugin Unix socket connection. Safe to call multiple times.
+func (m *Manager) Close() error {
+	var closeErr error
+	m.closeOnce.Do(func() {
+		m.stopCancel()
+		<-m.watchDone
+
+		m.mu.Lock()
+		m.closed = true
+		m.connGen++
+		m.gatewayToken.Clear()
+		clear(m.pubs)
+		c := m.client
+		m.client = nil
+		m.status = StatusSnapshot{Connected: false, Provider: m.caps.Provider}
+		m.mu.Unlock()
+		if c != nil {
+			closeErr = c.Close()
+		}
+	})
+	return closeErr
+}
+
+// Capabilities returns the provider's immutable capabilities.
+func (m *Manager) Capabilities() Capabilities {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.caps
+	out.Audiences = slices.Clone(out.Audiences)
+	out.Protocols = slices.Clone(out.Protocols)
+	return out
+}
+
+// Status returns the latest status snapshot reported by the plugin.
+func (m *Manager) Status() StatusSnapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return cloneSnapshot(m.status)
+}
+
+func (m *Manager) lockOp(ctx context.Context) (func(), error) {
+	select {
+	case m.opLock <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-m.opLock
+			return nil, err
+		}
+		return func() { <-m.opLock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Connect asks the provider to sign in with JSON settings.
+func (m *Manager) Connect(ctx context.Context, settingsJSON string) error {
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, _, err := m.activeClient()
+	if err != nil {
+		return err
+	}
+	_, err = c.Connect(ctx, &v1alpha1.ConnectRequest{Settings: settingsJSON})
+	return err
+}
+
+// Disconnect asks the provider to sign out.
+func (m *Manager) Disconnect(ctx context.Context) error {
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, _, err := m.activeClient()
+	if err != nil {
+		return err
+	}
+	_, err = c.Disconnect(ctx, &v1alpha1.DisconnectRequest{})
+	return err
+}
+
+// Publish publishes or updates an app through the provider. It refuses any
+// unspecified or unsupported audience/protocol (never widening reach), never
+// inserts PRIVATE_NETWORK before the RPC succeeds (C2), and tightens existing
+// publications immediately before calling the plugin.
+func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
+	if strings.TrimSpace(spec.ID) == "" {
+		return errors.New("remoteaccess: publication id is required")
+	}
+	if spec.Audience != v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK && spec.Audience != v1alpha1.Audience_AUDIENCE_INTERNET {
+		return ErrUnsupportedFeature
+	}
+	if spec.Protocol != v1alpha1.Protocol_PROTOCOL_HTTP && spec.Protocol != v1alpha1.Protocol_PROTOCOL_TCP {
+		return ErrUnsupportedFeature
+	}
+
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	c, connGen, caps, err := m.activeClientAndCaps()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(caps.Audiences, spec.Audience) || !slices.Contains(caps.Protocols, spec.Protocol) {
+		return ErrUnsupportedFeature
+	}
+
+	// C2: For existing publications, tighten audience/protocol and bump gen
+	// BEFORE calling the plugin. For unknown publications, NEVER insert
+	// PRIVATE_NETWORK pre-RPC (so in-flight/failed Publish can never widen trust!).
+	m.mu.Lock()
+	if m.closed || m.connGen != connGen {
+		m.mu.Unlock()
+		return ErrDisconnected
+	}
+	if cur, ok := m.pubs[spec.ID]; ok {
+		m.nextPubGen++
+		cur.gen = m.nextPubGen
+		if spec.Audience == v1alpha1.Audience_AUDIENCE_INTERNET {
+			cur.audience = v1alpha1.Audience_AUDIENCE_INTERNET
+		}
+		if spec.Protocol == v1alpha1.Protocol_PROTOCOL_TCP {
+			cur.protocol = v1alpha1.Protocol_PROTOCOL_TCP
+		}
+	}
+	m.mu.Unlock()
+
+	_, err = c.Publish(ctx, &v1alpha1.PublishRequest{
+		Id:            spec.ID,
+		Name:          spec.Name,
+		Protocol:      spec.Protocol,
+		Port:          spec.Port,
+		Target:        spec.Target,
+		Audience:      spec.Audience,
+		SharedOutside: spec.SharedOutside,
+	})
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// C4: Only commit if still on the exact same plugin connection!
+	if m.closed || m.connGen != connGen {
+		return ErrDisconnected
+	}
+	m.nextPubGen++
+	m.pubs[spec.ID] = &trackedPub{
+		audience: spec.Audience,
+		protocol: spec.Protocol,
+		gen:      m.nextPubGen,
+	}
+	return nil
+}
+
+// Unpublish removes a publication from the provider and local guardrails.
+func (m *Manager) Unpublish(ctx context.Context, pubID string) error {
+	if strings.TrimSpace(pubID) == "" {
+		return errors.New("remoteaccess: publication id is required")
+	}
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	c, connGen, err := m.activeClient()
+	if err != nil {
+		return err
+	}
+	// Immediately drop signing trust before calling Unpublish.
+	m.mu.Lock()
+	if m.closed || m.connGen != connGen {
+		m.mu.Unlock()
+		return ErrDisconnected
+	}
+	if cur, ok := m.pubs[pubID]; ok {
+		m.nextPubGen++
+		cur.gen = m.nextPubGen
+		cur.audience = v1alpha1.Audience_AUDIENCE_INTERNET
+	}
+	m.mu.Unlock()
+
+	if _, err := c.Unpublish(ctx, &v1alpha1.UnpublishRequest{Id: pubID}); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.connGen != connGen {
+		return ErrDisconnected
+	}
+	delete(m.pubs, pubID)
+	return nil
+}
+
+// MakeDevice requests a new device configuration from a device-managing provider.
+func (m *Manager) MakeDevice(ctx context.Context, number uint32) (*v1alpha1.MakeDeviceResponse, error) {
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	c, _, caps, err := m.activeClientAndCaps()
+	if err != nil {
+		return nil, err
+	}
+	if !caps.ManagesDevices {
+		return nil, ErrUnsupportedFeature
+	}
+	return c.MakeDevice(ctx, &v1alpha1.MakeDeviceRequest{Number: number})
+}
+
+// SetDevices pushes the full authorized device list to a device-managing provider.
+func (m *Manager) SetDevices(ctx context.Context, devices []*v1alpha1.Device) error {
+	unlock, err := m.lockOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, _, caps, err := m.activeClientAndCaps()
+	if err != nil {
+		return err
+	}
+	if !caps.ManagesDevices {
+		return ErrUnsupportedFeature
+	}
+	_, err = c.SetDevices(ctx, &v1alpha1.SetDevicesRequest{Devices: devices})
+	return err
+}
+
+// VerifyRequest validates X-Acasa-Gateway-Token atomically against the active
+// plugin connection (C3), UNCONDITIONALLY strips all forwarded/acasa identity
+// headers so nothing can leak to an app, enforces local audience/protocol/
+// BestIdentity/Realm guardrails (C1, I1, I2), and calls IdentifyPeer fail-closed.
+func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.Header) (VerifiedCaller, error) {
+	none := VerifiedCaller{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+	if headers == nil {
+		return none, ErrUntrustedRequest
+	}
+
+	// C3: Verify token and snapshot (client, connGen, caps, realm, pub) atomically under m.mu!
+	m.mu.Lock()
+	peerRef, ok := m.gatewayToken.VerifyForwardHeaders(headers)
+	c := m.client
+	connGen := m.connGen
+	provider := m.caps.Provider
+	bestID := m.caps.BestIdentity
+	realm := m.status.Realm
+	state := m.status.State
+	pub, hasPub := m.pubs[pubID]
+	var pubAud v1alpha1.Audience
+	var pubProto v1alpha1.Protocol
+	var pubGen uint64
+	if hasPub {
+		pubAud = pub.audience
+		pubProto = pub.protocol
+		pubGen = pub.gen
+	}
+	m.mu.Unlock()
+
+	// Always strip forwarded/acasa headers before forwarding to any app or returning error!
+	sdk.StripForwardHeaders(headers)
+	if !ok {
+		return none, ErrUntrustedRequest
+	}
+	if strings.TrimSpace(peerRef) == "" || c == nil || !hasPub || pubProto != v1alpha1.Protocol_PROTOCOL_HTTP {
+		return none, nil
+	}
+	if bestID == v1alpha1.IdentityKind_IDENTITY_KIND_NONE || bestID == v1alpha1.IdentityKind_IDENTITY_KIND_UNSPECIFIED {
+		return none, nil
+	}
+
+	idCtx, cancel := context.WithTimeout(ctx, m.identifyTimeout)
+	defer cancel()
+
+	res, err := c.IdentifyPeer(idCtx, &v1alpha1.IdentifyPeerRequest{
+		PublicationId: pubID,
+		PeerRef:       peerRef,
+	})
+	if err != nil {
+		return none, nil //nolint:nilerr // fail closed: IdentifyPeer error yields IDENTITY_KIND_NONE
+	}
+
+	// Re-check connection generation, publication state, protocol, and realm after RPC (C1, C3, I2).
+	m.mu.Lock()
+	sameConn := !m.closed && m.connGen == connGen
+	curPub, stillExists := m.pubs[pubID]
+	curRealm := m.status.Realm
+	curState := m.status.State
+	m.mu.Unlock()
+
+	if !sameConn || !stillExists || curPub.protocol != v1alpha1.Protocol_PROTOCOL_HTTP {
+		return none, nil
+	}
+
+	kind := res.GetKind()
+	disp := strings.TrimSpace(res.GetDisplayName())
+	email := strings.TrimSpace(res.GetEmail())
+
+	// Validate the reported kind BEFORE any internet downgrade so NONE/invalid
+	// responses are never upgraded into NAME_ONLY (I2).
+	switch kind {
+	case v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY:
+		return nameOnlyOrNone(provider, disp, email), nil
+	case v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
+		// Enforce BestIdentity capability ceiling (I1).
+		if !identityWithinCeiling(kind, bestID) {
+			return nameOnlyOrNone(provider, disp, email), nil
+		}
+		sub := res.GetSubject()
+		resRealm := res.GetRealm()
+		if !validIDField(resRealm) {
+			return none, nil
+		}
+		if !validSubject(kind, sub, disp, email) {
+			// Email-like or display-name USER IDs downgrade to NAME_ONLY; empty/zero/bad IDs yield NONE.
+			if kind == v1alpha1.IdentityKind_IDENTITY_KIND_USER && !isZeroOrEmptySubject(sub) && validIDField(sub) {
+				return nameOnlyOrNone(provider, disp, email), nil
+			}
+			return none, nil
+		}
+
+		// C1: Fail closed unless WatchStatus confirmed STATE_READY + non-empty matching Realm
+		// BOTH before and after IdentifyPeer!
+		stillPrivate := curPub.gen == pubGen &&
+			curPub.audience == v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK &&
+			pubAud == v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK &&
+			state == v1alpha1.State_STATE_READY &&
+			curState == v1alpha1.State_STATE_READY &&
+			realm != "" && curRealm != "" &&
+			resRealm == realm && resRealm == curRealm
+
+		if !stillPrivate {
+			if curPub.audience == v1alpha1.Audience_AUDIENCE_INTERNET || pubAud == v1alpha1.Audience_AUDIENCE_INTERNET {
+				return nameOnlyOrNone(provider, disp, email), nil
+			}
+			return none, nil
+		}
+
+		return VerifiedCaller{
+			Kind:        kind,
+			Provider:    provider,
+			Realm:       resRealm,
+			Subject:     sub,
+			DisplayName: disp,
+			Email:       email,
+			MustMatch:   strings.TrimSpace(res.GetMustMatch()),
+		}, nil
+	default:
+		return none, nil
+	}
+}
+
+func (m *Manager) connectOnce(ctx context.Context) error {
+	c, err := sdk.DialUnix(ctx, m.socketPath)
+	if err != nil {
+		return err
+	}
+
+	capsResp, err := c.GetCapabilities(ctx, &v1alpha1.GetCapabilitiesRequest{})
+	if err != nil {
+		_ = c.Close()
+		return fmt.Errorf("remoteaccess: GetCapabilities: %w", err)
+	}
+	provName := capsResp.GetProvider()
+	if !validProviderName(provName) {
+		_ = c.Close()
+		return errors.New("remoteaccess: provider reported invalid or reserved name")
+	}
+
+	var validAudiences []v1alpha1.Audience
+	for _, a := range capsResp.GetAudiences() {
+		if a == v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK || a == v1alpha1.Audience_AUDIENCE_INTERNET {
+			validAudiences = append(validAudiences, a)
+		}
+	}
+	var validProtocols []v1alpha1.Protocol
+	for _, p := range capsResp.GetProtocols() {
+		if p == v1alpha1.Protocol_PROTOCOL_HTTP || p == v1alpha1.Protocol_PROTOCOL_TCP {
+			validProtocols = append(validProtocols, p)
+		}
+	}
+
+	// Generate a fresh cryptographic random gateway token on EVERY connection!
+	token := rand.Text() + rand.Text()
+	if _, err := c.SetGatewayToken(ctx, &v1alpha1.SetGatewayTokenRequest{Token: token}); err != nil {
+		_ = c.Close()
+		return fmt.Errorf("remoteaccess: SetGatewayToken: %w", err)
+	}
+
+	caps := Capabilities{
+		Provider:         provName,
+		SharesSingleApps: capsResp.GetSharesSingleApps(),
+		ProvidesHTTPS:    capsResp.GetProvidesHttps(),
+		Audiences:        validAudiences,
+		Protocols:        validProtocols,
+		BestIdentity:     capsResp.GetBestIdentity(),
+		SettingsSchema:   capsResp.GetSettingsSchema(),
+		ManagesDevices:   capsResp.GetManagesDevices(),
+	}
+
+	// C3 & C4: Atomically validate provider continuity, rotate gateway token,
+	// swap client, clear stale publications & status, and bump connGen under m.mu!
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		_ = c.Close()
+		return ErrDisconnected
+	}
+	if m.caps.Provider != "" && m.caps.Provider != caps.Provider {
+		m.mu.Unlock()
+		_ = c.Close()
+		return fmt.Errorf("remoteaccess: provider changed across reconnect from %q to %q", m.caps.Provider, caps.Provider)
+	}
+	if err := m.gatewayToken.Set(token); err != nil {
+		m.mu.Unlock()
+		_ = c.Close()
+		return err
+	}
+	old := m.client
+	m.client = c
+	m.connGen++
+	m.caps = caps
+	clear(m.pubs)
+	m.status = StatusSnapshot{
+		Connected: true,
+		Provider:  caps.Provider,
+		State:     v1alpha1.State_STATE_UNSPECIFIED,
+	}
+	snap := cloneSnapshot(m.status)
+	m.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	if m.onStatus != nil {
+		m.onStatus(snap)
+	}
+	return nil
+}
+
+func (m *Manager) watchLoop(ctx context.Context) {
+	defer close(m.watchDone)
+
+	delay := m.reconnectDelay
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		c, connGen, err := m.activeClient()
+		if err == nil {
+			err = m.streamStatus(ctx, c, connGen)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			m.markDisconnected()
+		}
+
+		// Wait with bounded backoff before reconnecting and rotating the gateway token.
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		// I3: Always bound each reconnect attempt with connectTimeout so a hung plugin cannot wedge watchLoop!
+		attemptCtx, cancel := context.WithTimeout(ctx, m.connectTimeout)
+		reconnErr := m.connectOnce(attemptCtx)
+		cancel()
+		if reconnErr == nil {
+			delay = m.reconnectDelay
+		} else {
+			delay = min(delay*2, maxReconnectDelay)
+		}
+	}
+}
+
+func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint64) error {
+	stream, err := c.WatchStatus(ctx, &v1alpha1.WatchStatusRequest{})
+	if err != nil {
+		return err
+	}
+	for {
+		msg, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		pubs := make([]PublicationStatus, 0, len(msg.GetPublications()))
+		for _, p := range msg.GetPublications() {
+			pubs = append(pubs, PublicationStatus{
+				ID:        p.GetId(),
+				State:     p.GetState(),
+				URLs:      slices.Clone(p.GetUrls()),
+				ActionURL: p.GetActionUrl(),
+				ErrorCode: p.GetErrorCode(),
+			})
+		}
+		realm := msg.GetRealm()
+		if !validIDField(realm) {
+			realm = ""
+		}
+		m.mu.Lock()
+		if m.closed || m.connGen != connGen {
+			m.mu.Unlock()
+			return nil
+		}
+		m.status = StatusSnapshot{
+			Connected:    true,
+			Provider:     m.caps.Provider,
+			State:        msg.GetState(),
+			ActionURL:    msg.GetActionUrl(),
+			ErrorCode:    msg.GetErrorCode(),
+			Realm:        realm,
+			Publications: pubs,
+		}
+		snap := cloneSnapshot(m.status)
+		m.mu.Unlock()
+		if m.onStatus != nil {
+			m.onStatus(snap)
+		}
+	}
+}
+
+func (m *Manager) markDisconnected() {
+	m.mu.Lock()
+	m.connGen++
+	m.gatewayToken.Clear()
+	clear(m.pubs)
+	old := m.client
+	m.client = nil
+	m.status = StatusSnapshot{
+		Connected: false,
+		Provider:  m.caps.Provider,
+		State:     v1alpha1.State_STATE_UNSPECIFIED,
+	}
+	snap := cloneSnapshot(m.status)
+	m.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	if m.onStatus != nil {
+		m.onStatus(snap)
+	}
+}
+
+func (m *Manager) activeClient() (*sdk.Client, uint64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.client == nil {
+		return nil, 0, ErrDisconnected
+	}
+	return m.client, m.connGen, nil
+}
+
+func (m *Manager) activeClientAndCaps() (*sdk.Client, uint64, Capabilities, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.client == nil {
+		return nil, 0, Capabilities{}, ErrDisconnected
+	}
+	return m.client, m.connGen, m.caps, nil
+}
+
+func cloneSnapshot(s StatusSnapshot) StatusSnapshot {
+	out := s
+	out.Publications = make([]PublicationStatus, len(s.Publications))
+	for i, p := range s.Publications {
+		p.URLs = slices.Clone(p.URLs)
+		out.Publications[i] = p
+	}
+	return out
+}
+
+func validProviderName(name string) bool {
+	return goodProviderRe.MatchString(name) && !reservedNames[name]
+}
+
+func validIDField(s string) bool {
+	if s == "" || len(s) > maxPeerFieldLen || !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func isZeroOrEmptySubject(sub string) bool {
+	s := norm.NFKC.String(strings.TrimSpace(sub))
+	if s == "" {
+		return true
+	}
+	// Trim optional braces/prefix and dashes; if every remaining rune is '0', reject.
+	stripped := strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
+	stripped = strings.Trim(stripped, "{}")
+	stripped = strings.ReplaceAll(stripped, "-", "")
+	if stripped == "" {
+		return true
+	}
+	for _, r := range stripped {
+		if r != '0' {
+			return false
+		}
+	}
+	return true
+}
+
+func validSubject(kind v1alpha1.IdentityKind, sub, displayName, email string) bool {
+	if !validIDField(sub) || isZeroOrEmptySubject(sub) {
+		return false
+	}
+	if kind == v1alpha1.IdentityKind_IDENTITY_KIND_USER {
+		normSub := norm.NFKC.String(sub)
+		if strings.Contains(normSub, "@") {
+			return false
+		}
+		if dn := norm.NFKC.String(strings.TrimSpace(displayName)); dn != "" && strings.EqualFold(normSub, dn) {
+			return false
+		}
+		if em := norm.NFKC.String(strings.TrimSpace(email)); em != "" && strings.EqualFold(normSub, em) {
+			return false
+		}
+	}
+	return true
+}
+
+func identityWithinCeiling(got, best v1alpha1.IdentityKind) bool {
+	switch best {
+	case v1alpha1.IdentityKind_IDENTITY_KIND_USER:
+		return got == v1alpha1.IdentityKind_IDENTITY_KIND_USER || got == v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE
+	case v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
+		return got == v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE
+	default:
+		return false
+	}
+}
+
+func nameOnlyOrNone(provider, disp, email string) VerifiedCaller {
+	if disp != "" || email != "" {
+		return VerifiedCaller{
+			Kind:        v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY,
+			Provider:    provider,
+			DisplayName: disp,
+			Email:       email,
+		}
+	}
+	return VerifiedCaller{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+}

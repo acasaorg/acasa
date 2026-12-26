@@ -1,10 +1,10 @@
 # Files
 
-Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files
+Status: Partial · Step 2 · Risk: Red · Code: cmd/acasa-filed, internal/files, internal/files/sharelinks, internal/thumbs
 
 Browse, upload, stream, search and delete files in the browser or the companion app, each person with their own rights. Network shares are in [shares.md](shares.md).
 
-Working today: `acasa-filed` lists folders, sends files and parts of them, makes folders, and renames and moves within one disk or subvolume. Nothing starts it yet, and `acasad` doesn't use it.
+Working today: `acasa-filed` lists folders, searches subtrees without following symlinks, sends files and parts of them, serves cached on-demand thumbnails (`GET /files/thumb` when `--thumb-cache` is configured, with ETag/`304` validation, `.acasa-*` and symlink refusal, and automatic background queueing after upload finish), makes folders, renames and moves within one disk or subvolume, copies or moves across disks/subvolumes (`POST /files/transfer`) with SHA-256 verification and manifest-safe source cleanup, moves items to/from per-subvolume 30-day trash (`.acasa-trash/<uid>`), and accepts resumable `tus` 1.0.0 uploads staged per person in verified `.acasa-uploads/<uid>` folders. `internal/files.Client` talks to a worker over its Unix socket (including `StreamThumb`), `internal/files/sharelinks` manages expiring, revocable share links with redacted tokens and escalating lockout, and `internal/thumbs` implements the on-demand and background thumbnail cache keyed by `(path, mtime, size, quantized width, quality)` with `O_NOFOLLOW` traversal, verified `0700` cache directories outside the source root, singleflight deduplication, weighted concurrency (2 normal or 1 exclusive >12 MP / video job), 50 MP / 256 MiB icon fallback, box downscaling with alpha compositing, JPEG EXIF orientation correction, and a bounded background worker pool. Nothing starts `acasa-filed` yet, and `acasad` doesn't expose public file routes yet.
 
 ## Rules
 
@@ -27,16 +27,17 @@ Working today: `acasa-filed` lists folders, sends files and parts of them, makes
 - **A download continues only with the same version of the file.** The `ETag` holds the last change that the kernel recorded. A file that changed in the last tenth of a second gets none, because two changes can share one step of the clock.
 - **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them, also not through a link.
 - **A listing always ends.** It holds up to 100,000 entries. All links together get one second, and the rest are shown as `other`. Four listings run at once for each person, and one stops when its request ends.
+- **A search always ends and never follows links.** It returns up to 200 matches by default (at most 1,000), visits at most 100,000 entries, descends at most 64 folders deep, and stops after 5 seconds (returning `more: true` when truncated). Two searches run at once per person on their own limit so they cannot block folder listings.
 - **A client that stops reading is cut off.** Otherwise its answer would stay in memory. It has two minutes to read the next part, from 64 KB up to what the system keeps waiting for it, and there is no limit for a whole download. A download that is paused for longer continues with `Range`.
 - **The person needs to read every folder on the way,** not only to pass through it, because `os.Root` opens each one. So `acasa-hostd` must not give access to a subfolder with the right to pass through (`x`) alone.
-- **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. Today only that person and root are accepted. When systemd starts it, `acasad` is added.
+- **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. By default only that person and root are accepted; `--allow-uid` adds `acasad`'s Linux user when started by systemd.
 - Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
 
 ## How it works
 
 The file manager offers browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links.
 
-**The worker.** `acasa-filed` will start on demand and stop after 15 minutes of inactivity. Today it runs until somebody stops it. [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
+**The worker.** `acasa-filed` accepts a systemd-activated Unix socket (`service.Inherited()`) or `--socket`, notifies readiness via `sd_notify`, and stops cleanly after 15 minutes of inactivity (`--idle-timeout`, never cutting off an in-flight upload or download). [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
 
 **Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
@@ -62,7 +63,7 @@ Running as the person's own Linux user means that the kernel decides who may rea
 
 ## Tests
 
-- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, and files with scripts.
+- `internal/files`: links that lead outside, pipes, many moves onto one name, another disk, names that aren't valid UTF-8, a new folder that somebody swaps, access lists, listings that take too long, parts of a file that changed, files with scripts, bounded `O_NOFOLLOW` tree search, per-subvolume 30-day trash, resumable `tus` 1.0.0 uploads, cross-disk copy/move (SHA-256 verification after `FADV_DONTNEED`, `mtime` preservation, manifest-verified source deletion preserving late-arriving files, `.acasa-*` and read-only source guards, mid-copy cancellation cleanup, and concurrent destination races), `GET /files/thumb` + upload background queueing + `Client.StreamThumb` hardening, and the Unix-socket `Client`.
 - `TestFileWorker` in `test/vm`: two Linux users with a shared folder, on ext4 and on Btrfs with a subvolume. They have the same main group. Private files, links to them, the other one's socket, the rights of new folders, and a power cut right after a new folder and right after a move.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried the main path with throwaway code: a `tus` upload with atomic rename, a `Range` download, `os.Root` for all file operations, another subvolume, and a name that exists. It also compared thumbnail speed and memory with libvips.
 
@@ -73,4 +74,4 @@ Planned, with uploads:
 
 ## Not yet
 
-Uploads, trash, search, thumbnails, share links, moving between disks, starting through systemd and stopping when idle, the requests in `acasad` and the screens.
+Wiring an OS FFmpeg video renderer into `acasa-filed`, `gen2brain/h265` HEIC decoding, `gen2brain/vpx` WebP encoding/decoding, embedded EXIF preview extraction, wiring `internal/files/sharelinks` to `acasad` SQLite/HTTP routes, systemd unit files for `acasa-filed@`, the requests in `acasad`, and the web screens.

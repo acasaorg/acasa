@@ -9,13 +9,16 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/storage"
 )
 
@@ -44,6 +47,8 @@ func newAPI(mux *http.ServeMux) huma.API {
 // Services are the features behind the routes.
 type Services struct {
 	Accounts      *accounts.Service
+	Activity      *activity.Service
+	Apps          *gateway.Service
 	Doctor        doctor.Config
 	Jobs          *jobs.Service
 	Live          *live.Hub
@@ -51,6 +56,7 @@ type Services struct {
 	Network       func(context.Context) (network.Status, error)
 	Disks         func(context.Context) ([]storage.Disk, error)
 	Notifications *notifications.Service
+	Updates       *selfupdate.Service
 }
 
 // Register adds every API route to mux and returns the description of them. For
@@ -67,12 +73,15 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 		return &healthOutput{Body: Health{Status: "ok", Version: brand.Version()}}, nil
 	})
 	addAccounts(r)
+	addActivity(r)
+	addApps(r)
 	addDoctor(r)
 	addJobs(r)
 	addMetrics(r)
 	addNetwork(r)
 	addDisks(r)
 	addNotifications(r)
+	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		description, err := Description(r.huma.OpenAPI())

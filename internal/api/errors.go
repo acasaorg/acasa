@@ -13,6 +13,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
 // Problem is the body of every answer that isn't a success. The apps turn the
@@ -83,6 +84,7 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 // every 401 without looking at the code.
 var statuses = map[string]int{
 	accounts.ErrSignedOut.Code:            http.StatusUnauthorized,
+	accounts.ErrTooManyCookies.Code:       http.StatusBadRequest,
 	accounts.ErrWrongPassword.Code:        http.StatusForbidden,
 	accounts.ErrPasswordExpired.Code:      http.StatusForbidden,
 	accounts.ErrWrongCode.Code:            http.StatusForbidden,
@@ -94,11 +96,15 @@ var statuses = map[string]int{
 	accounts.ErrBusy.Code:                 http.StatusServiceUnavailable,
 	accounts.ErrDamaged.Code:              http.StatusServiceUnavailable,
 	accounts.ErrHostDown.Code:             http.StatusServiceUnavailable,
+	accounts.ErrUpdating.Code:             http.StatusServiceUnavailable,
 	notifications.ErrChannelNotFound.Code: http.StatusNotFound,
 	notifications.ErrAlertNotFound.Code:   http.StatusNotFound,
 	notifications.ErrInvalidChannel.Code:  http.StatusUnprocessableEntity,
 	notifications.ErrInvalidAlert.Code:    http.StatusUnprocessableEntity,
 	notifications.ErrDeliveryFailed.Code:  http.StatusBadGateway,
+	selfupdate.ErrChanged.Code:            http.StatusConflict,
+	selfupdate.ErrNoSpace.Code:            http.StatusConflict,
+	selfupdate.ErrUntrusted.Code:          http.StatusConflict,
 }
 
 // problem translates the error of a feature.

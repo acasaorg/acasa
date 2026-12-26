@@ -33,6 +33,62 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "properties": {
+          "damaged_lines": {
+            "description": "So many lines of the server's own log can't be read",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEntry"
+            },
+            "type": "array"
+          },
+          "host_unavailable": {
+            "description": "The changes are missing, because a part of the server doesn't answer. An event with the type activity says when it is worth asking again",
+            "type": "boolean"
+          },
+          "older": {
+            "description": "Send it as before to get the next page. Missing at the end",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "ActivityEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who confirmed it or started it: the ID of an account, setup-code, or root for a command on the server. An account may be gone. New values appear over time. Missing when nobody did, or for a job of acasa itself",
+            "type": "string"
+          },
+          "change": {
+            "$ref": "#/components/schemas/Change",
+            "description": "Something that only the admins or root may do. An entry has this, or job, or something that a newer server knows"
+          },
+          "id": {
+            "description": "Stays the same while something goes on. When an older page brings an ID again, that is an older state: ignore it",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ],
+        "type": "object"
+      },
       "Alert": {
         "properties": {
           "code": {
@@ -122,6 +178,58 @@
         "required": [
           "alerts",
           "unread"
+        ],
+        "type": "object"
+      },
+      "App": {
+        "properties": {
+          "id": {
+            "description": "Its name in the catalogue, such as immich",
+            "type": "string"
+          },
+          "port": {
+            "description": "Where it opens: this port, on the address that you already use for the server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "open, closed while it can't be used, for example during an update, or no_port when another program has its port. Treat an unknown value like closed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "port",
+          "state"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "properties": {
+          "action": {
+            "description": "Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Such as account, for the account that it is about",
+            "type": "object"
+          },
+          "result": {
+            "description": "started, as long as the end isn't known, or done, failed, refused, locked or damaged. Treat an unknown one like an unknown action",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of acasa that wrote this",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "result",
+          "version"
         ],
         "type": "object"
       },
@@ -355,6 +463,9 @@
             "description": "ready: whose news this connection brings. A browser may have changed the person in the meantime, so compare it",
             "type": "string"
           },
+          "activity": {
+            "$ref": "#/components/schemas/ActivityEntry"
+          },
           "alert": {
             "$ref": "#/components/schemas/Alert"
           },
@@ -365,7 +476,14 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value",
+            "type": "string"
+          },
+          "updates": {
+            "$ref": "#/components/schemas/Updates"
+          },
+          "updating_to": {
+            "description": "updating: the new version. Empty when it doesn't happen after all",
             "type": "string"
           }
         },
@@ -735,6 +853,10 @@
           "email": {
             "$ref": "#/components/schemas/EmailChannelConfig"
           },
+          "language": {
+            "description": "Language for email and ntfy alerts (en or ro; defaults to en)",
+            "type": "string"
+          },
           "ntfy": {
             "$ref": "#/components/schemas/NtfyChannelConfig"
           },
@@ -831,6 +953,19 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "SeenInputBody": {
+        "properties": {
+          "number": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number"
         ],
         "type": "object"
       },
@@ -942,6 +1077,25 @@
         ],
         "type": "object"
       },
+      "StartUpdateInputBody": {
+        "properties": {
+          "password": {
+            "description": "Of the admin who asks",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "version": {
+            "description": "The one that the person has seen. It is refused when another one is offered by now",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "password"
+        ],
+        "type": "object"
+      },
       "TestChannelResult": {
         "properties": {
           "status": {
@@ -988,6 +1142,158 @@
           "name",
           "enabled",
           "config"
+        ],
+        "type": "object"
+      },
+      "UpdateOffer": {
+        "properties": {
+          "date": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "missing_bytes": {
+            "description": "How much space must become free first, or 0",
+            "format": "int64",
+            "type": "integer"
+          },
+          "news": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What is new, as plain text by language. en is always there. Never show it as HTML",
+            "type": "object"
+          },
+          "security": {
+            "description": "It closes a hole that the installed version has",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "description": "Of the download",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "went_back": {
+            "description": "This server had it already, and it didn't work. An app offers to try again, but doesn't announce it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "version",
+          "date",
+          "size_bytes",
+          "security",
+          "news",
+          "missing_bytes",
+          "went_back"
+        ],
+        "type": "object"
+      },
+      "UpdateResult": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "number": {
+            "description": "For saying that an admin has seen it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why it didn't work, in English, for people who know servers",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "worked": {
+            "description": "If not, the version from before is running, with all its data",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "number",
+          "from",
+          "to",
+          "worked",
+          "at"
+        ],
+        "type": "object"
+      },
+      "UpdateSettingsInputBody": {
+        "properties": {
+          "daily": {
+            "description": "Whether to look once a day",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "daily"
+        ],
+        "type": "object"
+      },
+      "Updates": {
+        "properties": {
+          "installed": {
+            "description": "The version that is running",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The update that runs, or one that failed in the last day. Its steps are downloading and installing. Its error codes are stopped, went_back, proof_gone: the download took longer than an hour, so it needs the password again and goes on where it was, update_untrusted, no_space, and host_unavailable"
+          },
+          "looked_at": {
+            "description": "Missing before the first time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "looks": {
+            "description": "daily: once a day. only_now: when an admin asks. not_yet: this version doesn't look for new ones. own_build: somebody built this version, and there are no new ones for it. Treat an unknown value like only_now",
+            "type": "string"
+          },
+          "now": {
+            "description": "The clock of the server. A wrong one makes a good list of versions look too old",
+            "format": "date-time",
+            "type": "string"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/UpdateOffer",
+            "description": "The version that this server can get now"
+          },
+          "overdue": {
+            "description": "Looking hasn't worked for so long that an admin should know without asking",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/UpdateResult",
+            "description": "How the last update ended, until an admin has seen it"
+          },
+          "withdrawn": {
+            "description": "The installed version has a serious mistake, and nobody should use it any more",
+            "type": "boolean"
+          },
+          "worked_at": {
+            "description": "When looking worked for the last time",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installed",
+          "looks",
+          "now",
+          "overdue",
+          "withdrawn"
         ],
         "type": "object"
       },
@@ -1200,6 +1506,60 @@
         "x-audience": "admins"
       }
     },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "list-activity",
+        "parameters": [
+          {
+            "description": "The value older of the page before",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "The value older of the page before",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what happened on the server: changes by admins and all jobs",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/alerts": {
       "get": {
         "operationId": "list-alerts",
@@ -1376,6 +1736,163 @@
         },
         "summary": "Mark an alert as read",
         "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/apps": {
+      "get": {
+        "operationId": "list-apps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/App"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the apps that I may open: all of them for an admin",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/apps/{id}/people": {
+      "get": {
+        "operationId": "list-app-people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the accounts of the members who may open an app. Admins may open all of them",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/apps/{id}/people/{account}": {
+      "delete": {
+        "operationId": "take-app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take an app away from a member, and end their open connections to it",
+        "x-audience": "admins"
+      },
+      "put": {
+        "operationId": "give-app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a member open an app",
+        "x-audience": "admins"
       }
     },
     "/api/v1/diag": {
@@ -1880,7 +2397,7 @@
           }
         },
         "summary": "Sign out",
-        "x-audience": "first-password"
+        "x-audience": "everybody"
       },
       "get": {
         "operationId": "get-me",
@@ -2090,6 +2607,204 @@
         },
         "summary": "Create the first admin with the setup code, and sign in",
         "x-audience": "everybody"
+      }
+    },
+    "/api/v1/updates": {
+      "get": {
+        "operationId": "get-updates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See whether there is a new version of acasa",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/look": {
+      "post": {
+        "description": "It can take half a minute. When it doesn't work, the answer has a problem.",
+        "operationId": "look-for-updates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Look for a new version now",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/seen": {
+      "post": {
+        "operationId": "saw-update-result",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say that an admin has seen how the last update ended",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/settings": {
+      "put": {
+        "operationId": "set-update-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose whether the server looks for new versions once a day",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/start": {
+      "post": {
+        "operationId": "start-update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartUpdateInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download the new version and install it, with the password of the admin",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/updates/stop": {
+      "post": {
+        "operationId": "stop-update",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the download. Once it installs, it is too late",
+        "x-audience": "admins"
       }
     }
   }

@@ -528,3 +528,32 @@ func TestIdentifyPeerRejectsZeroSubjectAndTCP(t *testing.T) {
 		t.Fatalf("unpublished internet publication returned identity: %v", res)
 	}
 }
+
+// Somebody else can get an address or a name later, so neither is permanent.
+func TestAnAddressOrNameIsNoPermanentID(t *testing.T) {
+	provider := newFakeProvider(fakeOptions{})
+	client := startInProcess(t, provider)
+	publish(t, client, "app", v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK)
+	for _, kind := range []v1alpha1.IdentityKind{v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE} {
+		for _, peer := range []*v1alpha1.IdentifyPeerResponse{
+			{Subject: "maria@example.com"},
+			{Subject: "somebody@example.com", DisplayName: "Maria", Email: "maria@example.com"},
+			{Subject: "Maria", DisplayName: "maria "},
+			{Subject: "maria.pop", Email: "Maria.Pop"},
+		} {
+			peer.Kind, peer.Realm, peer.MustMatch = kind, "ts:fixed", "maria"
+			provider.seedPeer("app", "maria", peer)
+			res, err := client.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: "app", PeerRef: "maria"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := v1alpha1.IdentityKind_IDENTITY_KIND_NAME_ONLY
+			if peer.GetDisplayName() == "" && peer.GetEmail() == "" {
+				want = v1alpha1.IdentityKind_IDENTITY_KIND_NONE
+			}
+			if res.GetKind() != want || res.GetSubject() != "" || res.GetRealm() != "" || res.GetMustMatch() != "" {
+				t.Errorf("%v became %v", peer, res)
+			}
+		}
+	}
+}

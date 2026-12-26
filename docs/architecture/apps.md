@@ -1,8 +1,10 @@
 # Apps
 
-Status: Planned · Step 3 · Risk: Yellow · Code: internal/apps, internal/gateway
+Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/apps, internal/gateway, web/src/features/apps
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
+
+Working today: `internal/gateway` proxies apps on dedicated ports with per-app access checks, header/cookie isolation, and maintenance drain (`acasad` serves `GET /api/v1/apps` and access routes); `internal/apps` checks a Compose file against a strict allow-list and writes the resolved file that may run (`Check` and `CheckFolders`); and `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification, manifest/Compose SHA-256 verification, settings validation, secret generation, rollout bucketing, and bad-version blocklists. Nothing wires them together to install an app yet.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -12,10 +14,13 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - acasa installs only apps from our own signed catalogue. There are no custom Compose files in v1.
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
-- No privileged containers, host networking or Docker socket unless the app cannot work without it. `acasa-hostd` enforces this by inspecting the file with `compose-go`. An exception needs the other AI tool and the owner, and a visible warning.
-- All state lives under the app's own data folder. No anonymous volumes.
+- **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. The owner decides whether any app may ever have one, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
+- **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
+- **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
+- **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.
 - Secrets are generated on the user's server.
 - **Apps are reachable only through the gateway.** Containers listen on the server's internal address, and the gateway gives each app its port.
+- **An app never shares an address with acasa,** such as `/apps/photos`. A script in a page may do everything that the visitor may do on the same address, so one bad app could act as the admin.
 - `compose-go` always matches the version inside the bundled Compose, so both read files the same way.
 
 ## How it works
@@ -26,9 +31,67 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 4. The Compose binary pulls the images and starts them, with `--progress json`. The interface shows real progress: downloaded size, current step and time left.
 5. The gateway gives the app its port.
 
+**The gateway** is `internal/gateway`. Each app has a port between 8100 and 8999, on the address where `acasad` itself listens. For each request the gateway:
+
+1. Asks whether this person may open this app: an admin always, a member only when an admin gave them the app. A browser without a session goes to the sign-in page, and from there on to the app. Everything else gets an error. A connection that stays open is checked again every minute, and at once when an admin takes the app away.
+2. Lets the request in only while the door of the app is open. A new app starts with a closed door.
+3. Removes acasa's session and the known headers with which a visitor could look like somebody else, and passes the rest on unchanged. Only WebSockets may leave HTTP, because in any other protocol a visitor could write those headers again.
+4. Removes from the answer what would change more than the app: acasa's cookie names, `Clear-Site-Data`, `Strict-Transport-Security` and `Alt-Svc`. Browsers use these for every port of an address.
+
+**A port belongs to one app for good,** also after the app is removed. Browsers keep what an app stored, and scripts that it left running, under its port. The next app there would find them.
+
+**Closing the door** lets nobody in any more, and waits for those inside. When the time is up, they are cut off. Only after that does `Close` say that the app is quiet, so nothing is saved behind the back of an update. The door is in the database, so it stays closed when `acasad` restarts in the middle. The health check goes to the app directly, not through the gateway.
+
+### What an app receives
+
+| Header | Value |
+| --- | --- |
+| `Host` | As the visitor typed it, with the port of the app |
+| `X-Forwarded-For` | The address of the visitor, always exactly one. Missing when a remote access provider passes the request on |
+| `X-Forwarded-Host` | The same as `Host` |
+| `X-Forwarded-Proto` | `http` or `https`, as the visitor's connection to the gateway |
+| `Authorization`, `Cookie` | Those of the app. acasa's own session is taken out |
+
+The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and the headers with which well-known proxies name a person, such as `Remote-User`. The list is in `internal/gateway/headers.go`.
+
+**An app must never use sign-in by a header,** unless acasa itself sets that header, and today it sets none.
+
+### Cookies
+
+Browsers keep cookies by host name and path, never by port, also with HTTPS. All apps on `acasa.local` therefore share one set of cookies with each other and with acasa. The gateway protects only acasa's session.
+
+| What an app could try | acasa's session | Cookies of another app |
+| --- | --- | --- |
+| Receive it in a request | **Protected.** The gateway takes it out | **Not protected.** The app receives all of them, also `HttpOnly` ones, when the path fits |
+| Replace it with `Set-Cookie` | **Protected.** The gateway takes out acasa's names and cookies without a name | **Not protected,** also for `HttpOnly` ones |
+| Read it in a script | **Protected.** It is `HttpOnly` | Only `HttpOnly` ones are protected |
+| Replace it in a script | **Protected** while it is there: browsers keep scripts away from `HttpOnly` cookies. A script can push it out with many others | Only `HttpOnly` ones are protected, in the same way |
+| Add another one with the same name, for a longer path or a whole domain | acasa never guesses between two people, see the known limit below | **Not protected.** Most apps take the first one |
+
+**What a remote access provider must do** when it publishes several apps: give each app a host name or address of its own (never acasa's, never different ports or paths of one name).
+
+### Where the rest connects
+
+| Who | Calls |
+| --- | --- |
+| Install, in `acasad` | `Add` with the address on `127.0.0.1` that `acasa-hostd` chose. Refuses 8100–8999 and acasa's own port. After health check, `Open`. On uninstall, `Remove` |
+| Update | `Close`, stopping the app only after it returns no error. After the check or rollback, `Open` |
+| [Remote access](remote-access.md) | `Through` is the way in for one provider over its Unix socket |
+
 The Moby client reads state, events and logs. The Compose binary does `pull`, `up` and `stop`.
 
 **Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so the app's data is marked as at risk while the update is checked.
+
+**The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder, a port on `127.0.0.1`, and the ports that acasa and SSH really use on this server. No app gets one of those, and without them nothing passes. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
+
+1. Read the file as YAML. Refuse unknown fields, aliases, a second document, and every `$` that isn't expected. Count what could keep `compose-go` busy, because nothing can stop it once it runs.
+2. Let `compose-go` read it, without the environment of the server, and check the values of what it understood.
+3. Turn off that Docker makes missing folders, and add the ports of `app.yaml`. A Compose file can't have ports.
+4. Write the file, read it again and compare.
+
+`CheckFolders` looks at the folders on the disk. It has to pass before every start, because Docker follows links and looks a folder up each time. Every folder from `/` down to the app's own has to be a real one that belongs to root and that nobody else can change. Only root can open the app's own (`0700`).
+
+What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files that the catalogue's check can use too. Why is in the [design note](../design/2026-12-25-app-safety-check.md).
 
 **Launch with 10 apps, not 30:** Immich, Jellyfin, Silo, Vaultwarden, Nextcloud, Home Assistant, Paperless-ngx, AdGuard Home, Syncthing and Uptime Kuma. Add more only when each has a maintainer.
 
@@ -36,6 +99,11 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 - **Docker is down:** acasa itself still starts and says so.
 - **The signature or the file doesn't pass:** nothing is installed.
+- **An app can't be opened:** the gateway returns `401 signed_out` (or redirects browsers to sign-in), `403 app_not_allowed`, `503 app_closed`, `502 app_unreachable`, or `504 app_too_slow`.
+- **Another program holds an app's port:** `GET /api/v1/apps` reports `no_port`, `acasad` retries every 30s, and sign-in does not redirect to it.
+- **`acasad` restarts:** in-flight app connections have 5 seconds to finish before closing.
+
+**Known limits:** browsers treat ports of one host as one site; over plain HTTP a bad app can still sign users out or place them in another account if the real session is gone (see [accounts and sign-in](../design/2026-12-24-accounts-and-sign-in.md)); the gateway does not yet filter unknown `Host` headers; and phone/TV apps, public pages and webhooks without an acasa session are refused until [apps without a browser](../design/2026-12-25-apps-without-a-browser.md) is decided.
 
 ## Why this way
 
@@ -45,8 +113,15 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-Spike 1 confirmed that Compose runs our resolved file unchanged. Its test files, one good and seventeen bad, become the first tests of the real check. The catalogue checks its own format, and `acasa-hostd` checks the same rules again.
+- `internal/gateway`: `attack_test.go`, `gateway_test.go`, `service_test.go` (forged headers, WebSockets, cookies, draining, restarts, taken ports, remote access `Through`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
+- `internal/apps/check_test.go`: every file in `cases.yaml`, which include the bad ones of spike 1, and the first apps of the catalogue.
+- `internal/apps/written_test.go`: the whole written file, secrets outside of `environment`, and random files (`FuzzCheck`).
+- `internal/apps/limits_test.go`: a small file that would take hours, and the largest file that passes.
+- `internal/apps/net_test.go`: rules that lie behind another rule, called directly.
+- `internal/apps/folders_test.go`: links, missing folders, wrong owners and rights on a real disk.
+
+Nothing has been tried with Docker except in spike 1.
 
 ## Not yet
 
-Everything. The catalogue holds one example app that proves its checks.
+Wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`, making app folders, installing via the Compose binary and Moby client, gateway error/maintenance pages and unknown-`Host` filtering, and the web app store screens. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
