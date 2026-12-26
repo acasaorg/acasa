@@ -16,10 +16,55 @@ type pubRunner struct {
 	server *http.Server
 	done   chan struct{}
 	once   sync.Once
+	wg     sync.WaitGroup
 
 	mu     sync.Mutex
 	closed bool
 	conns  map[net.Conn]struct{}
+}
+
+type trackedConn struct {
+	net.Conn
+	runner    *pubRunner
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (c *trackedConn) Unwrap() net.Conn {
+	return c.Conn
+}
+
+func (c *trackedConn) Close() error {
+	c.closeOnce.Do(func() {
+		c.runner.untrackConn(c)
+		c.closeErr = c.Conn.Close()
+	})
+	return c.closeErr
+}
+
+type trackingListener struct {
+	net.Listener
+	runner *pubRunner
+}
+
+func (l *trackingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	tc := l.runner.wrapConn(c)
+	if tc == nil {
+		return nil, net.ErrClosed
+	}
+	return tc, nil
+}
+
+func (r *pubRunner) wrapConn(c net.Conn) net.Conn {
+	tc := &trackedConn{Conn: c, runner: r}
+	if !r.trackConn(tc) {
+		return nil
+	}
+	return tc
 }
 
 func (r *pubRunner) trackConn(c net.Conn) bool {
@@ -65,14 +110,28 @@ func (r *pubRunner) stop() {
 		if r.done != nil {
 			<-r.done
 		}
+		r.wg.Wait()
 	})
 }
 
 func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRunner {
+	done := make(chan struct{})
+	runner := &pubRunner{done: done}
+	wrapped := &trackingListener{Listener: ln, runner: runner}
+	runner.ln = wrapped
+
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
-			return d.DialContext(ctx, "unix", target)
+			c, err := d.DialContext(ctx, "unix", target)
+			if err != nil {
+				return nil, err
+			}
+			tc := runner.wrapConn(c)
+			if tc == nil {
+				return nil, net.ErrClosed
+			}
+			return tc, nil
 		},
 	}
 	proxy := &httputil.ReverseProxy{
@@ -115,13 +174,13 @@ func (p *Provider) startHTTPProxy(ln net.Listener, pubID, target string) *pubRun
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	done := make(chan struct{})
+	runner.server = srv
 	go func() {
 		defer close(done)
-		_ = srv.Serve(ln)
+		_ = srv.Serve(wrapped)
 		transport.CloseIdleConnections()
 	}()
-	return &pubRunner{ln: ln, server: srv, done: done}
+	return runner
 }
 
 func (p *Provider) startTCPProxy(ln net.Listener, target string) *pubRunner {
@@ -138,23 +197,29 @@ func (p *Provider) startTCPProxy(ln net.Listener, target string) *pubRunner {
 				_ = clientConn.Close()
 				continue
 			}
-			if !runner.trackConn(clientConn) {
+			tc := runner.wrapConn(clientConn)
+			if tc == nil {
 				continue
 			}
+			runner.wg.Add(1)
 			go func(c net.Conn) {
-				defer runner.untrackConn(c)
-				pipeUnix(c, target)
-			}(clientConn)
+				defer runner.wg.Done()
+				pipeUnix(runner, c, target)
+			}(tc)
 		}
 	}()
 	return runner
 }
 
-func pipeUnix(client net.Conn, target string) {
+func pipeUnix(runner *pubRunner, client net.Conn, target string) {
 	defer func() { _ = client.Close() }()
 	var d net.Dialer
-	backend, err := d.DialContext(context.Background(), "unix", target)
+	backendRaw, err := d.DialContext(context.Background(), "unix", target)
 	if err != nil {
+		return
+	}
+	backend := runner.wrapConn(backendRaw)
+	if backend == nil {
 		return
 	}
 	defer func() { _ = backend.Close() }()

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/acasaorg/acasa/sdk/remoteaccess"
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
@@ -302,10 +303,7 @@ func hasForwardingHeaders(h http.Header) bool {
 		if len(vals) == 0 {
 			continue
 		}
-		norm := strings.ToLower(strings.ReplaceAll(k, "_", "-"))
-		if norm == "forwarded" || norm == "x-forwarded" || strings.HasPrefix(norm, "x-forwarded-") ||
-			norm == "x-real-ip" || norm == "x-client-ip" || norm == "true-client-ip" ||
-			norm == "cf-connecting-ip" || norm == "x-original-forwarded-for" || norm == "via" {
+		if remoteaccess.IsVisitorAddressHeader(k) || strings.EqualFold(k, "via") {
 			return true
 		}
 	}

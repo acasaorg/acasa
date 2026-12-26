@@ -86,7 +86,7 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		p.logNotice("detected an existing tailscaled daemon on this host; running an isolated acasa node beside it")
 	}
 
-	// Cancel any prior in-flight connect attempt and wait for it to finish.
+	// Cancel any prior in-flight connect attempt and stop active publication runners.
 	p.mu.Lock()
 	prevCancel := p.connectCancel
 	prevDone := p.connectDone
@@ -98,6 +98,17 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	p.connectDone = done
 	p.existingTailscaled = detectedHost
 	p.useServices = useServices
+	var runners []*pubRunner
+	for _, pub := range p.pubs {
+		if pub.runner != nil {
+			runners = append(runners, pub.runner)
+			pub.runner = nil
+		}
+		pub.state = v1alpha1.State_STATE_WORKING
+		pub.urls = nil
+		pub.actionURL = nil
+		pub.errorCode = ""
+	}
 	p.resetConnectionLocked(v1alpha1.State_STATE_WORKING, "")
 	p.mu.Unlock()
 	p.lifecycleMu.Unlock()
@@ -107,6 +118,9 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	}
 	if prevDone != nil {
 		<-prevDone
+	}
+	for _, r := range runners {
+		r.stop()
 	}
 
 	go p.runConnect(connCtx, done, gen, controlURL, hostname, authKey, advertiseTags, detectedHost) //nolint:gosec // connCtx is canceled by Disconnect/Close
@@ -267,10 +281,32 @@ func (p *Provider) Disconnect(ctx context.Context, _ *v1alpha1.DisconnectRequest
 	for _, r := range runners {
 		r.stop()
 	}
+	failedPubs := make(map[string]bool)
 	for _, id := range pubIDs {
-		_ = p.backend.UnpublishApp(ctx, id)
+		if err := p.backend.UnpublishApp(ctx, id); err != nil {
+			failedPubs[id] = true
+		}
 	}
-	_ = p.backend.DisconnectMain(ctx)
+	mainErr := p.backend.DisconnectMain(ctx)
+	if len(failedPubs) > 0 || mainErr != nil {
+		p.mu.Lock()
+		for id, pub := range p.pubs {
+			if mainErr != nil || failedPubs[id] {
+				pub.state = v1alpha1.State_STATE_FAILED
+				pub.errorCode = "disconnect_failed"
+			} else {
+				pub.state = v1alpha1.State_STATE_OFF
+				pub.errorCode = ""
+			}
+			pub.urls = nil
+			pub.actionURL = nil
+			pub.controlURL = ""
+			pub.serverPubKey = ""
+		}
+		p.resetConnectionLocked(v1alpha1.State_STATE_FAILED, "disconnect_failed")
+		p.mu.Unlock()
+		return nil, status.Error(codes.Unavailable, "disconnect failed")
+	}
 
 	p.mu.Lock()
 	for _, pub := range p.pubs {

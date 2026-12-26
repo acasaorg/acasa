@@ -91,12 +91,18 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 		oldRunner.stop()
 	}
 
-	// For listener-backed backends (real tsnet) before Connect completes, record
-	// the publication now and activate it once Connect reaches STATE_READY.
+	// Before Connect reaches STATE_READY, keep publications stopped (no URLs,
+	// STATE_OFF) and activate them once Connect completes.
 	if !connected {
-		if _, isLive := p.backend.(ListenerProvider); isLive {
-			return &v1alpha1.PublishResponse{}, nil
+		p.mu.Lock()
+		if cur, stillOK := p.pubs[req.GetId()]; stillOK && cur.gen == gen {
+			cur.state = v1alpha1.State_STATE_OFF
+			cur.urls = nil
+			cur.actionURL = nil
+			p.notifyLocked()
 		}
+		p.mu.Unlock()
+		return &v1alpha1.PublishResponse{}, nil
 	}
 
 	if err := p.activatePublication(ctx, req.GetId()); err != nil {
@@ -239,6 +245,16 @@ func (p *Provider) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest
 		runner.stop()
 	}
 	if err := p.backend.UnpublishApp(ctx, req.GetId()); err != nil {
+		p.mu.Lock()
+		if cur, ok := p.pubs[req.GetId()]; ok {
+			cur.state = v1alpha1.State_STATE_FAILED
+			cur.errorCode = "unpublish_failed"
+			cur.urls = nil
+			cur.actionURL = nil
+		}
+		delete(p.peerRefs, req.GetId())
+		p.notifyLocked()
+		p.mu.Unlock()
 		return nil, status.Error(codes.Unavailable, "unpublish failed")
 	}
 

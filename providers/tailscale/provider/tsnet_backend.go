@@ -130,6 +130,19 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 		return NodeStatus{}, fmt.Errorf("fetch control server public key: %w", err)
 	}
 
+	// Close any prior main node before starting a new one on the same state directory.
+	b.mu.Lock()
+	old := b.mainSrv
+	b.mainSrv = nil
+	b.mainLC = nil
+	b.controlURL = ""
+	b.serverPubKey = ""
+	b.authKey = ""
+	b.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+
 	srv := &tsnet.Server{
 		Dir:           dir,
 		Hostname:      hostname,
@@ -152,16 +165,12 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 	}
 
 	b.mu.Lock()
-	old := b.mainSrv
 	b.mainSrv = srv
 	b.mainLC = lc
 	b.controlURL = controlURL
 	b.serverPubKey = serverPubKey
 	b.authKey = authKey
 	b.mu.Unlock()
-	if old != nil {
-		_ = old.Close()
-	}
 
 	st, err := b.waitNodeReady(ctx, lc, controlURL, serverPubKey, onStatus)
 	tightenStatePerms(dir)
@@ -187,18 +196,25 @@ func (b *TSNetBackend) DisconnectMain(context.Context) error {
 	b.authKey = ""
 	b.mu.Unlock()
 
+	var errs []error
 	for _, a := range apps {
 		if a.ln != nil {
-			_ = a.ln.Close()
+			if err := a.ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				errs = append(errs, err)
+			}
 		}
 		if a.srv != nil {
-			_ = a.srv.Close()
+			if err := a.srv.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				errs = append(errs, err)
+			}
 		}
 	}
 	if main != nil {
-		_ = main.Close()
+		if err := main.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // PublishApp satisfies Backend when no listener is requested.
@@ -375,13 +391,18 @@ func (b *TSNetBackend) UnpublishApp(_ context.Context, pubID string) error {
 	if !ok {
 		return nil
 	}
+	var errs []error
 	if app.ln != nil {
-		_ = app.ln.Close()
+		if err := app.ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			errs = append(errs, err)
+		}
 	}
 	if app.srv != nil {
-		_ = app.srv.Close()
+		if err := app.srv.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // WhoIs queries the LocalClient serving pubID for remoteAddr and maps the
@@ -393,12 +414,10 @@ func (b *TSNetBackend) WhoIs(ctx context.Context, pubID string, remoteAddr netip
 	var lc *local.Client
 	if ok {
 		lc = app.lc
-	} else {
-		lc = b.mainLC
 	}
 	b.mu.Unlock()
 	if lc == nil {
-		return WhoIsInfo{}, errors.New("node not connected")
+		return WhoIsInfo{}, errors.New("publication node not connected")
 	}
 
 	prefs, err := lc.GetPrefs(ctx)
@@ -497,6 +516,23 @@ func (b *TSNetBackend) waitNodeReady(ctx context.Context, lc *local.Client, expe
 			}
 		}
 	}
+}
+
+func (b *TSNetBackend) mainIP(ctx context.Context) (string, error) {
+	b.mu.Lock()
+	lc := b.mainLC
+	b.mu.Unlock()
+	if lc == nil {
+		return "", errors.New("main node not connected")
+	}
+	st, err := lc.StatusWithoutPeers(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(st.TailscaleIPs) == 0 {
+		return "", errors.New("main node has no tailscale IP")
+	}
+	return st.TailscaleIPs[0].String(), nil
 }
 
 func (b *TSNetBackend) readNodeStatus(ctx context.Context, lc *local.Client, expectedCtrl, serverPubKey string) (NodeStatus, error) {

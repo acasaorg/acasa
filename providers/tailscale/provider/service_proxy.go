@@ -77,11 +77,23 @@ func wrapServiceListener(ln net.Listener) net.Listener {
 }
 
 func (p *Provider) startServiceHTTPProxy(ln net.Listener, pubID, target string) *pubRunner {
-	wrapped := wrapServiceListener(ln)
+	done := make(chan struct{})
+	runner := &pubRunner{done: done}
+	wrapped := &trackingListener{Listener: wrapServiceListener(ln), runner: runner}
+	runner.ln = wrapped
+
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
-			return d.DialContext(ctx, "unix", target)
+			c, err := d.DialContext(ctx, "unix", target)
+			if err != nil {
+				return nil, err
+			}
+			tc := runner.wrapConn(c)
+			if tc == nil {
+				return nil, net.ErrClosed
+			}
+			return tc, nil
 		},
 	}
 	proxy := &httputil.ReverseProxy{
@@ -118,19 +130,22 @@ func (p *Provider) startServiceHTTPProxy(ln net.Listener, pubID, target string) 
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			for u, ok := c.(interface{ Unwrap() net.Conn }); ok; u, ok = c.(interface{ Unwrap() net.Conn }) {
+				c = u.Unwrap()
+			}
 			if sc, ok := c.(*serviceConn); ok {
 				return context.WithValue(ctx, serviceConnContextKey{}, sc)
 			}
 			return ctx
 		},
 	}
-	done := make(chan struct{})
+	runner.server = srv
 	go func() {
 		defer close(done)
 		_ = srv.Serve(wrapped)
 		transport.CloseIdleConnections()
 	}()
-	return &pubRunner{ln: wrapped, server: srv, done: done}
+	return runner
 }
 
 func (p *Provider) startServiceTCPProxy(ln net.Listener, target string) *pubRunner {

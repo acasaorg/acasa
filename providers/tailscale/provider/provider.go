@@ -439,6 +439,19 @@ func (p *Provider) resetConnectionLocked(state v1alpha1.State, errCode string) {
 	p.serverPubKey = ""
 	p.realm = ""
 	p.peerRefs = make(map[string]map[string]peerRecord)
+	if state != v1alpha1.State_STATE_READY {
+		for _, pub := range p.pubs {
+			pub.urls = nil
+			pub.actionURL = nil
+			if pub.state != v1alpha1.State_STATE_FAILED {
+				if state == v1alpha1.State_STATE_WORKING {
+					pub.state = v1alpha1.State_STATE_WORKING
+				} else {
+					pub.state = v1alpha1.State_STATE_OFF
+				}
+			}
+		}
+	}
 	p.notifyLocked()
 }
 
