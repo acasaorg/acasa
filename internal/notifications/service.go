@@ -23,6 +23,7 @@ const (
 	defaultListLimit   = 100
 	maxListLimit       = 200
 	kept               = 365 * 24 * time.Hour
+	alwaysKept         = 500
 )
 
 // Service stores alerts in the inbox and delivers them to enabled channels.
@@ -35,12 +36,22 @@ type Service struct {
 	sendTimeout time.Duration
 	build       func(kind Kind, cfg ChannelConfig, secret string) (Channel, error)
 
-	ctx  context.Context
-	stop context.CancelFunc
-	wg   sync.WaitGroup
+	ctx     context.Context
+	stop    context.CancelFunc
+	wg      sync.WaitGroup // what is being sent
+	wake    chan struct{}
+	stopped chan struct{} // closed when the loop has ended
 
-	mu     sync.Mutex
-	closed bool
+	flushing sync.Mutex // only one writes at a time what the database is missing
+
+	mu       sync.Mutex
+	closed   bool
+	resume   bool // what waited before the start isn't read yet
+	queue    []*waiting
+	busy     map[string]bool // channels that are sending
+	channels []store.NotificationChannel
+	unsaved  []Alert
+	outcomes map[delivery]outcome
 }
 
 // New creates a notifications service backed by db and publishing live alert
@@ -48,7 +59,7 @@ type Service struct {
 func New(db *database.DB, hub *live.Hub) *Service {
 	ctx, stop := context.WithCancel(context.Background())
 	client := defaultHTTPClient()
-	return &Service{
+	s := &Service{
 		db:          db,
 		read:        store.New(db.Read()),
 		hub:         hub,
@@ -58,34 +69,51 @@ func New(db *database.DB, hub *live.Hub) *Service {
 		build: func(kind Kind, cfg ChannelConfig, secret string) (Channel, error) {
 			return buildChannel(kind, cfg, secret, client)
 		},
-		ctx:  ctx,
-		stop: stop,
+		ctx:      ctx,
+		stop:     stop,
+		wake:     make(chan struct{}, 1),
+		stopped:  make(chan struct{}),
+		busy:     map[string]bool{},
+		outcomes: map[delivery]outcome{},
 	}
+	go s.loop()
+	return s
 }
 
-// Prune removes alerts older than one year. Errors are logged only so startup
-// is never blocked by retention cleanup.
+// Prune removes alerts older than one year, but never the newest 500: with a
+// wrong clock, all could look old. Errors are logged only so startup is never
+// blocked by retention cleanup.
 func (s *Service) Prune(ctx context.Context) {
 	cutoff := s.now().Add(-kept).UnixMilli()
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		return store.New(tx).DeleteOldAlerts(ctx, cutoff)
+		return store.New(tx).DeleteOldAlerts(ctx, store.DeleteOldAlertsParams{Before: cutoff, Always: alwaysKept})
 	}); err != nil {
 		slog.Error("old alerts can't be deleted", "error", err)
 	}
 }
 
-// Close stops in-flight deliveries and waits for them to finish.
+// Close stops in-flight deliveries and waits for them. What wasn't sent stays in
+// the database for the next start.
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
 	s.stop()
 	s.wg.Wait()
+	<-s.stopped
+	s.flush(s.ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.unsaved) > 0 {
+		slog.Error("alerts are lost, because the database can't be written", "alerts", len(s.unsaved))
+		s.unsaved = nil
+	}
 }
 
-// Notify always writes the alert to the inbox first, publishes it to live
-// readers, and then dispatches it to matching enabled channels asynchronously.
-// A failing channel never removes or blocks the inbox entry.
+// Notify writes the alert to the inbox, together with the channels that should
+// get it, publishes it to live readers, and sends it beside. A channel that fails
+// is tried again, see pauses. When the database can't be written, the alert goes
+// out all the same, and reaches the inbox later.
 func (s *Service) Notify(ctx context.Context, accountID string, severity Severity, code string, params map[string]string) (Alert, error) {
 	code = strings.TrimSpace(code)
 	if !severity.Valid() || code == "" || len(code) > maxCodeLength || hasControlChars(code) {
@@ -102,11 +130,6 @@ func (s *Service) Notify(ctx context.Context, accountID string, severity Severit
 		}
 		cleanParams[k] = v
 	}
-	rawParams, err := json.Marshal(cleanParams)
-	if err != nil {
-		return Alert{}, err
-	}
-
 	now := time.UnixMilli(s.now().UnixMilli())
 	alert := Alert{
 		ID:        rand.Text(),
@@ -116,110 +139,40 @@ func (s *Service) Notify(ctx context.Context, accountID string, severity Severit
 		Params:    cleanParams,
 		CreatedAt: now,
 	}
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		return store.New(tx).CreateAlert(ctx, store.CreateAlertParams{
-			ID:        alert.ID,
-			AccountID: sql.NullString{String: accountID, Valid: accountID != ""},
-			Severity:  string(severity),
-			Code:      code,
-			Params:    string(rawParams),
-			CreatedAt: now.UnixMilli(),
-		})
-	})
-	if err != nil {
-		return Alert{}, err
-	}
-	s.publish(alert)
-
-	channels, err := s.read.ListEnabledChannels(ctx)
-	if err != nil {
-		slog.Error("notification channels can't be read", "alert", alert.ID, "error", err)
-		return alert, nil
-	}
-	var targets []store.NotificationChannel
-	for _, ch := range channels {
-		if alert.Severity.AtLeast(Severity(ch.MinSeverity)) {
-			targets = append(targets, ch)
+	var channels []string
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		q := store.New(tx)
+		if err := createAlert(ctx, q, alert); err != nil {
+			return err
 		}
-	}
-	if len(targets) == 0 {
-		return alert, nil
-	}
-
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return alert, nil
-	}
-	s.wg.Add(1)
-	s.mu.Unlock()
-	go func() {
-		defer s.wg.Done()
-		s.deliver(alert, targets)
-	}()
-	return alert, nil
-}
-
-func (s *Service) deliver(alert Alert, channels []store.NotificationChannel) {
-	for _, ch := range channels {
-		if s.ctx.Err() != nil {
-			return
+		enabled, err := q.ListEnabledChannels(ctx)
+		if err != nil {
+			return err
 		}
-		var cfg ChannelConfig
-		var sendErr error
-		if err := json.Unmarshal([]byte(ch.Config), &cfg); err != nil {
-			sendErr = ErrInvalidChannel
-		} else {
-			sender, err := s.build(Kind(ch.Kind), cfg, ch.Secret)
-			if err != nil {
-				sendErr = err
-			} else {
-				sendCtx, cancel := context.WithTimeout(s.ctx, s.sendTimeout)
-				sendErr = sender.Send(sendCtx, alert)
-				cancel()
-			}
-		}
-		// Never record bogus failures caused by clean shutdown cancellation.
-		if s.ctx.Err() != nil || errors.Is(sendErr, context.Canceled) {
-			return
-		}
-
-		state := "sent"
-		errCode := ""
-		var sentAt int64
-		now := s.now().UnixMilli()
-		if sendErr != nil {
-			state = "failed"
-			errCode = errorCode(sendErr)
-			slog.Warn("notification delivery failed", "alert", alert.ID, "channel", ch.ID, "kind", ch.Kind, "code", errCode)
-		} else {
-			sentAt = now
-		}
-
-		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := s.db.Write(saveCtx, func(tx *sql.Tx) error {
-			q := store.New(tx)
-			if err := q.UpsertDelivery(saveCtx, store.UpsertDeliveryParams{
-				AlertID:     alert.ID,
-				ChannelID:   ch.ID,
-				State:       state,
-				ErrorCode:   errCode,
-				AttemptedAt: now,
-			}); err != nil {
+		channels = targets(enabled, severity)
+		for _, id := range channels {
+			if err := q.CreateWaiting(ctx, store.CreateWaitingParams{AlertID: alert.ID, ChannelID: id, NextAt: now.UnixMilli()}); err != nil {
 				return err
 			}
-			return q.RecordChannelResult(saveCtx, store.RecordChannelResultParams{
-				LastErrorCode: errCode,
-				Column2:       sentAt,
-				LastSentAt:    sql.NullInt64{Int64: sentAt, Valid: sentAt != 0},
-				ID:            ch.ID,
-			})
-		})
-		cancel()
-		if err != nil {
-			slog.Error("notification delivery result can't be saved", "alert", alert.ID, "channel", ch.ID, "error", err)
 		}
+		return nil
+	})
+	if err != nil {
+		if ctx.Err() != nil || database.IsRefused(err) || !s.hold(alert) {
+			return Alert{}, err
+		}
+		slog.Error("an alert can't be saved, so it is only sent for now", "alert", alert.ID, "code", code, "error", err)
+	} else {
+		s.publish(alert)
+		s.mu.Lock()
+		for _, id := range channels {
+			s.enqueue(&waiting{alert: alert, channel: id, next: now})
+		}
+		s.mu.Unlock()
 	}
+	s.dispatch()
+	s.poke()
+	return alert, nil
 }
 
 func (s *Service) publish(alert Alert) {
@@ -358,6 +311,7 @@ func (s *Service) DeleteAlert(ctx context.Context, accountID, id string) error {
 	if n == 0 {
 		return ErrAlertNotFound
 	}
+	s.forget(func(d delivery) bool { return d.alert == id })
 	s.publishRefresh(accountID)
 	return nil
 }
@@ -381,11 +335,14 @@ func (s *Service) ListDeliveries(ctx context.Context, accountID, alertID string)
 	out := make([]Delivery, len(rows))
 	for i, row := range rows {
 		out[i] = Delivery{
-			AlertID:     row.AlertID,
-			ChannelID:   row.ChannelID,
-			State:       row.State,
-			ErrorCode:   row.ErrorCode,
-			AttemptedAt: time.UnixMilli(row.AttemptedAt),
+			AlertID:     row.AlertDelivery.AlertID,
+			ChannelID:   row.AlertDelivery.ChannelID,
+			State:       row.AlertDelivery.State,
+			ErrorCode:   row.AlertDelivery.ErrorCode,
+			AttemptedAt: time.UnixMilli(row.AlertDelivery.AttemptedAt),
+		}
+		if row.NextAt.Valid {
+			out[i].NextAt = time.UnixMilli(row.NextAt.Int64)
 		}
 	}
 	return out, nil
@@ -451,6 +408,7 @@ func (s *Service) CreateChannel(ctx context.Context, in ChannelInput) (ChannelRe
 	if err != nil {
 		return ChannelRecord{}, err
 	}
+	s.rememberChannels(ctx)
 	row, err := s.read.GetChannel(ctx, id)
 	if err != nil {
 		return ChannelRecord{}, err
@@ -532,6 +490,11 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, in ChannelInput)
 	if err != nil {
 		return ChannelRecord{}, err
 	}
+	s.rememberChannels(ctx)
+	s.mu.Lock()
+	s.hurry(id) // it may work now
+	s.mu.Unlock()
+	s.dispatch()
 	return channelFromStore(updated)
 }
 
@@ -549,6 +512,8 @@ func (s *Service) DeleteChannel(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrChannelNotFound
 	}
+	s.rememberChannels(ctx)
+	s.forget(func(d delivery) bool { return d.channel == id })
 	return nil
 }
 

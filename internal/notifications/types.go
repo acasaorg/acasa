@@ -94,6 +94,7 @@ type Delivery struct {
 	State       string // "sent" or "failed"
 	ErrorCode   string
 	AttemptedAt time.Time
+	NextAt      time.Time // zero when nothing more is tried
 }
 
 // EmailConfig holds non-secret SMTP settings. The password is stored separately.
