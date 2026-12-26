@@ -60,6 +60,7 @@ type trashItemJSON struct {
 	Size         int64  `json:"size"`
 	TrashedMs    int64  `json:"trashed_unix_ms"`
 	ExpiresMs    int64  `json:"expires_unix_ms"`
+	Deleting     bool   `json:"deleting,omitempty"`
 }
 
 func toTrashJSON(it TrashItem) trashItemJSON {
@@ -72,6 +73,7 @@ func toTrashJSON(it TrashItem) trashItemJSON {
 		Size:         it.Size,
 		TrashedMs:    it.TrashedAt.UnixMilli(),
 		ExpiresMs:    it.ExpiresAt.UnixMilli(),
+		Deleting:     it.Deleting,
 	}
 }
 
@@ -184,7 +186,11 @@ func Routes(t *Tree) http.Handler {
 		if !read(w, r, &in) {
 			return
 		}
-		it, err := t.Trash(in.Path)
+		it, err := t.Trash(r.Context(), in.Path)
+		if err != nil && r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			refuse(w, err)
 			return
@@ -219,10 +225,17 @@ func Routes(t *Tree) http.Handler {
 			Subvolume string `json:"subvolume"`
 			ID        string `json:"id"`
 			To        string `json:"to"`
+			Rest      bool   `json:"rest"`
 		}
-		if read(w, r, &in) {
-			done(w, t.Restore(in.Subvolume, in.ID, in.To))
+		if !read(w, r, &in) {
+			return
 		}
+		err := t.Restore(r.Context(), in.Subvolume, in.ID, in.To, in.Rest)
+		if err != nil && r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		done(w, err)
 	})
 	mux.HandleFunc("POST /files/trash/delete", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -635,6 +648,7 @@ var statuses = map[*Error]int{
 	ErrOtherDisk:        http.StatusConflict,
 	ErrIntoItself:       http.StatusConflict,
 	ErrBusy:             http.StatusConflict,
+	ErrPartlyDeleted:    http.StatusConflict,
 	ErrOffsetMismatch:   http.StatusConflict,
 	ErrIncompleteUpload: http.StatusConflict,
 	ErrUploadPreempted:  http.StatusConflict,

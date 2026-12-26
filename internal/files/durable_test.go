@@ -226,7 +226,7 @@ func TestTheTrashIsOnTheDisk(t *testing.T) {
 	write(t, dir+"/docs/letter", "Dear")
 	file := dir + "/docs/letter"
 	all := watchFlushes(t, file)
-	item, err := tr.Trash("docs/letter")
+	item, err := tr.Trash(t.Context(), "docs/letter")
 	must(t, err)
 	if !has(all(), item.ID+".json", -1, file) || !has(all(), "/"+trashDirName+"/"+strconv.Itoa(os.Geteuid()), -1, file) {
 		t.Error("the file moved before its description was on the disk")
@@ -235,7 +235,7 @@ func TestTheTrashIsOnTheDisk(t *testing.T) {
 		t.Error("the move wasn't on the disk before the answer")
 	}
 	before := len(all())
-	must(t, tr.Restore("", item.ID, ""))
+	must(t, tr.Restore(t.Context(), "", item.ID, "", false))
 	if !has(all()[before:], dir+"/docs", -1, file) {
 		t.Error("the way back wasn't on the disk before the answer")
 	}

@@ -42,8 +42,8 @@ const maxLists = 4
 // slow searches never starve interactive folder browsing.
 const maxSearches = 2
 
-// maxTrashOps caps concurrent recursive trash deletes/purges to bound FDs and I/O.
-const maxTrashOps = 2
+// maxTrashOps is how many deletes and purges run at once. Two could work on the same item.
+const maxTrashOps = 1
 
 // maxTransfers caps concurrent cross-disk copy/move operations to bound FDs and I/O.
 const maxTransfers = 2
@@ -55,7 +55,7 @@ type Tree struct {
 	lists      chan struct{} // holds one for each listing that runs
 	searches   chan struct{} // holds one for each search that runs
 	trashOps   chan struct{} // holds one for each recursive delete/purge
-	trashMu    sync.Mutex    // serializes trash metadata/orphan mutations
+	trashMu    sync.Mutex    // held for a moment, while something enters or leaves the trash
 	transfers  chan struct{} // holds one for each cross-disk copy/move
 	uploadOnce sync.Once
 	uploadMgr  *uploadManager
