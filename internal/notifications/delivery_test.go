@@ -3,10 +3,12 @@ package notifications
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -343,6 +345,19 @@ func TestEverythingGoesOutOnceAChannelWorksAgain(t *testing.T) {
 	})
 }
 
+// unreliable is a database that can't be read for a while.
+type unreliable struct {
+	store.DBTX
+	broken atomic.Bool
+}
+
+func (u *unreliable) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if u.broken.Load() {
+		return nil, errors.New("disk I/O error")
+	}
+	return u.DBTX.QueryContext(ctx, query, args...)
+}
+
 func TestWaitingMessagesAreReadLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := newOffice(t, a)
@@ -354,19 +369,14 @@ func TestWaitingMessagesAreReadLater(t *testing.T) {
 
 		o.Service = New(o.db, &live.Hub{})
 		o.build = o.open
-		working := o.read
-		broken, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "acasa.db"), db.Migrations())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := broken.Close(); err != nil {
-			t.Fatal(err)
-		}
-		o.read = store.New(broken.Read())
+		reader := &unreliable{DBTX: o.db.Read()}
+		reader.broken.Store(true)
+		o.read = store.New(reader)
 		o.Resume(t.Context())
 		time.Sleep(30 * time.Second)
 		synctest.Wait()
-		o.read = working
+		o.want(t)
+		reader.broken.Store(false)
 		time.Sleep(time.Minute)
 		o.want(t, "a x")
 	})
