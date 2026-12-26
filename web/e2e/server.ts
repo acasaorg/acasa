@@ -145,6 +145,65 @@ export class Server {
     return its;
   }
 
+  /**
+   * Seeds alerts (and optional delivery rows) directly into SQLite while acasad is
+   * paused, for deterministic inbox, member-isolation and delivery-status E2E tests.
+   */
+  async seedAlerts(
+    items: {
+      id: string;
+      accountName?: string | null;
+      severity: "info" | "warning" | "critical";
+      code: string;
+      params?: Record<string, string>;
+      createdAt?: number;
+      readAt?: number | null;
+    }[],
+    deliveries: {
+      alertId: string;
+      channelId: string;
+      state: "sent" | "failed";
+      errorCode?: string;
+      attemptedAt?: number;
+    }[] = [],
+  ) {
+    await this.switchOff();
+    const database = new DatabaseSync(join(this.folder, "acasa.db"));
+    const findAccount = database.prepare("SELECT id FROM accounts WHERE lower(name) = lower(?)");
+    const insertAlert = database.prepare(
+      "INSERT INTO alerts (id, account_id, severity, code, params, read_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    const insertDelivery = database.prepare(
+      "INSERT INTO alert_deliveries (alert_id, channel_id, state, error_code, attempted_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    const now = Date.now();
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item) continue;
+      let accountId: string | null = null;
+      if (item.accountName) {
+        const row = findAccount.get(item.accountName);
+        if (!row || typeof row["id"] !== "string")
+          throw new Error(`account not found: ${item.accountName}`);
+        accountId = row["id"];
+      }
+      insertAlert.run(
+        item.id,
+        accountId,
+        item.severity,
+        item.code,
+        JSON.stringify(item.params ?? {}),
+        item.readAt ?? null,
+        item.createdAt ?? now - (items.length - i) * 1000,
+      );
+    }
+    for (const d of deliveries) {
+      insertDelivery.run(d.alertId, d.channelId, d.state, d.errorCode ?? "", d.attemptedAt ?? now);
+    }
+    database.close();
+    await this.switchOn();
+  }
+
   /** Starts acasa-filed on a temporary socket, for measuring all three programs together. */
   async startFileWorker() {
     if (isRunning(this.filed)) return;

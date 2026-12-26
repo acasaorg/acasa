@@ -60,19 +60,19 @@ func runAdminReset(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return 0
 }
 
-func resetAdmins(ctx context.Context, socket string, stdout, stderr io.Writer) error {
+func dialHostd(ctx context.Context, socket, cmdHint string) (*grpc.ClientConn, error) {
 	info, err := os.Stat(socket)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("acasa-hostd is not running (socket %s does not exist); start acasa-hostd and try again", socket)
+			return nil, fmt.Errorf("acasa-hostd is not running (socket %s does not exist); start acasa-hostd and try again", socket)
 		}
 		if isPermErr(err) {
-			return errors.New("permission denied; run this command as root: sudo acasa admin reset")
+			return nil, fmt.Errorf("permission denied; run this command as root: %s", cmdHint)
 		}
-		return fmt.Errorf("cannot inspect %s: %w", socket, err)
+		return nil, fmt.Errorf("cannot inspect %s: %w", socket, err)
 	}
 	if info.Mode().Type() != fs.ModeSocket {
-		return fmt.Errorf("%s is not a Unix socket; check --host-socket", socket)
+		return nil, fmt.Errorf("%s is not a Unix socket; check --host-socket", socket)
 	}
 
 	// Probe the Unix socket directly first so EACCES on connect() or ECONNREFUSED
@@ -83,22 +83,30 @@ func resetAdmins(ctx context.Context, socket string, stdout, stderr io.Writer) e
 	probe, err := d.DialContext(dialCtx, "unix", socket)
 	if err != nil {
 		if isPermErr(err) {
-			return errors.New("permission denied; run this command as root: sudo acasa admin reset")
+			return nil, fmt.Errorf("permission denied; run this command as root: %s", cmdHint)
 		}
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			return fmt.Errorf("acasa-hostd is not running (nothing is listening on %s); start acasa-hostd and try again", socket)
+			return nil, fmt.Errorf("acasa-hostd is not running (nothing is listening on %s); start acasa-hostd and try again", socket)
 		}
-		return fmt.Errorf("could not connect to acasa-hostd at %s: %w", socket, err)
+		return nil, fmt.Errorf("could not connect to acasa-hostd at %s: %w", socket, err)
 	}
 	_ = probe.Close()
 
 	absSocket, err := filepath.Abs(socket)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	conn, err := grpc.NewClient("unix:"+absSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return fmt.Errorf("connect to acasa-hostd: %w", err)
+		return nil, fmt.Errorf("connect to acasa-hostd: %w", err)
+	}
+	return conn, nil
+}
+
+func resetAdmins(ctx context.Context, socket string, stdout, stderr io.Writer) error {
+	conn, err := dialHostd(ctx, socket, "sudo acasa admin reset")
+	if err != nil {
+		return err
 	}
 	defer func() { _ = conn.Close() }()
 

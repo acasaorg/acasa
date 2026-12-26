@@ -194,6 +194,10 @@
     services:
       app: {image: IMAGE, labels: &l {a: b}}
       other: {image: IMAGE, labels: *l}
+- name: an anchor that nothing uses
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, labels: &l {a: b}}}
 - name: an anchor on a name
   refused: yaml
   compose: |
@@ -214,6 +218,14 @@
   refused: yaml
   compose: |
     services: {app: {image: IMAGE, user: !reset null}}
+- name: a type of its own on a name
+  refused: yaml
+  compose: |
+    !reset services: {app: {image: IMAGE}}
+- name: a list as a name
+  refused: yaml
+  compose: |
+    services: {app: {image: IMAGE, labels: {[a]: b}}}
 - name: a second document
   refused: yaml
   compose: |
@@ -460,10 +472,22 @@
   refused: memory
   compose: |
     services: {app: {image: IMAGE, tmpfs: ["/tmp"]}}
+- name: a folder in memory with options and no limit
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:rw"]}}
+- name: a folder in memory with the size 0, which means no limit
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=0"]}}
+- name: a folder in memory with a part of the server's memory
+  refused: memory
+  compose: |
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=90%"]}}
 - name: a folder in memory that is too large
   refused: memory
   compose: |
-    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=10g"]}}
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=257m"]}}
 - name: too much memory in small parts
   refused: memory
   compose: |
@@ -471,7 +495,7 @@
 - name: a folder in memory with a second size
   refused: memory
   compose: |
-    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=1m,size=10g"]}}
+    services: {app: {image: IMAGE, tmpfs: ["/tmp:size=1m,size=2m"]}}
 - name: a folder in memory that can start programs
   refused: memory
   compose: |
@@ -487,7 +511,7 @@
 - name: too much shared memory
   refused: memory
   compose: |
-    services: {app: {image: IMAGE, shm_size: 2g}}
+    services: {app: {image: IMAGE, shm_size: 513m}}
 
 # ---- Times ----
 

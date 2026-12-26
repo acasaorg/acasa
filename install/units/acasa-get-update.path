@@ -1,3 +1,4 @@
+# Managed by acasa.
 [Unit]
 Description=acasa: waits for a downloaded version
 Documentation=https://github.com/acasaorg/acasa

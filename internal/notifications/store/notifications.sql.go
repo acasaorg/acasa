@@ -369,6 +369,43 @@ func (q *Queries) ListEnabledChannels(ctx context.Context) ([]NotificationChanne
 	return items, nil
 }
 
+const listSystemAlertHistory = `-- name: ListSystemAlertHistory :many
+SELECT code, severity, created_at
+FROM alerts
+WHERE account_id IS NULL
+ORDER BY created_at DESC, id DESC
+LIMIT ?
+`
+
+type ListSystemAlertHistoryRow struct {
+	Code      string
+	Severity  string
+	CreatedAt int64
+}
+
+func (q *Queries) ListSystemAlertHistory(ctx context.Context, limit int64) ([]ListSystemAlertHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSystemAlertHistory, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSystemAlertHistoryRow
+	for rows.Next() {
+		var i ListSystemAlertHistoryRow
+		if err := rows.Scan(&i.Code, &i.Severity, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markAlertRead = `-- name: MarkAlertRead :execrows
 UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ?
 `

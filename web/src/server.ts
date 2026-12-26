@@ -8,6 +8,8 @@ import {
   getSetup,
   getUpdates,
   listAccounts,
+  listAlerts,
+  listNotificationChannels,
   type Metrics,
   type Problem,
 } from "./api";
@@ -84,6 +86,21 @@ export const metrics = queryOptions<Metrics | null>({
 
 /** What an admin may know about new versions of acasa. */
 export const updates = queryOptions({ queryKey: ["updates"], queryFn: () => ask(getUpdates()) });
+
+/** Maximum alerts returned by the inbox endpoint without paging. */
+export const ALERT_LIST_LIMIT = 200;
+
+/** Alert inbox and unread count visible to the signed-in person. */
+export const alerts = queryOptions({
+  queryKey: ["alerts"],
+  queryFn: () => ask(listAlerts({ query: { limit: ALERT_LIST_LIMIT } })),
+});
+
+/** Configured notification channels without secrets. Admins only. */
+export const notificationChannels = queryOptions({
+  queryKey: ["notification-channels"],
+  queryFn: () => ask(listNotificationChannels()),
+});
 
 export const newQueries = () =>
   new QueryClient({

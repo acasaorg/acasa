@@ -119,10 +119,14 @@ type WebhookConfig struct {
 
 // ChannelConfig holds non-secret configuration for one channel.
 type ChannelConfig struct {
-	Email   *EmailConfig   `json:"email,omitempty"`
-	Ntfy    *NtfyConfig    `json:"ntfy,omitempty"`
-	Webhook *WebhookConfig `json:"webhook,omitempty"`
+	Language string         `json:"language,omitempty"`
+	Email    *EmailConfig   `json:"email,omitempty"`
+	Ntfy     *NtfyConfig    `json:"ntfy,omitempty"`
+	Webhook  *WebhookConfig `json:"webhook,omitempty"`
 }
+
+// AlertRefresh tells live readers to reload the inbox (e.g. after mark-all-read or delete).
+type AlertRefresh struct{}
 
 // ChannelRecord is the persisted metadata for a channel, without its secret.
 type ChannelRecord struct {

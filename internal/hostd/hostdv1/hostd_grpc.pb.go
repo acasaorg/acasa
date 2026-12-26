@@ -28,6 +28,7 @@ const (
 	HostService_WatchAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/WatchAdmins"
 	HostService_MakePlan_FullMethodName          = "/acasa.hostd.v1.HostService/MakePlan"
 	HostService_ConfirmPlan_FullMethodName       = "/acasa.hostd.v1.HostService/ConfirmPlan"
+	HostService_GetPlan_FullMethodName           = "/acasa.hostd.v1.HostService/GetPlan"
 	HostService_GetUpdate_FullMethodName         = "/acasa.hostd.v1.HostService/GetUpdate"
 	HostService_SendRelease_FullMethodName       = "/acasa.hostd.v1.HostService/SendRelease"
 	HostService_CancelUpdate_FullMethodName      = "/acasa.hostd.v1.HostService/CancelUpdate"
@@ -53,6 +54,10 @@ type HostServiceClient interface {
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
 	// attempt.
 	ConfirmPlan(ctx context.Context, in *ConfirmPlanRequest, opts ...grpc.CallOption) (*ConfirmPlanResponse, error)
+	// GetPlan returns the real details of an open plan without secrets. Only for
+	// root on the server, so an admin can verify what a plan will do even if
+	// acasad was taken over.
+	GetPlan(ctx context.Context, in *GetPlanRequest, opts ...grpc.CallOption) (*GetPlanResponse, error)
 	// GetUpdate says how far an update of acasa is that an admin has approved.
 	GetUpdate(ctx context.Context, in *GetUpdateRequest, opts ...grpc.CallOption) (*GetUpdateResponse, error)
 	// SendRelease takes the archive of the approved version. When all of it is
@@ -133,6 +138,16 @@ func (c *hostServiceClient) ConfirmPlan(ctx context.Context, in *ConfirmPlanRequ
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ConfirmPlanResponse)
 	err := c.cc.Invoke(ctx, HostService_ConfirmPlan_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) GetPlan(ctx context.Context, in *GetPlanRequest, opts ...grpc.CallOption) (*GetPlanResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPlanResponse)
+	err := c.cc.Invoke(ctx, HostService_GetPlan_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +243,10 @@ type HostServiceServer interface {
 	// ConfirmPlan checks the proof and carries out the plan. A plan gets one
 	// attempt.
 	ConfirmPlan(context.Context, *ConfirmPlanRequest) (*ConfirmPlanResponse, error)
+	// GetPlan returns the real details of an open plan without secrets. Only for
+	// root on the server, so an admin can verify what a plan will do even if
+	// acasad was taken over.
+	GetPlan(context.Context, *GetPlanRequest) (*GetPlanResponse, error)
 	// GetUpdate says how far an update of acasa is that an admin has approved.
 	GetUpdate(context.Context, *GetUpdateRequest) (*GetUpdateResponse, error)
 	// SendRelease takes the archive of the approved version. When all of it is
@@ -269,6 +288,9 @@ func (UnimplementedHostServiceServer) MakePlan(context.Context, *MakePlanRequest
 }
 func (UnimplementedHostServiceServer) ConfirmPlan(context.Context, *ConfirmPlanRequest) (*ConfirmPlanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ConfirmPlan not implemented")
+}
+func (UnimplementedHostServiceServer) GetPlan(context.Context, *GetPlanRequest) (*GetPlanResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlan not implemented")
 }
 func (UnimplementedHostServiceServer) GetUpdate(context.Context, *GetUpdateRequest) (*GetUpdateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetUpdate not implemented")
@@ -392,6 +414,24 @@ func _HostService_ConfirmPlan_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_GetPlan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlanRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetPlan(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetPlan_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetPlan(ctx, req.(*GetPlanRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_GetUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetUpdateRequest)
 	if err := dec(in); err != nil {
@@ -504,6 +544,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ConfirmPlan",
 			Handler:    _HostService_ConfirmPlan_Handler,
+		},
+		{
+			MethodName: "GetPlan",
+			Handler:    _HostService_GetPlan_Handler,
 		},
 		{
 			MethodName: "GetUpdate",

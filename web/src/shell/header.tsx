@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, lazy, Suspense, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import brand from "../../../internal/brand/brand.json";
+import { alerts } from "../server";
 import { useProblemText } from "../texts/problems";
 import { useInside } from "./inside";
 import { pagesFor } from "./pages";
@@ -51,6 +53,9 @@ export function Header() {
     return () => clearTimeout(soon);
   }, []);
 
+  const { data: inbox } = useQuery(alerts);
+  const unread = inbox?.unread ?? 0;
+
   return (
     <header className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
       <p className="mr-auto text-xl font-bold">{brand.name}</p>
@@ -68,6 +73,25 @@ export function Header() {
           </Link>
         ))}
       </nav>
+      <Link
+        to="/alerts"
+        aria-label={
+          unread > 0
+            ? intl.formatMessage({ id: "alertsUnreadLabel" }, { count: unread })
+            : undefined
+        }
+        className="flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-medium hover:underline aria-[current=page]:bg-card aria-[current=page]:text-act wide:px-4 wide:text-base"
+      >
+        <FormattedMessage id="navAlerts" />
+        {unread > 0 && (
+          <span
+            aria-hidden="true"
+            className="inline-flex min-w-6 items-center justify-center rounded-full bg-lamp px-2 py-0.5 text-xs font-bold text-wall"
+          >
+            {unread}
+          </span>
+        )}
+      </Link>
       <button
         type="button"
         className="flex min-h-11 items-center gap-2.5 rounded-full border border-on-wall/60 px-4 font-medium hover:underline"

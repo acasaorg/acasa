@@ -130,7 +130,9 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 - `internal/gateway`: `attack_test.go`, `gateway_test.go`, `service_test.go` (forged headers, WebSockets, cookies, draining, restarts, taken ports, remote access `Through`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
 - `internal/apps/check_test.go`: every file in `cases.yaml`, which include the bad ones of spike 1, and the first apps of the catalogue.
 - `internal/apps/written_test.go`: the whole written file, secrets outside of `environment`, and random files (`FuzzCheck`).
-- `internal/apps/folders_test.go`: links and missing folders on a real disk.
+- `internal/apps/limits_test.go`: a small file that would take hours, and the largest file that passes.
+- `internal/apps/net_test.go`: rules that lie behind another rule, called directly.
+- `internal/apps/folders_test.go`: links, missing folders, wrong owners and rights on a real disk.
 
 Nothing has been tried with Docker except in spike 1.
 

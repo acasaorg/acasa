@@ -13,7 +13,7 @@ function Window({ x, y, lit }: { x: number; y: number; lit: boolean }) {
         fill={lit ? "#f8b5cb" : "#a2a2a2"}
         className="transition-[fill] duration-500"
       />
-      {lit && <path d="M0 0h52v14H0z" fill="#d98aa5" opacity=".45" />}
+      {lit && <path d="M0 0h52v14H0z" fill="#303030" opacity=".12" />}
       <path d="M26 0v74M0 34h52" stroke="#fff" strokeWidth="5" />
       <path d="M-9 79h70v7h-70z" fill="#a2a2a2" />
     </g>
