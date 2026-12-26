@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -115,26 +116,38 @@ func (g *GatewayToken) VerifyForwardHeaders(h http.Header) (peerRef string, ok b
 	return "", true
 }
 
+// Headers in which proxies name the address of a visitor, besides Forwarded and
+// X-Forwarded-*.
+var addressHeaders = []string{
+	"X-Real-Ip", "X-Client-Ip", "True-Client-Ip", "X-Cluster-Client-Ip", "Fastly-Client-Ip", "Fly-Client-Ip",
+	"Cf-Connecting-Ip", "Cf-Connecting-Ipv6", "Forwarded-For", "X-Original-Forwarded-For",
+	"X-Envoy-External-Address", "Proxy-Client-Ip", "Wl-Proxy-Client-Ip",
+}
+
+// VisitorAddressHeaders lists the headers in which proxies name the address of a
+// visitor. The visitor can send each of them too, so a provider never asks one
+// who somebody is, unless its own proxy has replaced it.
+func VisitorAddressHeaders() []string {
+	return append([]string{"Forwarded", "X-Forwarded-For"}, addressHeaders...)
+}
+
+// IsVisitorAddressHeader reports whether a proxy could name the address of a
+// visitor in this header. An underscore counts as a dash.
+func IsVisitorAddressHeader(name string) bool {
+	name = strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	return name == "forwarded" || name == "x-forwarded" || strings.HasPrefix(name, "x-forwarded-") ||
+		slices.ContainsFunc(addressHeaders, func(known string) bool { return strings.EqualFold(known, name) })
+}
+
 // StripForwardHeaders removes headers from outside that could pretend to be a
 // proxy, a signed-in identity or acasad itself. An underscore counts as a dash,
 // because many app servers read both as the same header.
 func StripForwardHeaders(h http.Header) {
 	for key := range h {
 		lower := strings.ReplaceAll(strings.ToLower(key), "_", "-")
-		if lower == "forwarded" ||
-			lower == "x-forwarded" ||
-			strings.HasPrefix(lower, "x-forwarded-") ||
+		if IsVisitorAddressHeader(key) ||
 			strings.HasPrefix(lower, "remote-") ||
 			strings.HasPrefix(lower, "x-acasa-") ||
-			lower == "x-real-ip" ||
-			lower == "x-client-ip" ||
-			lower == "true-client-ip" ||
-			lower == "cf-connecting-ip" ||
-			lower == "cf-connecting-ipv6" ||
-			lower == "x-cluster-client-ip" ||
-			lower == "fastly-client-ip" ||
-			lower == "forwarded-for" ||
-			lower == "x-original-forwarded-for" ||
 			lower == "proxy-authorization" {
 			delete(h, key)
 		}

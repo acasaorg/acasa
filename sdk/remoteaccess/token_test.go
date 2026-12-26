@@ -26,11 +26,16 @@ func TestHeadersWithUnderscoresAreStripped(t *testing.T) {
 // The names in which other proxies say where a visitor is.
 func TestAddressesFromOtherProxiesAreStripped(t *testing.T) {
 	h := http.Header{"X-Cluster-Id": {"kept"}}
-	for _, name := range []string{
+	names := remoteaccess.VisitorAddressHeaders()
+	for _, name := range append(names,
 		"X-Real-IP", "X-Client-IP", "True-Client-IP", "X-Cluster-Client-IP", "Fastly-Client-IP",
 		"Forwarded-For", "CF-Connecting-IP", "CF-Connecting-IPv6", "X-Original-Forwarded-For",
-	} {
+		"X-Forwarded-For", "Forwarded", "X-Envoy-External-Address", "X_Forwarded_Host",
+	) {
 		h.Set(name, "203.0.113.1")
+		if !remoteaccess.IsVisitorAddressHeader(name) {
+			t.Errorf("%s isn't known", name)
+		}
 	}
 	h["fastly_client_ip"] = []string{"203.0.113.1"}
 	remoteaccess.StripForwardHeaders(h)
