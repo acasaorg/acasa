@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## restic
 
-`make restic` builds `acasa-restic` from the source of [restic](https://github.com/restic/restic), without changes. Its libraries are listed in `tools/restic/go.mod`.
+`make restic` builds `acasa-restic` from the source of [restic](https://github.com/restic/restic), without changes to it. Some of its libraries are newer than in its own release, because those had known vulnerabilities. Its libraries are listed in `tools/restic/go.mod`.
 
 ```text
 BSD 2-Clause License
