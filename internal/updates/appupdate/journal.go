@@ -34,6 +34,7 @@ const (
 	StepStartNew    Step = "start_new"
 	StepVerify      Step = "verify"
 	StepOpen        Step = "open"
+	StepAskedBack   Step = "asked_back" // an admin wants to go back, nothing has changed yet
 	StepRollingBack Step = "rolling_back"
 	StepCompleted   Step = "completed"
 	StepRolledBack  Step = "rolled_back"
@@ -112,6 +113,7 @@ type JournalRecord struct {
 	ToDigests                  map[string]string  `json:"to_digests"`
 	StorageKind                StorageKind        `json:"storage_kind"`
 	Step                       Step               `json:"step"`
+	StepBefore                 Step               `json:"step_before,omitempty"` // only with StepAskedBack
 	StartedAt                  time.Time          `json:"started_at"`
 	UpdatedAt                  time.Time          `json:"updated_at"`
 	RollbackPointID            string             `json:"rollback_point_id,omitempty"`
@@ -395,6 +397,9 @@ func validateJournalRecord(appID string, rec JournalRecord) error {
 	if rec.Step == StepRollingBack && rec.RollbackPointID == "" {
 		return ErrUnsafeJournal
 	}
+	if (rec.Step == StepAskedBack) != (rec.StepBefore != "") || rec.StepBefore != "" && !rec.StepBefore.IsTerminal() {
+		return ErrUnsafeJournal
+	}
 	if rec.ActiveRollback != nil {
 		ar := rec.ActiveRollback
 		if !validToken(ar.UpdateID, 128) || !validVersion(ar.FromVersion) || !validVersion(ar.ToVersion) ||
@@ -425,7 +430,7 @@ func validateJournalRecord(appID string, rec JournalRecord) error {
 func validStep(s Step) bool {
 	switch s {
 	case StepPreflight, StepQuiesce, StepSnapshot, StepStartNew, StepVerify,
-		StepOpen, StepRollingBack, StepCompleted, StepRolledBack, StepFailed:
+		StepOpen, StepAskedBack, StepRollingBack, StepCompleted, StepRolledBack, StepFailed:
 		return true
 	default:
 		return false

@@ -17,6 +17,7 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 - If no rollback point is possible, automatic updates for that app stay off, and the interface says why.
 - Media libraries outside the app's data folder are never part of a rollback.
 - A manual rollback first says exactly which period of data will be lost.
+- **What somebody agreed to lose counts only for that moment.** Until the app has stopped, a failure or a power cut leaves the running version in place, and somebody has to ask again. Going back by itself days later would lose what was saved since.
 - A version that is marked bad is never installed.
 
 ## How it works
