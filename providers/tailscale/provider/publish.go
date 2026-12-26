@@ -36,6 +36,9 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	if req.GetPort() > 65535 {
 		return nil, status.Error(codes.InvalidArgument, "port out of range")
 	}
+	if p.mode == ModeHeadscale && req.GetSharedOutside() {
+		return nil, status.Error(codes.InvalidArgument, "headscale does not support sharing with another network")
+	}
 	name := strings.TrimSpace(strings.ToLower(req.GetName()))
 	if name == "" || !hostnameRe.MatchString(name) {
 		return nil, status.Error(codes.InvalidArgument, "invalid publication name")
