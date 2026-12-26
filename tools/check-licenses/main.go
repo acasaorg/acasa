@@ -388,7 +388,9 @@ func classifyLicenseText(text string) string {
 		strings.Contains(norm, "the above copyright notice and this permission notice shall be included") {
 		return "MIT"
 	}
-	if strings.Contains(norm, "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted") {
+	if strings.Contains(norm, "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted") ||
+		(strings.Contains(norm, "permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted") &&
+			strings.Contains(norm, "provided that the above copyright notice and this permission notice appear in all copies")) {
 		return "ISC"
 	}
 	if strings.Contains(norm, "redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met") {

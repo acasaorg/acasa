@@ -22,6 +22,8 @@ func TestClassifyLicenseTextAndDenyList(t *testing.T) {
 	}{
 		{"Apache 2.0", apacheText, "Apache-2.0", true, true},
 		{"MIT", mitText, "MIT", true, true},
+		{"ISC", "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.", "ISC", true, true},
+		{"ISC OpenBSD wording", "Permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.", "ISC", true, true},
 		{"BSD-3", "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: Neither the name of Google nor the names of its contributors", "BSD-3-Clause", true, true},
 		{"BSD-4 advertising DENIED", "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: All advertising materials mentioning features or use of this software must display", "BSD-4-Clause", false, false},
 		{"Commons Clause DENIED", apacheText + "\nCommons Clause License Condition v1.0", "Commons-Clause", false, false},
