@@ -63,9 +63,13 @@ acasa's own session is taken out before a request reaches an app. What is protec
 
 **Another person opens the app.** Some apps keep their sign-in in the browser's storage instead of a cookie. So when the account isn't the one that used this app last in this browser, the gateway first shows a small page of its own at the app's port. It empties the storage and goes on.
 
-- Until that has happened, the gateway refuses everything else from this browser for that app. Otherwise a tab that Ana left open would go on with Ion's permission.
-- With HTTPS, the header `Clear-Site-Data: "storage"` does it, also for service workers, which could otherwise keep the page of the gateway from being shown. Without HTTPS, browsers ignore the header, but they also run no service workers. This is from the standards, and wasn't tried.
-- **This can lose data:** what an app kept only in the browser, such as something written offline, is gone. The page can't know. It therefore comes only at a real change of person, or when the gateway can't tell. A script that makes the browser drop cookies can cause the second.
+- Until that has happened, the gateway refuses everything else from this browser for that app.
+- **It can't stop a tab that Ana left open.** Its page still has her sign-in in memory. Once the storage is empty, that tab goes on with Ion's permission in acasa and Ana's account in the app, and it can write her sign-in back into the storage. The gateway can't tell the two tabs apart. So the small page asks the person to close all other tabs of this app before it goes on, and nothing can check that they did.
+- **The gateway remembers who used the app last** in a sealed cookie of its own, one for each app. No app ever receives it. When it is missing, false or there twice, the gateway can't tell, and empties the storage.
+- With HTTPS, the header `Clear-Site-Data: "cache", "storage"` does it, also for stored answers and service workers. An old service worker could keep the page of the gateway from being shown, so the header goes with every refusal, not only with the page.
+- Without HTTPS, browsers ignore the header, and a script in the page has to do it. It can't reach stored answers, or what another tab keeps for itself (`sessionStorage`). Browsers run no service workers there. All of this is from the standards, and wasn't tried.
+- **A sign-in in the browser's own window** (HTTP `Basic`) stays until the browser closes. The review of an app has to look for it.
+- **This can lose data:** what an app kept only in the browser, such as something written offline, is gone. Push messages of the app on this computer end too, without a word. The page can't know. It therefore comes only at a real change of person, or when the gateway can't tell. A script that makes the browser drop cookies can cause the second.
 
 **Requests between apps.** The gateway refuses changes and WebSockets when `Origin` is another address than the app's own, as acasa's API does already. Programs that send no `Origin` pass. An app that needs an exception, for example to sign in through another website, lists that address in `app.yaml`.
 
@@ -117,7 +121,7 @@ Before the first app is published through a provider: the decision about Tailsca
 ## For the owner to decide
 
 1. **Sealed cookies and the three things with them before the first app?** Recommended: yes. It delays the first app, but later it would sign everybody out and change every `app.yaml`.
-2. **May the storage of the browser be emptied at a change of person,** although something kept only there is lost? Recommended: yes. Otherwise the next person sees the photos of the one before.
+2. **May the storage of the browser be emptied at a change of person,** although something kept only there is lost? Recommended: yes. Otherwise the next person sees the photos of the one before. **The limit:** a tab that is still open isn't stopped. The page can only ask to close it. If that isn't enough on a shared computer, each person needs a profile of their own in the browser.
 3. **Tailscale: a Service or a node for each app, or one shared node with sealed cookies?** Recommended: the first, after measuring the memory of a node.
 4. **Names for homes with a domain, as the next step after the first apps?** Recommended: yes. For `.local`, only when somebody has tried them on real devices.
 5. **May acasa keep a key for the user's DNS provider?** Needed only for the fourth.
@@ -130,7 +134,7 @@ Before the first app is published through a provider: the decision about Tailsca
 | --- | --- |
 | No app receives or replaces another one's sealed cookie | Two apps with the same cookie name, at an IP address, at two names, and over HTTPS |
 | Nothing false reaches an app | A script writes the plain name before the first real one, a longer path, a changed seal, and the seal of another app, another account and another name |
-| The person before is gone | Ana, then Ion, with a cookie, with storage, and with Ana's tab still open. Then Ana again |
+| The person before is gone | Ana, then Ion, with a cookie and with storage, over HTTP and HTTPS. Then Ana again. With Ana's tab still open, in Jellyfin: write down what it can still do |
 | Apps notice nothing | Each of the ten: sign in, restart, upload, sign out, and its largest cookie |
 | Requests between apps are refused | A form, `fetch` and a WebSocket from one app to another, and each listed exception |
 | A lost key does no harm | Delete it. Everybody signs in to their apps again, and nothing else changes |
