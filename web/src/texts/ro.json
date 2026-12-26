@@ -321,5 +321,10 @@
   "errorInvalidChannel": "Verifică setările canalului. Dacă ai schimbat serverul sau ai oprit criptarea cât timp există un secret salvat, introdu din nou secretul sau șterge-l.",
   "errorChannelNotFound": "Acest canal de notificări nu mai există.",
   "errorAlertNotFound": "Această alertă nu mai există.",
-  "errorNotificationSendFailed": "Alerta de test nu a putut fi trimisă."
+  "errorNotificationSendFailed": "Alerta de test nu a putut fi trimisă.",
+  "activityUpdateApproved": "Aprobarea actualizării la {version}",
+  "activityUpdateList": "Verificarea listei de actualizări",
+  "activityUpdateStart": "Pornirea actualizării la {version}",
+  "activityTaskUpdate": "Descărcarea unei actualizări acasa",
+  "activityMore": "În 24 de ore se înregistrează cel mult 100 de refuzuri. Acesta a fost ultimul, așa că pot lipsi altele."
 }

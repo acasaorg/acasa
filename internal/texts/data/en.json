@@ -2473,5 +2473,43 @@
       "t": "text",
       "v": "The test alert could not be sent."
     }
+  ],
+  "activityUpdateApproved": [
+    {
+      "t": "text",
+      "v": "Approval of the update to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityUpdateList": [
+    {
+      "t": "text",
+      "v": "Check of the list of updates"
+    }
+  ],
+  "activityUpdateStart": [
+    {
+      "t": "text",
+      "v": "Start of the update to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityTaskUpdate": [
+    {
+      "t": "text",
+      "v": "Download of an update of acasa"
+    }
+  ],
+  "activityMore": [
+    {
+      "t": "text",
+      "v": "At most 100 refusals are recorded in 24 hours. This was the last one, so others may be missing."
+    }
   ]
 }

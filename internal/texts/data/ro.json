@@ -2561,5 +2561,43 @@
       "t": "text",
       "v": "Alerta de test nu a putut fi trimisă."
     }
+  ],
+  "activityUpdateApproved": [
+    {
+      "t": "text",
+      "v": "Aprobarea actualizării la "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityUpdateList": [
+    {
+      "t": "text",
+      "v": "Verificarea listei de actualizări"
+    }
+  ],
+  "activityUpdateStart": [
+    {
+      "t": "text",
+      "v": "Pornirea actualizării la "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityTaskUpdate": [
+    {
+      "t": "text",
+      "v": "Descărcarea unei actualizări acasa"
+    }
+  ],
+  "activityMore": [
+    {
+      "t": "text",
+      "v": "În 24 de ore se înregistrează cel mult 100 de refuzuri. Acesta a fost ultimul, așa că pot lipsi altele."
+    }
   ]
 }

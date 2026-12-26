@@ -321,5 +321,10 @@
   "errorInvalidChannel": "Check the channel settings. If you changed the server or turned off encryption while a secret is saved, enter the secret again or remove it.",
   "errorChannelNotFound": "That notification channel no longer exists.",
   "errorAlertNotFound": "That alert no longer exists.",
-  "errorNotificationSendFailed": "The test alert could not be sent."
+  "errorNotificationSendFailed": "The test alert could not be sent.",
+  "activityUpdateApproved": "Approval of the update to {version}",
+  "activityUpdateList": "Check of the list of updates",
+  "activityUpdateStart": "Start of the update to {version}",
+  "activityTaskUpdate": "Download of an update of acasa",
+  "activityMore": "At most 100 refusals are recorded in 24 hours. This was the last one, so others may be missing."
 }
