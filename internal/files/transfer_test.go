@@ -138,11 +138,11 @@ func TestTransferSafetyGuardsMidCancelReadOnlyRaceAndHTTP(t *testing.T) {
 	wants(t, "copy fifo", tr.Copy(t.Context(), "fifo", "fifo2", nil), ErrNotPossible)
 
 	// Refuses when free space check fails.
-	origReserve := transferFreeReserve
-	transferFreeReserve = ^uint64(0) / 2
-	t.Cleanup(func() { transferFreeReserve = origReserve })
+	origReserve := freeReserve
+	freeReserve = ^uint64(0) / 2
+	t.Cleanup(func() { freeReserve = origReserve })
 	wants(t, "disk full", tr.Copy(t.Context(), "dir/a.txt", "b.txt", nil), ErrDiskFull)
-	transferFreeReserve = origReserve
+	freeReserve = origReserve
 
 	// I2: Read-only source parent refused upfront before copying anything!
 	if os.Geteuid() != 0 {
@@ -172,7 +172,7 @@ func TestTransferSafetyGuardsMidCancelReadOnlyRaceAndHTTP(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	must(t, err)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ours+"new-") {
+		if strings.HasPrefix(e.Name(), ours+"new-") || len(uploadFiles(t, dir)) != 0 {
 			t.Fatalf("stranded hidden staging dir after cancel: %s", e.Name())
 		}
 	}

@@ -62,6 +62,9 @@ type Tree struct {
 	thumbMu    sync.RWMutex
 	thumbGen   *thumbs.Generator
 	closed     bool
+	ctx        context.Context // ends with Close
+	stop       context.CancelFunc
+	working    sync.WaitGroup // copies, which clean up at their end
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
@@ -83,7 +86,10 @@ func Open(folder string) (*Tree, error) {
 		_ = root.Close()
 		return nil, err
 	}
+	ctx, stop := context.WithCancel(context.Background())
 	return &Tree{
+		ctx:       ctx,
+		stop:      stop,
 		rootDir:   realDir,
 		root:      root,
 		lists:     make(chan struct{}, maxLists),
@@ -93,13 +99,15 @@ func Open(folder string) (*Tree, error) {
 	}, nil
 }
 
-// Close ends all access.
+// Close ends all access. Copies that still run stop, and clean up first.
 func (t *Tree) Close() error {
 	t.thumbMu.Lock()
 	t.closed = true
 	gen := t.thumbGen
 	t.thumbGen = nil
 	t.thumbMu.Unlock()
+	t.stop()
+	t.working.Wait()
 
 	var thumbErr error
 	if gen != nil {

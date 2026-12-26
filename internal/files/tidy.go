@@ -16,7 +16,7 @@ import (
 const uploadRetention = 7 * 24 * time.Hour
 
 // Tidy removes what nobody will finish any more: uploads that nobody has
-// touched for a week. The worker calls it at its start.
+// touched for a week, and copies that were cut off. The worker calls it at its start.
 func (t *Tree) Tidy(ctx context.Context) error {
 	index, closeIndex, err := t.openUploadIndexDir("", nil, false)
 	if errors.Is(err, ErrNotFound) {
@@ -42,6 +42,10 @@ func (t *Tree) tidyUploads(ctx context.Context, index, dir *os.File) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if id, ok := strings.CutSuffix(name, descriptionEnd); ok && validUploadID(id) {
+			errs = append(errs, t.tidyCopy(ctx, index, id))
+			continue
+		}
 		id, ok := strings.CutSuffix(name, ".json")
 		if !ok {
 			id, ok = strings.CutSuffix(name, ".part")
@@ -64,7 +68,7 @@ func (t *Tree) tidyUpload(index, dir *os.File, id string) error {
 		return err
 	}
 	stage := dir
-	if _, own, _, closeDirs, err := t.openUploadDirs(id); err == nil {
+	if _, own, _, closeDirs, err := t.openUploadDirs(id, ".json"); err == nil {
 		defer closeDirs()
 		stage = own // the description says where the part is
 	}

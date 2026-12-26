@@ -98,10 +98,7 @@ func TestAMoveKeepsWhatChangedAfterItWasCopied(t *testing.T) {
 					return
 				}
 				// The first of the two is copied. Which one that is, the target says.
-				copied, err := filepath.Glob(dir + "/.acasa-*/item/*.txt")
-				if len(copied) == 0 {
-					copied, err = filepath.Glob(dir + "/.acasa-uploads/*/*/item/*.txt")
-				}
+				copied, err := filepath.Glob(dir + "/.acasa-uploads/*/*.copy/*.txt")
 				must(t, err)
 				for _, c := range copied {
 					if info, err := os.Stat(c); err == nil && info.Size() > 0 {
@@ -180,10 +177,7 @@ func TestAWrongCopyIsNoticed(t *testing.T) {
 	tr, dir := tree(t)
 	write(t, dir+"/film", strings.Repeat("a", 1000))
 	once := sync.OnceFunc(func() {
-		found, err := filepath.Glob(dir + "/.acasa-*/item")
-		if len(found) == 0 {
-			found, err = filepath.Glob(dir + "/.acasa-uploads/*/*/item")
-		}
+		found, err := filepath.Glob(dir + "/.acasa-uploads/*/*.copy")
 		must(t, err)
 		if len(found) != 1 {
 			t.Fatalf("copies: %q", found)
@@ -210,7 +204,7 @@ func TestACopyIsOnTheDiskBeforeTheSourceGoes(t *testing.T) {
 	source, target := dir+"/from/film", dir+"/to/film"
 	all := watchFlushes(t, source, target)
 	must(t, tr.CrossMove(t.Context(), "from/film", "to/film", nil))
-	if !has(all(), "/item", 1000, source) {
+	if !has(all(), copyEnd, 1000, source) {
 		t.Error("the bytes weren't on the disk before the copy got its name")
 	}
 	if !has(all(), dir+"/to", -1, source, target) {
@@ -276,10 +270,7 @@ func TestTheRightsOfACopy(t *testing.T) {
 	must(t, os.Chmod(dir+"/shared", 0o770))
 	checked := false
 	must(t, tr.Copy(t.Context(), "secret", "shared/copy", func(TransferProgress) {
-		found, err := filepath.Glob(dir + "/shared/.acasa-*")
-		if len(found) == 0 {
-			found, err = filepath.Glob(dir + "/.acasa-uploads/*/*")
-		}
+		found, err := filepath.Glob(dir + "/.acasa-uploads/*")
 		must(t, err)
 		for _, f := range found {
 			info, err := os.Lstat(f)

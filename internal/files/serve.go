@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -173,7 +174,7 @@ func Routes(t *Tree) http.Handler {
 		} else {
 			err = t.Copy(r.Context(), in.From, in.To, nil)
 		}
-		if err != nil && r.Context().Err() != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, fs.ErrClosed) { // the client left, or the worker stops
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}

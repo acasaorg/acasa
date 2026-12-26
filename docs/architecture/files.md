@@ -27,7 +27,7 @@ Working today: `acasa-filed` lists folders, searches subtrees without following 
 - **Half a folder never looks whole.** An item in the trash gets another name before its first part is deleted. If the deletion is cut off, the list marks it as `deleting`, restoring it is refused with `partly_deleted`, and the next purge goes on. The app can still ask for the rest (`"rest": true`), because a deletion also stops at a folder that belongs to somebody else.
 - **A wrong clock never empties the trash.** Many small servers have no battery for their clock, and start with an old time. So the purge counts the days on which it has seen an item, and starts again when the clock went back. An item goes when it has been seen on 31 days and its date has passed too. A jump of the clock can add one day, never thirty. That only works when the purge is called every day. When days are missed, or the count is lost, items stay longer.
 - **A new folder takes group and rights from the folder it is in.** If the person isn't in that group, their own group gets no rights. If the parent has an access list (ACL), the new folder is only for the person: the group in its mode doesn't say what the group has. On a disk without Linux rights, such as most USB sticks, it is refused with `not_possible`.
-- **A new folder is made where nobody can swap it.** Whoever may write in a shared folder can swap everything in it. So the worker first makes a hidden `.acasa-new-…` folder that only the person can enter, makes the real one inside, gives it its rights, and moves it to its place. A power cut can leave the hidden one behind. It holds nothing of value, but only the person or root can delete it. Until then, others can't delete the shared folder around it either, and no app shows why. Nothing cleans it up yet.
+- **A new folder is made where nobody can swap it.** Whoever may write in a shared folder can swap everything in it. So the worker first makes a hidden `.acasa-new-…` folder that only the person can enter, makes the real one inside, gives it its rights, and moves it to its place. A power cut can leave the hidden one behind. It is always empty, but only the person or root can delete it. Until then, others can't delete the shared folder around it either, and no app shows why. Nothing cleans it up yet.
 - **A download continues only with the same version of the file.** The `ETag` holds the last change that the kernel recorded. A file that changed in the last tenth of a second gets none, because two changes can share one step of the clock.
 - **Names that start with `.acasa-` belong to acasa.** They aren't listed, and no request can use them, also not through a link.
 - **A listing always ends.** It holds up to 100,000 entries. All links together get one second, and the rest are shown as `other`. Four listings run at once for each person, and one stops when its request ends.
@@ -35,7 +35,9 @@ Working today: `acasa-filed` lists folders, searches subtrees without following 
 - **A client that stops reading is cut off.** Otherwise its answer would stay in memory. It has two minutes to read the next part, from 64 KB up to what the system keeps waiting for it, and there is no limit for a whole download. A download that is paused for longer continues with `Range`.
 - **The person needs to read every folder on the way,** not only to pass through it, because `os.Root` opens each one. So `acasa-hostd` must not give access to a subfolder with the right to pass through (`x`) alone.
 - **Whoever reaches the socket of a worker acts as its person.** So its rights are narrow before anybody can connect, and the worker also asks the kernel which Linux user connects. By default only that person and root are accepted; `--allow-uid` adds `acasad`'s Linux user when started by systemd.
-- Moving between folders on different subvolumes or disks is a copy, a checksum and then a delete, shown with progress.
+- **Moving between subvolumes or disks is a copy, a check and then a delete.** The copy is made in the person's folder for uploads on the other disk, read back and compared, moved into place, and flushed. Only then the source goes, and of it only what is still exactly what was copied: same size, date, and last change that the kernel recorded. Whatever changed or came in since stays, and the answer is an error, so the app looks at both folders again.
+- **A copy that is cut off leaves nothing for long.** A description of it is on the disk before its first byte. The worker looks for such descriptions when it starts, and deletes what belongs to them. A lock tells a copy that still runs from one that was cut off. When the worker stops, it ends its copies and cleans up itself.
+- **A copy takes group and rights from its new folder,** as an upload does. So it loses the right to be run as a program, and its extended attributes. After a move between disks, both are gone.
 
 ## How it works
 
@@ -67,7 +69,10 @@ Videos show an icon. The library choice for more formats is in [stack.md](stack.
 | The connection drops during an upload | The upload resumes where it stopped |
 | The name is taken | The user chooses: keep both, replace or skip |
 | Power cut after "done" | The file is there, because it was flushed first |
-| A move between disks stops halfway | The original still exists. It is deleted only after the checksum matches |
+| A move between disks stops halfway | The original still exists. It is deleted only after the checksum matches. The next worker removes the half copy |
+| A file changes while it moves to another disk | It stays where it was, with its new content |
+| The clock of the server is wrong | The trash keeps everything for longer, never shorter |
+| acasa's own folders are missing or swapped | Trash, uploads and copies are refused, and nothing changes |
 | FFmpeg is missing | Videos show an icon |
 
 ## Why this way

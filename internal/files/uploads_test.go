@@ -376,11 +376,11 @@ func TestUploadSecurityStagingFreeSpaceTusProtocolAndCancel(t *testing.T) {
 
 	// 3. Free space check refuses uploads larger than available space.
 	tr3, dir3 := tree(t)
-	origReserve := uploadFreeReserve
-	uploadFreeReserve = ^uint64(0) / 2
-	t.Cleanup(func() { uploadFreeReserve = origReserve })
+	origReserve := freeReserve
+	freeReserve = ^uint64(0) / 2
+	t.Cleanup(func() { freeReserve = origReserve })
 	wants(t, "disk full", func() error { _, err := tr3.CreateUpload(t.Context(), "huge.bin", 1024); return err }(), ErrDiskFull)
-	uploadFreeReserve = origReserve
+	freeReserve = origReserve
 
 	// 4. I4: Read-only destination folder fails immediately in CreateUpload!
 	if os.Geteuid() != 0 {

@@ -31,9 +31,9 @@ const (
 	uploadCopyBufBytes = 64 << 10
 )
 
-// uploadFreeReserve is the minimum free space left on disk after an upload.
+// freeReserve is the minimum free space left on disk after an upload or a copy.
 // Smaller in tests.
-var uploadFreeReserve uint64 = 16 << 20
+var freeReserve uint64 = 16 << 20
 
 // Upload-specific refusal errors.
 var (
@@ -280,7 +280,7 @@ func (t *Tree) uploadStatus(id string) (UploadInfo, error) {
 	if !validUploadID(id) {
 		return UploadInfo{}, ErrBadName
 	}
-	_, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	_, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		return UploadInfo{}, err
 	}
@@ -318,7 +318,7 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 	}
 	defer release()
 
-	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		info, err := t.uploads().ifFinished(id, err)
 		if err == nil && expectedOffset != info.Size {
@@ -429,7 +429,7 @@ func (t *Tree) FinishUpload(ctx context.Context, id, overrideDest string, replac
 	}
 	defer release()
 
-	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		info, finished := t.uploads().ifFinished(id, err)
 		if finished == nil && (overrideDest == "" || overrideDest == info.DestPath) {
@@ -472,7 +472,7 @@ func (t *Tree) CancelUpload(ctx context.Context, id string) error {
 	}
 	defer release()
 
-	indexDir, stageDir, _, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, _, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		return err
 	}
@@ -578,7 +578,7 @@ func revertPartRights(file *os.File) {
 	_ = file.Chmod(0o600)
 }
 
-// likeFile gives an uploaded regular file the group and read/write rights of
+// likeFile gives an uploaded or copied regular file the group and read/write rights of
 // its destination folder (without execute or special bits). Checks POSIX ACLs
 // on BOTH destParent and file (C3).
 func likeFile(file, destParent *os.File) error {
@@ -698,12 +698,12 @@ func (t *Tree) openUploadIndexDir(subvolRel string, stageDir *os.File, create bo
 // openUploadDirs resolves id solely from the persistent top-level upload index
 // (surviving worker restarts for any subvolume, C2) and opens the verified
 // staging directory for meta.Subvolume.
-func (t *Tree) openUploadDirs(id string) (indexDir, stageDir *os.File, meta uploadMeta, closeAll func(), err error) {
+func (t *Tree) openUploadDirs(id, end string) (indexDir, stageDir *os.File, meta uploadMeta, closeAll func(), err error) {
 	indexDir, closeIdx, err := t.openUploadIndexDir("", nil, false)
 	if err != nil {
 		return nil, nil, uploadMeta{}, nil, err
 	}
-	meta, err = readUploadMeta(indexDir, id)
+	meta, err = readUploadMeta(indexDir, id, end)
 	if err != nil {
 		closeIdx()
 		return nil, nil, uploadMeta{}, nil, err
@@ -803,7 +803,7 @@ func checkFreeSpace(dir *os.File, size int64) error {
 		return nil // > 16 EiB available
 	}
 	need := uint64(size) //nolint:gosec // size >= 0 verified by caller
-	if avail < uploadFreeReserve || need > avail-uploadFreeReserve {
+	if avail < freeReserve || need > avail-freeReserve {
 		return ErrDiskFull
 	}
 	return nil
@@ -832,8 +832,8 @@ func writeUploadMeta(indexDir *os.File, name string, meta uploadMeta) error {
 	return nil
 }
 
-func readUploadMeta(indexDir *os.File, id string) (uploadMeta, error) {
-	name := id + ".json"
+func readUploadMeta(indexDir *os.File, id, end string) (uploadMeta, error) {
+	name := id + end
 	fd, err := unix.Openat(int(indexDir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return uploadMeta{}, translate(err)

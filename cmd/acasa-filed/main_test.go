@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -407,5 +408,35 @@ func TestThumbCacheOptionServesAndValidates(t *testing.T) {
 	stop()
 	if err := <-done; err != nil {
 		t.Errorf("stop was not clean: %v", err)
+	}
+}
+
+// What an earlier worker left behind goes when the next one starts.
+func TestCleansUpAtItsStart(t *testing.T) {
+	folder, year := t.TempDir(), 365*24*time.Hour
+	uploads := filepath.Join(folder, ".acasa-uploads", strconv.Itoa(os.Geteuid()))
+	if err := os.MkdirAll(uploads, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(uploads, "ABCDEFGH.part")
+	if err := errors.Join(os.WriteFile(part, []byte("x"), 0o600), os.Chtimes(part, time.Now().Add(-year), time.Now().Add(-year))); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "filed.sock")
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, socket, folder, os.Geteuid()) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(part); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Error("the old upload is still there")
+			break
+		}
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Error(err)
 	}
 }
