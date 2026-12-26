@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -110,6 +111,64 @@ func isDamaged(err error) bool {
 	return errors.Is(err, errDamaged)
 }
 
+// CheckAll reads the whole file and compares its tables with the migrations. It
+// is for a file that somebody else could have prepared: a trigger or a view of
+// theirs would run with acasa's own changes.
+func (db *DB) CheckAll(ctx context.Context, migrations fs.FS) (err error) {
+	var result string
+	if err := db.read.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("%w: %s", errDamaged, result)
+	}
+	var broken int
+	if err := db.read.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil {
+		return err
+	}
+	if broken > 0 {
+		return fmt.Errorf("%w: %d rows belong to something that is missing", errDamaged, broken)
+	}
+
+	fresh, err := Open(ctx, db.path+".empty", migrations)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fresh.Close(), os.Remove(fresh.path)) }()
+	want, err := fresh.objects(ctx)
+	if err != nil {
+		return err
+	}
+	got, err := db.objects(ctx)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(got, want) {
+		return fmt.Errorf("%w: its tables aren't those of acasa", errDamaged)
+	}
+	return nil
+}
+
+// objects lists tables, indexes, triggers and views. Only the last two run
+// something, so only their text counts. SQLite may write the others differently.
+func (db *DB) objects(ctx context.Context) (all map[string]string, err error) {
+	rows, err := db.read.QueryContext(ctx, `SELECT type, name, tbl_name, iif(type IN ('table', 'index'), '', coalesce(sql, ''))
+FROM sqlite_schema WHERE type NOT IN ('table', 'index') OR name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	all = map[string]string{}
+	for rows.Next() {
+		var kind, name, table, text string
+		if err := rows.Scan(&kind, &name, &table, &text); err != nil {
+			return nil, err
+		}
+		all[kind+" "+name+" "+table] = text
+	}
+	return all, rows.Err()
+}
+
 func (db *DB) check(ctx context.Context) error {
 	var result string
 	if err := db.read.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&result); err != nil {
@@ -186,19 +245,39 @@ func (db *DB) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 // Copy writes a complete copy to a new file, while acasa keeps running. It
 // never replaces a file.
 func (db *DB) Copy(ctx context.Context, path string) error {
-	if err := createPrivate(path); err != nil {
+	return copyTo(ctx, db.path, db.flush, path)
+}
+
+// CopyFile is Copy for a file that another program may have open. It changes no
+// tables. When the file is missing or empty, it fails.
+func CopyFile(ctx context.Context, from, to string) error {
+	if _, err := sqlite.OFDLocking(true); err != nil {
+		return fmt.Errorf("switch on file locking: %w", err)
+	}
+	info, err := os.Lstat(from)
+	if err != nil {
 		return err
 	}
-	if err := db.copyInto(ctx, path); err != nil {
-		return errors.Join(fmt.Errorf("copy the database: %w", err), os.Remove(path))
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return fmt.Errorf("%s is empty, or not a file", from)
+	}
+	return copyTo(ctx, from, always, to)
+}
+
+func copyTo(ctx context.Context, from, flush, to string) error {
+	if err := createPrivate(to); err != nil {
+		return err
+	}
+	if err := copyInto(ctx, from, flush, to); err != nil {
+		return errors.Join(fmt.Errorf("copy the database: %w", err), os.Remove(to))
 	}
 	return nil
 }
 
-func (db *DB) copyInto(ctx context.Context, path string) error {
+func copyInto(ctx context.Context, from, flush, path string) error {
 	// Its own connection: the pool for reading refuses to write any file, and
 	// the one for writing would make everybody wait.
-	source, err := sql.Open("sqlite", dsn(db.path, db.flush, "_txlock", "deferred"))
+	source, err := sql.Open("sqlite", dsn(from, flush, "_txlock", "deferred"))
 	if err != nil {
 		return err
 	}
