@@ -101,6 +101,21 @@ export type AlertList = {
     unread: number;
 };
 
+export type App = {
+    /**
+     * Its name in the catalogue, such as immich
+     */
+    id: string;
+    /**
+     * Where it opens: this port, on the address that you already use for the server
+     */
+    port: number;
+    /**
+     * open, closed while it can't be used, for example during an update, or no_port when another program has its port. Treat an unknown value like closed
+     */
+    state: string;
+};
+
 export type Change = {
     /**
      * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
@@ -242,9 +257,14 @@ export type Event = {
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value
      */
     type: string;
+    updates?: Updates;
+    /**
+     * updating: the new version. Empty when it doesn't happen after all
+     */
+    updating_to?: string;
 };
 
 export type FirstPasswordInputBody = {
@@ -434,6 +454,10 @@ export type NotificationChannel = {
 
 export type NotificationChannelConfig = {
     email?: EmailChannelConfig;
+    /**
+     * Language for email and ntfy alerts (en or ro; defaults to en)
+     */
+    language?: string;
     ntfy?: NtfyChannelConfig;
     webhook?: WebhookChannelConfig;
 };
@@ -479,6 +503,10 @@ export type Problem = {
 
 export type RenameInputBody = {
     name: string;
+};
+
+export type SeenInputBody = {
+    number: number;
 };
 
 export type Session = {
@@ -538,6 +566,17 @@ export type SignedIn = {
     token?: string;
 };
 
+export type StartUpdateInputBody = {
+    /**
+     * Of the admin who asks
+     */
+    password: string;
+    /**
+     * The one that the person has seen. It is refused when another one is offered by now
+     */
+    version: string;
+};
+
 export type TestChannelResult = {
     status: 'sent';
 };
@@ -555,6 +594,105 @@ export type UpdateChannelRequest = {
      * When non-empty, replaces the stored secret
      */
     secret?: string;
+};
+
+export type UpdateOffer = {
+    date: string;
+    /**
+     * How much space must become free first, or 0
+     */
+    missing_bytes: number;
+    /**
+     * What is new, as plain text by language. en is always there. Never show it as HTML
+     */
+    news: {
+        [key: string]: string;
+    };
+    /**
+     * It closes a hole that the installed version has
+     */
+    security: boolean;
+    /**
+     * Of the download
+     */
+    size_bytes: number;
+    version: string;
+    /**
+     * This server had it already, and it didn't work. An app offers to try again, but doesn't announce it
+     */
+    went_back: boolean;
+};
+
+export type UpdateResult = {
+    at: string;
+    from: string;
+    /**
+     * For saying that an admin has seen it
+     */
+    number: number;
+    /**
+     * Why it didn't work, in English, for people who know servers
+     */
+    reason?: string;
+    to: string;
+    /**
+     * If not, the version from before is running, with all its data
+     */
+    worked: boolean;
+};
+
+export type UpdateSettingsInputBody = {
+    /**
+     * Whether to look once a day
+     */
+    daily: boolean;
+};
+
+export type Updates = {
+    /**
+     * The version that is running
+     */
+    installed: string;
+    /**
+     * The update that runs, or one that failed in the last day. Its steps are downloading and installing. Its error codes are stopped, went_back, proof_gone: the download took longer than an hour, so it needs the password again and goes on where it was, update_untrusted, no_space, and host_unavailable
+     */
+    job?: Job;
+    /**
+     * Missing before the first time
+     */
+    looked_at?: string;
+    /**
+     * daily: once a day. only_now: when an admin asks. not_yet: this version doesn't look for new ones. own_build: somebody built this version, and there are no new ones for it. Treat an unknown value like only_now
+     */
+    looks: string;
+    /**
+     * The clock of the server. A wrong one makes a good list of versions look too old
+     */
+    now: string;
+    /**
+     * The version that this server can get now
+     */
+    offer?: UpdateOffer;
+    /**
+     * Looking hasn't worked for so long that an admin should know without asking
+     */
+    overdue: boolean;
+    /**
+     * Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind
+     */
+    problem?: string;
+    /**
+     * How the last update ended, until an admin has seen it
+     */
+    result?: UpdateResult;
+    /**
+     * The installed version has a serious mistake, and nobody should use it any more
+     */
+    withdrawn: boolean;
+    /**
+     * When looking worked for the last time
+     */
+    worked_at?: string;
 };
 
 export type WebhookChannelConfig = {
@@ -855,6 +993,114 @@ export type MarkAlertReadResponses = {
 };
 
 export type MarkAlertReadResponse = MarkAlertReadResponses[keyof MarkAlertReadResponses];
+
+export type ListAppsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/apps';
+};
+
+export type ListAppsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAppsError = ListAppsErrors[keyof ListAppsErrors];
+
+export type ListAppsResponses = {
+    /**
+     * OK
+     */
+    200: Array<App>;
+};
+
+export type ListAppsResponse = ListAppsResponses[keyof ListAppsResponses];
+
+export type ListAppPeopleData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people';
+};
+
+export type ListAppPeopleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAppPeopleError = ListAppPeopleErrors[keyof ListAppPeopleErrors];
+
+export type ListAppPeopleResponses = {
+    /**
+     * OK
+     */
+    200: Array<string>;
+};
+
+export type ListAppPeopleResponse = ListAppPeopleResponses[keyof ListAppPeopleResponses];
+
+export type TakeAppData = {
+    body?: never;
+    path: {
+        id: string;
+        account: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people/{account}';
+};
+
+export type TakeAppErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TakeAppError = TakeAppErrors[keyof TakeAppErrors];
+
+export type TakeAppResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type TakeAppResponse = TakeAppResponses[keyof TakeAppResponses];
+
+export type GiveAppData = {
+    body?: never;
+    path: {
+        id: string;
+        account: string;
+    };
+    query?: never;
+    url: '/api/v1/apps/{id}/people/{account}';
+};
+
+export type GiveAppErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GiveAppError = GiveAppErrors[keyof GiveAppErrors];
+
+export type GiveAppResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type GiveAppResponse = GiveAppResponses[keyof GiveAppResponses];
 
 export type GetDiagData = {
     body?: never;
@@ -1393,3 +1639,153 @@ export type ClaimServerResponses = {
 };
 
 export type ClaimServerResponse = ClaimServerResponses[keyof ClaimServerResponses];
+
+export type GetUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates';
+};
+
+export type GetUpdatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetUpdatesError = GetUpdatesErrors[keyof GetUpdatesErrors];
+
+export type GetUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type GetUpdatesResponse = GetUpdatesResponses[keyof GetUpdatesResponses];
+
+export type LookForUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/look';
+};
+
+export type LookForUpdatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type LookForUpdatesError = LookForUpdatesErrors[keyof LookForUpdatesErrors];
+
+export type LookForUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type LookForUpdatesResponse = LookForUpdatesResponses[keyof LookForUpdatesResponses];
+
+export type SawUpdateResultData = {
+    body: SeenInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/seen';
+};
+
+export type SawUpdateResultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SawUpdateResultError = SawUpdateResultErrors[keyof SawUpdateResultErrors];
+
+export type SawUpdateResultResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type SawUpdateResultResponse = SawUpdateResultResponses[keyof SawUpdateResultResponses];
+
+export type SetUpdateSettingsData = {
+    body: UpdateSettingsInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/settings';
+};
+
+export type SetUpdateSettingsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetUpdateSettingsError = SetUpdateSettingsErrors[keyof SetUpdateSettingsErrors];
+
+export type SetUpdateSettingsResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type SetUpdateSettingsResponse = SetUpdateSettingsResponses[keyof SetUpdateSettingsResponses];
+
+export type StartUpdateData = {
+    body: StartUpdateInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/start';
+};
+
+export type StartUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartUpdateError = StartUpdateErrors[keyof StartUpdateErrors];
+
+export type StartUpdateResponses = {
+    /**
+     * OK
+     */
+    200: Updates;
+};
+
+export type StartUpdateResponse = StartUpdateResponses[keyof StartUpdateResponses];
+
+export type StopUpdateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/stop';
+};
+
+export type StopUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopUpdateError = StopUpdateErrors[keyof StopUpdateErrors];
+
+export type StopUpdateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type StopUpdateResponse = StopUpdateResponses[keyof StopUpdateResponses];

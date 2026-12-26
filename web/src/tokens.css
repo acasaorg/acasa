@@ -9,7 +9,7 @@
   --color-edge: light-dark(#707070, #8d8d8d);
   --color-ink: light-dark(#303030, #f2f2f2);
   --color-soft: light-dark(#595959, #a2a2a2);
-  --color-act: light-dark(#b02762, #f8b5cb);
+  --color-act: light-dark(#303030, #f8b5cb);
   --color-on-act: light-dark(#ffffff, #303030);
   --color-warn: light-dark(#b32424, #8c1d1d);
   --color-problem: light-dark(#b32424, #ff7b72);

@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,14 +22,18 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
 	"github.com/acasaorg/acasa/web"
@@ -38,6 +44,7 @@ func main() {
 	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
+	flag.StringVar(&o.releases, "releases", "", "website to look for new versions, instead of the one that this version knows. For tests")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
 	flag.Parse()
@@ -55,9 +62,9 @@ func main() {
 }
 
 type options struct {
-	listen, database, hostSocket string
-	fake                         bool
-	ready                        func() // for a test
+	listen, database, hostSocket, releases string
+	fake                                   bool
+	ready                                  func() // for a test
 }
 
 func run(ctx context.Context, o options) (err error) {
@@ -94,9 +101,18 @@ func run(ctx context.Context, o options) (err error) {
 	if filepath.Base(dataDir) == "core" {
 		dataDir = filepath.Dir(dataDir)
 	}
-	work := jobs.New(store, hub) // the first kind of job comes with its feature
+	source := channel.Built()
+	if o.releases != "" {
+		source.Site = o.releases
+	}
+	people := accounts.New(store, hostdv1.NewHostServiceClient(host))
+	news := selfupdate.New(selfupdate.Options{
+		DB: store, Hub: hub, Host: hostdv1.NewHostServiceClient(host), Accounts: people,
+		Source: source, Installed: brand.Version(), Folder: filepath.Dir(o.database),
+	})
+	work := jobs.New(store, hub, news.Kind())
 	features := api.Services{
-		Accounts: accounts.New(store, hostdv1.NewHostServiceClient(host)),
+		Accounts: people,
 		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
 		Doctor: doctor.Config{
 			DataDir:      dataDir,
@@ -110,10 +126,12 @@ func run(ctx context.Context, o options) (err error) {
 		Network:       network.Inspect,
 		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
+		Updates:       news,
 	}
 	if o.fake {
 		features.Disks = storage.Example
 	}
+	news.UseJobs(features.Jobs)
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
 	ln, err := service.Inherited()
@@ -125,17 +143,29 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 
+	at, err := netip.ParseAddrPort(ln.Addr().String())
+	if err != nil {
+		return errors.Join(fmt.Errorf("acasad needs a network address, not %s", ln.Addr()), ln.Close())
+	}
+	features.Apps = gateway.NewService(store, features.Accounts, at)
+
+	defer features.Notifications.Close()
+	features.Notifications.Prune(ctx)
+
 	ctx, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait() // before the database closes
 	defer stop()
+	monitor := notifications.NewMonitor(features.Notifications, features.Doctor)
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
+	background.Go(func() { features.Updates.Run(ctx) })
+	background.Go(func() { monitor.Run(ctx) })
+	defer features.Apps.Stop()
+	features.Apps.Start(ctx) // before the jobs, which may update an app
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
-	defer features.Notifications.Close()
-	features.Notifications.Prune(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()

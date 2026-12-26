@@ -1,0 +1,15 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: waits for a downloaded version
+Documentation=https://github.com/acasaorg/acasa
+# acasa-hostd may not talk to systemd. It writes this file instead, when an admin
+# has approved the update and the checksum is right. A start of the server never
+# starts an update, because only a change of the file counts.
+Requires=acasa-recover.service
+After=acasa-recover.service
+
+[Path]
+PathChanged=/var/lib/acasa/hostd/start-update
+
+[Install]
+WantedBy=multi-user.target

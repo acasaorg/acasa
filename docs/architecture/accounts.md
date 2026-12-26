@@ -58,5 +58,4 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Not yet
 
 - The screens. The requests work, and `api/openapi.json` lists them.
-- The rules for apps on the same address, which come with the gateway.
-- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and SQLite/API/`acasa-hostd` wiring for `internal/accounts/access` (Linux user creation, role promotion, and per-app/folder grant persistence).
+- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and SQLite/API/`acasa-hostd` wiring for `internal/accounts/access` (Linux user creation, role promotion, and per-folder grant persistence). Access to single apps is in [apps.md](apps.md).

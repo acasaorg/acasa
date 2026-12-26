@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,12 +25,14 @@ import (
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
 )
@@ -57,7 +62,7 @@ func newServer(t *testing.T) *server {
 	dir := t.TempDir()
 	code, err := hostd.CreateSetupCode(dir)
 	ok(err)
-	host := hostd.New(dir, "1.0.0")
+	host := hostd.New(dir, "1.0.0", nil, nil)
 	socket := filepath.Join(t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(t.Context(), socket, 0o660)
 	ok(err)
@@ -76,16 +81,21 @@ func newServer(t *testing.T) *server {
 	mux := http.NewServeMux()
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
 	hub := &live.Hub{}
-	work := jobs.New(d, hub, testJob)
+	news := selfupdate.New(selfupdate.Options{DB: d, Hub: hub, Host: hostdv1.NewHostServiceClient(conn), Accounts: people, Installed: "1.0.0", Folder: t.TempDir()})
+	work := jobs.New(d, hub, testJob, news.Kind())
+	news.UseJobs(work)
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
 	t.Cleanup(func() { _ = numbers.Close() })
 	alerts := notifications.New(d, hub)
 	t.Cleanup(alerts.Close)
 	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
+	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
+	t.Cleanup(apps.Stop)
 	services := Services{
 		Accounts: people,
 		Activity: timeline,
+		Apps:     apps,
 		Doctor: doctor.Config{
 			DataDir:      filepath.Dir(dbPath),
 			ConfigDir:    t.TempDir(),
@@ -98,6 +108,7 @@ func newServer(t *testing.T) *server {
 		Metrics:       numbers,
 		Notifications: alerts,
 		Disks:         storage.Example,
+		Updates:       news,
 	}
 	Register(mux, services)
 	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
@@ -106,6 +117,7 @@ func newServer(t *testing.T) *server {
 // request is one call. What isn't set stays out of it.
 type request struct {
 	method, path, body string
+	host               string
 	token              string
 	cookies            []*http.Cookie
 	headers            map[string]string
@@ -132,6 +144,9 @@ func (s *server) send(r request) answer {
 	}
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
+	}
+	if r.host != "" {
+		req.Host = r.host
 	}
 	rec := httptest.NewRecorder()
 	s.handler.ServeHTTP(rec, req)
@@ -363,9 +378,9 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody
-		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
-		sign-in:everybody sign-out:first-password test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
+		saw-update-result:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
@@ -409,4 +424,91 @@ func TestSigningInEndsTheSessionBefore(t *testing.T) {
 	s.want(me(first), 401, "signed_out")
 	s.want(me(second), 200, "")
 	s.want(s.send(request{method: "GET", path: "/api/v1/session", token: ana}), 200, "") // her other devices stay
+}
+
+// A script in the page of an app can add a session cookie next to the real one,
+// for a longer path. The browser sends both, and the added one first.
+// web/e2e tries it in a real browser, also for the whole name of the server.
+func TestASessionThatAScriptAdded(t *testing.T) {
+	s, _, _, _ := family(t)
+	ion := s.signIn("Ion", otherPassword)
+	home, _ := url.Parse("http://acasa/api/v1/session")
+	for _, path := range []string{"/api", "/api/", "/api/v1/", "/api/v1/session"} {
+		browser, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask := func(method, body string) answer {
+			a := s.send(request{method: method, path: home.Path, body: body, cookies: browser.Cookies(home), host: home.Host})
+			browser.SetCookies(home, a.Result().Cookies())
+			return a
+		}
+		s.want(ask("POST", fields("name", "Ana", "password", anaPassword)), 200, "")
+		browser.SetCookies(home, []*http.Cookie{{Name: accounts.PlainCookie, Value: ion, Path: path}}) //nolint:gosec // as a script does
+
+		s.want(ask("GET", ""), 401, "signed_out") // neither Ion nor a guess
+		a := ask("GET", "")
+		s.want(a, 200, "")
+		if a.json["name"] != "Ana" {
+			t.Errorf("after a cookie for %s: %s", path, a.Body)
+		}
+	}
+}
+
+// Signing out must hold for whoever comes to this computer next.
+func TestSigningOutWithSeveralCookies(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	cookie := func(value string) *http.Cookie { return &http.Cookie{Name: accounts.PlainCookie, Value: value} }
+	for name, cookies := range map[string][]*http.Cookie{
+		"one that means nothing": {cookie("x"), cookie(ana)},
+		"one of somebody else":   {cookie(ion), cookie(ana)},
+	} {
+		if name == "one of somebody else" {
+			ana = s.signIn("Ana", anaPassword)
+			cookies[1] = cookie(ana)
+		}
+		a := s.send(request{method: "DELETE", path: "/api/v1/session", cookies: cookies})
+		s.want(a, 204, "")
+		if gone := a.Result().Cookies(); len(gone) != 1 || gone[0].Name != accounts.PlainCookie || gone[0].Path != "/" || gone[0].Domain != "" || gone[0].MaxAge >= 0 {
+			t.Errorf("%s: the real cookie stays: %v", name, a.Header())
+		}
+		for _, c := range cookies {
+			s.want(s.send(request{method: "GET", path: "/api/v1/session", token: c.Value}), 401, "signed_out")
+		}
+	}
+}
+
+func TestWhichOfSeveralCookiesCounts(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	again := s.signIn("Ana", anaPassword)
+	me := func(status int, want string, values ...string) answer {
+		t.Helper()
+		r := request{method: "GET", path: "/api/v1/session"}
+		for _, value := range values {
+			r.cookies = append(r.cookies, &http.Cookie{Name: accounts.PlainCookie, Value: value})
+		}
+		a := s.send(r)
+		if name, _ := a.json["name"].(string); a.Code != status || name != want {
+			t.Errorf("got %d %s, want %d %s", a.Code, a.Body, status, want)
+		}
+		return a
+	}
+	me(200, "Ana", "x", "acasa_x", ana, "acasa_y") // only one means something
+	me(200, "Ana", ana, again)                     // the same person
+	if a := me(401, "", ion, ana); len(a.Result().Cookies()) == 0 {
+		t.Error("nothing removes the added one")
+	}
+	me(401, "", ana, ion)
+	var many []string
+	for i := range 1000 {
+		many = append(many, fmt.Sprint("acasa_", i))
+	}
+	me(400, "", append(many, ana)...)
+
+	// Whoever signs in with a password is right, and the added one means nothing any more.
+	a := s.send(request{method: "POST", path: "/api/v1/session", body: fields("name", "Ana", "password", anaPassword), cookies: []*http.Cookie{
+		{Name: accounts.PlainCookie, Value: ion}, {Name: accounts.PlainCookie, Value: ana},
+	}})
+	s.want(a, 200, "")
+	me(200, "Ana", ion, a.Result().Cookies()[0].Value)
 }

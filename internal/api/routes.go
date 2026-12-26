@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -46,7 +47,7 @@ func add[I, O any](r *routes, who audience, op huma.Operation, handler func(cont
 	op.Extensions = map[string]any{"x-audience": who.String()}
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
 		req, w := unwrap(ctx)
-		caller, err := r.caller(req, who)
+		caller, err := r.caller(w, req, who)
 		if err != nil {
 			writeProblem(w, err)
 			return
@@ -63,7 +64,7 @@ func add[I, O any](r *routes, who audience, op huma.Operation, handler func(cont
 func (r *routes) handle(who audience, pattern string, handler http.HandlerFunc) {
 	r.check(who)
 	r.mux.HandleFunc(pattern, func(w http.ResponseWriter, req *http.Request) {
-		caller, err := r.caller(req, who)
+		caller, err := r.caller(w, req, who)
 		if err != nil {
 			writeProblem(w, err)
 			return
@@ -83,7 +84,8 @@ func (r *routes) check(who audience) {
 // caller is who sends a request, and from where.
 type caller struct {
 	session accounts.Session // empty for a route for everybody
-	token   string           // as it was sent. It can be wrong or old
+	token   string           // of the session
+	tokens  []string         // as they were sent. They can be wrong or old
 	address string
 	client  string
 	secure  bool // the connection is HTTPS
@@ -93,21 +95,27 @@ type callerKey struct{}
 
 func callerOf(ctx context.Context) caller { return ctx.Value(callerKey{}).(caller) }
 
-func (r *routes) caller(req *http.Request, who audience) (caller, error) {
-	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), token: tokenOf(req), secure: req.TLS != nil}
-	if who == everybody {
-		return c, nil
+func (r *routes) caller(w http.ResponseWriter, req *http.Request, who audience) (caller, error) {
+	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), secure: req.TLS != nil}
+	var err error
+	if c.tokens, err = tokensOf(req); err != nil || who == everybody {
+		return c, problem(err)
 	}
-	session, err := r.Accounts.Authenticate(req.Context(), c.token)
+	c.token, c.session, err = accounts.OnlySession(c.tokens, func(token string) (accounts.Session, error) {
+		return r.Accounts.Authenticate(req.Context(), token)
+	})
+	if errors.Is(err, accounts.ErrTwoPeople) {
+		accounts.ForgetAdded(w.Header(), req)
+		err = accounts.ErrSignedOut
+	}
 	if err != nil {
 		return c, problem(err)
 	}
-	c.session = session
 	switch {
 	case who == firstPassword:
-	case session.Account.MustChangePassword:
+	case c.session.Account.MustChangePassword:
 		return c, &Problem{status: http.StatusForbidden, Code: "must_change_password"}
-	case who == admins && session.Account.Role != accounts.Admin:
+	case who == admins && c.session.Account.Role != accounts.Admin:
 		return c, &Problem{status: http.StatusForbidden, Code: "admins_only"}
 	}
 	return c, nil
@@ -123,38 +131,21 @@ func address(remote string) string {
 	return ap.Addr().Unmap().WithZone("").String()
 }
 
-// Browsers refuse to replace a cookie that came over HTTPS from plain HTTP, so
-// each has a name of its own.
-const (
-	plainCookie  = "acasa_session"
-	secureCookie = "__Host-acasa_session"
-)
-
-func cookieName(secure bool) string {
-	if secure {
-		return secureCookie
-	}
-	return plainCookie
-}
-
-func tokenOf(req *http.Request) string {
+func tokensOf(req *http.Request) ([]string, error) {
 	if header := req.Header.Get("Authorization"); header != "" {
 		scheme, token, _ := strings.Cut(header, " ")
 		if strings.EqualFold(scheme, "Bearer") {
-			return strings.TrimSpace(token)
+			return []string{strings.TrimSpace(token)}, nil
 		}
-		return ""
+		return nil, nil
 	}
-	if c, err := req.Cookie(cookieName(req.TLS != nil)); err == nil {
-		return c.Value
-	}
-	return ""
+	return accounts.CookieTokens(req)
 }
 
 // sessionCookie keeps a browser signed in. An empty token removes it.
 func sessionCookie(token string, secure bool) http.Cookie {
 	c := http.Cookie{ //nolint:gosec // Secure would make browsers drop it on plain HTTP
-		Name: cookieName(secure), Value: token, Path: "/",
+		Name: accounts.CookieName(secure), Value: token, Path: "/",
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
 		// The server ends a session earlier when nobody uses it.
 		MaxAge: int(accounts.LongestSession.Seconds()),

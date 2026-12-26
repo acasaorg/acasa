@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 
 import type { Page } from "@playwright/test";
 
-import { check, expect, signOut, test, type Texts } from "./server";
+import { check, expect, type Server, signOut, test, type Texts } from "./server";
 
 test("the first person sets the server up", async ({ page, server, texts }) => {
   await page.goto("/");
@@ -112,13 +113,17 @@ test("signing out in one tab signs out all of them", async ({ page, context, ser
   });
 });
 
+async function sendPassword(page: Page, texts: Texts, person: { name: string; password: string }) {
+  await page.getByLabel(texts.nameLabel).fill(person.name);
+  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: texts.signInButton }).click();
+}
+
 async function signIn(page: Page, texts: Texts, person: { name: string; password: string }) {
   await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible({
     timeout: 25_000,
   });
-  await page.getByLabel(texts.nameLabel).fill(person.name);
-  await page.getByLabel(texts.passwordLabel, { exact: true }).fill(person.password);
-  await page.getByRole("button", { name: texts.signInButton }).click();
+  await sendPassword(page, texts, person);
   await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
 }
 
@@ -209,4 +214,110 @@ test("the first visit downloads less than 200 KB", async ({ page, server, texts 
   const total = (await Promise.all(sizes)).reduce((a, b) => a + b, 0);
   console.log(`First visit: ${Math.round(total / 1000)} KB`);
   expect(total).toBeLessThan(200_000);
+});
+
+/** A small web server in place of a program. It remembers the cookies that it received. */
+async function program(text: string) {
+  const cookies: (string | undefined)[] = [];
+  const server = createServer((request, answer) => {
+    cookies.push(request.headers.cookie);
+    answer.setHeader("Content-Type", "text/html");
+    answer.end(text);
+  });
+  await new Promise<void>((done) => {
+    server.listen(0, "127.0.0.1", done);
+  });
+  const address = server.address();
+  if (typeof address !== "object" || !address) throw new Error("no free port");
+  return { server, cookies, port: address.port };
+}
+
+test("signing in leads on to the app that somebody wanted", async ({ page, server, texts }) => {
+  const app = await program("the photos");
+  await server.claim(page);
+  const port = await server.addApp("photos", app.port);
+  await page.request.delete("/api/v1/session");
+
+  await page.goto(`http://127.0.0.1:${port}/`);
+  expect(page.url()).toBe(`${server.url}/?app=photos`);
+  await sendPassword(page, texts, server.owner);
+  await expect(page.getByText("the photos")).toBeVisible();
+  expect(new URL(page.url()).port).toBe(String(port));
+  expect(app.cookies.join()).not.toContain("acasa_session");
+  app.server.close();
+});
+
+test("signing in never leads to another program", async ({ page, server, texts }) => {
+  const other = await program("another program");
+  await server.claim(page);
+  // It has the port that belongs to the app.
+  await server.addApp("photos", 9, other.port);
+  await page.request.delete("/api/v1/session");
+
+  await page.goto("/?app=photos");
+  const asked = page.waitForResponse("**/api/v1/apps");
+  await signIn(page, texts, server.owner);
+  expect(await (await asked).json()).toEqual([
+    { id: "photos", port: other.port, state: "no_port" },
+  ]);
+  // Going on would have happened by now.
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).origin).toBe(server.url);
+  expect(other.cookies).toEqual([]);
+  other.server.close();
+});
+
+/** Ana is signed in. visitApp opens an app in another tab, whose page adds Ion's session in every way that a script can. */
+async function badApp(page: Page, server: Server, texts: Texts) {
+  // With a name, because an address has no cookies for a whole domain. Go doesn't like
+  // the "_", but browsers accept it.
+  const host = "my_server.localhost";
+  const home = server.url.replace("127.0.0.1", host);
+  await server.claim(page);
+  await server.addMember();
+  const ion = await server.tokenOf(server.member);
+  const added = [
+    "acasa_session=acasa_nobody; path=/api/v1",
+    `acasa_session=${ion}; path=/api`,
+    `acasa_session=${ion}; path=/api/v1/session`,
+    `acasa_session=${ion}; path=/; domain=${host}`,
+    `=acasa_session=${ion}; path=/`,
+  ];
+  const app = await program(
+    `the photos<script>for (const c of ${JSON.stringify(added)}) document.cookie = c</script>`,
+  );
+  const port = await server.addApp("photos", app.port);
+  await page.goto(home);
+  await signIn(page, texts, server.owner);
+  const visitApp = async () => {
+    const other = await page.context().newPage();
+    await other.goto(`http://${host}:${port}/`);
+    await expect(other.getByText("the photos")).toBeVisible();
+    app.server.close();
+  };
+  return { home, visitApp };
+}
+
+test("an app can't put somebody into another account", async ({ page, server, texts }) => {
+  const { home, visitApp } = await badApp(page, server, texts);
+  await visitApp();
+  // The first answer refuses to guess, and takes the added ones away.
+  const refused = page.waitForResponse("**/api/v1/session");
+  await page.goto(home);
+  expect((await refused).status()).toBe(401);
+  const right = page.waitForResponse("**/api/v1/session");
+  await page.reload();
+  expect(await (await right).json()).toMatchObject({ name: "Ana" });
+  await expect(page.getByRole("heading", { name: texts.homeFine })).toBeVisible();
+});
+
+test("signing out holds, whatever an app added", async ({ page, server, texts }) => {
+  const { visitApp } = await badApp(page, server, texts);
+  await page.getByRole("link", { name: texts.navAccount }).click();
+  await expect(page.getByText(texts.deviceThis, { exact: true })).toBeVisible();
+  await visitApp();
+  await signOut(page, texts);
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: texts.signInTitle })).toBeVisible();
 });

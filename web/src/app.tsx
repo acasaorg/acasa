@@ -3,9 +3,11 @@ import { lazy, Suspense, use, useEffect } from "react";
 import { FormattedMessage, IntlProvider } from "react-intl";
 
 import { FirstPassword, Outside } from "./features/accounts/door";
-import type { Live } from "./features/live/live";
+import { continueToApp } from "./features/apps/continue";
+import { type Live, useAway } from "./features/live/live";
 import { me } from "./server";
 import { useChoice } from "./settings";
+import { Updating } from "./shell/updating";
 import { Waiting } from "./shell/waiting";
 import { chooseLanguage, loadTexts } from "./texts/texts";
 import { House } from "./ui/house";
@@ -16,13 +18,14 @@ export function App({ live }: { live: Live }) {
   const chosen = useChoice("language");
   const language = chooseLanguage([chosen, ...navigator.languages]);
   const texts = use(loadTexts(language));
+  const isAway = useAway(live);
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
   return (
     <IntlProvider locale={language} messages={texts}>
       <QueryClientProvider client={live.queries}>
-        <Door live={live} />
+        {isAway ? <Updating /> : <Door live={live} />}
       </QueryClientProvider>
     </IntlProvider>
   );
@@ -38,6 +41,9 @@ function Door({ live }: { live: Live }) {
   useEffect(() => {
     if (inside) live.start(inside);
   }, [live, inside]);
+  useEffect(() => {
+    if (inside) void continueToApp();
+  }, [inside]);
 
   if (person === undefined) return error ? <NoServer /> : <Waiting />;
   if (person === null) {

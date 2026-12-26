@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Paths says where everything is. docs/design/2026-12-24-installation.md has the
@@ -79,6 +80,41 @@ const (
 	UpdateUnit  = "acasa-update.service"
 	RecoverUnit = "acasa-recover.service"
 )
+
+// DownloadUnit hands a downloaded archive to "acasa update". A unit of its own
+// goes on while acasa-hostd is replaced.
+const DownloadUnit = "acasa-get-update.service"
+
+// AskForDownloadUnit is for acasa-hostd, which has no right to start units.
+// acasa-get-update.path sees the file, and starts DownloadUnit once.
+func AskForDownloadUnit(hostd string) error {
+	return os.WriteFile(filepath.Join(hostd, "start-update"), []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// Downloads is where acasa-hostd collects an archive, inside its own folder.
+func Downloads(hostd string) string { return filepath.Join(hostd, "download") }
+
+// Archive is the name of one that is complete and right. Its version is in the
+// name, because somebody has to be told also when it can't be unpacked.
+func Archive(hostd, version string) string {
+	return filepath.Join(Downloads(hostd), version+archiveEnd)
+}
+
+const archiveEnd = ".tar.gz"
+
+// Downloaded finds the archive that waits to be installed.
+func Downloaded(hostd string) (path, version string, err error) {
+	entries, err := os.ReadDir(Downloads(hostd))
+	if err != nil {
+		return "", "", err
+	}
+	for _, e := range entries {
+		if version, ok := strings.CutSuffix(e.Name(), archiveEnd); ok && versionText.MatchString(version) {
+			return Archive(hostd, version), version, nil
+		}
+	}
+	return "", "", errors.New("no downloaded version waits")
+}
 
 // What every release has. A newer one may have more. acasa-filed isn't here: it
 // has no use yet, and going back must never fail because of a program that
