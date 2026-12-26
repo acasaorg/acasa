@@ -329,3 +329,45 @@ func TestAnAlertThatIsGoneIsntSent(t *testing.T) {
 		o.want(t)
 	})
 }
+
+func TestEverythingGoesOutOnceAChannelWorksAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := newOffice(t, a)
+		o.fail(a, ErrDeliveryFailed)
+		o.notify("old")
+		time.Sleep(3 * time.Hour) // the next try is far away
+		o.want(t, slices.Repeat([]string{"a old"}, 5)...)
+		o.fail(a, nil)
+		o.notify("new")
+		o.want(t, "a new", "a old")
+	})
+}
+
+func TestWaitingMessagesAreReadLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := newOffice(t, a)
+		o.fail(a, ErrDeliveryFailed)
+		o.notify("x")
+		o.want(t, "a x")
+		o.Close()
+		o.fail(a, nil)
+
+		o.Service = New(o.db, &live.Hub{})
+		o.build = o.open
+		working := o.read
+		broken, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "acasa.db"), db.Migrations())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := broken.Close(); err != nil {
+			t.Fatal(err)
+		}
+		o.read = store.New(broken.Read())
+		o.Resume(t.Context())
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		o.read = working
+		time.Sleep(time.Minute)
+		o.want(t, "a x")
+	})
+}

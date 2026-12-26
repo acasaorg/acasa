@@ -119,9 +119,9 @@ func TestThePauseAfterAnAlert(t *testing.T) {
 	w := newWatch(t)
 	w.after(2, disk(8), "disk_space_low")
 	w.after(2, disk(40), "disk_space_ok")
-	w.after(4, disk(8)) // for half an hour
+	w.after(2, disk(8)) // nothing for half an hour
 	w.restart()
-	w.after(1, disk(8))
+	w.after(3, disk(8))
 	w.after(1, disk(8), "disk_space_low")
 
 	w.after(2, disk(40), "disk_space_ok")
