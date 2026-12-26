@@ -3,14 +3,17 @@
 package remoteaccess_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
-	"testing"
 
 	"google.golang.org/protobuf/proto"
 
@@ -41,7 +44,15 @@ type fakeProvider struct {
 	devices      []*v1alpha1.Device
 	nextKey      int
 	watch        chan struct{}
+
+	broken bool              // the server of the network doesn't answer
+	access map[string]string // from an address in the network to a person
+	refs   map[string]string // from a publication and reference to an address
+	conns  map[net.Conn]string
+	bug    string // one mistake, see broken_test.go
 }
+
+const mariasAddress, evesAddress = "100.64.0.1", "100.64.0.2"
 
 func newFakeProvider(opts fakeOptions) *fakeProvider {
 	if len(opts.audiences) == 0 {
@@ -72,6 +83,9 @@ func newFakeProvider(opts fakeOptions) *fakeProvider {
 		requests:     map[string]*v1alpha1.PublishRequest{},
 		peers:        map[string]*v1alpha1.IdentifyPeerResponse{},
 		watch:        make(chan struct{}),
+		access:       map[string]string{mariasAddress: "1001", evesAddress: "1002"},
+		refs:         map[string]string{},
+		conns:        map[net.Conn]string{},
 	}
 }
 
@@ -88,22 +102,65 @@ func (p *fakeProvider) SetGatewayToken(_ context.Context, req *v1alpha1.SetGatew
 	return &v1alpha1.SetGatewayTokenResponse{}, nil
 }
 
+var errBroken = errors.New("no answer from the network")
+
 func (p *fakeProvider) Connect(context.Context, *v1alpha1.ConnectRequest) (*v1alpha1.ConnectResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.state = v1alpha1.State_STATE_READY
-	p.realm = "fake:realm"
-	p.changedLocked()
+	defer p.changedLocked()
+	if p.broken {
+		p.setLocked(v1alpha1.State_STATE_FAILED)
+		return nil, errBroken
+	}
+	p.setLocked(v1alpha1.State_STATE_READY)
 	return &v1alpha1.ConnectResponse{}, nil
 }
 
 func (p *fakeProvider) Disconnect(context.Context, *v1alpha1.DisconnectRequest) (*v1alpha1.DisconnectResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.state = v1alpha1.State_STATE_OFF
-	p.realm = ""
-	p.changedLocked()
+	defer p.changedLocked()
+	if p.broken && p.bug != "a failed Disconnect is a success" {
+		p.setLocked(v1alpha1.State_STATE_FAILED)
+		return nil, errBroken
+	}
+	p.setLocked(v1alpha1.State_STATE_OFF)
+	if p.bug != "connections survive Disconnect" {
+		p.hangUpLocked("")
+	}
 	return &v1alpha1.DisconnectResponse{}, nil
+}
+
+// setLocked changes the state, and that of the apps with it.
+func (p *fakeProvider) setLocked(state v1alpha1.State) {
+	p.state, p.realm = state, ""
+	if state == v1alpha1.State_STATE_READY {
+		p.realm = "fake:realm"
+	} else if p.bug == "apps are ready while it is off" {
+		return
+	}
+	for id := range p.publications {
+		p.showLocked(id)
+	}
+}
+
+func (p *fakeProvider) showLocked(id string) {
+	req := p.requests[id]
+	p.publications[id] = &v1alpha1.Publication{Id: id, State: p.state}
+	if p.state == v1alpha1.State_STATE_READY || p.bug == "apps are ready while it is off" {
+		p.publications[id].State = v1alpha1.State_STATE_READY
+		p.publications[id].Urls = []string{fmt.Sprintf("https://%s.fake/%d", req.GetName(), req.GetPort())}
+	}
+}
+
+// hangUpLocked closes the connections of an app, or of all.
+func (p *fakeProvider) hangUpLocked(id string) {
+	for conn, of := range p.conns {
+		if id == "" || of == id {
+			_ = conn.Close()
+			delete(p.conns, conn)
+		}
+	}
 }
 
 func (p *fakeProvider) WatchStatus(ctx context.Context, _ *v1alpha1.WatchStatusRequest, send func(*v1alpha1.WatchStatusResponse) error) error {
@@ -146,20 +203,18 @@ func (p *fakeProvider) Publish(_ context.Context, req *v1alpha1.PublishRequest) 
 	if !exists {
 		p.order = append(p.order, req.GetId())
 	}
-	if before := p.requests[req.GetId()]; before != nil && before.GetAudience() != req.GetAudience() {
-		for key := range p.peers {
-			if strings.HasPrefix(key, req.GetId()+"\x00") {
-				delete(p.peers, key)
-			}
+	if before := p.requests[req.GetId()]; before != nil {
+		if before.GetAudience() != req.GetAudience() {
+			ofApp := func(key, _ string) bool { return strings.HasPrefix(key, req.GetId()+"\x00") }
+			maps.DeleteFunc(p.refs, ofApp)
+			maps.DeleteFunc(p.peers, func(key string, _ *v1alpha1.IdentifyPeerResponse) bool { return ofApp(key, "") })
+		}
+		if before.GetProtocol() != req.GetProtocol() && p.bug != "connections survive another protocol" {
+			p.hangUpLocked(req.GetId())
 		}
 	}
 	p.requests[req.GetId()] = proto.Clone(req).(*v1alpha1.PublishRequest)
-	urls := []string{fmt.Sprintf("https://%s.fake/%d", req.GetName(), req.GetPort())}
-	p.publications[req.GetId()] = &v1alpha1.Publication{
-		Id:    req.GetId(),
-		State: v1alpha1.State_STATE_READY,
-		Urls:  urls,
-	}
+	p.showLocked(req.GetId())
 	p.changedLocked()
 	return &v1alpha1.PublishResponse{}, nil
 }
@@ -169,6 +224,18 @@ func (p *fakeProvider) Unpublish(_ context.Context, req *v1alpha1.UnpublishReque
 	defer p.mu.Unlock()
 	if _, exists := p.publications[req.GetId()]; !exists {
 		return &v1alpha1.UnpublishResponse{}, nil
+	}
+	if p.broken && p.bug != "a failed Unpublish is a success" {
+		p.publications[req.GetId()].State = v1alpha1.State_STATE_FAILED
+		p.publications[req.GetId()].ErrorCode = "network_unreachable"
+		p.changedLocked()
+		if p.bug == "forgets an app that it couldn't stop" {
+			delete(p.publications, req.GetId())
+		}
+		return nil, errBroken
+	}
+	if p.bug != "connections survive Unpublish" {
+		p.hangUpLocked(req.GetId())
 	}
 	delete(p.publications, req.GetId())
 	delete(p.requests, req.GetId())
@@ -193,6 +260,11 @@ func (p *fakeProvider) IdentifyPeer(_ context.Context, req *v1alpha1.IdentifyPee
 	key := req.GetPublicationId() + "\x00" + ref
 	if res, ok := p.peers[key]; ok {
 		return proto.Clone(res).(*v1alpha1.IdentifyPeerResponse), nil
+	}
+	if person := p.access[p.refs[key]]; person != "" {
+		return &v1alpha1.IdentifyPeerResponse{
+			Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: person, DisplayName: "Maria", Email: "maria@example.com", Realm: "fake:realm",
+		}, nil
 	}
 	return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}, nil
 }
@@ -224,31 +296,87 @@ func (p *fakeProvider) seedPeer(publicationID, ref string, res *v1alpha1.Identif
 	p.peers[publicationID+"\x00"+ref] = proto.Clone(res).(*v1alpha1.IdentifyPeerResponse)
 }
 
-// visit makes Maria open a published app.
-func (p *fakeProvider) visit(t *testing.T, id string) {
-	t.Helper()
-	ref := rand.Text()
-	p.seedPeer(id, ref, &v1alpha1.IdentifyPeerResponse{
-		Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "1001", DisplayName: "Maria", Email: "maria@example.com", Realm: "fake:realm",
-	})
+// comeIn forwards a connection of Maria to an app. Over HTTP, that is one request.
+func (p *fakeProvider) comeIn(ctx context.Context, id string) (net.Conn, error) {
 	p.mu.Lock()
-	target := p.requests[id].GetTarget()
+	req := p.requests[id]
 	p.mu.Unlock()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://photos.fake/", nil)
+	if req == nil {
+		return nil, errors.New("no such app")
+	}
+	gateway, err := (&net.Dialer{}).DialContext(ctx, "unix", req.GetTarget())
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	if err := p.forwardHeaders(req.Header, ref); err != nil {
-		t.Fatal(err)
-	}
-	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", target)
-	}}
-	res, err := transport.RoundTrip(req)
+	visitor, here := net.Pipe()
+	p.mu.Lock()
+	p.conns[gateway] = id
+	p.mu.Unlock()
+	go func() {
+		defer func() { _ = here.Close(); _ = gateway.Close() }()
+		from := bufio.NewReader(here)
+		if req.GetProtocol() == v1alpha1.Protocol_PROTOCOL_HTTP && p.forwardRequest(id, from, gateway) != nil {
+			return
+		}
+		go func() { _, _ = io.Copy(gateway, from); _ = gateway.Close() }()
+		_, _ = io.Copy(here, gateway)
+	}()
+	return visitor, nil
+}
+
+func (p *fakeProvider) forwardRequest(id string, from *bufio.Reader, to io.Writer) error {
+	req, err := http.ReadRequest(from)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	_ = res.Body.Close()
+	address := mariasAddress
+	if chosen := req.Header.Get("X-Real-Ip"); chosen != "" && p.bug == "believes X-Real-Ip" {
+		address = chosen
+	}
+	ref, own := rand.Text(), http.Header{}
+	p.mu.Lock()
+	if p.bug == "remembers who had access" {
+		p.peers[id+"\x00"+ref] = &v1alpha1.IdentifyPeerResponse{
+			Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: p.access[address], Realm: "fake:realm",
+		}
+	}
+	p.refs[id+"\x00"+ref] = address
+	p.mu.Unlock()
+	if err := p.forwardHeaders(own, ref); err != nil {
+		return err
+	}
+	if p.bug != "passes on X-Client-Ip" {
+		req.Header.Del("X-Client-Ip")
+	}
+	kept := req.Header.Values("X-Client-Ip")
+	remoteaccess.StripForwardHeaders(req.Header)
+	maps.Copy(req.Header, own)
+	if len(kept) > 0 {
+		req.Header["X-Client-Ip"] = kept
+	}
+	return req.Write(to)
+}
+
+func (p *fakeProvider) visit(ctx context.Context, id string, headers http.Header) error {
+	conn, err := p.comeIn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://photos.fake/", nil)
+	if err != nil {
+		return err
+	}
+	req.Header = headers.Clone()
+	req.Close = true
+	if err := req.Write(conn); err != nil {
+		return err
+	}
+	res, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
 }
 
 func (p *fakeProvider) forwardHeaders(headers http.Header, peerRef string) error {
