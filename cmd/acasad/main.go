@@ -149,20 +149,23 @@ func run(ctx context.Context, o options) (err error) {
 	}
 	features.Apps = gateway.NewService(store, features.Accounts, at)
 
+	defer features.Notifications.Close()
+	features.Notifications.Prune(ctx)
+
 	ctx, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait() // before the database closes
 	defer stop()
+	monitor := notifications.NewMonitor(features.Notifications, features.Doctor)
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })
 	background.Go(func() { features.Updates.Run(ctx) })
+	background.Go(func() { monitor.Run(ctx) })
 	defer features.Apps.Stop()
 	features.Apps.Start(ctx) // before the jobs, which may update an app
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
-	defer features.Notifications.Close()
-	features.Notifications.Prune(ctx)
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
