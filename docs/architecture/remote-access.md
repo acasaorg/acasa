@@ -31,9 +31,10 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - **The provider passes on an opaque reference to the caller,** not a network address, because Pangolin knows the caller from headers. `acasad` hands it back to `IdentifyPeer`.
 - **While an app changes its audience, the stricter one counts,** also after a change that failed. Otherwise a visitor from the internet could count as a person of the private network for a moment. The provider also forgets every reference that it gave out before the change.
 - **A provider never widens the reach.** If it can't publish to the private network only, it refuses.
-- **Stopped means unreachable.** `Unpublish` and `Disconnect` succeed only once nobody can reach the app and its open connections are closed, WebSockets too. Otherwise they return an error, and the app or the provider stays in the status as failed, so that nobody believes it is private again. Another protocol closes the open connections as well.
+- **Stopped means unreachable.** `Unpublish` and `Disconnect` succeed only once nobody can reach the app and its open connections are closed, WebSockets too. Otherwise they return an error, and the app or the provider stays in the status as failed, so that nobody believes it is private again. `acasad` keeps that itself until another call has worked, even if the plugin forgets the app or starts again. After a `Disconnect`, nobody signs in through the provider until the next `Connect`. Another protocol closes the open connections as well.
 - **An app is ready only while its provider is.** Before `Connect` and after `Disconnect`, no app shows an address.
 - **`IdentifyPeer` asks at that moment,** never from memory. Whoever lost access is nobody, also with a reference from before, and so is everybody while the provider can't find out.
+- **One app never holds up another.** `acasad` limits the time of each call to a plugin, and only changes of the same app wait for each other.
 - **A header of the visitor never decides who they are.** The SDK lists the headers in which proxies name an address.
 - **The socket decides which provider it is,** not the plugin. `acasad` knows which plugin it started there, refuses any other name before handing over the token, and gives every identity that name. A plugin that lies can only invent people of its own provider.
 - **TCP has no identity.** The gateway can't check who is calling, and the interface says so.
@@ -79,6 +80,7 @@ Without HTTPS, passkeys and installing the web app don't work, but the tunnel st
 ## When it fails
 
 - **`acasad` restarts:** the provider stays connected.
+- **An app or the provider couldn't be stopped:** the status shows it as failed until it has worked. After a restart, `acasad` no longer knows about it, because it doesn't save this yet.
 - **The provider is down or the internet is off:** acasa works at home as before.
 
 ## Why this way

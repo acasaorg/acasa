@@ -165,6 +165,7 @@ func TestAChangeDuringTheQuestionCounts(t *testing.T) {
 		},
 		"to TCP":      func(t *testing.T, m *ra.Manager) { t.Helper(); publishTo(t, m, "photos", privateNetwork, overTCP) },
 		"unpublished": func(t *testing.T, m *ra.Manager) { t.Helper(); _ = m.Unpublish(t.Context(), "photos") },
+		"signed out":  func(t *testing.T, m *ra.Manager) { t.Helper(); _ = m.Disconnect(t.Context()) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newBarePlugin("wireguard")
