@@ -20,13 +20,11 @@ import (
 )
 
 const (
-	// TrashRetention is how long trashed items are kept before automatic purge.
+	// TrashRetention is how long trashed items are kept at least before automatic purge.
 	TrashRetention = 30 * 24 * time.Hour
 
-	trashDirName       = ours + "trash"
-	maxTrashPurgeBatch = 5000
-	maxDeleteDepth     = 128
-	orphanMetaAge      = 5 * time.Minute
+	trashDirName   = ours + "trash"
+	maxDeleteDepth = 128
 )
 
 // maxTrashMetaSize is far above what the longest path that Linux opens at once needs. Smaller in a test.
@@ -395,10 +393,10 @@ func (t *Tree) DeleteTrash(ctx context.Context, subvolPath, id string) error {
 	return flush(uidDir)
 }
 
-// PurgeExpiredTrash permanently removes up to maxTrashPurgeBatch expired items
-// in this person's trash whose 30-day retention period has elapsed at now, and
-// cleans up stale orphan metadata. One undeletable item does not block purging
-// other expired items.
+// PurgeExpiredTrash permanently removes what has been in this person's trash
+// for at least 30 days, and descriptions without an item. It never trusts the
+// clock alone, see sighting, so it only works when it is called every day. One
+// undeletable item does not block purging other expired items.
 func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -440,11 +438,11 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 
 	// C2: Snapshot candidate IDs BEFORE unlinking anything from uidDir!
 	var ids []string
-	for len(ids) < maxTrashPurgeBatch {
+	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		entries, readErr := uidDir.ReadDir(min(1000, maxTrashPurgeBatch-len(ids)))
+		entries, readErr := uidDir.ReadDir(1000)
 		if errors.Is(readErr, io.EOF) {
 			break
 		}
@@ -458,8 +456,16 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 		}
 	}
 
+	before := readSightings(uidDir)
+	seen := make(map[string]sighting, len(ids))
+	for _, id := range ids {
+		seen[id] = before[id].again(now)
+	}
 	removed := 0
 	var errs []error
+	if err := writeSightings(uidDir, seen); err != nil {
+		errs = append(errs, translate(err)) // on a full disk, deleting is what helps
+	}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			_ = flush(uidDir)
@@ -471,11 +477,8 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 		var itemSt unix.Stat_t
 		itemErr := unix.Fstatat(int(uidDir.Fd()), itemName, &itemSt, unix.AT_SYMLINK_NOFOLLOW)
 		if errors.Is(itemErr, unix.ENOENT) {
-			var metaSt unix.Stat_t
-			if err := unix.Fstatat(int(uidDir.Fd()), metaName, &metaSt, unix.AT_SYMLINK_NOFOLLOW); err == nil {
-				if now.Sub(time.Unix(metaSt.Mtim.Unix())) >= orphanMetaAge {
-					_ = unix.Unlinkat(int(uidDir.Fd()), metaName, 0)
-				}
+			if seen[id].Days >= orphanDays {
+				_ = unix.Unlinkat(int(uidDir.Fd()), metaName, 0)
 			}
 			continue
 		}
@@ -488,7 +491,7 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 		if err != nil {
 			continue
 		}
-		if now.Before(time.UnixMilli(meta.ExpiresMs).UTC()) {
+		if seen[id].Days < trashDays || now.Before(time.UnixMilli(meta.ExpiresMs)) {
 			continue
 		}
 		if err := removeAt(ctx, uidDir, itemName, subvolDev); err != nil {
@@ -717,6 +720,74 @@ func readTrashMeta(uidDir *os.File, id string) (trashMeta, error) {
 		return trashMeta{}, ErrNotPossible
 	}
 	return meta, nil
+}
+
+// sighting counts the days on which the worker has seen an item in the trash.
+//
+// A clock can be wrong by years: many small servers have no battery for it, and
+// start with an old time until they reach the network. An item that came in
+// under such a clock looks old, and under a clock that is ahead everything
+// does. A wrong clock can add one day here, but never thirty.
+type sighting struct {
+	Days int   `json:"days"`
+	Last int64 `json:"last"` // the last of these days, counted from 1970
+}
+
+const (
+	// trashDays is one more than the retention, because the first and the last day aren't full ones.
+	trashDays  = int(TrashRetention/(24*time.Hour)) + 1
+	orphanDays = 2 // so that it can't belong to a move that is still going on
+
+	sightingsName    = "seen.json"
+	maxSightingsSize = 64 << 20
+)
+
+// again counts today, unless that has been done.
+func (s sighting) again(now time.Time) sighting {
+	today := now.Unix() / (24 * 60 * 60)
+	switch {
+	case s.Last == 0 || today < s.Last-1:
+		// Seen for the first time. Or the clock went back, so the days until now may never have
+		// been. One day back is only a correction around midnight.
+		return sighting{0, today}
+	case today > s.Last:
+		return sighting{s.Days + 1, today}
+	}
+	return s
+}
+
+// readSightings returns nothing when the file is missing or damaged. Everything is then kept for longer.
+func readSightings(uidDir *os.File) map[string]sighting {
+	fd, err := unix.Openat(int(uidDir.Fd()), sightingsName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	f := os.NewFile(uintptr(fd), sightingsName)
+	defer func() { _ = f.Close() }()
+	var seen map[string]sighting
+	if json.NewDecoder(io.LimitReader(f, maxSightingsSize)).Decode(&seen) != nil {
+		return nil
+	}
+	return seen
+}
+
+func writeSightings(uidDir *os.File, seen map[string]sighting) error {
+	raw, err := json.Marshal(seen)
+	if err != nil {
+		return err
+	}
+	const next = sightingsName + ".new"
+	fd, err := unix.Openat(int(uidDir.Fd()), next, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), next)
+	_, err = f.Write(raw)
+	if err := errors.Join(err, fsync(f), f.Close()); err != nil {
+		_ = unix.Unlinkat(int(uidDir.Fd()), next, 0)
+		return err
+	}
+	return unix.Renameat(int(uidDir.Fd()), next, int(uidDir.Fd()), sightingsName)
 }
 
 type removeFrame struct {

@@ -236,10 +236,9 @@ func TestPurgeExpiredTrashCorruptMetaOrphansAndHTTP(t *testing.T) {
 	corruptRaw, _ := json.Marshal(trashMeta{ID: itCorrupt.ID, OriginalPath: "corrupt.txt", Name: "corrupt.txt", Kind: File, TrashedMs: 0, ExpiresMs: 0})
 	must(t, os.WriteFile(filepath.Join(uidDir, itCorrupt.ID+".json"), corruptRaw, 0o600))
 
-	// Stale orphan .json (no .item, mtime > orphanMetaAge ago) gets cleaned up by Purge.
+	// A description without an item gets cleaned up by Purge.
 	orphanPath := filepath.Join(uidDir, "ORPHANID1234567890.json")
 	must(t, os.WriteFile(orphanPath, []byte(`{}`), 0o600))
-	must(t, os.Chtimes(orphanPath, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
 
 	// GET /files/trash lists valid items (excludes corrupt metadata).
 	wList := ask(t, h, "GET", "/files/trash?path=", "")
@@ -255,31 +254,25 @@ func TestPurgeExpiredTrashCorruptMetaOrphansAndHTTP(t *testing.T) {
 		t.Fatalf("expected 2 valid trashed items, got %+v", listed)
 	}
 
-	// Purge before 30 days removes 0 items.
-	n, err := tr.PurgeExpiredTrash(t.Context(), "", time.UnixMilli(itOld.TrashedMs).Add(29*24*time.Hour))
+	// Purged every day, old.txt goes after 30 days. fresh.txt came in later, as far as its description says.
+	day := time.UnixMilli(itOld.TrashedMs)
+	freshRaw, err := json.Marshal(trashMeta{
+		ID: itFresh.ID, OriginalPath: "fresh.txt", Name: "fresh.txt", Kind: File, Size: 5,
+		TrashedMs: day.Add(5 * 24 * time.Hour).UnixMilli(), ExpiresMs: day.Add(35 * 24 * time.Hour).UnixMilli(),
+	})
 	must(t, err)
-	if n != 0 {
-		t.Fatalf("purged %d items before 30 days", n)
+	must(t, os.WriteFile(filepath.Join(uidDir, itFresh.ID+".json"), freshRaw, 0o600))
+	for n := range 33 {
+		removed, err := tr.PurgeExpiredTrash(t.Context(), "", day.Add(time.Duration(n)*24*time.Hour))
+		must(t, err)
+		if n < 30 && removed != 0 || n > 31 && removed != 0 {
+			t.Fatalf("day %d: %d removed", n, removed)
+		}
 	}
-
-	// Backdate old.txt's metadata so it is expired at now.
-	oldMetaPath := filepath.Join(uidDir, itOld.ID+".json")
-	expiredMeta := trashMeta{
-		ID:           itOld.ID,
-		OriginalPath: itOld.OriginalPath,
-		Name:         itOld.Name,
-		Kind:         itOld.Kind,
-		Size:         itOld.Size,
-		TrashedMs:    time.Now().Add(-31 * 24 * time.Hour).UnixMilli(),
-		ExpiresMs:    time.Now().Add(-24 * time.Hour).UnixMilli(),
+	if _, err := os.Stat(filepath.Join(uidDir, itOld.ID+".item")); !os.IsNotExist(err) {
+		t.Error("old.txt is still there after 32 days")
 	}
-	raw, err := json.Marshal(expiredMeta)
-	must(t, err)
-	must(t, os.WriteFile(oldMetaPath, raw, 0o600))
-
-	// HTTP POST /files/trash/purge removes only the expired item and cleans orphan!
-	wPurge := ask(t, h, "POST", "/files/trash/purge", `{"subvolume":""}`)
-	if wPurge.Code != 200 || wPurge.Body.String() != "{\"removed\":1}\n" {
+	if wPurge := ask(t, h, "POST", "/files/trash/purge", `{"subvolume":""}`); wPurge.Code != 200 || wPurge.Body.String() != "{\"removed\":0}\n" {
 		t.Fatalf("POST /files/trash/purge: %d %q", wPurge.Code, wPurge.Body.String())
 	}
 	if _, err := os.Stat(orphanPath); !os.IsNotExist(err) {
@@ -338,4 +331,115 @@ func TestADescriptionThatIsTooLongIsRefusedBeforeTheMove(t *testing.T) {
 	_, err := tr.Trash(name)
 	wants(t, "too long", err, ErrNotPossible)
 	reads(t, dir+"/"+name, "x")
+}
+
+// inTrash says whether an item can still be restored.
+func inTrash(t *testing.T, tr *Tree, id string) bool {
+	t.Helper()
+	items, _, err := tr.ListTrash(t.Context(), "")
+	must(t, err)
+	return slices.ContainsFunc(items, func(i TrashItem) bool { return i.ID == id })
+}
+
+func TestAWrongClockDeletesNothing(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Now()
+	purge := func(t *testing.T, tr *Tree, at time.Time) {
+		t.Helper()
+		_, err := tr.PurgeExpiredTrash(t.Context(), "", at)
+		must(t, err)
+	}
+	// comeIn puts something into the trash while the clock is behind or ahead.
+	comeIn := func(t *testing.T, off time.Duration) (*Tree, string) {
+		t.Helper()
+		tr, dir := tree(t)
+		write(t, dir+"/photo", "x")
+		item, err := tr.Trash("photo")
+		must(t, err)
+		raw, err := json.Marshal(trashMeta{
+			ID: item.ID, OriginalPath: "photo", Name: "photo", Kind: File, Size: 1,
+			TrashedMs: now.Add(off).UnixMilli(), ExpiresMs: now.Add(off + TrashRetention).UnixMilli(),
+		})
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(dir, trashDirName, strconv.Itoa(os.Geteuid()), item.ID+".json"), raw, 0o600))
+		return tr, item.ID
+	}
+
+	t.Run("behind when it came in", func(t *testing.T) {
+		tr, id := comeIn(t, -40*day)
+		purge(t, tr, now)
+		purge(t, tr, now)
+		for n := range 29 {
+			purge(t, tr, now.Add(time.Duration(n)*day))
+		}
+		if !inTrash(t, tr, id) {
+			t.Error("deleted before 30 days had passed")
+		}
+	})
+	t.Run("ahead for one purge", func(t *testing.T) {
+		tr, id := comeIn(t, 0)
+		purge(t, tr, now)
+		for range 40 {
+			purge(t, tr, now.Add(3650*day))
+		}
+		if !inTrash(t, tr, id) {
+			t.Error("deleted by a clock that is ten years ahead")
+		}
+	})
+	t.Run("behind after each start", func(t *testing.T) {
+		tr, id := comeIn(t, 0)
+		for range 60 {
+			purge(t, tr, now.Add(-400*day))
+			purge(t, tr, now.Add(31*day))
+		}
+		if !inTrash(t, tr, id) {
+			t.Error("deleted by a clock that jumps")
+		}
+	})
+	t.Run("what was counted is lost", func(t *testing.T) {
+		tr, id := comeIn(t, -40*day)
+		for n := range 40 {
+			if n == 20 {
+				must(t, os.WriteFile(filepath.Join(tr.rootDir, trashDirName, strconv.Itoa(os.Geteuid()), sightingsName), []byte("{dama"), 0o600))
+			}
+			purge(t, tr, now.Add(time.Duration(n)*day))
+		}
+		if !inTrash(t, tr, id) {
+			t.Error("deleted, although the days weren't known")
+		}
+	})
+	t.Run("right again", func(t *testing.T) {
+		tr, id := comeIn(t, 0)
+		purge(t, tr, now.Add(3650*day))
+		for n := range 32 {
+			purge(t, tr, now.Add(time.Duration(n)*day))
+		}
+		if inTrash(t, tr, id) {
+			t.Error("one wrong day keeps it forever")
+		}
+	})
+}
+
+// Younger items must not hide an old one.
+func TestPurgeLooksAtEveryItem(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/old", "x")
+	old, err := tr.Trash("old")
+	must(t, err)
+	uidDir := filepath.Join(dir, trashDirName, strconv.Itoa(os.Geteuid()))
+	later := time.Now().Add(365 * 24 * time.Hour).UnixMilli()
+	for i := range 6000 {
+		id := fmt.Sprintf("YOUNG%05d", i)
+		raw, err := json.Marshal(trashMeta{ID: id, OriginalPath: "a", Name: "a", Kind: File, TrashedMs: 1, ExpiresMs: later})
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(uidDir, id+".json"), raw, 0o600))
+		must(t, os.WriteFile(filepath.Join(uidDir, id+".item"), nil, 0o600))
+	}
+	for n := range 33 {
+		_, err := tr.PurgeExpiredTrash(t.Context(), "", time.Now().Add(time.Duration(n)*24*time.Hour))
+		must(t, err)
+	}
+	if inTrash(t, tr, old.ID) {
+		t.Error("the old item is still there")
+	}
 }
