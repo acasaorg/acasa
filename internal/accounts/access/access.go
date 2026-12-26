@@ -1,15 +1,11 @@
 // Package access implements per-account folder authorization (deny by
-// default for members), reserved monotonic Linux UID/GID allocation for
-// socket-activated acasa-filed users, and step-up-gated admin promotion and
-// demotion policy.
+// default for members) and reserved monotonic Linux UID/GID allocation for
+// socket-activated acasa-filed users.
 //
 // Root-boundary rule (docs/architecture/root-boundary.md):
 //   - LinuxUserAllocator, AllocatorState, UserAddArgs, and GroupAddArgs belong
 //     exclusively inside acasa-hostd. acasad sends only account_id and never
 //     chooses UIDs, usernames, home paths, or useradd arguments for acasa-hostd.
-//   - ValidatePromotion and ValidateDemotion provide pre-checks in acasad;
-//     acasa-hostd's single-use MakePlan/ConfirmPlan remains the sole
-//     authoritative root boundary for admin credential and role changes.
 //
 // See docs/architecture/accounts.md and docs/design/2026-12-24-access-and-linux-users.md.
 package access
@@ -25,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -65,28 +60,10 @@ var (
 	ErrForbidden = errors.New("admin role is required for this action")
 	// ErrInvalidAccountID is returned for malformed account IDs.
 	ErrInvalidAccountID = errors.New("invalid account ID")
-	// ErrInvalidRole is returned for unknown or unexpected account roles.
-	ErrInvalidRole = errors.New("invalid account role")
-	// ErrAlreadyAdmin is returned when attempting to promote an existing admin.
-	ErrAlreadyAdmin = errors.New("account is already an admin")
-	// ErrNotAdmin is returned when attempting to demote a non-admin.
-	ErrNotAdmin = errors.New("account is not an admin")
-	// ErrSelfDemotion is returned when an admin attempts to demote themselves.
-	ErrSelfDemotion = errors.New("an admin cannot demote themselves; another admin must do it")
 	// ErrInvalidFolder is returned for invalid, traversing, non-NFC, or internal .acasa* folder paths.
 	ErrInvalidFolder = errors.New("invalid folder path")
 	// ErrInvalidPermission is returned for unknown folder permission modes.
 	ErrInvalidPermission = errors.New("invalid folder permission")
-	// ErrStepUpRequired is returned when promoting or demoting an admin without valid bound step-up proof.
-	ErrStepUpRequired = errors.New("verified bound admin step-up proof is required")
-	// ErrStepUpExpired is returned when a step-up proof has expired.
-	ErrStepUpExpired = fmt.Errorf("%w: proof expired", ErrStepUpRequired)
-	// ErrPasswordRequiredForAdmin is returned when trying to promote a passwordless member to admin.
-	ErrPasswordRequiredForAdmin = errors.New("an admin account must have a password before promotion")
-	// ErrMustChangePassword is returned when an account still holds an admin-chosen temporary first password.
-	ErrMustChangePassword = errors.New("account must change its temporary first password first")
-	// ErrLastAdmin is returned when demoting or removing the last credentialed admin account.
-	ErrLastAdmin = errors.New("cannot demote the last credentialed admin account")
 	// ErrNoFreeUIDs is returned when the reserved Linux UID/GID range is exhausted.
 	ErrNoFreeUIDs = errors.New("no free UIDs available in the reserved acasa range")
 	// ErrInvalidUIDRange is returned when a configured UID range is unsafe or inverted.
@@ -100,7 +77,6 @@ var (
 
 	// Matches crypto/rand.Text() account IDs used by internal/accounts and internal/hostd.
 	accountIDRe = regexp.MustCompile(`^[A-Z2-7]{26}$`)
-	planIDRe    = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 	linuxUserRe = regexp.MustCompile(`^acasa-u-[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
@@ -116,16 +92,6 @@ const (
 	RoleMember Role = "member"
 )
 
-// RoleAction identifies the specific role transition bound to a StepUpProof.
-type RoleAction string
-
-const (
-	// ActionPromote promotes a member account to admin.
-	ActionPromote RoleAction = "promote"
-	// ActionDemote demotes an admin account to member.
-	ActionDemote RoleAction = "demote"
-)
-
 // FolderPerm is the access level granted on a folder path.
 type FolderPerm string
 
@@ -138,156 +104,11 @@ const (
 	PermWrite FolderPerm = "write"
 )
 
-// AccountInfo describes the minimal account facts needed for authorization and role transitions.
+// AccountInfo describes the minimal account facts needed for folder rights.
 type AccountInfo struct {
 	ID                 string
 	Role               Role
-	HasPassword        bool
 	MustChangePassword bool
-}
-
-// StepUpProof attests that actorAccountID proved an existing admin credential
-// for one specific role-change plan and target before expiresAt.
-// Callers in acasad use this as a pre-check; acasa-hostd's single-use
-// MakePlan/ConfirmPlan enforces the authoritative root boundary.
-type StepUpProof struct {
-	planID          string
-	action          RoleAction
-	actorAccountID  string
-	targetAccountID string
-	expiresAt       time.Time
-	verified        bool
-}
-
-// NewVerifiedStepUpProof creates a StepUpProof bound to one planID, action,
-// actorAccountID, targetAccountID, and expiresAt after acasa-hostd verifies
-// the admin's credential challenge.
-func NewVerifiedStepUpProof(planID string, action RoleAction, actorAccountID, targetAccountID string, expiresAt time.Time) (StepUpProof, error) {
-	if !planIDRe.MatchString(planID) {
-		return StepUpProof{}, fmt.Errorf("%w: invalid plan ID", ErrStepUpRequired)
-	}
-	if action != ActionPromote && action != ActionDemote {
-		return StepUpProof{}, fmt.Errorf("%w: invalid action %q", ErrStepUpRequired, action)
-	}
-	if err := validateAccountID(actorAccountID); err != nil {
-		return StepUpProof{}, err
-	}
-	if err := validateAccountID(targetAccountID); err != nil {
-		return StepUpProof{}, err
-	}
-	if expiresAt.IsZero() {
-		return StepUpProof{}, fmt.Errorf("%w: expiresAt is required", ErrStepUpRequired)
-	}
-	return StepUpProof{
-		planID:          planID,
-		action:          action,
-		actorAccountID:  actorAccountID,
-		targetAccountID: targetAccountID,
-		expiresAt:       expiresAt.UTC(),
-		verified:        true,
-	}, nil
-}
-
-// PlanID returns the bound plan identifier.
-func (p StepUpProof) PlanID() string { return p.planID }
-
-func (p StepUpProof) verify(action RoleAction, actorID, targetID string, now time.Time) error {
-	if !p.verified || p.planID == "" || p.action != action || p.actorAccountID != actorID || p.targetAccountID != targetID {
-		return ErrStepUpRequired
-	}
-	if now.IsZero() || now.After(p.expiresAt) {
-		return ErrStepUpExpired
-	}
-	return nil
-}
-
-// ValidatePromotion enforces docs/architecture/accounts.md and network-identity.md:
-//   - Actor must be a valid active admin (not on a temporary first password)
-//     with a matching, unexpired StepUpProof bound to ActionPromote and target.ID.
-//   - Target must be a valid member who already has their own password
-//     (HasPassword == true and MustChangePassword == false).
-func ValidatePromotion(actor, target AccountInfo, proof StepUpProof, now time.Time) error {
-	if err := validateAdminActor(actor); err != nil {
-		return err
-	}
-	if err := validateAccountID(target.ID); err != nil {
-		return err
-	}
-	if err := proof.verify(ActionPromote, actor.ID, target.ID, now); err != nil {
-		return err
-	}
-	switch target.Role {
-	case RoleAdmin:
-		return ErrAlreadyAdmin
-	case RoleMember:
-		// OK
-	default:
-		return ErrInvalidRole
-	}
-	if !target.HasPassword {
-		return ErrPasswordRequiredForAdmin
-	}
-	if target.MustChangePassword {
-		return ErrMustChangePassword
-	}
-	return nil
-}
-
-// ValidateDemotion enforces that demoting an admin:
-//   - Requires a valid active admin actor (not self-demoting!) with a matching,
-//     unexpired StepUpProof bound to ActionDemote and target.ID.
-//   - Requires target to currently be RoleAdmin.
-//   - Verifies actor is in activeCredentialedAdminIDs and that at least one
-//     OTHER credentialed admin remains after demoting target (preventing
-//     zombie-admin lockout when an interrupted setup left an admin without
-//     credentials).
-func ValidateDemotion(actor, target AccountInfo, activeCredentialedAdminIDs []string, proof StepUpProof, now time.Time) error {
-	if err := validateAdminActor(actor); err != nil {
-		return err
-	}
-	if err := validateAccountID(target.ID); err != nil {
-		return err
-	}
-	if err := proof.verify(ActionDemote, actor.ID, target.ID, now); err != nil {
-		return err
-	}
-	switch target.Role {
-	case RoleAdmin:
-		// OK
-	case RoleMember:
-		return ErrNotAdmin
-	default:
-		return ErrInvalidRole
-	}
-	if actor.ID == target.ID {
-		return ErrSelfDemotion
-	}
-
-	seen := make(map[string]struct{}, len(activeCredentialedAdminIDs))
-	actorPresent := false
-	remainingOthers := 0
-	for _, id := range activeCredentialedAdminIDs {
-		if err := validateAccountID(id); err != nil {
-			return err
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		if id == actor.ID {
-			actorPresent = true
-		}
-		if id != target.ID {
-			remainingOthers++
-		}
-	}
-	if !actorPresent {
-		return ErrForbidden
-	}
-	if remainingOthers < 1 {
-		return ErrLastAdmin
-	}
-	return nil
 }
 
 // FolderGrant records one folder permission granted to a member account.

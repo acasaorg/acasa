@@ -7,23 +7,20 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 const (
 	testAdmin1ID  = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
-	testAdmin2ID  = "BBBBBBBBBBBBBBBBBBBBBBBBBB"
 	testMember1ID = "CCCCCCCCCCCCCCCCCCCCCCCCCC"
 	testMember2ID = "DDDDDDDDDDDDDDDDDDDDDDDDDD"
 	testMember3ID = "EEEEEEEEEEEEEEEEEEEEEEEEEE"
-	testPlanID    = "plan_1234567890"
 )
 
 func TestDenyByDefaultFolderACLsAndLongestPrefixSpecificity(t *testing.T) {
-	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
-	member := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true}
-	tempMember := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true, MustChangePassword: true}
-	tempAdmin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true, MustChangePassword: true}
+	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin}
+	member := AccountInfo{ID: testMember1ID, Role: RoleMember}
+	tempMember := AccountInfo{ID: testMember1ID, Role: RoleMember, MustChangePassword: true}
+	tempAdmin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, MustChangePassword: true}
 
 	pol := NewPolicy()
 
@@ -156,7 +153,7 @@ func TestValidateFolderPathHardening(t *testing.T) {
 }
 
 func TestGrantLimitReached(t *testing.T) {
-	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
+	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin}
 	pol := NewPolicy()
 	for i := range maxFoldersPerUsr {
 		if err := pol.GrantFolder(admin, testMember1ID, fmt.Sprintf("dir-%03d", i), PermRead); err != nil {
@@ -165,87 +162,6 @@ func TestGrantLimitReached(t *testing.T) {
 	}
 	if err := pol.GrantFolder(admin, testMember1ID, "dir-overflow", PermRead); !errors.Is(err, ErrGrantLimitReached) {
 		t.Fatalf("overflow GrantFolder err = %v, want ErrGrantLimitReached", err)
-	}
-}
-
-func TestRolePromotionAndDemotionGuards(t *testing.T) {
-	now := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
-	exp := now.Add(5 * time.Minute)
-
-	admin1 := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
-	admin2 := AccountInfo{ID: testAdmin2ID, Role: RoleAdmin, HasPassword: true}
-	memberNoPW := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: false}
-	memberTempPW := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true, MustChangePassword: true}
-	memberPW := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true}
-	bogusTarget := AccountInfo{ID: testMember1ID, Role: Role("super"), HasPassword: true}
-
-	promoteProof, err := NewVerifiedStepUpProof(testPlanID, ActionPromote, admin1.ID, memberPW.ID, exp)
-	if err != nil {
-		t.Fatalf("NewVerifiedStepUpProof: %v", err)
-	}
-
-	// Missing, expired, cross-actor, cross-target, or cross-action proof MUST fail.
-	if err := ValidatePromotion(admin1, memberPW, StepUpProof{}, now); !errors.Is(err, ErrStepUpRequired) {
-		t.Fatalf("unverified proof err = %v, want ErrStepUpRequired", err)
-	}
-	if err := ValidatePromotion(admin1, memberPW, promoteProof, exp.Add(time.Second)); !errors.Is(err, ErrStepUpExpired) {
-		t.Fatalf("expired proof err = %v, want ErrStepUpExpired", err)
-	}
-	if err := ValidatePromotion(admin2, memberPW, promoteProof, now); !errors.Is(err, ErrStepUpRequired) {
-		t.Fatalf("wrong actor proof err = %v, want ErrStepUpRequired", err)
-	}
-	otherMember := AccountInfo{ID: testMember2ID, Role: RoleMember, HasPassword: true}
-	if err := ValidatePromotion(admin1, otherMember, promoteProof, now); !errors.Is(err, ErrStepUpRequired) {
-		t.Fatalf("wrong target proof err = %v, want ErrStepUpRequired", err)
-	}
-	if err := ValidatePromotion(memberPW, memberPW, promoteProof, now); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("non-admin actor err = %v, want ErrForbidden", err)
-	}
-
-	// Cannot promote passwordless member, temporary-password member, existing admin, or unknown role.
-	if err := ValidatePromotion(admin1, memberNoPW, promoteProof, now); !errors.Is(err, ErrPasswordRequiredForAdmin) {
-		t.Fatalf("passwordless promotion err = %v, want ErrPasswordRequiredForAdmin", err)
-	}
-	if err := ValidatePromotion(admin1, memberTempPW, promoteProof, now); !errors.Is(err, ErrMustChangePassword) {
-		t.Fatalf("temp-password promotion err = %v, want ErrMustChangePassword", err)
-	}
-	if err := ValidatePromotion(admin1, bogusTarget, promoteProof, now); !errors.Is(err, ErrInvalidRole) {
-		t.Fatalf("bogus role promotion err = %v, want ErrInvalidRole", err)
-	}
-	admin2PromoteProof, _ := NewVerifiedStepUpProof(testPlanID, ActionPromote, admin1.ID, admin2.ID, exp)
-	if err := ValidatePromotion(admin1, admin2, admin2PromoteProof, now); !errors.Is(err, ErrAlreadyAdmin) {
-		t.Fatalf("already-admin promotion err = %v, want ErrAlreadyAdmin", err)
-	}
-
-	// Valid promotion succeeds.
-	if err := ValidatePromotion(admin1, memberPW, promoteProof, now); err != nil {
-		t.Fatalf("valid promotion failed: %v", err)
-	}
-
-	// Demotion checks: cross-action proof refused, self-demotion refused, last credentialed admin refused.
-	demoteAdmin2Proof, err := NewVerifiedStepUpProof("plan_demote_01", ActionDemote, admin1.ID, admin2.ID, exp)
-	if err != nil {
-		t.Fatalf("NewVerifiedStepUpProof demote: %v", err)
-	}
-	if err := ValidateDemotion(admin1, admin2, []string{admin1.ID, admin2.ID}, admin2PromoteProof, now); !errors.Is(err, ErrStepUpRequired) {
-		t.Fatalf("promote proof reused for demote err = %v, want ErrStepUpRequired", err)
-	}
-	selfDemoteProof, _ := NewVerifiedStepUpProof("plan_demote_self", ActionDemote, admin1.ID, admin1.ID, exp)
-	if err := ValidateDemotion(admin1, admin1, []string{admin1.ID, admin2.ID}, selfDemoteProof, now); !errors.Is(err, ErrSelfDemotion) {
-		t.Fatalf("self demotion err = %v, want ErrSelfDemotion", err)
-	}
-	// Zombie admin check: if only admin2 has credentials (actor missing), forbidden; if only target is in list, ErrLastAdmin.
-	if err := ValidateDemotion(admin1, admin2, []string{admin2.ID}, demoteAdmin2Proof, now); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("actor missing from credentialed admins err = %v, want ErrForbidden", err)
-	}
-	// Demoting member returns ErrNotAdmin.
-	demoteMemberProof, _ := NewVerifiedStepUpProof("plan_demote_mem", ActionDemote, admin1.ID, memberPW.ID, exp)
-	if err := ValidateDemotion(admin1, memberPW, []string{admin1.ID, admin2.ID}, demoteMemberProof, now); !errors.Is(err, ErrNotAdmin) {
-		t.Fatalf("demote member err = %v, want ErrNotAdmin", err)
-	}
-	// Valid demotion of admin2 by admin1 succeeds when both are credentialed admins.
-	if err := ValidateDemotion(admin1, admin2, []string{admin1.ID, admin2.ID}, demoteAdmin2Proof, now); err != nil {
-		t.Fatalf("valid demotion failed: %v", err)
 	}
 }
 
@@ -358,8 +274,8 @@ func TestLinuxUserAllocatorSystemdSafeBoundsPersistenceAndArgs(t *testing.T) {
 }
 
 func TestPolicyAndAllocatorConcurrency(t *testing.T) {
-	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin, HasPassword: true}
-	member := AccountInfo{ID: testMember1ID, Role: RoleMember, HasPassword: true}
+	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin}
+	member := AccountInfo{ID: testMember1ID, Role: RoleMember}
 	pol := NewPolicy()
 	alloc, err := NewLinuxUserAllocator(DefaultMinUID, DefaultMaxUID, nil, nil)
 	if err != nil {
