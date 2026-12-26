@@ -44,13 +44,13 @@ acasa's own session is taken out before a request reaches an app. What is protec
 
 | Question | Proposal |
 | --- | --- |
-| **Which cookies?** | All that an app sends with `HttpOnly`, and those that its `app.yaml` lists |
+| **Which cookies?** | All that an app sends with `HttpOnly`, and those in the list `sealed` of its `app.yaml` |
 | **A script writes the plain name** | The gateway drops a plain cookie when that name is sealed for this app. It must know the name beforehand, or a false one gets in before the first real one |
-| **What `app.yaml` needs** | A list of names to seal. It may contain the start of a name, for apps that choose a part of it at installation. An app may also list a cookie that it forgot to mark, if its page never reads it: the gateway then adds `HttpOnly` |
-| **Names missing in the list** | The gateway remembers for each app which names came with `HttpOnly`, also after a restart. The test of an app fails when it finds one that isn't listed |
+| **What `app.yaml` needs** | Two lists of names: `sealed`, and `readable` for cookies that scripts need. Both may contain the start of a name, for apps that choose a part of it at installation. An app may also list a cookie that it forgot to mark, if its page never reads it: the gateway then adds `HttpOnly` |
+| **Names missing in the list** | The gateway remembers for each app which names came with `HttpOnly`, also after a restart. The test of an app fails for **every** cookie that is in neither list, also without `HttpOnly` and from a script. Otherwise a session that the app forgot to mark, as in Syncthing, would stay unsealed and nobody would notice |
 | **Cookies for scripts** | Pass unchanged, and stay shared. If one of them is a session, the app waits for names, or for a fix by its authors |
 | **Deleting** | An app may delete a cookie without saying `HttpOnly`. The name decides, so signing out of the app works |
-| **`Domain`, `__Host-`, `__Secure-`** | `Domain` is taken out. The two beginnings stay at the front of the new name, because browsers give them a meaning |
+| **`Domain`, `__Host-`, `__Secure-`** | `Domain` is taken out. The beginnings stay at the front of the new name, because browsers give them a meaning. Newer browsers may know more of them, such as `__Http-`, so check this when it is built |
 | **Size** | Browsers allow about 4 KB. Sealing adds a third and some 40 characters. A cookie that becomes too large is an error in the log and in the test of the app, never a silent sign-out |
 
 **The key** is made by the server and kept in the private state of `acasad`.
@@ -72,6 +72,10 @@ acasa's own session is taken out before a request reaches an app. What is protec
 - **This can lose data:** what an app kept only in the browser, such as something written offline, is gone. Push messages of the app on this computer end too, without a word. The page can't know. It therefore comes only at a real change of person, or when the gateway can't tell. A script that makes the browser drop cookies can cause the second.
 
 **Requests between apps.** The gateway refuses changes and WebSockets when `Origin` is another address than the app's own, as acasa's API does already. Programs that send no `Origin` pass. An app that needs an exception, for example to sign in through another website, lists that address in `app.yaml`.
+
+- **`Origin: null` is refused.** Pages that hide where they come from send it.
+- **Reading isn't covered.** Browsers send no `Origin` when a page only loads something, such as a picture. An app that changes something that way stays open to other apps: AdGuard Home signs people out with a `GET`. The review of an app has to look for this.
+- **Programs that aren't websites** may send an `Origin` of their own, such as `file://` from some apps of Bitwarden, and extensions of Firefox a different one on each computer. No list of addresses can name those. They can't get in today. Before a linked device or option 2 lets them in, this needs a rule of its own.
 
 **Unknown names in `Host`** are refused, as [proposed](2026-12-25-app-address.md). Without that, a website that points its own name at the server passes the check of `Origin`.
 
@@ -101,7 +105,7 @@ WireGuard gives each app an address of its own, and Pangolin a name below the us
 ## Before the first app can be installed
 
 1. The owner's answer to this note.
-2. `app.yaml` gets the list of sealed names and the exceptions for `Origin`. Later, every app in the catalogue would have to change.
+2. `app.yaml` gets the two lists of names and the exceptions for `Origin`. Later, every app in the catalogue would have to change.
 3. Sealed cookies, emptying the storage, the check of `Origin`, and the check of `Host` are built and tested.
 4. Somebody looks at the cookies of the first ten apps: which are sessions, which are `HttpOnly`, how large they are, and what else they keep in the browser. **Nobody has done this yet,** and it can change the plan for single apps.
 
