@@ -178,7 +178,8 @@ type Generator struct {
 	inflight map[string]*inflightCall
 	tooSlow  map[string]struct{} // pictures that took too long, so that they do it only once
 
-	cacheMu sync.Mutex
+	cacheMu   sync.Mutex
+	cacheSize int64 // what the cache holds, or less than zero before the first look
 
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
@@ -328,6 +329,7 @@ func NewGenerator(cfg Config) (*Generator, error) {
 		headerSem:       make(chan struct{}, maxHeaderConcurrency),
 		inflight:        make(map[string]*inflightCall),
 		tooSlow:         make(map[string]struct{}),
+		cacheSize:       -1,
 		bgCtx:           bgCtx,
 		bgCancel:        bgCancel,
 		bgQueue:         make(chan bgJob, backgroundQueueCap),
@@ -372,15 +374,19 @@ func QuantizeWidth(w int) int {
 	return MaxWidth
 }
 
-// CacheKey computes the deterministic cache key from (path, mtime, size, maxEdge, quality).
-func CacheKey(relPath string, mtime time.Time, size int64, maxEdge, jpegQuality int) string {
+// CacheKey computes the deterministic cache key from the path, the version of
+// the file, maxEdge and quality. Size and date alone don't make a version: a
+// program can set the date back. Nobody can do that with the kernel's own time.
+func CacheKey(relPath string, st fs.FileInfo, maxEdge, jpegQuality int) string {
 	h := sha256.New()
-	_, _ = h.Write([]byte("acasa-thumb-v2\x00"))
+	_, _ = h.Write([]byte("acasa-thumb-v3\x00"))
 	_, _ = h.Write([]byte(relPath))
 	_, _ = h.Write([]byte("\x00"))
-	_, _ = h.Write([]byte(strconv.FormatInt(mtime.UTC().UnixNano(), 10)))
+	_, _ = h.Write([]byte(strconv.FormatInt(st.ModTime().UnixNano(), 10)))
 	_, _ = h.Write([]byte("\x00"))
-	_, _ = h.Write([]byte(strconv.FormatInt(size, 10)))
+	_, _ = h.Write([]byte(strconv.FormatInt(changed(st), 10)))
+	_, _ = h.Write([]byte("\x00"))
+	_, _ = h.Write([]byte(strconv.FormatInt(st.Size(), 10)))
 	_, _ = h.Write([]byte("\x00"))
 	_, _ = h.Write([]byte(strconv.Itoa(maxEdge)))
 	_, _ = h.Write([]byte("\x00"))
@@ -471,7 +477,7 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 		return Result{}, fmt.Errorf("%w: empty file", ErrIconFallback)
 	}
 
-	key := CacheKey(cleanRel, st.ModTime(), st.Size(), bucketWidth, g.jpegQuality)
+	key := CacheKey(cleanRel, st, bucketWidth, g.jpegQuality)
 
 	// Fast path: check disk cache first without taking a scheduler slot.
 	if cached, w, h, ok := g.readCache(key); ok {
@@ -517,7 +523,9 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 				}
 				g.flightMu.Lock()
 				call.cancel()
-				delete(g.inflight, key)
+				if g.inflight[key] == call {
+					delete(g.inflight, key)
+				}
 				close(call.done)
 				g.flightMu.Unlock()
 			}()
@@ -546,12 +554,18 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 		if res.Data != nil {
 			res.Data = slices.Clone(res.Data) // prevent caller mutation data race
 		}
+		if errors.Is(call.err, context.Canceled) && g.closed.Load() {
+			return Result{}, fs.ErrClosed
+		}
 		return res, call.err
 	case <-ctx.Done():
 		g.flightMu.Lock()
 		call.waiters--
 		if call.waiters == 0 {
 			call.cancel()
+			if g.inflight[key] == call {
+				delete(g.inflight, key) // whoever asks next starts again, instead of getting this end
+			}
 		}
 		g.flightMu.Unlock()
 		return Result{}, ctx.Err()
@@ -774,7 +788,15 @@ func classifyDecodeErr(ctx context.Context, err error) error {
 }
 
 func sameStat(a, b fs.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && changed(a) == changed(b)
+}
+
+// changed is the last change that the kernel recorded.
+func changed(info fs.FileInfo) int64 {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return st.Ctim.Nano()
+	}
+	return 0
 }
 
 // statRegularNoFollow opens relPath using strict O_NOFOLLOW per component and
@@ -970,11 +992,19 @@ func (g *Generator) writeCache(key string, data []byte) error {
 		return err
 	}
 
-	g.evictIfNeededLocked()
+	// Looking through the whole folder each time would take longer than the picture.
+	if g.cacheSize >= 0 {
+		g.cacheSize += int64(len(data))
+	}
+	if g.cacheSize < 0 || g.cacheSize > g.maxCacheBytes {
+		g.tidyCacheLocked()
+	}
 	return nil
 }
 
-func (g *Generator) evictIfNeededLocked() {
+// tidyCacheLocked counts what the cache holds, removes what a killed worker left
+// behind, and deletes the oldest pictures when there are too many.
+func (g *Generator) tidyCacheLocked() {
 	type entry struct {
 		shard string
 		name  string
@@ -998,6 +1028,10 @@ func (g *Generator) evictIfNeededLocked() {
 			continue
 		}
 		for _, fi := range files {
+			if strings.HasSuffix(fi.Name(), ".tmp") { // nobody else writes at this moment
+				_ = os.Remove(filepath.Join(g.cacheDir, sh.Name(), fi.Name()))
+				continue
+			}
 			if fi.IsDir() || !strings.HasSuffix(fi.Name(), ".jpg") {
 				continue
 			}
@@ -1014,9 +1048,11 @@ func (g *Generator) evictIfNeededLocked() {
 			})
 		}
 	}
+	defer func() { g.cacheSize = total }()
 	if total <= g.maxCacheBytes {
 		return
 	}
+	enough := g.maxCacheBytes / 10 * 9 // so that the next one doesn't look again
 	slices.SortFunc(entries, func(a, b entry) int {
 		if a.mtime.Before(b.mtime) {
 			return -1
@@ -1027,7 +1063,7 @@ func (g *Generator) evictIfNeededLocked() {
 		return strings.Compare(a.name, b.name)
 	})
 	for _, e := range entries {
-		if total <= g.maxCacheBytes {
+		if total <= enough {
 			break
 		}
 		if shardFD, err := syscall.Openat(g.cacheFD, e.shard, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0); err == nil {
