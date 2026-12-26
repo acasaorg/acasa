@@ -11,7 +11,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -100,7 +99,7 @@ func (t *Tree) Trash(ctx context.Context, target string) (TrashItem, error) {
 		return TrashItem{}, err // nobody waits for it anymore, so nothing should move
 	}
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, true)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, true)
 	if err != nil {
 		return TrashItem{}, err
 	}
@@ -182,7 +181,7 @@ func (t *Tree) ListTrash(ctx context.Context, subvolPath string) (items []TrashI
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if errors.Is(err, ErrNotFound) {
 		return []TrashItem{}, false, nil
 	}
@@ -292,7 +291,7 @@ func (t *Tree) Restore(ctx context.Context, subvolPath, id, overridePath string,
 		return err
 	}
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if err != nil {
 		return err
 	}
@@ -386,7 +385,7 @@ func (t *Tree) DeleteTrash(ctx context.Context, subvolPath, id string) error {
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if err != nil {
 		return err
 	}
@@ -491,7 +490,7 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil
 	}
@@ -598,149 +597,6 @@ func (t *Tree) removeOrphan(uidDir *os.File, id string) {
 		}
 	}
 	_ = unix.Unlinkat(int(uidDir.Fd()), id+".json", 0)
-}
-
-// subvolumeRoot walks up from dir via fd-relative openat("..") (zero path
-// TOCTOU, I1) while st_dev matches dir's st_dev and stops at t.root's (dev, ino).
-func (t *Tree) subvolumeRoot(dir *os.File) (string, *os.File, uint64, error) {
-	top, err := t.root.Open(".")
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	defer func() { _ = top.Close() }()
-
-	var topSt, curSt unix.Stat_t
-	if err := unix.Fstat(int(top.Fd()), &topSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	if err := unix.Fstat(int(dir.Fd()), &curSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	targetDev := curSt.Dev
-
-	// Duplicate dir's fd so bestDir owns an independent handle to close safely.
-	dupFD, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	bestDir := os.NewFile(uintptr(dupFD), "subvol")
-	bestIno := curSt.Ino
-
-	for targetDev != topSt.Dev || bestIno != topSt.Ino {
-		candFD, openErr := unix.Openat(int(bestDir.Fd()), "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		if openErr != nil {
-			break
-		}
-		cand := os.NewFile(uintptr(candFD), "parent")
-		var candSt unix.Stat_t
-		if statErr := unix.Fstat(int(cand.Fd()), &candSt); statErr != nil || candSt.Dev != targetDev || candSt.Ino == bestIno {
-			_ = cand.Close()
-			break
-		}
-		// Ensure cand is still inside t.root before accepting it.
-		if _, whereErr := t.where(cand); whereErr != nil {
-			_ = cand.Close()
-			break
-		}
-		_ = bestDir.Close()
-		bestDir = cand
-		bestIno = candSt.Ino
-	}
-
-	bestRel, err := t.where(bestDir)
-	if err != nil {
-		_ = bestDir.Close()
-		return "", nil, 0, err
-	}
-	return bestRel, bestDir, targetDev, nil
-}
-
-// openTrashDir opens (and optionally creates when this person owns subvolDir)
-// subvolDir/.acasa-trash/<uid>, strictly verifying O_NOFOLLOW, matching st_dev,
-// no setuid/setgid/sticky/group-write/ACL on .acasa-trash, and private 0700 +
-// no special bits + no ACL on <uid>.
-func openTrashDir(subvolDir *os.File, subvolDev uint64, create bool) (*os.File, error) {
-	euid := os.Geteuid()
-	var subvolSt unix.Stat_t
-	if err := unix.Fstat(int(subvolDir.Fd()), &subvolSt); err != nil {
-		return nil, translate(err)
-	}
-	// C1: Self-create .acasa-trash ONLY when this person owns subvolDir and it
-	// is not a setgid shared folder; in root-owned/shared subvolumes acasa-hostd
-	// creates .acasa-trash (root:root 0755) and .acasa-trash/<uid> (0700).
-	canCreateBase := create && int(subvolSt.Uid) == euid && subvolSt.Mode&unix.S_ISGID == 0
-
-	base, err := openFolder(subvolDir, trashDirName)
-	if errors.Is(err, unix.ENOENT) && canCreateBase {
-		if mkErr := unix.Mkdirat(int(subvolDir.Fd()), trashDirName, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(subvolDir); err != nil {
-			return nil, translate(err)
-		}
-		base, err = openFolder(subvolDir, trashDirName)
-	}
-	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
-		}
-		return nil, translate(err)
-	}
-	defer func() { _ = base.Close() }()
-
-	var baseSt unix.Stat_t
-	if err := unix.Fstat(int(base.Fd()), &baseSt); err != nil {
-		return nil, translate(err)
-	}
-	if baseSt.Dev != subvolDev {
-		return nil, ErrNotPossible
-	}
-	if baseSt.Uid != 0 && int(baseSt.Uid) != euid {
-		return nil, ErrNotPossible
-	}
-	// Refuse setuid, setgid, sticky, group-writable, world-writable, or ACL on .acasa-trash.
-	if baseSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX|0o022) != 0 {
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(base); err != nil || listed {
-		return nil, ErrNotPossible
-	}
-
-	uidStr := strconv.Itoa(euid)
-	uidDir, err := openFolder(base, uidStr)
-	if errors.Is(err, unix.ENOENT) && create && int(baseSt.Uid) == euid {
-		if mkErr := unix.Mkdirat(int(base.Fd()), uidStr, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(base); err != nil {
-			return nil, translate(err)
-		}
-		uidDir, err = openFolder(base, uidStr)
-	}
-	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
-		}
-		return nil, translate(err)
-	}
-	if err := private(uidDir); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	var uidSt unix.Stat_t
-	if err := unix.Fstat(int(uidDir.Fd()), &uidSt); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	if uidSt.Dev != subvolDev || uidSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX) != 0 {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(uidDir); err != nil || listed {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	return uidDir, nil
 }
 
 func writeTrashMeta(uidDir *os.File, name string, meta trashMeta) error {

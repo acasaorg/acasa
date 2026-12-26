@@ -29,6 +29,7 @@ var (
 	ErrReadOnly       = &Error{"read_only"}
 	ErrNotPossible    = &Error{"not_possible"}   // this file system, or this folder, can't do it safely
 	ErrPartlyDeleted  = &Error{"partly_deleted"} // its deletion has started, so parts of it may be missing
+	ErrNotSetUp       = &Error{"not_set_up"}     // acasa-hostd hasn't made the folder for the trash or for uploads here
 	ErrNoThumbnail    = &Error{"no_thumbnail"}   // file exists, but no thumbnail can be rendered (show icon)
 )
 

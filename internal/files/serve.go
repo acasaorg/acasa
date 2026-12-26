@@ -648,6 +648,7 @@ var statuses = map[*Error]int{
 	ErrOtherDisk:        http.StatusConflict,
 	ErrIntoItself:       http.StatusConflict,
 	ErrBusy:             http.StatusConflict,
+	ErrNotSetUp:         http.StatusConflict,
 	ErrPartlyDeleted:    http.StatusConflict,
 	ErrOffsetMismatch:   http.StatusConflict,
 	ErrIncompleteUpload: http.StatusConflict,
