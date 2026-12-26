@@ -19,15 +19,28 @@ service RemoteAccessProvider {
 
   // Connect returns at once. Progress arrives through WatchStatus.
   rpc Connect(ConnectRequest) returns (ConnectResponse);
+
+  // Succeeds only once no app can be reached any more and all open connections
+  // are closed. Otherwise it returns an error, the state is FAILED, and another
+  // call tries again.
   rpc Disconnect(DisconnectRequest) returns (DisconnectResponse);
 
   // Sends the whole current status first, then again after every change.
   rpc WatchStatus(WatchStatusRequest) returns (stream WatchStatusResponse);
 
-  // Publish with the same ID again changes that publication.
+  // Publish with the same ID again changes that publication. Another protocol
+  // closes the open connections. Before the provider is READY, it may refuse
+  // with FAILED_PRECONDITION, or keep the publication for later.
   rpc Publish(PublishRequest) returns (PublishResponse);
+
+  // Succeeds only once the app can't be reached any more and its open
+  // connections are closed, WebSockets too. Otherwise it returns an error, the
+  // app stays in the status as FAILED, and another call tries again.
   rpc Unpublish(UnpublishRequest) returns (UnpublishResponse);
 
+  // Asks at this moment, never from memory: whoever lost access is nobody, also
+  // with a reference from before. If the provider can't find out, it returns an
+  // error, which counts as nobody. A header of the visitor never decides it.
   rpc IdentifyPeer(IdentifyPeerRequest) returns (IdentifyPeerResponse);
 
   // Only for providers with manages_devices. Makes a key and saves nothing.
@@ -125,6 +138,7 @@ message WatchStatusResponse {
 
 message Publication {
   string id = 1;
+  // READY, and with URLs, only while the provider is READY too.
   State state = 2;
   repeated string urls = 3;
   // Secret. Never logged.

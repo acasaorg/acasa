@@ -737,8 +737,9 @@ func (x *WatchStatusResponse) GetRealm() string {
 type Publication struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	State State                  `protobuf:"varint,2,opt,name=state,proto3,enum=remote_access.v1alpha1.State" json:"state,omitempty"`
-	Urls  []string               `protobuf:"bytes,3,rep,name=urls,proto3" json:"urls,omitempty"`
+	// READY, and with URLs, only while the provider is READY too.
+	State State    `protobuf:"varint,2,opt,name=state,proto3,enum=remote_access.v1alpha1.State" json:"state,omitempty"`
+	Urls  []string `protobuf:"bytes,3,rep,name=urls,proto3" json:"urls,omitempty"`
 	// Secret. Never logged.
 	ActionUrl string `protobuf:"bytes,4,opt,name=action_url,json=actionUrl,proto3" json:"action_url,omitempty"`
 	// A code, never a sentence.

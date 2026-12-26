@@ -50,12 +50,23 @@ type RemoteAccessProviderClient interface {
 	SetGatewayToken(ctx context.Context, in *SetGatewayTokenRequest, opts ...grpc.CallOption) (*SetGatewayTokenResponse, error)
 	// Connect returns at once. Progress arrives through WatchStatus.
 	Connect(ctx context.Context, in *ConnectRequest, opts ...grpc.CallOption) (*ConnectResponse, error)
+	// Succeeds only once no app can be reached any more and all open connections
+	// are closed. Otherwise it returns an error, the state is FAILED, and another
+	// call tries again.
 	Disconnect(ctx context.Context, in *DisconnectRequest, opts ...grpc.CallOption) (*DisconnectResponse, error)
 	// Sends the whole current status first, then again after every change.
 	WatchStatus(ctx context.Context, in *WatchStatusRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchStatusResponse], error)
-	// Publish with the same ID again changes that publication.
+	// Publish with the same ID again changes that publication. Another protocol
+	// closes the open connections. Before the provider is READY, it may refuse
+	// with FAILED_PRECONDITION, or keep the publication for later.
 	Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*PublishResponse, error)
+	// Succeeds only once the app can't be reached any more and its open
+	// connections are closed, WebSockets too. Otherwise it returns an error, the
+	// app stays in the status as FAILED, and another call tries again.
 	Unpublish(ctx context.Context, in *UnpublishRequest, opts ...grpc.CallOption) (*UnpublishResponse, error)
+	// Asks at this moment, never from memory: whoever lost access is nobody, also
+	// with a reference from before. If the provider can't find out, it returns an
+	// error, which counts as nobody. A header of the visitor never decides it.
 	IdentifyPeer(ctx context.Context, in *IdentifyPeerRequest, opts ...grpc.CallOption) (*IdentifyPeerResponse, error)
 	// Only for providers with manages_devices. Makes a key and saves nothing.
 	MakeDevice(ctx context.Context, in *MakeDeviceRequest, opts ...grpc.CallOption) (*MakeDeviceResponse, error)
@@ -195,12 +206,23 @@ type RemoteAccessProviderServer interface {
 	SetGatewayToken(context.Context, *SetGatewayTokenRequest) (*SetGatewayTokenResponse, error)
 	// Connect returns at once. Progress arrives through WatchStatus.
 	Connect(context.Context, *ConnectRequest) (*ConnectResponse, error)
+	// Succeeds only once no app can be reached any more and all open connections
+	// are closed. Otherwise it returns an error, the state is FAILED, and another
+	// call tries again.
 	Disconnect(context.Context, *DisconnectRequest) (*DisconnectResponse, error)
 	// Sends the whole current status first, then again after every change.
 	WatchStatus(*WatchStatusRequest, grpc.ServerStreamingServer[WatchStatusResponse]) error
-	// Publish with the same ID again changes that publication.
+	// Publish with the same ID again changes that publication. Another protocol
+	// closes the open connections. Before the provider is READY, it may refuse
+	// with FAILED_PRECONDITION, or keep the publication for later.
 	Publish(context.Context, *PublishRequest) (*PublishResponse, error)
+	// Succeeds only once the app can't be reached any more and its open
+	// connections are closed, WebSockets too. Otherwise it returns an error, the
+	// app stays in the status as FAILED, and another call tries again.
 	Unpublish(context.Context, *UnpublishRequest) (*UnpublishResponse, error)
+	// Asks at this moment, never from memory: whoever lost access is nobody, also
+	// with a reference from before. If the provider can't find out, it returns an
+	// error, which counts as nobody. A header of the visitor never decides it.
 	IdentifyPeer(context.Context, *IdentifyPeerRequest) (*IdentifyPeerResponse, error)
 	// Only for providers with manages_devices. Makes a key and saves nothing.
 	MakeDevice(context.Context, *MakeDeviceRequest) (*MakeDeviceResponse, error)
