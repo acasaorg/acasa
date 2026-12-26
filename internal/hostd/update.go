@@ -75,10 +75,14 @@ func (s *Server) noteUpdate() {
 		if !r.Worked {
 			e.Result, e.Details["reason"] = resultFailed, r.Reason
 		}
-		if _, err := s.audit.add(e); err != nil {
-			slog.Error("the last update is missing in the audit log", "error", err)
-			return
+		number, err := s.audit.add(e)
+		if err != nil {
+			slog.Error("the last update may be missing in the audit log", "error", err)
 		}
+		if number == 0 {
+			return // the next page tries again
+		}
+		// Otherwise it is written, and at most the flush failed.
 	}
 	s.notedUpdate, s.installing = r.ID, time.Time{}
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -262,5 +263,40 @@ func TestTheEndOfAnUpdateOnAFullDisk(t *testing.T) {
 	}
 	if e := newest(); e.GetNumber() != 100_002 {
 		t.Errorf("the update is there twice: %v", e)
+	}
+}
+
+// When only the flush fails, the line is written. Then the log must not get the
+// same update again with each page.
+func TestTheEndOfAnUpdateWithoutAFlush(t *testing.T) {
+	root := t.TempDir()
+	dir, updater := filepath.Join(root, "hostd"), filepath.Join(root, "updater")
+	if err := errors.Join(os.Mkdir(dir, 0o700), os.Mkdir(updater, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, dir)
+	if err := (release.Result{ID: "one", From: "v1.0.0", To: "v1.1.0", Worked: true, Time: time.Now()}).Save(updater); err != nil {
+		t.Fatal(err)
+	}
+	written, pipe, err := os.Pipe() // a pipe takes what is written, but can't be flushed
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pipe.Sync() == nil {
+		t.Fatal("this flush should fail")
+	}
+	h.server.audit.file = pipe
+	for range 10 {
+		h.server.noteUpdate()
+	}
+	if err := pipe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := io.ReadAll(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(lines), actionUpdate); n != 1 {
+		t.Errorf("the update was written %d times", n)
 	}
 }
