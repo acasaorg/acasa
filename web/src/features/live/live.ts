@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import type { ActivityEntry, Alert, Job } from "../../api";
+import type { ActivityEntry, Alert, Job, Updates } from "../../api";
 import {
   ACTIVITY,
   ALERT_LIST_LIMIT,
@@ -10,6 +10,7 @@ import {
   metrics,
   news as latest,
   people,
+  updateJob,
   updates,
 } from "../../server";
 import { Connection, type News, type Wish } from "./connection";
@@ -123,8 +124,7 @@ export class Live {
         }
         break;
       case "updates":
-        if ("updates" in event && event.updates)
-          this.queries.setQueryData(updates.queryKey, event.updates);
+        if ("updates" in event && event.updates) this.hearUpdates(event.updates);
         break;
       case "updating":
         this.updatingSince = "updating_to" in event && event.updating_to ? Date.now() : 0;
@@ -149,8 +149,17 @@ export class Live {
     ]);
   }
 
+  /** The server can put this together before the last news of the job, and send it after them. */
+  private hearUpdates(now: Updates) {
+    this.queries.setQueryData(updates.queryKey, (old) => {
+      const isRunning = old?.job?.state === "running" || now.job?.state === "running";
+      return old && isRunning ? { ...now, job: old.job } : now;
+    });
+  }
+
   private hearJob(job: Job) {
     if (job.kind !== "update-acasa") return;
+    this.queries.setQueryData(updateJob.queryKey, job);
     if (job.state === "running")
       this.queries.setQueryData(updates.queryKey, (old) => old && { ...old, job });
     else void this.queries.invalidateQueries({ queryKey: updates.queryKey });

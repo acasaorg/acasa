@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { Account, Job, Updates } from "../../api";
+import { client } from "../../api/client.gen";
+import { me, newQueries, updates } from "../../server";
+import type { News } from "./connection";
+import { Live } from "./live";
+
+const ana: Account = {
+  id: "ana",
+  name: "ana",
+  role: "admin",
+  created_at: "2026-12-24T12:00:00Z",
+  must_change_password: false,
+};
+const job = (done: number, state: Job["state"] = "running"): Job => ({
+  id: "1",
+  kind: "update-acasa",
+  subject: "acasa",
+  state,
+  step: "downloading",
+  done,
+  total: 3,
+  created_at: "2026-12-24T12:00:00Z",
+});
+const status = (of?: Job): Updates => ({
+  installed: "v1.0.0",
+  looks: "daily",
+  now: "2026-12-24T12:00:00Z",
+  overdue: false,
+  withdrawn: false,
+  ...(of && { job: of }),
+});
+
+let live: Live;
+/** The answers that the server still owes, the oldest first. */
+let owed: ((answer: Updates) => void)[];
+const hear = (event: News["event"]) => live.hear({ who: "ana", event });
+const shown = () => live.queries.getQueryData(updates.queryKey)?.job?.done;
+
+beforeEach(() => {
+  owed = [];
+  client.setConfig({ baseUrl: "http://acasa.test" }); // Node needs whole addresses
+  vi.stubGlobal(
+    "fetch",
+    () => new Promise((done) => owed.push((answer) => done(Response.json(answer)))),
+  );
+  live = new Live(newQueries());
+  live.queries.setQueryData(me.queryKey, ana);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test("an answer from before the last news doesn't take the progress back", async () => {
+  const asked = live.queries.fetchQuery(updates);
+  await vi.waitFor(() => expect(owed).toHaveLength(1));
+  hear({ type: "job", job: job(2) });
+  owed[0]?.(status(job(0)));
+  await asked;
+  expect(shown()).toBe(2);
+});
+
+test("an answer from after the last news counts", async () => {
+  hear({ type: "job", job: job(1) });
+  const asked = live.queries.fetchQuery(updates);
+  await vi.waitFor(() => expect(owed).toHaveLength(1));
+  owed[0]?.(status(job(2)));
+  await asked;
+  expect(shown()).toBe(2);
+});
+
+test("a job that ends during the answer is asked for again", async () => {
+  const asked = live.queries.fetchQuery(updates);
+  await vi.waitFor(() => expect(owed).toHaveLength(1));
+  hear({ type: "job", job: job(3, "done") });
+  owed[0]?.(status(job(2)));
+  await vi.waitFor(() => expect(owed).toHaveLength(2));
+  owed[1]?.(status());
+  await asked;
+  expect(shown()).toBeUndefined();
+});
+
+test("a status that was sent late doesn't take the progress back", () => {
+  live.queries.setQueryData(updates.queryKey, status(job(0)));
+  hear({ type: "job", job: job(2) });
+  hear({ type: "updates", updates: { ...status(job(0)), overdue: true } });
+  expect(shown()).toBe(2);
+  expect(live.queries.getQueryData(updates.queryKey)?.overdue).toBe(true);
+});

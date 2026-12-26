@@ -7,6 +7,7 @@ import {
   getMe,
   getSetup,
   getUpdates,
+  type Job,
   listAccounts,
   listAlerts,
   listNotificationChannels,
@@ -84,8 +85,29 @@ export const metrics = queryOptions<Metrics | null>({
   staleTime: Infinity,
 });
 
+/** The newest news of the job that updates acasa. Only the live connection writes it. */
+export const updateJob = queryOptions<Job | null>({
+  queryKey: ["update-job"],
+  queryFn: () => null,
+  staleTime: Infinity,
+  gcTime: Infinity,
+});
+
 /** What an admin may know about new versions of acasa. */
-export const updates = queryOptions({ queryKey: ["updates"], queryFn: () => ask(getUpdates()) });
+export const updates = queryOptions({
+  queryKey: ["updates"],
+  queryFn: async ({ client: queries }) => {
+    for (;;) {
+      const before = queries.getQueryData(updateJob.queryKey);
+      const answer = await ask(getUpdates());
+      const job = queries.getQueryData(updateJob.queryKey);
+      if (!job || job === before) return answer;
+      // News came while the server answered, so the answer may be older. Nothing
+      // would correct it while a download stands still.
+      if (job.state === "running") return { ...answer, job };
+    }
+  },
+});
 
 /** Maximum alerts returned by the inbox endpoint without paging. */
 export const ALERT_LIST_LIMIT = 200;

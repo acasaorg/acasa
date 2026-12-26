@@ -47,6 +47,8 @@ The journal says after every power cut whether to go back or to clean up.
 4. When the checksum is right, `acasa-hostd` writes the file `start-update`. `acasa-get-update.path` sees the change and starts `acasa-get-update.service`, which runs `acasa update --downloaded`. So `acasa-hostd` needs no right to start units, and a start of the server never starts an update.
 5. The job waits for the new entry in the audit log, also after `acasad` was replaced. The page shows this entry until an admin has seen it.
 
+**The progress** comes with `job` events, and only they count while the job runs. An answer or an `updates` event also holds the job, but the server can have put it together before the last news of the job. The page then keeps the job that it heard of (`web/src/server.ts` and `features/live/live.ts`), or the progress would go back, and stay there when the connection stands still.
+
 **An open page** hears `updating` shortly before the server goes away. When the connection then breaks, it says so, asks `/api/v1/health` every second, and loads again. After 10 minutes it says that somebody has to look at the server.
 
 In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`).

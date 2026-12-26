@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 
 import type { Page } from "@playwright/test";
 
+import type { Updates } from "../src/api";
 import { check, expect, type Server, test as base, testPrograms, type Texts } from "./server";
 
 const run = promisify(execFile);
@@ -178,8 +179,25 @@ test("an update that works", async ({ page, server, site, texts }) => {
   await dialog.getByRole("button", { name: texts.cancel }).click();
 
   site.isSlow = true;
+  // This answer is from the beginning of the download, and arrives after the
+  // last news. Nothing comes after it, because the connection stands still.
+  const progress = page.getByRole("progressbar");
+  const isLate = page.waitForResponse("**/api/v1/updates");
+  await page.route(
+    "**/api/v1/updates",
+    async (route) => {
+      const answer = await route.fetch();
+      const status: Updates = await answer.json();
+      if (!status.job) throw new Error("the answer has no job");
+      await expect(progress).toHaveAttribute("value", String(SIZE / 2));
+      const job = { ...status.job, step: "", done: 0, total: 0 };
+      await route.fulfill({ response: answer, json: { ...status, job } });
+    },
+    { times: 1 },
+  );
   await begin(page, texts, server);
-  await expect(page.getByRole("progressbar")).toHaveAttribute("value", String(SIZE / 2));
+  await (await isLate).finished();
+  await expect(progress).toHaveAttribute("value", String(SIZE / 2));
   await check(page);
   site.speedUp();
   await replace(page, texts, server, true);
