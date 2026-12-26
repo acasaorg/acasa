@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -142,6 +143,24 @@ func TestCanonicalControlURLHardening(t *testing.T) {
 	}
 }
 
+func waitStatusState(t *testing.T, p *Provider, want v1alpha1.State) *v1alpha1.WatchStatusResponse {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var got *v1alpha1.WatchStatusResponse
+	err := p.WatchStatus(ctx, &v1alpha1.WatchStatusRequest{}, func(resp *v1alpha1.WatchStatusResponse) error {
+		if resp.GetState() == want {
+			got = resp
+			cancel()
+		}
+		return nil
+	})
+	if got == nil {
+		t.Fatalf("timed out waiting for state %v (err=%v)", want, err)
+	}
+	return got
+}
+
 func TestTailscaleDangers567ForwardingHeadersAndEviction(t *testing.T) {
 	ctx := context.Background()
 
@@ -178,10 +197,15 @@ func TestTailscaleDangers567ForwardingHeadersAndEviction(t *testing.T) {
 		t.Fatalf("expected ExistingTailscaledDetected == true")
 	}
 
-	// Danger 6: TS_CONTROL_URL override MUST be rejected on Tailscale mode!
+	// Danger 6: TS_CONTROL_URL override is IGNORED on Tailscale mode; the control
+	// URL is pinned in code and verified after Connect.
 	t.Setenv("TS_CONTROL_URL", "https://evil-headscale.example.org")
-	if _, err := p.Connect(ctx, &v1alpha1.ConnectRequest{Settings: `{}`}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("TS_CONTROL_URL override code = %v, want FailedPrecondition", status.Code(err))
+	if _, err := p.Connect(ctx, &v1alpha1.ConnectRequest{Settings: `{}`}); err != nil {
+		t.Fatalf("Connect with TS_CONTROL_URL set failed: %v", err)
+	}
+	waitStatusState(t, p, v1alpha1.State_STATE_READY)
+	if fb.connectCtrl != OfficialTailscaleControlURL {
+		t.Fatalf("TS_CONTROL_URL leaked into ConnectMain: got %q, want %q", fb.connectCtrl, OfficialTailscaleControlURL)
 	}
 	t.Setenv("TS_CONTROL_URL", "")
 
@@ -197,6 +221,7 @@ func TestTailscaleDangers567ForwardingHeadersAndEviction(t *testing.T) {
 	if _, err := p.Connect(ctx, &v1alpha1.ConnectRequest{Settings: `{"use_services":true}`}); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
+	waitStatusState(t, p, v1alpha1.State_STATE_READY)
 	if _, err := p.SetGatewayToken(ctx, &v1alpha1.SetGatewayTokenRequest{Token: "gw-secret-token"}); err != nil {
 		t.Fatalf("SetGatewayToken: %v", err)
 	}
@@ -332,6 +357,7 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 	if _, err := p.Connect(ctx, &v1alpha1.ConnectRequest{Settings: `{"control_url":"https://hs.myhome.org"}`}); err != nil {
 		t.Fatalf("Connect headscale: %v", err)
 	}
+	waitStatusState(t, p, v1alpha1.State_STATE_READY)
 
 	// App node on SAME URL but DIFFERENT ServerPubKey (rebuilt/MITM'd Headscale!) MUST get NO identity!
 	fb.pubStatus["pub-good"] = NodeStatus{ControlURL: "https://hs.myhome.org", ServerPubKey: "mkey-hs-abc", DNSName: "immich.hs.myhome.org"}
