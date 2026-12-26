@@ -38,7 +38,8 @@ const (
 )
 
 // approval is the one version that an admin has proved to want. Only memory has
-// it, so a restart of acasa-hostd forgets it.
+// it, so a restart of acasa-hostd forgets it. It ends early when the admin is
+// removed, and when a newer list no longer has the version.
 type approval struct {
 	version, checksum string
 	size              int64
@@ -74,9 +75,10 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 			return plan{}, internal(err)
 		}
 	}
+	s.newestList = l // it can end an approval that is older
 	r := l.Offers(req.GetVersion(), s.version, channel.Processor)
 	if r == nil {
-		return plan{}, refuse(codes.NotFound, "NOT_OFFERED", "the list has no such version for this server")
+		return plan{}, errNotOffered()
 	}
 	archive := r.Archives[channel.Processor]
 	if err := s.wantSpace(archive.Size); err != nil {
@@ -92,6 +94,9 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 			if err := l.Current(s.now()); err != nil {
 				return errList(err)
 			}
+			if !s.isOffered(a) {
+				return errNotOffered()
+			}
 			return nil
 		},
 		run: func(provenBy string) error {
@@ -103,6 +108,17 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 			return nil
 		},
 	}, nil
+}
+
+func errNotOffered() error {
+	return refuse(codes.NotFound, "NOT_OFFERED", "the list has no such version for this server")
+}
+
+// isOffered says whether the newest list still has exactly this archive. The
+// version may be withdrawn since the admin saw it.
+func (s *Server) isOffered(a *approval) bool {
+	r := s.newestList.Offers(a.version, s.version, channel.Processor)
+	return r != nil && r.Archives[channel.Processor].SHA256 == a.checksum
 }
 
 func errList(err error) error {
@@ -163,7 +179,7 @@ func (s *Server) isInstalling() bool {
 
 // current returns the approval while it counts.
 func (s *Server) current() *approval {
-	if s.approved != nil && !s.now().Before(s.approved.expires) {
+	if s.approved != nil && (!s.now().Before(s.approved.expires) || !s.isOffered(s.approved)) {
 		s.approved = nil
 	}
 	return s.approved
