@@ -20,6 +20,10 @@ import (
 // patience is how long a download in the terminal waits for the internet.
 const patience = time.Minute
 
+// longestDownload is as long as acasa-hostd gives the web interface. The lock is
+// held meanwhile, so a website that sends very slowly must not keep it.
+var longestDownload = time.Hour
+
 // UpdateNewest finds the newest version, downloads it, and installs it. It is for
 // whoever can't reach the web interface.
 func UpdateNewest(ctx context.Context, out io.Writer) error {
@@ -117,13 +121,18 @@ func download(ctx context.Context, source channel.Source, r *channel.Release, sa
 		}
 	}
 	tell()
-	err = source.Archive(ctx, r.Version, done, archive.Size, patience, func(data []byte) error {
+	limited, stop := context.WithTimeoutCause(ctx, longestDownload, errors.New("it took too long"))
+	defer stop()
+	err = source.Archive(limited, r.Version, done, archive.Size, patience, func(data []byte) error {
 		n, err := f.Write(data)
 		done += int64(n)
 		tell()
 		return err
 	})
 	if err != nil {
+		if ctx.Err() == nil && limited.Err() != nil {
+			err = context.Cause(limited)
+		}
 		return "", fmt.Errorf("the download stopped. The same command goes on where it was: %w", err)
 	}
 	if err := f.Sync(); err != nil {

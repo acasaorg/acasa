@@ -49,7 +49,7 @@ The journal says after every power cut whether to go back or to clean up.
 
 **An open page** hears `updating` shortly before the server goes away. When the connection then breaks, it says so, asks `/api/v1/health` every second, and loads again. After 10 minutes it says that somebody has to look at the server.
 
-In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`).
+In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`). It stops after an hour, because no other command can change the installation meanwhile. The same command then goes on where it was.
 
 The gateway is part of `acasad`, so apps are unreachable during an update, for about 10 to 15 seconds. The new version is closed to visitors until it has proved itself, so nobody loses a change when it goes back.
 
