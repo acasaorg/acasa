@@ -202,7 +202,7 @@ func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
 		return UploadInfo{}, translate(err)
 	}
 	partFile := os.NewFile(uintptr(partFD), partName)
-	if err := errors.Join(partFile.Sync(), partFile.Close()); err != nil {
+	if err := errors.Join(fsync(partFile), partFile.Close()); err != nil {
 		_ = unix.Unlinkat(int(stageDir.Fd()), partName, 0)
 		return UploadInfo{}, translate(err)
 	}
@@ -312,12 +312,12 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 		if errors.Is(copyErr, ErrUploadTooLarge) {
 			// C4: Truncate back to expectedOffset so refused oversized request mutates nothing.
 			_ = partFile.Truncate(expectedOffset)
-			_ = partFile.Sync()
+			_ = fsync(partFile)
 			return UploadInfo{ID: id, DestPath: meta.DestPath, Subvolume: meta.Subvolume, Size: meta.Size, Offset: expectedOffset}, ErrUploadTooLarge
 		}
 		// I5: Flush any bytes written before disconnect/preemption.
 		if written > 0 {
-			_ = partFile.Sync()
+			_ = fsync(partFile)
 		}
 		if wctx.Err() != nil && ctx.Err() == nil {
 			return UploadInfo{ID: id, DestPath: meta.DestPath, Subvolume: meta.Subvolume, Size: meta.Size, Offset: st.Size + written}, ErrUploadPreempted
@@ -328,7 +328,7 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 		return UploadInfo{}, copyErr
 	}
 
-	if err := partFile.Sync(); err != nil {
+	if err := fsync(partFile); err != nil {
 		if errors.Is(translate(err), ErrDiskFull) {
 			_ = partFile.Close()
 			_ = unix.Unlinkat(int(stageDir.Fd()), partName, 0)
@@ -485,7 +485,7 @@ func (t *Tree) finalizeLocked(indexDir, stageDir, partFile *os.File, meta upload
 	if err := likeFile(partFile, destParent); err != nil {
 		return "", translate(err)
 	}
-	if err := partFile.Sync(); err != nil {
+	if err := fsync(partFile); err != nil {
 		revertPartRights(partFile)
 		return "", translate(err)
 	}
@@ -876,7 +876,7 @@ func writeUploadMeta(indexDir *os.File, name string, meta uploadMeta) error {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	_, writeErr := f.Write(raw)
-	syncErr := f.Sync()
+	syncErr := fsync(f)
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		_ = unix.Unlinkat(int(indexDir.Fd()), name, 0)

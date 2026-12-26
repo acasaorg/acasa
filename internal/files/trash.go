@@ -663,7 +663,7 @@ func writeTrashMeta(uidDir *os.File, name string, meta trashMeta) error {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	_, writeErr := f.Write(raw)
-	syncErr := f.Sync()
+	syncErr := fsync(f)
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		_ = unix.Unlinkat(int(uidDir.Fd()), name, 0)

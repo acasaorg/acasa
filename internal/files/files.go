@@ -480,9 +480,12 @@ func newName(name string) error {
 	return nil
 }
 
+// fsync writes a file or a folder to the disk. A test looks at when that happens.
+var fsync = (*os.File).Sync
+
 // flush writes a folder to the disk, so that a change survives a power cut.
 func flush(dir *os.File) error {
-	err := dir.Sync()
+	err := fsync(dir)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) {
 		return nil // some file systems can't, and have no better way
 	}

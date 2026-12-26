@@ -486,7 +486,7 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 		return nil, ErrBusy
 	}
 
-	if err := dstFile.Sync(); err != nil {
+	if err := fsync(dstFile); err != nil {
 		return nil, err
 	}
 	// C5: Advise kernel to drop clean page-cache pages so re-read verifies storage!
@@ -524,7 +524,7 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 	// M1: Preserve original modification time.
 	ts := []unix.Timespec{srcSt.Atim, srcSt.Mtim}
 	_ = unix.UtimesNanoAt(int(dstParent.Fd()), dstName, ts, unix.AT_SYMLINK_NOFOLLOW)
-	if err := dstFile.Sync(); err != nil {
+	if err := fsync(dstFile); err != nil {
 		return nil, err
 	}
 	s.filesCopied++
