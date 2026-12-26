@@ -25,6 +25,7 @@ var alertCatalog = map[string]alertTextKeys{
 	"disk_space_critical":       {title: "alertDiskSpaceCriticalTitle", body: "alertDiskSpaceCriticalBody"},
 	"disk_space_ok":             {title: "alertDiskSpaceOkTitle", body: "alertDiskSpaceOkBody"},
 	"disk_readonly":             {title: "alertDiskReadonlyTitle", body: "alertDiskReadonlyBody"},
+	"disk_unreadable":           {title: "alertDiskUnreadableTitle", body: "alertDiskUnreadableBody"},
 	"disk_writable":             {title: "alertDiskWritableTitle", body: "alertDiskWritableBody"},
 	"btrfs_missing_device":      {title: "alertBtrfsMissingDeviceTitle", body: "alertBtrfsMissingDeviceBody"},
 	"btrfs_readonly":            {title: "alertBtrfsReadonlyTitle", body: "alertBtrfsReadonlyBody"},

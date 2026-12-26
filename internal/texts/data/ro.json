@@ -204,6 +204,18 @@
       "v": ". Nu s-a pierdut nimic, dar când se umple, aplicațiile nu mai pot salva. Șterge ce nu-ți mai trebuie."
     }
   ],
+  "homeAlert": [
+    {
+      "t": "text",
+      "v": "Te așteaptă o alertă importantă."
+    }
+  ],
+  "homeAlertText": [
+    {
+      "t": "text",
+      "v": "Citește ce s-a întâmplat și ce poți face."
+    }
+  ],
   "homeOffline": [
     {
       "t": "text",
@@ -1604,6 +1616,18 @@
       "v": "Sistemul de fișiere al serverului permite din nou scrierea. Datele pot fi salvate normal. Verifică ultimele copii de siguranță ca să fii sigur că totul este intact."
     }
   ],
+  "alertDiskUnreadableTitle": [
+    {
+      "t": "text",
+      "v": "Discul serverului nu răspunde"
+    }
+  ],
+  "alertDiskUnreadableBody": [
+    {
+      "t": "text",
+      "v": "Serverul nu poate citi starea discului pe care își ține datele. S-ar putea ca datele noi să nu se salveze, iar discul să fie pe cale să se strice. Asigură-te că ai o copie de siguranță recentă, apoi verifică discul și cablul lui."
+    }
+  ],
   "alertBtrfsMissingDeviceTitle": [
     {
       "t": "plural",
@@ -1821,7 +1845,7 @@
   "alertDatabaseDamagedBody": [
     {
       "t": "text",
-      "v": "acasa.db a eșuat verificarea de integritate sau nu poate fi citită. Fișierele tale personale nu au fost afectate, dar conturile și setările serverului pot fi afectate. Rulează acasa doctor pe server și restaurează dintr-o copie de siguranță dacă este nevoie."
+      "v": "acasa.db nu poate fi citită sau nu mai este o bază de date validă. Fișierele tale personale nu au fost afectate, dar conturile și setările serverului pot fi afectate. Rulează acasa doctor pe server și restaurează dintr-o copie de siguranță dacă este nevoie."
     }
   ],
   "alertDatabaseOkTitle": [
@@ -2142,6 +2166,12 @@
       "v": "Eșuată"
     }
   ],
+  "alertsDeliveryRetry": [
+    {
+      "t": "text",
+      "v": "acasa va încerca din nou singură."
+    }
+  ],
   "alertsDeliveryUnknownChannel": [
     {
       "t": "text",
@@ -2416,6 +2446,12 @@
       "v": "Adresa webhook"
     }
   ],
+  "channelWebhookUrlKeepHelp": [
+    {
+      "t": "text",
+      "v": "Adresa completă este ascunsă, pentru că poate funcționa ca o parolă. Lasă gol ca să o păstrezi."
+    }
+  ],
   "channelSecretEmailLabel": [
     {
       "t": "text",
@@ -2560,6 +2596,44 @@
     {
       "t": "text",
       "v": "Alerta de test nu a putut fi trimisă."
+    }
+  ],
+  "activityUpdateApproved": [
+    {
+      "t": "text",
+      "v": "Aprobarea actualizării la "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityUpdateList": [
+    {
+      "t": "text",
+      "v": "Verificarea listei de actualizări"
+    }
+  ],
+  "activityUpdateStart": [
+    {
+      "t": "text",
+      "v": "Pornirea actualizării la "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityTaskUpdate": [
+    {
+      "t": "text",
+      "v": "Descărcarea unei actualizări acasa"
+    }
+  ],
+  "activityMore": [
+    {
+      "t": "text",
+      "v": "În 24 de ore se înregistrează cel mult 100 de refuzuri. Acesta a fost ultimul, așa că pot lipsi altele."
     }
   ]
 }
