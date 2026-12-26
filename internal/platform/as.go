@@ -50,7 +50,7 @@ func pipe(cmd *exec.Cmd, in io.Reader, out io.Writer) error {
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && cmd.Err == nil {
-		return &Exit{Program: cmd.Path, Code: exit.ExitCode(), Problem: printable(problems.String())}
+		return &Exit{Program: cmd.Path, Code: exit.ExitCode(), Problem: printable(problems.kept.String())}
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", cmd.Path, err)
@@ -71,7 +71,7 @@ func printable(s string) string {
 
 // lastBytes keeps only the end, because a program can write without an end.
 type lastBytes struct {
-	bytes.Buffer
+	kept  bytes.Buffer // not embedded: io.Copy would use its ReadFrom, without a limit
 	limit int
 }
 
@@ -80,9 +80,9 @@ func (b *lastBytes) Write(p []byte) (int, error) {
 	if n > b.limit {
 		p = p[n-b.limit:]
 	}
-	if over := b.Len() + len(p) - b.limit; over > 0 {
-		b.Next(over)
+	if over := b.kept.Len() + len(p) - b.limit; over > 0 {
+		b.kept.Next(over)
 	}
-	_, err := b.Buffer.Write(p)
+	_, err := b.kept.Write(p)
 	return n, err
 }
