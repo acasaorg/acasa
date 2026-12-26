@@ -81,6 +81,27 @@ acasa's own session is taken out before a request reaches an app. What is protec
 
 **Passkeys belong to a name without its port.** An app's page could ask for the passkey of acasa. Before acasa offers passkeys, it has to compare the whole address, with the port.
 
+## What five apps really do
+
+Read in their source, at the versions in the catalogue: Jellyfin 12.4, Vaultwarden 1.38.0 with Bitwarden's web page 2026.11.5, AdGuard Home 1.0.3, Syncthing 2.2.0 and Uptime Kuma 2.5.13. **None was started.**
+
+| | Jellyfin | Vaultwarden | AdGuard Home | Syncthing | Uptime Kuma |
+| --- | --- | --- | --- | --- | --- |
+| **Cookies with `HttpOnly`** | None | `VW_ADMIN` for the admin page, `VW_SSO_BINDING` while signing in through another service | `agh_session` | None | None |
+| **Cookies without it** | None | `ssoHandOffMessage`, a text to show | None | **`sessionid-…`, the session.** `CSRF-Token-…` and `firstVisit` | None |
+| **Where the sign-in is** | `localStorage` | `sessionStorage` | The cookie | The cookie | `localStorage`, or `sessionStorage` without "Remember me" |
+| **`sealed` in `app.yaml`** | – | `VW_ADMIN`, `VW_SSO_BINDING` | `agh_session` | What starts with `sessionid-` | – |
+| **`readable` in `app.yaml`** | – | `ssoHandOffMessage` | – | What starts with `CSRF-Token-`, and `firstVisit` | – |
+| **Does sealing break it?** | No, but it does nothing | No | No | Not with these lists. Sealing `CSRF-Token-…` would break its page | No, but it does nothing |
+| **Lost by emptying** | Settings of the player and the display, the name of this device | "Remember me" for the second step, trust in this device, display settings. Passwords are on the server | Theme, language | Language, a display setting | Theme, language, time zone, push messages on this computer |
+| **Uses WebSockets** | Yes | Yes | No | No | Yes, for everything |
+| **Checks `Origin` or `Host` itself** | No, but it needs its token | `Origin` only decides which websites may read | Changes need JSON, so a plain form of another page fails | Changes need the CSRF token | WebSocket: `Origin` has to equal `Host`. The gateway passes `Host` on, so it fits |
+
+- **Sealing breaks none of them, and helps only some:** AdGuard Home, Syncthing, and the admin page and the sign-in through another service of Vaultwarden.
+- **Jellyfin and Uptime Kuma need the emptying.** The port already keeps their storage apart from other apps, but not from the next person. So emptying has to come together with sealing.
+- **Emptying loses no written work in these five.**
+- **Still to be looked at:** Immich, Silo, Nextcloud, Home Assistant and Paperless-ngx. Also what a running app does, how large its cookies are, plugins, and the apps for phones and TVs.
+
 ## Names, in each home
 
 | Home | Name | Certificate | What to know |
@@ -107,7 +128,7 @@ WireGuard gives each app an address of its own, and Pangolin a name below the us
 1. The owner's answer to this note.
 2. `app.yaml` gets the two lists of names and the exceptions for `Origin`. Later, every app in the catalogue would have to change.
 3. Sealed cookies, emptying the storage, the check of `Origin`, and the check of `Host` are built and tested.
-4. Somebody looks at the cookies of the first ten apps: which are sessions, which are `HttpOnly`, how large they are, and what else they keep in the browser. **Nobody has done this yet,** and it can change the plan for single apps.
+4. Somebody looks at the first ten apps: which cookies are sessions, which are `HttpOnly`, how large they are, and what else they keep in the browser. **Five are [read](#what-five-apps-really-do), and none was tried.** The other five can still change the plan for single apps.
 
 Before the first app is published through a provider: the decision about Tailscale, and `acasad` refuses the same host for two apps, or acasa's own, unless the owner allows the shared node.
 
