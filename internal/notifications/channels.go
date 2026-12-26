@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,11 +15,13 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/texts"
@@ -33,6 +35,10 @@ const (
 	maxParamEntries = 32
 	maxParamValue   = 512
 	maxResponseRead = 4096
+	maxAddress      = 4096
+	maxSecret       = 4096
+	maxHost         = 253
+	maxMailAnswers  = 64 << 10 // all that a mail server may say, certificates included
 )
 
 func sanitizeHeader(s string) string {
@@ -45,6 +51,9 @@ func hasControlChars(s string) bool {
 
 func validateURL(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
+	if len(raw) > maxAddress {
+		return nil, ErrInvalidChannel
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, ErrInvalidChannel
@@ -54,6 +63,16 @@ func validateURL(raw string) (*url.URL, error) {
 		return nil, ErrInvalidChannel
 	}
 	return u, nil
+}
+
+// isValidHost takes names and IP addresses, without a port.
+func isValidHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	return host != "" && len(host) <= maxHost && !strings.ContainsFunc(host, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '.' && r != '_'
+	})
 }
 
 func isValidTopic(topic string) bool {
@@ -105,7 +124,7 @@ func validateEmailConfig(c *EmailConfig) error {
 	c.Host = strings.TrimSpace(c.Host)
 	c.Username = strings.TrimSpace(c.Username)
 	c.From = strings.TrimSpace(c.From)
-	if c.Host == "" || hasControlChars(c.Host) || hasControlChars(c.Username) {
+	if !isValidHost(c.Host) || hasControlChars(c.Username) {
 		return ErrInvalidChannel
 	}
 	if c.Port < 1 || c.Port > 65535 {
@@ -170,9 +189,28 @@ func validateWebhookConfig(c *WebhookConfig) error {
 	return err
 }
 
+// refuseLinkLocal keeps alerts away from addresses such as 169.254.169.254, where
+// rented servers find their own passwords. It sees the address after the name was
+// looked up. The home network is allowed on purpose.
+func refuseLinkLocal(_, address string, _ syscall.RawConn) error {
+	to, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if ip := to.Addr().Unmap(); ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return errors.New("alerts can't go to a link-local address")
+	}
+	return nil
+}
+
+func dialer() *net.Dialer { return &net.Dialer{Control: refuseLinkLocal} }
+
 func defaultHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = dialer().DialContext
 	return &http.Client{
-		Timeout: defaultSendTimeout,
+		Timeout:   defaultSendTimeout,
+		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -208,35 +246,60 @@ type emailChannel struct {
 	cfg      EmailConfig
 	language string
 	password string
+	roots    *x509.CertPool // for a test; otherwise those of the system
+}
+
+// limited ends a connection that says more than it may.
+type limited struct {
+	net.Conn
+	left int
+}
+
+func (l *limited) Read(p []byte) (int, error) {
+	if l.left <= 0 {
+		return 0, errors.New("the server says too much")
+	}
+	n, err := l.Conn.Read(p[:min(len(p), l.left)])
+	l.left -= n
+	return n, err
+}
+
+// mailAddress writes an address for a header. Names with letters such as ș are
+// encoded, because not every server takes them as they are.
+func mailAddress(raw string) string {
+	a, err := mail.ParseAddress(raw)
+	if err != nil || a.Name == "" {
+		return sanitizeHeader(raw)
+	}
+	return sanitizeHeader(a.String())
 }
 
 func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 	addr := net.JoinHostPort(e.cfg.Host, strconv.Itoa(e.cfg.Port))
-	var dialer net.Dialer
 	tlsCfg := &tls.Config{
 		ServerName: e.cfg.Host,
 		MinVersion: tls.VersionTLS12,
+		RootCAs:    e.roots,
 	}
 
-	var conn net.Conn
-	var err error
+	raw, err := dialer().DialContext(ctx, "tcp", addr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return classifyNetError(err, "connection_failed")
+	}
+	var conn net.Conn = &limited{raw, maxMailAnswers}
 	if e.cfg.TLSMode == TLSModeTLS {
-		td := tls.Dialer{NetDialer: &dialer, Config: tlsCfg}
-		conn, err = td.DialContext(ctx, "tcp", addr)
-		if err != nil {
+		secure := tls.Client(conn, tlsCfg)
+		if err := secure.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return classifyNetError(err, "tls_failed")
 		}
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return classifyNetError(err, "connection_failed")
-		}
+		conn = secure
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -310,7 +373,7 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 			}
 			return classifySMTPError(err)
 		}
-		toHeaders = append(toHeaders, sanitizeHeader(raw))
+		toHeaders = append(toHeaders, mailAddress(raw))
 	}
 
 	wc, err := client.Data()
@@ -325,9 +388,10 @@ func (e *emailChannel) Send(ctx context.Context, alert Alert) error {
 	if net.ParseIP(msgDomain) != nil {
 		msgDomain = "acasa.local"
 	}
-	msgID := "<" + rand.Text() + "@" + msgDomain + ">"
+	// The same at every try, so that a mail program can recognize a second copy.
+	msgID := "<" + sanitizeHeader(alert.ID) + "@" + msgDomain + ">"
 	var msg strings.Builder
-	fmt.Fprintf(&msg, "From: %s\r\n", sanitizeHeader(e.cfg.From))
+	fmt.Fprintf(&msg, "From: %s\r\n", mailAddress(e.cfg.From))
 	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(toHeaders, ", "))
 	fmt.Fprintf(&msg, "Subject: %s\r\n", encodeEmailHeader(subject))
 	fmt.Fprintf(&msg, "Date: %s\r\n", alert.CreatedAt.UTC().Format(time.RFC1123Z))
@@ -379,6 +443,7 @@ func (n *ntfyChannel) Send(ctx context.Context, alert Alert) error {
 	req.Header.Set("Title", subject)
 	req.Header.Set("Priority", ntfyPriority(alert.Severity))
 	req.Header.Set("Tags", ntfyTags(alert.Severity))
+	req.Header.Set("X-Sequence-ID", alert.ID) // a second copy replaces the first
 	req.Header.Set("User-Agent", "acasa")
 	if n.token != "" {
 		req.Header.Set("Authorization", "Bearer "+sanitizeHeader(n.token))

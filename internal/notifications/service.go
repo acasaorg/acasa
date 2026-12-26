@@ -368,7 +368,7 @@ func (s *Service) ListChannels(ctx context.Context) ([]ChannelRecord, error) {
 // CreateChannel validates and stores a new notification channel.
 func (s *Service) CreateChannel(ctx context.Context, in ChannelInput) (ChannelRecord, error) {
 	name := strings.TrimSpace(in.Name)
-	if !in.Kind.Valid() || name == "" || len(name) > maxChannelName || hasControlChars(name) {
+	if !in.Kind.Valid() || len(in.Secret) > maxSecret || name == "" || len(name) > maxChannelName || hasControlChars(name) {
 		return ChannelRecord{}, ErrInvalidChannel
 	}
 	minSev := in.MinSeverity
@@ -416,10 +416,11 @@ func (s *Service) CreateChannel(ctx context.Context, in ChannelInput) (ChannelRe
 	return channelFromStore(row)
 }
 
-// UpdateChannel updates a channel's settings. Its secret is preserved unless in.SetSecret is true.
+// UpdateChannel updates a channel's settings. Its secret stays unless in.SetSecret
+// is true, and so does the address of a webhook when it is empty.
 func (s *Service) UpdateChannel(ctx context.Context, id string, in ChannelInput) (ChannelRecord, error) {
 	name := strings.TrimSpace(in.Name)
-	if name == "" || len(name) > maxChannelName || hasControlChars(name) {
+	if name == "" || len(name) > maxChannelName || hasControlChars(name) || len(in.Secret) > maxSecret {
 		return ChannelRecord{}, ErrInvalidChannel
 	}
 	var updated store.NotificationChannel
@@ -443,16 +444,19 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, in ChannelInput)
 		if !minSev.Valid() {
 			return ErrInvalidChannel
 		}
+		var existingCfg ChannelConfig
+		if err := json.Unmarshal([]byte(existing.Config), &existingCfg); err != nil {
+			return err
+		}
 		cfg := in.Config
+		if cfg.Webhook != nil && strings.TrimSpace(cfg.Webhook.URL) == "" && existingCfg.Webhook != nil {
+			cfg.Webhook = existingCfg.Webhook // it is secret, so nobody can send it back
+		}
 		if err := normalizeAndValidateConfig(kind, &cfg); err != nil {
 			return err
 		}
 		rawCfg, err := json.Marshal(cfg)
 		if err != nil {
-			return err
-		}
-		var existingCfg ChannelConfig
-		if err := json.Unmarshal([]byte(existing.Config), &existingCfg); err != nil {
 			return err
 		}
 		if !in.SetSecret && existing.Secret != "" && destinationChanged(kind, existingCfg, cfg) {

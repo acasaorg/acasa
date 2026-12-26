@@ -52,8 +52,9 @@ func KnownAlertCodes() []string {
 }
 
 var (
-	schemeRe = regexp.MustCompile(`(?i)\b(https?|ftp|ftps|mailto|javascript|data|tel|file)\s*:(//)?`)
-	wwwRe    = regexp.MustCompile(`(?i)\bwww\.`)
+	schemeRe  = regexp.MustCompile(`(?i)\b(https?|ftp|ftps|mailto|javascript|data|tel|file)\s*:(//)?`)
+	decimalRe = regexp.MustCompile(`^(\d+)\.(\d+( [KMGT]iB)?)$`) // such as 9.3 GiB
+	wwwRe     = regexp.MustCompile(`(?i)\bwww\.`)
 )
 
 // sanitizeValue cleans untrusted parameter values so they can never inject
@@ -92,6 +93,9 @@ func formatAlertText(lang string, alert Alert) (subject, body string) {
 			continue
 		}
 		cleanParams[ck] = sanitizeValue(v)
+		if normLang == "ro" {
+			cleanParams[ck] = decimalRe.ReplaceAllString(cleanParams[ck], "$1,$2")
+		}
 	}
 
 	if keys, known := alertCatalog[alert.Code]; known {
