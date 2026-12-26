@@ -143,6 +143,37 @@ func TestAFileThatChangesWhileItIsCopied(t *testing.T) {
 	}
 }
 
+// The clock of a file system moves in steps. A file that has just changed could change again
+// in the same step, and nobody would see it.
+func TestACopyWaitsForTheClock(t *testing.T) {
+	between(t)
+	tr, dir := tree(t)
+	write(t, dir+"/film", "a")
+	start := time.Now()
+	must(t, tr.CrossMove(t.Context(), "film", "moved", nil))
+	if took := time.Since(start); took < settled-20*time.Millisecond {
+		t.Errorf("copied after %v", took)
+	}
+}
+
+func TestACopyStopsAtTheSizeThatTheFileHad(t *testing.T) {
+	tr, dir := tree(t)
+	write(t, dir+"/log", strings.Repeat("a", transferCopyBufSize))
+	most := int64(0)
+	err := tr.Copy(t.Context(), "log", "copy", func(p TransferProgress) {
+		if most = p.BytesCopied; most < 10*transferCopyBufSize {
+			f, err := os.OpenFile(dir+"/log", os.O_WRONLY|os.O_APPEND, 0)
+			must(t, err)
+			_, err = f.WriteString(strings.Repeat("a", transferCopyBufSize))
+			must(t, errors.Join(err, f.Close()))
+		}
+	})
+	wants(t, "a growing file", err, ErrBusy)
+	if most > transferCopyBufSize+1 {
+		t.Errorf("%d bytes were copied", most)
+	}
+}
+
 // What the disk gives back must be what was read. Here somebody else writes in between.
 func TestAWrongCopyIsNoticed(t *testing.T) {
 	between(t)

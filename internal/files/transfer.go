@@ -14,6 +14,7 @@ import (
 	"path"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -439,6 +440,18 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 	if srcSt.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, ErrNotAFile
 	}
+	// A second change within one step of the clock would have the same time, and nobody would
+	// notice it. So a file that has just changed waits for the next step.
+	if age := time.Since(time.Unix(srcSt.Ctim.Unix())); age >= 0 && age < settled {
+		select {
+		case <-time.After(settled):
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		}
+		if err := unix.Fstat(int(srcFile.Fd()), &srcSt); err != nil {
+			return nil, err
+		}
+	}
 
 	dstFD, err := unix.Openat(int(dstParent.Fd()), dstName, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -448,12 +461,13 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 	defer func() { _ = dstFile.Close() }()
 
 	srcHash := sha256.New()
+	source := io.LimitReader(srcFile, srcSt.Size+1) // a file that keeps growing must not fill the disk
 	var copied int64
 	for {
 		if err := s.ctx.Err(); err != nil {
 			return nil, err
 		}
-		n, readErr := srcFile.Read(s.buf)
+		n, readErr := source.Read(s.buf)
 		if n > 0 {
 			if _, err := srcHash.Write(s.buf[:n]); err != nil {
 				return nil, err
