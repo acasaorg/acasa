@@ -133,3 +133,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Finding updates of acasa](design/2026-12-25-finding-updates.md) | How a server learns about a new version, and how an admin starts it in the web interface |
 | [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
 | [Alerts from `acasa doctor`](design/2026-12-26-alerts-from-doctor.md) | Which `doctor` checks raise background alerts in `acasad`, cadence, hysteresis and zero-migration restart state |
+| [Storage: Btrfs, ext4, mergerfs and SnapRAID](design/2026-12-26-storage-ext4-mergerfs-snapraid.md) | Proposed: single-disk ext4/Btrfs, `mergerfs` media/file pools, scheduled SnapRAID parity/scrub, and why `acasa-os` stays on Debian |
