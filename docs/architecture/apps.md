@@ -73,6 +73,10 @@ Browsers keep cookies by host name and path, never by port, also with HTTPS. All
 - **So a bad app can take over what its visitors do in other apps.** It receives their sessions there. To use one, somebody also needs acasa's permission for that other app, because the gateway asks for acasa's session first. A member who has it could work there as the visitor. Until this is solved, the review for the catalogue is the only protection between apps.
 - **`Domain` passes unchanged.** On `acasa.home.example`, an app can set cookies for all of `home.example`, also for servers that aren't acasa.
 - Two apps that use the same cookie name, such as `session`, sign people out of each other, also without bad intent.
+- **The person before stays signed in inside an app.** Ana signs out of acasa, and Ion signs in with the same browser. When Ion opens an app that Ana used, the app still receives her session.
+- **A page of one app can send requests to another** in the visitor's name. acasa itself refuses them, but many apps don't.
+
+**Before these are solved, no app may be installed,** and no app may sign people in without acasa.
 
 How to solve it is [proposed](../design/2026-12-25-app-names-and-cookies.md) and waits for the owner.
 
