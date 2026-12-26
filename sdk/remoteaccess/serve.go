@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+
+	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
 const (
@@ -50,7 +52,9 @@ func ServeWithOptions(ctx context.Context, socketPath string, provider Provider,
 		return err
 	}
 	srv := grpc.NewServer(cfg.ServerOptions...)
-	Register(srv, provider)
+	adapter := newServer(provider)
+	adapter.stopping = ctx.Done() // acasad always watches the status, so that has to end first
+	v1alpha1.RegisterRemoteAccessProviderServer(srv, adapter)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 
