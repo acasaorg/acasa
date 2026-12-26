@@ -76,9 +76,14 @@ Browsers keep cookies by host name and path, never by port, also with HTTPS. All
 - **The person before stays signed in inside an app.** Ana signs out of acasa, and Ion signs in with the same browser. When Ion opens an app that Ana used, the app still receives her session.
 - **A page of one app can send requests to another** in the visitor's name. acasa itself refuses them, but many apps don't.
 
-**Before these are solved, no app may be installed,** and no app may sign people in without acasa.
+**No app may be installed, and no app may sign people in without acasa,** before the owner has agreed to a solution and it is built. The [proposal](../design/2026-12-25-app-names-and-cookies.md) names four things:
 
-How to solve it is [proposed](../design/2026-12-25-app-names-and-cookies.md) and waits for the owner.
+1. Sealed cookies, tied to one app and one account.
+2. Emptying the browser's storage when another person opens an app.
+3. Refusing requests from one app to another, by their `Origin`.
+4. Refusing unknown names in `Host`.
+
+Some of it stays open even then: apps still share cookies that scripts may read, and a tab that the person before left open isn't stopped.
 
 **What a remote access provider must do** when it publishes several apps:
 
