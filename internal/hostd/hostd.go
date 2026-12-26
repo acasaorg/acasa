@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/password"
 )
@@ -76,6 +77,7 @@ type Server struct {
 	dir         string
 	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil
 	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
+	newestList  *channel.List               // that acasad has shown. An approval always has one
 	approved    *approval
 	receiving   bool      // somebody sends the archive
 	installing  time.Time // when the update started. Zero when it has ended
@@ -349,7 +351,15 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 		newPassword = new(a.ChangePassword.GetPassword())
 	case *hostdv1.MakePlanRequest_RemoveAdmin:
 		p = plan{action: "remove-admin", account: a.RemoveAdmin.GetAccountId(), allowed: s.isNotLastAdmin}
-		p.run = func(string) error { return s.vault.removeAdmin(p.account) }
+		p.run = func(string) error {
+			if err := s.vault.removeAdmin(p.account); err != nil {
+				return err
+			}
+			if s.approved != nil && s.approved.provenBy == p.account {
+				s.approved = nil // an update that only they wanted
+			}
+			return nil
+		}
 	case *hostdv1.MakePlanRequest_UpdateAcasa:
 		return s.planUpdate(a.UpdateAcasa)
 	default: // also an action that only a newer version knows
