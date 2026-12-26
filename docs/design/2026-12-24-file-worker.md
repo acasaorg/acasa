@@ -60,3 +60,5 @@ A move is one step for the kernel: after a power cut the file is in the old plac
 - **A data disk that is missing** leaves an empty folder in its place, and a worker would write to the system disk. Whoever starts workers has to check that first.
 - **A file moved from a private folder into a shared one keeps its rights,** as with `mv`. So the family may not be able to open it. Changing the rights of whole folders needs its own answer.
 - **The worker keeps the disk of the open folder busy.** Before unmounting it, `acasa-hostd` stops the workers.
+
+Uploads, trash, search, thumbnails, copying and the start through systemd came later, without a job for copies. What they do and what is missing is in [files.md](../architecture/files.md).
