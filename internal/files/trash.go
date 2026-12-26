@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -23,11 +24,13 @@ const (
 	TrashRetention = 30 * 24 * time.Hour
 
 	trashDirName       = ours + "trash"
-	maxTrashMetaSize   = 8 << 10
 	maxTrashPurgeBatch = 5000
 	maxDeleteDepth     = 128
 	orphanMetaAge      = 5 * time.Minute
 )
+
+// maxTrashMetaSize is far above what the longest path that Linux opens at once needs. Smaller in a test.
+var maxTrashMetaSize int64 = 64 << 10
 
 // TrashItem describes one item currently held in a person's per-subvolume trash.
 type TrashItem struct {
@@ -653,16 +656,21 @@ func openTrashDir(subvolDir *os.File, subvolDev uint64, create bool) (*os.File, 
 }
 
 func writeTrashMeta(uidDir *os.File, name string, meta trashMeta) error {
-	raw, err := json.Marshal(meta)
-	if err != nil {
+	var raw bytes.Buffer
+	enc := json.NewEncoder(&raw)
+	enc.SetEscapeHTML(false) // it would make six letters out of each "&"
+	if err := enc.Encode(meta); err != nil {
 		return err
+	}
+	if int64(raw.Len()) > maxTrashMetaSize {
+		return ErrNotPossible // nobody could read it again
 	}
 	fd, err := unix.Openat(int(uidDir.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return err
 	}
 	f := os.NewFile(uintptr(fd), name)
-	_, writeErr := f.Write(raw)
+	_, writeErr := f.Write(raw.Bytes())
 	syncErr := fsync(f)
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
@@ -689,7 +697,7 @@ func readTrashMeta(uidDir *os.File, id string) (trashMeta, error) {
 		return trashMeta{}, ErrNotPossible
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxTrashMetaSize+1))
-	if err != nil || len(raw) > maxTrashMetaSize {
+	if err != nil || int64(len(raw)) > maxTrashMetaSize {
 		return trashMeta{}, ErrNotPossible
 	}
 	var meta trashMeta

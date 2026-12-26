@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -308,4 +309,33 @@ func TestPurgeExpiredTrashCorruptMetaOrphansAndHTTP(t *testing.T) {
 	if _, err := tr.PurgeExpiredTrash(ctx, "", time.Now()); err == nil {
 		t.Error("canceled PurgeExpiredTrash returned nil")
 	}
+}
+
+// Whatever goes into the trash must come out of it, also with a path that takes a lot of space.
+func TestALongPathComesBackFromTheTrash(t *testing.T) {
+	for _, letter := range []string{"&", "\x01"} {
+		tr, dir := tree(t)
+		part := strings.Repeat(letter, 250)
+		folder := strings.Join(slices.Repeat([]string{part}, 6), "/")
+		write(t, dir+"/"+folder+"/photo.jpg", "x")
+		item, err := tr.Trash(folder + "/photo.jpg")
+		must(t, err)
+		if items, _, err := tr.ListTrash(t.Context(), ""); err != nil || len(items) != 1 {
+			t.Errorf("the list shows %d (%v)", len(items), err)
+		}
+		must(t, tr.Restore("", item.ID, ""))
+		reads(t, dir+"/"+folder+"/photo.jpg", "x")
+	}
+}
+
+func TestADescriptionThatIsTooLongIsRefusedBeforeTheMove(t *testing.T) {
+	old := maxTrashMetaSize
+	maxTrashMetaSize = 150
+	t.Cleanup(func() { maxTrashMetaSize = old })
+	tr, dir := tree(t)
+	name := strings.Repeat("a", 100)
+	write(t, dir+"/"+name, "x")
+	_, err := tr.Trash(name)
+	wants(t, "too long", err, ErrNotPossible)
+	reads(t, dir+"/"+name, "x")
 }
