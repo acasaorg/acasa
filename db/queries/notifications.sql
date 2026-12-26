@@ -38,6 +38,13 @@ SELECT * FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?;
 -- name: ListAlertsOf :many
 SELECT * FROM alerts WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
+-- name: ListSystemAlertHistory :many
+SELECT code, severity, created_at
+FROM alerts
+WHERE account_id IS NULL
+ORDER BY created_at DESC, id DESC
+LIMIT ?;
+
 -- name: CountUnreadAlerts :one
 SELECT COUNT(*) FROM alerts WHERE read_at IS NULL;
 

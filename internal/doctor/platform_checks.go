@@ -22,8 +22,7 @@ var coreSystemdUnits = []struct {
 }{
 	{name: "acasad.socket"},
 	{name: "acasad.service", pairedSkt: "acasad.socket"},
-	{name: "acasa-hostd.socket"},
-	{name: "acasa-hostd.service", pairedSkt: "acasa-hostd.socket"},
+	{name: "acasa-hostd.service"},
 }
 
 func checkBtrfs(cfg Config) Check {

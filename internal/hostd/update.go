@@ -2,6 +2,7 @@ package hostd
 
 import (
 	"log/slog"
+	"time"
 
 	"google.golang.org/grpc/codes"
 
@@ -17,9 +18,13 @@ func (s *Server) notDuringUpdate() error {
 		return internal(err)
 	}
 	if j != nil {
-		return refuse(codes.FailedPrecondition, "UPDATE_OPEN", "acasa is being updated")
+		return errUpdateOpen()
 	}
 	return nil
+}
+
+func errUpdateOpen() error {
+	return refuse(codes.FailedPrecondition, "UPDATE_OPEN", "acasa is being updated")
 }
 
 // noteUpdate adds the end of the last update to the audit log, once. The updater
@@ -48,5 +53,5 @@ func (s *Server) noteUpdate() {
 			return
 		}
 	}
-	s.notedUpdate = r.ID
+	s.notedUpdate, s.installing = r.ID, time.Time{}
 }

@@ -113,15 +113,16 @@ func TestNtfyChannelHeadersAndAuth(t *testing.T) {
 	}
 }
 
-func TestEmailChannelPlainAndStartTLSRequired(t *testing.T) {
+func startFakeSMTP(t *testing.T) (host string, port int, received <-chan string) {
+	t.Helper()
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = ln.Close() }()
+	t.Cleanup(func() { _ = ln.Close() })
 
-	received := make(chan string, 1)
+	ch := make(chan string, 4)
 	go func() {
 		for {
 			conn, acceptErr := ln.Accept()
@@ -142,7 +143,8 @@ func TestEmailChannelPlainAndStartTLSRequired(t *testing.T) {
 					if inData {
 						if line == ".\r\n" {
 							inData = false
-							received <- data.String()
+							ch <- data.String()
+							data.Reset()
 							_, _ = io.WriteString(c, "250 ok\r\n")
 							continue
 						}
@@ -175,10 +177,15 @@ func TestEmailChannelPlainAndStartTLSRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portStr)
+	port, err = strconv.Atoi(portStr)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return host, port, ch
+}
+
+func TestEmailChannelPlainAndStartTLSRequired(t *testing.T) {
+	host, port, received := startFakeSMTP(t)
 
 	alert := Alert{
 		ID:        "a-mail",

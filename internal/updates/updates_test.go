@@ -775,8 +775,18 @@ func TestLeftoversOfAnotherVersion(t *testing.T) {
 	if s.read(s.p.Release(newVersion)+"/bin/acasa") != newVersion {
 		t.Error("something was deleted")
 	}
+	// Downloads wait for this update, or go on with the next one.
+	downloads := []string{release.Archive(s.p.Hostd, newVersion), s.p.Updater + "/download-abc"}
+	for _, path := range downloads {
+		s.write(path, "archive")
+	}
 	s.must(s.p.RemoveLeftovers(oldVersion))
 	s.whole(oldVersion)
+	for _, path := range downloads {
+		if s.read(path) != "archive" {
+			t.Errorf("%s is gone", path)
+		}
+	}
 	if s.read(s.p.Release(newVersion)+"/bin/acasa") != "nothing" {
 		t.Error("the other release stays")
 	}

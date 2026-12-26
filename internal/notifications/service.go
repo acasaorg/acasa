@@ -320,7 +320,7 @@ func (s *Service) MarkRead(ctx context.Context, accountID, id string) (Alert, er
 // MarkAllRead marks all visible unread alerts as read.
 func (s *Service) MarkAllRead(ctx context.Context, accountID string) error {
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
 		if accountID == "" {
 			return q.MarkAllAlertsRead(ctx, now)
@@ -330,6 +330,10 @@ func (s *Service) MarkAllRead(ctx context.Context, accountID string) error {
 			AccountID: sql.NullString{String: accountID, Valid: true},
 		})
 	})
+	if err == nil {
+		s.publishRefresh(accountID)
+	}
+	return err
 }
 
 // DeleteAlert removes an alert from the inbox.
@@ -354,7 +358,15 @@ func (s *Service) DeleteAlert(ctx context.Context, accountID, id string) error {
 	if n == 0 {
 		return ErrAlertNotFound
 	}
+	s.publishRefresh(accountID)
 	return nil
+}
+
+func (s *Service) publishRefresh(accountID string) {
+	if s.hub == nil {
+		return
+	}
+	s.hub.Publish(live.Event{Key: "alerts-refresh " + accountID, Data: AlertRefresh{}, Account: accountID})
 }
 
 // ListDeliveries returns per-channel delivery results for an alert visible to accountID.

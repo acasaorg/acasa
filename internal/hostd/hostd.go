@@ -5,6 +5,7 @@ package hostd
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"log/slog"
@@ -71,6 +72,13 @@ type Server struct {
 
 	updater     string // the folder of acasa-updater
 	notedUpdate string // the ID of the last update that is in the audit log
+
+	dir         string
+	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil
+	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
+	approved    *approval
+	receiving   bool      // somebody sends the archive
+	installing  time.Time // when the update started. Zero when it has ended
 }
 
 // plan is one action that waits for proof.
@@ -79,7 +87,8 @@ type plan struct {
 	account string
 	expires time.Time
 	allowed func(account string) error // asked again just before run
-	run     func() error
+	run     func(provenBy string) error
+	about   details // for the audit log
 }
 
 // wrong counts the wrong proofs in a row.
@@ -92,11 +101,13 @@ type wrong struct {
 const strangers = ""
 
 // New reads the files in dir. When they are damaged, the server refuses every
-// change, but still starts and says what is wrong.
-func New(dir, version string) *Server {
+// change, but still starts and says what is wrong. Only releaseKey may say which
+// versions there are. startUpdate runs once an approved archive is there.
+func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)
@@ -118,7 +129,7 @@ func New(dir, version string) *Server {
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.Creds(SocketCredentials()),
-		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds one password
+		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds a list of releases
 		grpc.MaxConcurrentStreams(32), // for each connection
 	}
 }
@@ -286,6 +297,7 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	}
 	clear(s.plans)
 	clear(s.wrongs)
+	s.approved = nil
 	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete}, nil
 }
 
@@ -337,13 +349,16 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 		newPassword = new(a.ChangePassword.GetPassword())
 	case *hostdv1.MakePlanRequest_RemoveAdmin:
 		p = plan{action: "remove-admin", account: a.RemoveAdmin.GetAccountId(), allowed: s.isNotLastAdmin}
-		p.run = func() error { return s.vault.removeAdmin(p.account) }
+		p.run = func(string) error { return s.vault.removeAdmin(p.account) }
+	case *hostdv1.MakePlanRequest_UpdateAcasa:
+		return s.planUpdate(a.UpdateAcasa)
 	default: // also an action that only a newer version knows
 		return plan{}, refuse(codes.InvalidArgument, "UNKNOWN_ACTION", "this version doesn't know the action")
 	}
 	if !accountID.MatchString(p.account) {
 		return plan{}, errBadAccount()
 	}
+	p.about = details{detailAccount: p.account}
 	if err := p.allowed(p.account); err != nil {
 		return plan{}, err
 	}
@@ -352,7 +367,7 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 		if err != nil {
 			return plan{}, err
 		}
-		p.run = func() error { return s.vault.setPassword(p.account, hash) }
+		p.run = func(string) error { return s.vault.setPassword(p.account, hash) }
 	}
 	return p, nil
 }
@@ -381,6 +396,43 @@ func (s *Server) isNotLastAdmin(account string) error {
 	return nil
 }
 
+// GetPlan implements the contract. It returns the non-secret details of an open
+// plan without consuming it, and refuses callers that are not root.
+func (s *Server) GetPlan(ctx context.Context, req *hostdv1.GetPlanRequest) (*hostdv1.GetPlanResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !callerIsUs(ctx) {
+		return nil, refuse(codes.PermissionDenied, "NOT_ROOT", "only root on the server may do this")
+	}
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	id := req.GetPlanId()
+	if !accountID.MatchString(id) {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	p, ok := s.plans[id]
+	if !ok {
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	if !s.now().Before(p.expires) {
+		delete(s.plans, id)
+		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
+	}
+	about := make(map[string]string, min(len(p.about), maxDetails))
+	for _, key := range slices.Sorted(maps.Keys(p.about)) {
+		if len(about) < maxDetails {
+			about[shorten(key)] = shorten(p.about[key])
+		}
+	}
+	return &hostdv1.GetPlanResponse{
+		PlanId:    id,
+		Action:    shorten(p.action),
+		Details:   about,
+		ExpiresAt: timestamppb.New(p.expires),
+	}, nil
+}
+
 // ConfirmPlan implements the contract.
 func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanRequest) (*hostdv1.ConfirmPlanResponse, error) {
 	s.mu.Lock()
@@ -400,7 +452,8 @@ func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanReques
 	if !ok || !s.now().Before(p.expires) {
 		return nil, refuse(codes.NotFound, "PLAN_GONE", "the plan doesn't exist or has expired")
 	}
-	about := details{detailAccount: p.account, "plan": id}
+	about := maps.Clone(p.about)
+	about["plan"] = id
 	provenBy, err := s.prove(req, p.action, about)
 	if err != nil {
 		return nil, err
@@ -412,7 +465,7 @@ func (s *Server) ConfirmPlan(ctx context.Context, req *hostdv1.ConfirmPlanReques
 		}
 		return nil, err
 	}
-	complete, err := s.record(p.action, provenBy, about, p.run)
+	complete, err := s.record(p.action, provenBy, about, func() error { return p.run(provenBy) })
 	if err != nil {
 		return nil, err
 	}

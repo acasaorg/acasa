@@ -18,6 +18,14 @@ sql:
         out: internal/jobs/store
         omit_unused_structs: true
   - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/gateway.sql
+    gen:
+      go:
+        package: store
+        out: internal/gateway/store
+        omit_unused_structs: true
+  - engine: sqlite
     schema: db/metrics
     queries: db/queries/metrics.sql
     gen:
@@ -32,4 +40,12 @@ sql:
       go:
         package: store
         out: internal/notifications/store
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/updates.sql
+    gen:
+      go:
+        package: store
+        out: internal/selfupdate/store
         omit_unused_structs: true

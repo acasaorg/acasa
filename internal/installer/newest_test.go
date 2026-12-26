@@ -1,0 +1,96 @@
+package installer
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/acasaorg/acasa/internal/channel"
+	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/release"
+)
+
+func TestTheNewestVersion(t *testing.T) {
+	defer func(old release.Paths) { at = old }(at)
+	at = release.At(t.TempDir())
+	for _, folder := range []string{at.Hostd, at.Updater, at.Core, at.Releases} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	content := []byte(strings.Repeat("acasa ", 100_000))
+	sum := sha256.Sum256(content)
+	now := time.Now()
+	list := func(number uint64) []byte {
+		return testsign.File(1, channel.List{
+			Number: number, Channel: "stable", Made: now, Ends: now.Add(time.Hour),
+			Releases: []channel.Release{{
+				Version:  "v1.1.0",
+				Archives: map[string]channel.Archive{channel.Processor: {Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:])}},
+				News:     map[string]string{"en": "New."},
+			}},
+		})
+	}
+	file, sent := list(5), content
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "release.json") {
+			_, _ = w.Write(file)
+			return
+		}
+		http.ServeContent(w, r, "", now, strings.NewReader(string(sent)))
+	}))
+	defer site.Close()
+	source := channel.Source{Site: site.URL, Key: testsign.Offline().Public().(ed25519.PublicKey)}
+
+	if _, err := newest(t.Context(), channel.Source{}, "v1.0.0"); err == nil {
+		t.Error("it looks without a key")
+	}
+	if r, err := newest(t.Context(), source, "v1.1.0"); err != nil || r != nil {
+		t.Errorf("nothing is newer: %v, %v", r, err)
+	}
+	r, err := newest(t.Context(), source, "v1.0.0")
+	if err != nil || r == nil || r.Version != "v1.1.0" {
+		t.Fatalf("got %v, %v", r, err)
+	}
+	file = list(4)
+	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
+		t.Errorf("an older list: %v", err)
+	}
+
+	// A part is here from before, and one of another version.
+	part := filepath.Join(at.Updater, "download-"+hex.EncodeToString(sum[:]))
+	other := filepath.Join(at.Updater, "download-other")
+	if err := errors.Join(os.WriteFile(part, content[:1000], 0o600), os.WriteFile(other, content, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	var said strings.Builder
+	path, err := download(t.Context(), source, r, sayTo(&said))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(path); err != nil || string(text) != string(content) || !strings.Contains(said.String(), "Downloading acasa v1.1.0") {
+		t.Errorf("%d bytes, %v, said %q", len(text), err, said.String())
+	}
+	if _, err := os.Stat(other); err == nil {
+		t.Error("the other part stays")
+	}
+
+	sent = []byte(strings.Repeat("ACASA ", 100_000))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := download(t.Context(), source, r, sayTo(&said)); err == nil {
+		t.Error("it takes another archive")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the wrong archive stays")
+	}
+}

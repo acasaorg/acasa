@@ -310,6 +310,22 @@ func Flush(folders ...string) error {
 	return nil
 }
 
+// Space returns how much is free for an update, and how much it needs: a new
+// release, and two copies of the database. An archive comes on top.
+func (p Paths) Space() (free, needed int64, err error) {
+	var disk unix.Statfs_t
+	if err := unix.Statfs(p.Core, &disk); err != nil {
+		return 0, 0, err
+	}
+	needed = MaxSize
+	for _, name := range []string{"acasa.db", "acasa.db-wal"} {
+		if info, err := os.Lstat(filepath.Join(p.Core, name)); err == nil {
+			needed += 2 * info.Size()
+		}
+	}
+	return int64(disk.Bavail) * int64(disk.Bsize), needed, nil //nolint:gosec,unconvert // no disk is that large
+}
+
 // RemoveReleases keeps the program that is running until everything else is gone.
 func (p Paths) RemoveReleases() error {
 	version, err := os.Readlink(p.Current)

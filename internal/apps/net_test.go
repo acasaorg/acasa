@@ -21,6 +21,36 @@ func TestWriteLooksAtTheFieldsAgain(t *testing.T) {
 	if _, err := write(t.Context(), project(func(s *types.ServiceConfig) { s.Pid = "host" }), "some-app"); code(err) != "field" {
 		t.Errorf("a field that isn't in the list: %v", err)
 	}
+	if _, err := write(t.Context(), project(func(s *types.ServiceConfig) { s.Image = "" }), "some-app"); code(err) != "meaning" {
+		t.Errorf("a file that can't be read again: %v", err)
+	}
+}
+
+// What compose-go makes of a folder has to be right too, not only the text.
+func TestFoldersThatComposeUnderstood(t *testing.T) {
+	bind := &types.ServiceVolumeBind{}
+	for _, c := range []struct {
+		name   string
+		volume types.ServiceVolumeConfig
+		want   string
+	}{
+		{"its own", types.ServiceVolumeConfig{Type: "bind", Source: "/srv/apps/some-app/db", Bind: bind}, ""},
+		{"a volume of Docker", types.ServiceVolumeConfig{Type: "volume", Source: "/srv/apps/some-app/db", Bind: bind}, "volume"},
+		{"no options", types.ServiceVolumeConfig{Type: "bind", Source: "/srv/apps/some-app/db"}, "volume"},
+		{"another app", types.ServiceVolumeConfig{Type: "bind", Source: "/srv/apps/other/db", Bind: bind}, "volume"},
+		{"a name alone", types.ServiceVolumeConfig{Type: "bind", Source: "db", Bind: bind}, "volume"},
+		{"the folder of acasa", types.ServiceVolumeConfig{Type: "bind", Source: "/srv/apps/some-app/.acasa", Bind: bind}, "volume"},
+	} {
+		c.volume.Target = "/db"
+		app := example()
+		app.Data = []string{"db"}
+		project := &types.Project{Services: types.Services{"app": {
+			Image: image, Volumes: []types.ServiceVolumeConfig{c.volume},
+		}}}
+		if err := checkProject(project, app); code(err) != c.want {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.want)
+		}
+	}
 }
 
 func TestDollarsInNamesStay(t *testing.T) {

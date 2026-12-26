@@ -18,8 +18,10 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/service"
 )
 
@@ -62,7 +64,14 @@ func run(ctx context.Context, o options) error {
 			return err
 		}
 	}
-	host := hostd.New(o.dir, brand.Version())
+	startUpdate := func(context.Context) error { return release.AskForDownloadUnit(o.dir) }
+	if o.fake {
+		startUpdate = func(context.Context) error {
+			slog.Info("a real server would now replace acasa")
+			return nil
+		}
+	}
+	host := hostd.New(o.dir, brand.Version(), channel.OfflineKey(), startUpdate)
 	ln, err := service.ListenUnix(ctx, o.socket, 0o660) // the group is how acasad reaches it
 	if err != nil {
 		return err

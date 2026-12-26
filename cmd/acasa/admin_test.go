@@ -117,7 +117,7 @@ func TestAdminResetErrorsAndRealHostd(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0"))
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil, nil))
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 
