@@ -3,7 +3,6 @@ package access
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,8 +11,6 @@ import (
 const (
 	testAdmin1ID  = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
 	testMember1ID = "CCCCCCCCCCCCCCCCCCCCCCCCCC"
-	testMember2ID = "DDDDDDDDDDDDDDDDDDDDDDDDDD"
-	testMember3ID = "EEEEEEEEEEEEEEEEEEEEEEEEEE"
 )
 
 func TestDenyByDefaultFolderACLsAndLongestPrefixSpecificity(t *testing.T) {
@@ -165,123 +162,10 @@ func TestGrantLimitReached(t *testing.T) {
 	}
 }
 
-func TestLinuxUserAllocatorSystemdSafeBoundsPersistenceAndArgs(t *testing.T) {
-	// Unsafe ranges overlapping systemd-homed (60001..60513) or DynamicUser (61184..65519) MUST fail!
-	if _, err := NewLinuxUserAllocator(60000, 60999, nil, nil); !errors.Is(err, ErrInvalidUIDRange) {
-		t.Fatalf("systemd-homed overlap err = %v, want ErrInvalidUIDRange", err)
-	}
-	if _, err := NewLinuxUserAllocator(60600, 61200, nil, nil); !errors.Is(err, ErrInvalidUIDRange) {
-		t.Fatalf("DynamicUser overlap err = %v, want ErrInvalidUIDRange", err)
-	}
-	// Malformed /etc/passwd or /etc/group MUST fail closed!
-	if _, err := NewLinuxUserAllocator(60600, 60610, []byte("broken:line\n"), nil); !errors.Is(err, ErrInvalidSystemFile) {
-		t.Fatalf("malformed passwd err = %v, want ErrInvalidSystemFile", err)
-	}
-	if _, err := NewLinuxUserAllocator(60600, 60610, nil, []byte("grp:x:notanumber:\n")); !errors.Is(err, ErrInvalidSystemFile) {
-		t.Fatalf("malformed group err = %v, want ErrInvalidSystemFile", err)
-	}
-	// Oversized (>64 KiB) valid /etc/group line must be parsed without dropping entries after it!
-	bigGroup := "biggrp:x:100:" + strings.Repeat("u,", 40000) + "last\n" +
-		"othergrp:x:60601:\n"
-	passwd := []byte("existing:x:60600:60600::/nonexistent:/usr/sbin/nologin\n")
-
-	alloc, err := NewLinuxUserAllocator(60600, 60603, passwd, []byte(bigGroup))
-	if err != nil {
-		t.Fatalf("NewLinuxUserAllocator: %v", err)
-	}
-
-	// Skips 60600 (passwd) and 60601 (group after >64KiB line), assigns 60602.
-	u1, err := alloc.Allocate(testMember1ID)
-	if err != nil {
-		t.Fatalf("Allocate(u1): %v", err)
-	}
-	if u1.UID != 60602 || u1.GID != 60602 || u1.Shell != NoLoginShell || u1.SocketUnit != "acasa-filed@"+u1.Username+".socket" {
-		t.Fatalf("unexpected u1: %+v", u1)
-	}
-	// Idempotent Allocate and Lookup.
-	if u1Again, err := alloc.Allocate(testMember1ID); err != nil || u1Again != u1 {
-		t.Fatalf("idempotent Allocate mismatch: %+v, err=%v", u1Again, err)
-	}
-	if got, ok := alloc.Lookup(testMember1ID); !ok || got != u1 {
-		t.Fatalf("Lookup mismatch: %+v, ok=%v", got, ok)
-	}
-
-	// UserAddArgs and GroupAddArgs include "--" and validate spec (blocking CLI flag injection).
-	uArgs, err := u1.UserAddArgs()
-	if err != nil || !slices.Contains(uArgs, "--") || !slices.Contains(uArgs, "--no-user-group") || slices.Contains(uArgs, "--system") {
-		t.Fatalf("unexpected UserAddArgs: %v, err=%v", uArgs, err)
-	}
-	gArgs, err := u1.GroupAddArgs()
-	if err != nil || !slices.Contains(gArgs, "--") {
-		t.Fatalf("unexpected GroupAddArgs: %v, err=%v", gArgs, err)
-	}
-	evil := u1
-	evil.Username = "--root=/tmp"
-	if _, err := evil.UserAddArgs(); !errors.Is(err, ErrInvalidUserSpec) {
-		t.Fatalf("flag injection UserAddArgs err = %v, want ErrInvalidUserSpec", err)
-	}
-	if _, err := evil.GroupAddArgs(); !errors.Is(err, ErrInvalidUserSpec) {
-		t.Fatalf("flag injection GroupAddArgs err = %v, want ErrInvalidUserSpec", err)
-	}
-
-	// Retire u1, take Snapshot, simulate daemon restart with EMPTY /etc/passwd (userdel ran!).
-	// Restored allocator MUST NOT reuse retired UID 60602, and must preserve active bindings!
-	alloc.Retire(testMember1ID)
-	u2, err := alloc.Allocate(testMember2ID)
-	if err != nil {
-		t.Fatalf("Allocate(u2): %v", err)
-	}
-	if u2.UID != 60603 {
-		t.Fatalf("u2.UID = %d, want 60603", u2.UID)
-	}
-	snap := alloc.Snapshot()
-
-	restored, err := RestoreLinuxUserAllocator(60600, 60605, snap, nil, nil)
-	if err != nil {
-		t.Fatalf("RestoreLinuxUserAllocator: %v", err)
-	}
-	// Active member2 keeps its exact UID 60603 without double-allocating!
-	if got, err := restored.Allocate(testMember2ID); err != nil || got != u2 {
-		t.Fatalf("restored active Allocate mismatch: %+v, err=%v", got, err)
-	}
-	// New member3 gets 60604 (NEVER 60600/60601/60602)!
-	u3, err := restored.Allocate(testMember3ID)
-	if err != nil {
-		t.Fatalf("restored Allocate(u3): %v", err)
-	}
-	if u3.UID != 60604 {
-		t.Fatalf("u3.UID = %d, want 60604 (must respect HighWaterUID across restart)", u3.UID)
-	}
-
-	// Username collision fallback when two account IDs share the same 12-char prefix.
-	prefixA := "AAAAAAAAAAAA22222222222222"
-	prefixB := "AAAAAAAAAAAA33333333333333"
-	alloc2, err := NewLinuxUserAllocator(60600, 60610, nil, nil)
-	if err != nil {
-		t.Fatalf("alloc2: %v", err)
-	}
-	aSpec, err := alloc2.Allocate(prefixA)
-	if err != nil {
-		t.Fatalf("Allocate(prefixA): %v", err)
-	}
-	bSpec, err := alloc2.Allocate(prefixB)
-	if err != nil {
-		t.Fatalf("Allocate(prefixB): %v", err)
-	}
-	if aSpec.Username == bSpec.Username {
-		t.Fatalf("colliding usernames: %q", aSpec.Username)
-	}
-}
-
-func TestPolicyAndAllocatorConcurrency(t *testing.T) {
+func TestPolicyConcurrency(t *testing.T) {
 	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin}
 	member := AccountInfo{ID: testMember1ID, Role: RoleMember}
 	pol := NewPolicy()
-	alloc, err := NewLinuxUserAllocator(DefaultMinUID, DefaultMaxUID, nil, nil)
-	if err != nil {
-		t.Fatalf("NewLinuxUserAllocator: %v", err)
-	}
-
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Add(1)
@@ -292,12 +176,6 @@ func TestPolicyAndAllocatorConcurrency(t *testing.T) {
 			_ = pol.CanAccessFolder(member, dir+"/file.txt", PermRead)
 			_ = pol.FolderGrants(member.ID)
 			_ = pol.RevokeFolder(admin, member.ID, dir)
-
-			id := fmt.Sprintf("AAAAAAAAAAAAAAAAAAAAAAAA%c%c", 'A'+rune(n/7), '2'+rune(n%6))
-			if _, err := alloc.Allocate(id); err != nil {
-				t.Errorf("concurrent Allocate(%s): %v", id, err)
-			}
-			_ = alloc.Snapshot()
 		}(i)
 	}
 	wg.Wait()

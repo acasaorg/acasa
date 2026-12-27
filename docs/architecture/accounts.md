@@ -22,7 +22,7 @@ The decisions and their reasons are in the [design note](../design/2026-12-24-ac
 
 **Tables:** `accounts`, `identities (provider, subject)` and `sessions`, later also `devices` and `api_tokens`. Password, passkey, network identity and later OpenID Connect are all rows in `identities`. That is how the account model supports single sign-on for apps from the first migration. The `devices` table arrives in step 6, with [device pairing](device-pairing.md).
 
-**Linux users.** An account with file access gets a matching Linux user with no login shell in a reserved ID range, and `acasa-hostd` enables `acasa-filed@<user>.socket`. See [files.md](files.md).
+**Linux users.** An account with file access gets a Linux user with no login shell, and `acasa-hostd` enables `acasa-filed@<user>.socket`. Only `internal/hostd/linuxusers.go` chooses the IDs, and it never gives one twice. The rules are in [root-boundary.md](root-boundary.md), and [files.md](files.md) explains the worker.
 
 **First sign-in.** The installer prints a one-time setup code, so nobody else on the network can claim a fresh server.
 
@@ -49,7 +49,8 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Tests
 
 - The tests in `internal/accounts` run against a real `acasa-hostd` with files of its own. They stop the setup in the middle, reset the server, and let strangers try at the same time.
-- `internal/accounts/access/access_test.go` verifies reserved Linux UID/GID allocation (systemd-safe `60514..61183` bounds, fail-closed `/etc/passwd` and `/etc/group` collision checks, persisted `HighWaterUID` monotonic non-reuse across restarts, `--`-terminated `useradd`/`groupadd` args, `/usr/sbin/nologin` shell, `acasa-filed@<user>.socket` naming), deny-by-default folder ACLs (segment-boundary matching preventing sibling-prefix leaks, longest-prefix specificity for overlapping read/write grants, NFC and `.acasa*` folder denial, `MustChangePassword` blocking), and `-race` concurrency.
+- `internal/accounts/access`: a grant covers a folder and everything below it, but not a folder whose name only begins the same. Rights are still only in memory.
+- `internal/hostd/linuxusers_test.go`: the IDs lie outside every range of systemd, and none is given twice after a list was lost, damaged or restored from an older copy.
 - `internal/accounts/mfa/mfa_test.go` verifies RFC 6238 TOTP vectors, two-step enrollment, monotonic replay rejection, 5-failure rate limiting, single-use hashed recovery codes, scoped API token hashing/expiry/revocation, and JSON/slog secret redaction.
 - `internal/accounts/passkey/passkey_test.go` verifies HTTPS-only canonical RP-ID/origin rules, canonical Ed25519/P-256 public key validation (rejecting all 8 small-order Ed25519 torsion points), per-address passkey availability reporting, isolated sign-in vs step-up challenge pools, typed `VerifySignIn`/`VerifyStepUpPlan` cross-ceremony/cross-plan protection, strict `clientDataJSON` and `authenticatorData` (`UP`/`UV`/`AT`/`ED`/`BE`/`BS`) checks, `signCount` rollback detection across restarts, last-auth-method protection, and `-race` concurrency.
 - [Spike 4](../design/2026-12-24-files-and-proof.md) tried to replace the admin credential from `acasad` without proof. It was refused.
@@ -58,4 +59,4 @@ One `identities` table for every way to sign in means that a new way is a new ro
 ## Not yet
 
 - The screens. The requests work, and `api/openapi.json` lists them.
-- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and SQLite/API/`acasa-hostd` wiring for `internal/accounts/access` (Linux user creation and per-folder grant persistence). Access to single apps is in [apps.md](apps.md).
+- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and saving and enforcing the folder rights of `internal/accounts/access`, and making the Linux users. Access to single apps is in [apps.md](apps.md).
