@@ -475,5 +475,9 @@ func Lock(path string) (unlock func(), free bool, err error) {
 	if err != nil {
 		return nil, false, errors.Join(err, f.Close())
 	}
-	return func() { _ = f.Close() }, true, nil
+	return func() {
+		// Closing isn't enough: a program that is just being started still has a copy.
+		_ = unix.Flock(int(f.Fd()), unix.LOCK_UN) //nolint:gosec // as above
+		_ = f.Close()
+	}, true, nil
 }
