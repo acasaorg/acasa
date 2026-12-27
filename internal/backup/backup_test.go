@@ -192,7 +192,10 @@ func TestWhatIsInASet(t *testing.T) {
 // "state". Whoever adds one has to decide whether it belongs in a backup.
 func TestStateHasNothingElse(t *testing.T) {
 	t.Parallel()
-	decided := []string{"state/admin-credentials.json"} // never in a backup
+	decided := []string{
+		"state/admin-credentials.json", // never in a backup
+		"state/linux-users.json",       // has to be in it as soon as something writes it
+	}
 	files, err := filepath.Glob("../hostd/*.go")
 	must(t, err)
 	seen := 0

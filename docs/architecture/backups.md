@@ -70,6 +70,7 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 
 ## Not yet
 
+- **The list of Linux users,** `hostd/state/linux-users.json`. Nothing writes it yet. Before something does, it has to be in the backup, or restored files belong to nobody.
 - Commands, the timer, keeping the recovery key, and the weekly check.
 - **A restore into the running server,** with a way back for 30 days.
 - Apps and people's files: run the dump hook, snapshot or stop, back up, start again. Every month, restore one random app into a temporary folder and check it.
