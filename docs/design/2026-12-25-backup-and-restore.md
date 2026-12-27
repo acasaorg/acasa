@@ -1,6 +1,6 @@
 # Backup and restore of acasa itself
 
-Status: proposed · 25 December 2026 · Red
+Status: agreed · 25 December 2026 · Red · Built so far: the core, see [backups.md](../architecture/backups.md)
 
 ## Problem
 
@@ -184,3 +184,17 @@ Backups without a restore aren't released: 3 to 5 arrive in one version.
 | The missing disk is noticed | **VM:** a backup with the disk taken out fails, and leaves nothing in the empty folder |
 
 Commands, exit codes and the damaged byte were tried with restic 0.20.0 for this note. Building it from source, and its limits as root, were not.
+
+## Open choices
+
+Found while building the core. The strict way is built, and the owner can still decide otherwise.
+
+| Question | Built |
+| --- | --- |
+| Do admins keep their links to remote access providers after a restore? | No. An old link would open an admin's account without the password that `acasa-hostd` knows. They link again. Members keep theirs |
+| Which folder may hold backups? | Only one that belongs to root, as does everything above it. An exFAT disk that is connected for one user is refused, so `setup` has to explain that |
+| What if the database has a table, a trigger or a view that no migration made? | It is refused, also when it makes the backup |
+| Which free space stays? | 128 MB on each disk |
+| When does a release get restic? | With the commands, not before |
+
+**restic sees even less than planned:** its "/" is an empty folder, so there is no list of folders to hide.

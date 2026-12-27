@@ -22,6 +22,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/backup/dbcopy"
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
@@ -47,16 +48,28 @@ func main() {
 	flag.StringVar(&o.releases, "releases", "", "website to look for new versions, instead of the one that this version knows. For tests")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
+	sendCopy := flag.Bool("send-copy", false, "write a copy of the database to the output, and stop")
+	prepareCopy := flag.Bool("prepare-copy", false, "read a database from the input, prepare it for this version, write it to the output, and stop")
 	flag.Parse()
 
 	ctx, stop := service.Context()
 	defer stop()
 	start := run
-	if *copyTo != "" {
+	switch {
+	case *copyTo != "":
 		start = func(ctx context.Context, o options) error { return copyDatabase(ctx, o.database, *copyTo) }
+	case *sendCopy:
+		start = func(ctx context.Context, o options) error { return dbcopy.Send(ctx, o.database, os.Stdout) }
+	case *prepareCopy:
+		start = func(ctx context.Context, o options) error {
+			return dbcopy.Prepare(ctx, o.database, os.Stdin, os.Stdout)
+		}
 	}
 	if err := start(ctx, o); err != nil {
 		slog.Error("acasad stopped", "error", err)
+		if errors.Is(err, database.ErrNewer) {
+			os.Exit(dbcopy.ExitNewer)
+		}
 		os.Exit(1)
 	}
 }

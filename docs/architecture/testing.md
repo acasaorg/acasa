@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs, updates and removes acasa on both systems, also with broken versions and power cuts, looks at extra disks, tries the file worker with two Linux users, checks the gateway, and reads the timeline.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs, updates and removes acasa on both systems, also with broken versions and power cuts, looks at extra disks, tries the file worker with two Linux users, checks the gateway, reads the timeline, and makes backups on a second disk.
 
 ## Rules
 

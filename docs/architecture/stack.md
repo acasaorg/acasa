@@ -36,7 +36,7 @@ This applies to what we build with. On users' servers, OS packages and Docker ar
 | Live updates | Server-sent events | WebSocket only for the terminal |
 | Certificates | CertMagic 0.25 | The gateway is Go's `ReverseProxy` plus this |
 | Passkeys | go-webauthn 0.18 | Used for both sign-in and `acasa-hostd` step-up verification |
-| Backups | restic 0.20 | Bundled binary, driven through its JSON output |
+| Backups | restic 0.20 | Built from its source (`tools/restic`), driven through its JSON output |
 | Metrics | procfs 0.23 and cgroup v2 | Stored in a separate `metrics.db` |
 | System services | go-systemd 22.8 | Units, socket activation, journal, D-Bus |
 | Uploads | The `tus` 1.0.0 protocol, written in `acasa-filed` itself | Resumable raw-stream uploads (`creation-with-upload` enabled), reverse-proxied by `acasad`. Spike 4 used tusd, but needed a store of its own for all file work, and little of tusd was left |

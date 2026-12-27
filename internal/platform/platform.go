@@ -152,25 +152,34 @@ func show(ctx context.Context, unit string) (map[string]string, error) {
 // RunAs runs one of acasa's own programs as another user, without any other
 // rights and without this program's environment.
 func RunAs(ctx context.Context, name, program string, args ...string) error {
-	u, err := user.Lookup(name)
+	who, err := withoutRoot(name)
 	if err != nil {
 		return err
-	}
-	uid, err := strconv.ParseUint(u.Uid, 10, 32)
-	if err != nil {
-		return err
-	}
-	gid, err := strconv.ParseUint(u.Gid, 10, 32)
-	if err != nil {
-		return err
-	}
-	if uid == 0 || gid == 0 {
-		return fmt.Errorf("%s has root rights", name)
 	}
 	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // our own program, and never a shell
 	cmd.Env, cmd.Dir = []string{}, "/"
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: who}
 	return output(cmd)
+}
+
+// withoutRoot looks a user up, and refuses one with root rights.
+func withoutRoot(name string) (*syscall.Credential, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return nil, err
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return nil, err
+	}
+	if uid == 0 || gid == 0 {
+		return nil, fmt.Errorf("%s has root rights", name)
+	}
+	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}, nil
 }
 
 // Version asks one of acasa's own programs for its name and version.

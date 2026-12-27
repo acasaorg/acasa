@@ -43,6 +43,14 @@ sql:
         omit_unused_structs: true
   - engine: sqlite
     schema: db/migrations
+    queries: db/queries/dbcopy.sql
+    gen:
+      go:
+        package: store
+        out: internal/backup/dbcopy/store
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
     queries: db/queries/updates.sql
     gen:
       go:

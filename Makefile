@@ -41,6 +41,16 @@ programs:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
 		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(GOARCH= go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
+# restic for backups, from its source. It isn't in a release yet: that comes with
+# the commands that make a backup and restore it.
+RESTIC := bin/acasa-restic
+.PHONY: restic
+restic: $(RESTIC)
+$(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
+	mkdir -p $(dir $@)
+	cd tools/restic && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o $(CURDIR)/$@ github.com/restic/restic/cmd/restic
+	touch $@
+
 # An archive for the installer, for this processor or with GOARCH=arm64. One
 # for tests goes to another folder, so nobody installs it by mistake. A real one
 # must not have the test key, wherever it came from.
@@ -103,6 +113,8 @@ vm-test:
 	$(MAKE) release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
 	CGO_ENABLED=0 go build -o .dev/releases/ ./internal/channel/testsite
 	$(MAKE) release
+	$(MAKE) restic
+	CGO_ENABLED=0 go build -trimpath -o .dev/backup-test ./test/vm/backup
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
@@ -136,10 +148,11 @@ check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:
 	$(call in-modules,golangci-lint run)
-check-go-test:
+check-go-test: $(RESTIC)
 	$(call in-modules,go test ./...)
 check-go-modules:
 	$(call in-modules,go mod tidy -diff)
+	cd tools/restic && GOWORK=off go mod tidy -diff && GOWORK=off go mod verify
 check-proto:
 	buf format --diff --exit-code
 	buf lint
@@ -195,7 +208,7 @@ verify:
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
-SYSTEM := cmd db install test/vm go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api brand channel database doctor files gateway hostd \
+SYSTEM := cmd db install test/vm tools/restic go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api backup brand channel database doctor files gateway hostd \
 	installer jobs live metrics network notifications password platform release selfupdate service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
@@ -207,7 +220,7 @@ e2e: build
 
 # Slower. Needs a C compiler.
 .PHONY: race
-race:
+race: $(RESTIC)
 	$(call in-modules,CGO_ENABLED=1 go test -race ./...)
 
 # Checks that api/openapi.json and proto/ make no breaking changes relative to BASE.
