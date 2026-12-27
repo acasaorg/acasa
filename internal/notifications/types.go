@@ -4,6 +4,7 @@ package notifications
 
 import (
 	"context"
+	"net/url"
 	"time"
 )
 
@@ -94,6 +95,7 @@ type Delivery struct {
 	State       string // "sent" or "failed"
 	ErrorCode   string
 	AttemptedAt time.Time
+	NextAt      time.Time // zero when nothing more is tried
 }
 
 // EmailConfig holds non-secret SMTP settings. The password is stored separately.
@@ -112,9 +114,19 @@ type NtfyConfig struct {
 	Topic  string `json:"topic"`
 }
 
-// WebhookConfig holds non-secret webhook settings. The HMAC signing secret is stored separately.
+// WebhookConfig holds the address of a webhook, which is often a secret by itself,
+// so the API shows only its Host. The HMAC signing secret is stored separately.
 type WebhookConfig struct {
 	URL string `json:"url"`
+}
+
+// Host is the part of the address that everybody may see, such as https://chat.example.
+func (c WebhookConfig) Host() string {
+	u, err := url.Parse(c.URL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // ChannelConfig holds non-secret configuration for one channel.

@@ -195,6 +195,18 @@
       "v": " left. Nothing is lost, but apps can stop saving when it is full. Delete what you no longer need."
     }
   ],
+  "homeAlert": [
+    {
+      "t": "text",
+      "v": "An important alert is waiting."
+    }
+  ],
+  "homeAlertText": [
+    {
+      "t": "text",
+      "v": "Read what happened and what you can do."
+    }
+  ],
   "homeOffline": [
     {
       "t": "text",
@@ -1586,6 +1598,18 @@
       "v": "The server data filesystem is writable again. Your data can be saved normally. Check your recent backups to be sure everything is intact."
     }
   ],
+  "alertDiskUnreadableTitle": [
+    {
+      "t": "text",
+      "v": "Server disk doesn't answer"
+    }
+  ],
+  "alertDiskUnreadableBody": [
+    {
+      "t": "text",
+      "v": "The server can't read the state of the disk that holds its data. New data may not be saved, and the disk may be failing. Make sure that you have a recent backup, then check the disk and its cable."
+    }
+  ],
   "alertBtrfsMissingDeviceTitle": [
     {
       "t": "plural",
@@ -1767,7 +1791,7 @@
   "alertDatabaseDamagedBody": [
     {
       "t": "text",
-      "v": "acasa.db failed its integrity check or cannot be read. Your user files are untouched, but accounts and server settings may be affected. Run acasa doctor on the server and restore from a backup if needed."
+      "v": "acasa.db can't be read, or is no longer a valid database. Your user files are untouched, but accounts and server settings may be affected. Run acasa doctor on the server and restore from a backup if needed."
     }
   ],
   "alertDatabaseOkTitle": [
@@ -2054,6 +2078,12 @@
       "v": "Failed"
     }
   ],
+  "alertsDeliveryRetry": [
+    {
+      "t": "text",
+      "v": "acasa will try again by itself."
+    }
+  ],
   "alertsDeliveryUnknownChannel": [
     {
       "t": "text",
@@ -2328,6 +2358,12 @@
       "v": "Webhook URL"
     }
   ],
+  "channelWebhookUrlKeepHelp": [
+    {
+      "t": "text",
+      "v": "The full address is hidden, because it can work like a password. Leave empty to keep it."
+    }
+  ],
   "channelSecretEmailLabel": [
     {
       "t": "text",
@@ -2472,6 +2508,44 @@
     {
       "t": "text",
       "v": "The test alert could not be sent."
+    }
+  ],
+  "activityUpdateApproved": [
+    {
+      "t": "text",
+      "v": "Approval of the update to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityUpdateList": [
+    {
+      "t": "text",
+      "v": "Check of the list of updates"
+    }
+  ],
+  "activityUpdateStart": [
+    {
+      "t": "text",
+      "v": "Start of the update to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "activityTaskUpdate": [
+    {
+      "t": "text",
+      "v": "Download of an update of acasa"
+    }
+  ],
+  "activityMore": [
+    {
+      "t": "text",
+      "v": "At most 100 refusals are recorded in 24 hours. This was the last one, so others may be missing."
     }
   ]
 }

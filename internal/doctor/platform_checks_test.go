@@ -57,6 +57,28 @@ func TestCheckBtrfsHealthyMissingAndReadonly(t *testing.T) {
 	}
 }
 
+// acasad sees every mount read-only except its own folder (ProtectSystem=strict).
+// Only what stands after the "-" says how the file system itself is.
+func TestBtrfsInsideAcasadIsNotReadOnly(t *testing.T) {
+	t.Parallel()
+	cfg := newHealthyFixture(t, true)
+	mountinfo := filepath.Join(cfg.ProcDir, "self/mountinfo")
+	for name, c := range map[string]struct{ lines, code, filesystems, readonly string }{
+		"healthy": {"42 1 0:30 / / ro,relatime master:1 - btrfs /dev/sda1 rw,ssd,subvol=/\n" +
+			"43 42 0:30 /home /home ro,relatime master:2 - btrfs /dev/sda1 rw,ssd,subvol=/home\n" +
+			"44 42 0:30 /core /var/lib/acasa/core rw,relatime - btrfs /dev/sda1 rw,ssd,subvol=/\n", "ok", "1", "0"},
+		"one of two broke, mounted twice": {"42 1 0:30 / / ro,relatime - btrfs /dev/sda1 rw,ssd\n" +
+			"43 42 0:41 / /data rw,relatime - btrfs /dev/sdb1 ro,ssd\n" +
+			"44 42 0:41 /photos /photos rw,relatime - btrfs /dev/sdb1 ro,ssd\n", "readonly", "2", "1"},
+	} {
+		writeFile(t, mountinfo, c.lines, 0o644)
+		got := checkBtrfs(cfg)
+		if got.Code != c.code || got.Details["filesystems"] != c.filesystems || got.Details["readonly_mounts"] != c.readonly {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
 func TestCheckSystemdActiveSocketIdleFailedAndNotSystemd(t *testing.T) {
 	t.Parallel()
 

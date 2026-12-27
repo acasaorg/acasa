@@ -77,7 +77,8 @@ func main() {
 type options struct {
 	listen, database, hostSocket, releases string
 	fake                                   bool
-	ready                                  func() // for a test
+	ready                                  func()                       // for a test
+	monitor                                notifications.MonitorOptions // for a test
 }
 
 func run(ctx context.Context, o options) (err error) {
@@ -163,13 +164,13 @@ func run(ctx context.Context, o options) (err error) {
 	features.Apps = gateway.NewService(store, features.Accounts, at)
 
 	defer features.Notifications.Close()
-	features.Notifications.Prune(ctx)
+	features.Notifications.Resume(ctx)
 
 	ctx, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait() // before the database closes
 	defer stop()
-	monitor := notifications.NewMonitor(features.Notifications, features.Doctor)
+	monitor := notifications.NewMonitor(features.Notifications, features.Doctor, o.monitor)
 	background.Go(func() { features.Accounts.FollowAdmins(ctx) })
 	background.Go(func() { features.Activity.Follow(ctx) })
 	background.Go(func() { features.Metrics.Run(ctx) })

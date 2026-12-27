@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/notifications"
 )
 
 func TestRoutes(t *testing.T) {
@@ -56,6 +59,72 @@ func TestStartsAndStopsWithoutAcasaHostd(t *testing.T) {
 	if err := <-stopped; err != nil {
 		t.Error(err)
 	}
+}
+
+// The alerts work in the running program: it looks for problems, goes on sending
+// what waited before the start, and deletes what is too old.
+func TestAlertsInTheRunningProgram(t *testing.T) {
+	got := make(chan string, 10)
+	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var alert struct{ Code string }
+		_ = json.NewDecoder(r.Body).Decode(&alert)
+		got <- alert.Code
+	}))
+	defer receiver.Close()
+	path := filepath.Join(t.TempDir(), "acasa.db")
+	exec := func(want int, query string, args ...any) {
+		t.Helper()
+		d, err := database.Open(t.Context(), path, db.Migrations())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = d.Close() }()
+		if err := d.Write(t.Context(), func(tx *sql.Tx) error {
+			result, err := tx.ExecContext(t.Context(), query, args...)
+			if err != nil {
+				return err
+			}
+			if n, err := result.RowsAffected(); err != nil || int(n) != want {
+				return fmt.Errorf("%d rows, want %d: %w", n, want, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(query, err)
+		}
+	}
+	exec(1, "INSERT INTO notification_channels (id, kind, name, config, created_at, updated_at) VALUES ('c', 'webhook', 'x', ?, 1, 1)", `{"webhook":{"url":"`+receiver.URL+`"}}`)
+	exec(1, "INSERT INTO alerts (id, severity, code, created_at) VALUES ('very old', 'info', 'very_old', 1)")
+	exec(501, "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 500) INSERT INTO alerts (id, severity, code, created_at) SELECT 'n' || i, 'info', 'waited', ? FROM n", time.Now().UnixMilli())
+	exec(1, "INSERT INTO waiting_deliveries (alert_id, channel_id, next_at) VALUES ('n7', 'c', 1)")
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- run(ctx, options{
+			listen: "127.0.0.1:0", database: path, hostSocket: filepath.Join(t.TempDir(), "none.sock"),
+			monitor: notifications.MonitorOptions{StartupDelay: time.Millisecond, RunDoctor: func(context.Context) doctor.Report {
+				return doctor.Report{Checks: []doctor.Check{{Name: "storage", Status: doctor.StatusFail, Code: "mount_readonly"}}}
+			}},
+		})
+	}()
+	seen := map[string]bool{}
+	for len(seen) < 2 {
+		select {
+		case code := <-got:
+			seen[code] = true
+		case <-time.After(10 * time.Second):
+			t.Fatalf("only %v arrived", seen)
+		}
+	}
+	if !seen["waited"] || !seen["disk_readonly"] {
+		t.Error(seen)
+	}
+	stop()
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	exec(0, "UPDATE alerts SET read_at = 1 WHERE id = 'very old'")
 }
 
 func TestCopyDatabase(t *testing.T) {

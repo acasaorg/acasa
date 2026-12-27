@@ -197,6 +197,26 @@ func TestAlertIsolationReadAndPrune(t *testing.T) {
 	}
 	svc.now = func() time.Time { return now }
 	svc.Prune(t.Context())
+	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); err != nil {
+		t.Fatalf("one of the newest is gone, although only the clock may be wrong: %v", err)
+	}
+	if err := d.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			INSERT INTO alerts (id, severity, code, created_at) SELECT 'n' || i, 'info', 'x', ? FROM n`, alwaysKept-3, now.UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Prune(t.Context()) // 497 newer ones
+	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); err != nil {
+		t.Fatalf("gone too early: %v", err)
+	}
+	for range 3 {
+		if _, err := svc.Notify(t.Context(), "", SeverityInfo, "newer", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc.Prune(t.Context())
 	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); !errors.Is(err, ErrAlertNotFound) {
 		t.Fatalf("expected old alert pruned, got %v", err)
 	}

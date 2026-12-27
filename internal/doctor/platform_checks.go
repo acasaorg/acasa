@@ -52,7 +52,7 @@ func checkBtrfs(cfg Config) Check {
 			fmt.Sprintf("btrfs filesystem has %d missing device(s); replace or recover before writing more data", missingDevices), details)
 	case readonlyMounts > 0:
 		return result("btrfs", StatusFail, "readonly",
-			fmt.Sprintf("%d btrfs mount(s) became read-only; check kernel logs and disk health", readonlyMounts), details)
+			fmt.Sprintf("%d btrfs filesystem(s) became read-only; check kernel logs and disk health", readonlyMounts), details)
 	case fsCount == 0:
 		return result("btrfs", StatusOK, "none", "no btrfs filesystems mounted", details)
 	default:
@@ -60,6 +60,9 @@ func checkBtrfs(cfg Config) Check {
 	}
 }
 
+// inspectBtrfsMounts counts file systems, not mounts: one can be mounted often.
+// It looks only at the options of the file system itself, after the "-". Those of
+// a mount say little: acasad sees each one read-only (ProtectSystem=strict).
 func inspectBtrfsMounts(mountinfoPath string) (mounted, readonly int, err error) {
 	data, err := readBounded(mountinfoPath)
 	if err != nil {
@@ -68,6 +71,7 @@ func inspectBtrfsMounts(mountinfoPath string) (mounted, readonly int, err error)
 		}
 		return 0, 0, err
 	}
+	seen := map[string]bool{} // by device number, which all mounts of one share
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -78,16 +82,13 @@ func inspectBtrfsMounts(mountinfoPath string) (mounted, readonly int, err error)
 		if sep < 0 {
 			continue
 		}
-		fsTypeIdx := 6 + sep + 1
-		if fsTypeIdx >= len(fields) || fields[fsTypeIdx] != "btrfs" {
+		after := fields[6+sep+1:] // type, source, options
+		if len(after) < 3 || after[0] != "btrfs" || seen[fields[2]] {
 			continue
 		}
+		seen[fields[2]] = true
 		mounted++
-		opts := strings.Split(fields[5], ",")
-		if superIdx := 6 + sep + 3; superIdx < len(fields) {
-			opts = append(opts, strings.Split(fields[superIdx], ",")...)
-		}
-		if slices.Contains(opts, "ro") {
+		if slices.Contains(strings.Split(after[2], ","), "ro") {
 			readonly++
 		}
 	}

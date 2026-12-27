@@ -169,6 +169,13 @@ FROM sqlite_schema WHERE type NOT IN ('table', 'index') OR name NOT LIKE 'sqlite
 	return all, rows.Err()
 }
 
+// IsRefused reports whether SQLite refused what was written, such as a reference
+// to a row that is gone. Trying again wouldn't help.
+func IsRefused(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code()&0xff == sqlite3.SQLITE_CONSTRAINT
+}
+
 func (db *DB) check(ctx context.Context) error {
 	var result string
 	if err := db.read.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&result); err != nil {

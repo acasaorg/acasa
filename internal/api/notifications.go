@@ -33,6 +33,8 @@ type AlertDelivery struct {
 	State       string    `json:"state" enum:"sent,failed"`
 	ErrorCode   string    `json:"error_code,omitempty" doc:"Redacted reason when delivery failed"`
 	AttemptedAt time.Time `json:"attempted_at"`
+	// Set while more tries follow.
+	RetryAt *time.Time `json:"retry_at,omitempty" doc:"When the server tries again. Absent once it was sent or given up"`
 }
 
 // EmailChannelConfig holds non-secret SMTP settings.
@@ -51,9 +53,10 @@ type NtfyChannelConfig struct {
 	Topic  string `json:"topic"`
 }
 
-// WebhookChannelConfig holds non-secret webhook settings.
+// WebhookChannelConfig holds the address of a webhook, which is often a secret by itself.
 type WebhookChannelConfig struct {
-	URL string `json:"url"`
+	URL  string `json:"url" doc:"Where alerts go. Always empty in answers, because it can be a secret; empty in an update keeps the stored one"`
+	Host string `json:"host,omitempty" doc:"Only in answers: the part of the address that isn't secret, such as https://chat.example"`
 }
 
 // NotificationChannelConfig holds non-secret settings for one channel kind.
@@ -138,7 +141,7 @@ func toChannelConfig(c notifications.ChannelConfig) NotificationChannelConfig {
 		out.Ntfy = &NtfyChannelConfig{Server: c.Ntfy.Server, Topic: c.Ntfy.Topic}
 	}
 	if c.Webhook != nil {
-		out.Webhook = &WebhookChannelConfig{URL: c.Webhook.URL}
+		out.Webhook = &WebhookChannelConfig{Host: c.Webhook.Host()}
 	}
 	return out
 }
@@ -278,6 +281,9 @@ func addNotifications(r *routes) {
 				ErrorCode:   d.ErrorCode,
 				AttemptedAt: d.AttemptedAt,
 			}
+			if !d.NextAt.IsZero() {
+				out[i].RetryAt = &d.NextAt
+			}
 		}
 		return &struct{ Body []AlertDelivery }{Body: out}, nil
 	})
@@ -327,7 +333,7 @@ func addNotifications(r *routes) {
 		OperationID: "update-notification-channel",
 		Method:      http.MethodPut,
 		Path:        "/api/v1/notifications/channels/{id}",
-		Summary:     "Update a notification channel; omit secret to keep the stored one",
+		Summary:     "Update a notification channel; omit secret, or leave the address of a webhook empty, to keep the stored one",
 	}, func(ctx context.Context, in *struct {
 		ID   string `path:"id"`
 		Body updateChannelRequest

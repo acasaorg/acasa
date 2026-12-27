@@ -91,6 +91,27 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) er
 	return err
 }
 
+const createWaiting = `-- name: CreateWaiting :exec
+INSERT INTO waiting_deliveries (alert_id, channel_id, attempts, next_at) VALUES (?, ?, ?, ?)
+`
+
+type CreateWaitingParams struct {
+	AlertID   string
+	ChannelID string
+	Attempts  int64
+	NextAt    int64
+}
+
+func (q *Queries) CreateWaiting(ctx context.Context, arg CreateWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, createWaiting,
+		arg.AlertID,
+		arg.ChannelID,
+		arg.Attempts,
+		arg.NextAt,
+	)
+	return err
+}
+
 const deleteAlert = `-- name: DeleteAlert :execrows
 DELETE FROM alerts WHERE id = ?
 `
@@ -133,11 +154,32 @@ func (q *Queries) DeleteChannel(ctx context.Context, id string) (int64, error) {
 }
 
 const deleteOldAlerts = `-- name: DeleteOldAlerts :exec
-DELETE FROM alerts WHERE created_at < ?
+DELETE FROM alerts
+WHERE alerts.created_at < ?1 AND alerts.rowid NOT IN (SELECT a.rowid FROM alerts AS a ORDER BY a.rowid DESC LIMIT ?2)
 `
 
-func (q *Queries) DeleteOldAlerts(ctx context.Context, createdAt int64) error {
-	_, err := q.db.ExecContext(ctx, deleteOldAlerts, createdAt)
+type DeleteOldAlertsParams struct {
+	Before int64
+	Always int64
+}
+
+// The newest ones always stay, by the order in which they came: the clock may be wrong.
+func (q *Queries) DeleteOldAlerts(ctx context.Context, arg DeleteOldAlertsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOldAlerts, arg.Before, arg.Always)
+	return err
+}
+
+const deleteWaiting = `-- name: DeleteWaiting :exec
+DELETE FROM waiting_deliveries WHERE alert_id = ? AND channel_id = ?
+`
+
+type DeleteWaitingParams struct {
+	AlertID   string
+	ChannelID string
+}
+
+func (q *Queries) DeleteWaiting(ctx context.Context, arg DeleteWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, deleteWaiting, arg.AlertID, arg.ChannelID)
 	return err
 }
 
@@ -298,24 +340,34 @@ func (q *Queries) ListChannels(ctx context.Context) ([]NotificationChannel, erro
 }
 
 const listDeliveriesForAlert = `-- name: ListDeliveriesForAlert :many
-SELECT alert_id, channel_id, state, error_code, attempted_at FROM alert_deliveries WHERE alert_id = ? ORDER BY channel_id
+SELECT d.alert_id, d.channel_id, d.state, d.error_code, d.attempted_at, w.next_at
+FROM alert_deliveries AS d
+LEFT JOIN waiting_deliveries AS w ON w.alert_id = d.alert_id AND w.channel_id = d.channel_id
+WHERE d.alert_id = ?
+ORDER BY d.channel_id
 `
 
-func (q *Queries) ListDeliveriesForAlert(ctx context.Context, alertID string) ([]AlertDelivery, error) {
+type ListDeliveriesForAlertRow struct {
+	AlertDelivery AlertDelivery
+	NextAt        sql.NullInt64
+}
+
+func (q *Queries) ListDeliveriesForAlert(ctx context.Context, alertID string) ([]ListDeliveriesForAlertRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForAlert, alertID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AlertDelivery
+	var items []ListDeliveriesForAlertRow
 	for rows.Next() {
-		var i AlertDelivery
+		var i ListDeliveriesForAlertRow
 		if err := rows.Scan(
-			&i.AlertID,
-			&i.ChannelID,
-			&i.State,
-			&i.ErrorCode,
-			&i.AttemptedAt,
+			&i.AlertDelivery.AlertID,
+			&i.AlertDelivery.ChannelID,
+			&i.AlertDelivery.State,
+			&i.AlertDelivery.ErrorCode,
+			&i.AlertDelivery.AttemptedAt,
+			&i.NextAt,
 		); err != nil {
 			return nil, err
 		}
@@ -369,30 +421,75 @@ func (q *Queries) ListEnabledChannels(ctx context.Context) ([]NotificationChanne
 	return items, nil
 }
 
-const listSystemAlertHistory = `-- name: ListSystemAlertHistory :many
-SELECT code, severity, created_at
-FROM alerts
-WHERE account_id IS NULL
-ORDER BY created_at DESC, id DESC
-LIMIT ?
+const listMonitorStates = `-- name: ListMonitorStates :many
+SELECT family, active, severity, told, returns, last_alert_at FROM monitor_states
 `
 
-type ListSystemAlertHistoryRow struct {
-	Code      string
-	Severity  string
-	CreatedAt int64
-}
-
-func (q *Queries) ListSystemAlertHistory(ctx context.Context, limit int64) ([]ListSystemAlertHistoryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSystemAlertHistory, limit)
+func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorStates)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListSystemAlertHistoryRow
+	var items []MonitorState
 	for rows.Next() {
-		var i ListSystemAlertHistoryRow
-		if err := rows.Scan(&i.Code, &i.Severity, &i.CreatedAt); err != nil {
+		var i MonitorState
+		if err := rows.Scan(
+			&i.Family,
+			&i.Active,
+			&i.Severity,
+			&i.Told,
+			&i.Returns,
+			&i.LastAlertAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaiting = `-- name: ListWaiting :many
+SELECT a.id, a.account_id, a.severity, a.code, a.params, a.read_at, a.created_at, w.channel_id, w.attempts, w.next_at
+FROM waiting_deliveries AS w
+JOIN alerts AS a ON a.id = w.alert_id
+ORDER BY a.rowid
+`
+
+type ListWaitingRow struct {
+	Alert     Alert
+	ChannelID string
+	Attempts  int64
+	NextAt    int64
+}
+
+func (q *Queries) ListWaiting(ctx context.Context) ([]ListWaitingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingRow
+	for rows.Next() {
+		var i ListWaitingRow
+		if err := rows.Scan(
+			&i.Alert.ID,
+			&i.Alert.AccountID,
+			&i.Alert.Severity,
+			&i.Alert.Code,
+			&i.Alert.Params,
+			&i.Alert.ReadAt,
+			&i.Alert.CreatedAt,
+			&i.ChannelID,
+			&i.Attempts,
+			&i.NextAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -487,6 +584,35 @@ func (q *Queries) RecordChannelResult(ctx context.Context, arg RecordChannelResu
 	return err
 }
 
+const saveMonitorState = `-- name: SaveMonitorState :exec
+INSERT INTO monitor_states (family, active, severity, told, returns, last_alert_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (family) DO UPDATE
+SET active = excluded.active, severity = excluded.severity, told = excluded.told,
+    returns = excluded.returns, last_alert_at = excluded.last_alert_at
+`
+
+type SaveMonitorStateParams struct {
+	Family      string
+	Active      int64
+	Severity    string
+	Told        string
+	Returns     int64
+	LastAlertAt int64
+}
+
+func (q *Queries) SaveMonitorState(ctx context.Context, arg SaveMonitorStateParams) error {
+	_, err := q.db.ExecContext(ctx, saveMonitorState,
+		arg.Family,
+		arg.Active,
+		arg.Severity,
+		arg.Told,
+		arg.Returns,
+		arg.LastAlertAt,
+	)
+	return err
+}
+
 const updateChannel = `-- name: UpdateChannel :execrows
 UPDATE notification_channels
 SET name = ?, enabled = ?, min_severity = ?, config = ?, secret = ?, updated_at = ?
@@ -517,6 +643,27 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateWaiting = `-- name: UpdateWaiting :exec
+UPDATE waiting_deliveries SET attempts = ?, next_at = ? WHERE alert_id = ? AND channel_id = ?
+`
+
+type UpdateWaitingParams struct {
+	Attempts  int64
+	NextAt    int64
+	AlertID   string
+	ChannelID string
+}
+
+func (q *Queries) UpdateWaiting(ctx context.Context, arg UpdateWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, updateWaiting,
+		arg.Attempts,
+		arg.NextAt,
+		arg.AlertID,
+		arg.ChannelID,
+	)
+	return err
 }
 
 const upsertDelivery = `-- name: UpsertDelivery :exec

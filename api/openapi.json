@@ -146,6 +146,11 @@
             "description": "Redacted reason when delivery failed",
             "type": "string"
           },
+          "retry_at": {
+            "description": "When the server tries again. Absent once it was sent or given up",
+            "format": "date-time",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "sent",
@@ -1299,7 +1304,12 @@
       },
       "WebhookChannelConfig": {
         "properties": {
+          "host": {
+            "description": "Only in answers: the part of the address that isn't secret, such as https://chat.example",
+            "type": "string"
+          },
           "url": {
+            "description": "Where alerts go. Always empty in answers, because it can be a secret; empty in an update keeps the stored one",
             "type": "string"
           }
         },
@@ -2296,7 +2306,7 @@
             "description": "Error"
           }
         },
-        "summary": "Update a notification channel; omit secret to keep the stored one",
+        "summary": "Update a notification channel; omit secret, or leave the address of a webhook empty, to keep the stored one",
         "x-audience": "admins"
       }
     },

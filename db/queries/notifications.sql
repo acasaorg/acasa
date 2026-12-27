@@ -38,13 +38,6 @@ SELECT * FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?;
 -- name: ListAlertsOf :many
 SELECT * FROM alerts WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
--- name: ListSystemAlertHistory :many
-SELECT code, severity, created_at
-FROM alerts
-WHERE account_id IS NULL
-ORDER BY created_at DESC, id DESC
-LIMIT ?;
-
 -- name: CountUnreadAlerts :one
 SELECT COUNT(*) FROM alerts WHERE read_at IS NULL;
 
@@ -69,8 +62,10 @@ DELETE FROM alerts WHERE id = ?;
 -- name: DeleteAlertOf :execrows
 DELETE FROM alerts WHERE id = ? AND account_id = ?;
 
+-- The newest ones always stay, by the order in which they came: the clock may be wrong.
 -- name: DeleteOldAlerts :exec
-DELETE FROM alerts WHERE created_at < ?;
+DELETE FROM alerts
+WHERE alerts.created_at < sqlc.arg(before) AND alerts.rowid NOT IN (SELECT a.rowid FROM alerts AS a ORDER BY a.rowid DESC LIMIT sqlc.arg(always));
 
 -- name: UpsertDelivery :exec
 INSERT INTO alert_deliveries (alert_id, channel_id, state, error_code, attempted_at)
@@ -79,4 +74,33 @@ ON CONFLICT (alert_id, channel_id) DO UPDATE
 SET state = excluded.state, error_code = excluded.error_code, attempted_at = excluded.attempted_at;
 
 -- name: ListDeliveriesForAlert :many
-SELECT * FROM alert_deliveries WHERE alert_id = ? ORDER BY channel_id;
+SELECT sqlc.embed(d), w.next_at
+FROM alert_deliveries AS d
+LEFT JOIN waiting_deliveries AS w ON w.alert_id = d.alert_id AND w.channel_id = d.channel_id
+WHERE d.alert_id = ?
+ORDER BY d.channel_id;
+
+-- name: CreateWaiting :exec
+INSERT INTO waiting_deliveries (alert_id, channel_id, attempts, next_at) VALUES (?, ?, ?, ?);
+
+-- name: UpdateWaiting :exec
+UPDATE waiting_deliveries SET attempts = ?, next_at = ? WHERE alert_id = ? AND channel_id = ?;
+
+-- name: DeleteWaiting :exec
+DELETE FROM waiting_deliveries WHERE alert_id = ? AND channel_id = ?;
+
+-- name: ListWaiting :many
+SELECT sqlc.embed(a), w.channel_id, w.attempts, w.next_at
+FROM waiting_deliveries AS w
+JOIN alerts AS a ON a.id = w.alert_id
+ORDER BY a.rowid;
+
+-- name: ListMonitorStates :many
+SELECT * FROM monitor_states;
+
+-- name: SaveMonitorState :exec
+INSERT INTO monitor_states (family, active, severity, told, returns, last_alert_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (family) DO UPDATE
+SET active = excluded.active, severity = excluded.severity, told = excluded.told,
+    returns = excluded.returns, last_alert_at = excluded.last_alert_at;
