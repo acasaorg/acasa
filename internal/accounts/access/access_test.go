@@ -162,7 +162,7 @@ func TestGrantLimitReached(t *testing.T) {
 	}
 }
 
-func TestPolicyConcurrency(t *testing.T) {
+func TestPolicyConcurrency(_ *testing.T) {
 	admin := AccountInfo{ID: testAdmin1ID, Role: RoleAdmin}
 	member := AccountInfo{ID: testMember1ID, Role: RoleMember}
 	pol := NewPolicy()
