@@ -419,6 +419,13 @@ func (o *Orchestrator) Recover(ctx context.Context, appID string) (Outcome, bool
 		out, writeErr := o.markRecoveredFailed(rec, "interrupted during "+string(rec.Step))
 		return out, true, writeErr
 
+	case StepAskedBack:
+		err := o.stay(ctx, rec)
+		if done, ok, readErr := o.store.Read(appID); readErr == nil && ok {
+			rec = done
+		}
+		return outcomeFromRecord(rec), true, err
+
 	case StepStartNew, StepVerify, StepRollingBack:
 		if rec.RollbackPointID == "" {
 			return outcomeFromRecord(rec), true, ErrNoRollbackTarget
@@ -560,8 +567,22 @@ func (o *Orchestrator) ExecuteManualRollback(ctx context.Context, plan ManualRol
 		}
 	}
 
-	// Prepare rollback journal record from ActiveRollback (StepRollingBack is persisted
-	// BEFORE gateway.Close inside rollback() so a crash never wedges the gateway closed!).
+	// People may use the app until its door is closed, and what they agreed to lose
+	// counts only for now. So until the app has stopped, every failure and every power
+	// cut leaves the running version in place, and somebody has to ask again.
+	asked := rec.clone()
+	asked.Step, asked.StepBefore = StepAskedBack, rec.Step
+	asked.UpdatedAt = now
+	if err := o.store.Write(asked); err != nil {
+		return outcomeFromRecord(rec), errors.Join(err, o.stay(ctx, asked))
+	}
+	if err := o.gateway.Close(ctx, rec.AppID, "rolling_back"); err != nil {
+		return outcomeFromRecord(rec), errors.Join(fmt.Errorf("close the door: %w", err), o.stay(ctx, asked))
+	}
+	if err := o.runtime.Stop(ctx, rec.AppID); err != nil {
+		return outcomeFromRecord(rec), errors.Join(fmt.Errorf("stop the app: %w", err), o.stay(ctx, asked))
+	}
+
 	rbRec := rec.clone()
 	rbRec.UpdateID = target.UpdateID
 	rbRec.FromVersion = target.FromVersion
@@ -574,8 +595,50 @@ func (o *Orchestrator) ExecuteManualRollback(ctx context.Context, plan ManualRol
 	rbRec.MovedFailedDataAside = false
 	rbRec.RestoredFromSnapshot = false
 	rbRec.ActiveRollback = nil
+	rbRec.Step = StepRollingBack
+	rbRec.UpdatedAt = o.now().UTC()
+	if err := o.store.Write(rbRec); err != nil {
+		return outcomeFromRecord(rec), errors.Join(err, o.stay(ctx, asked))
+	}
 
 	return o.rollback(ctx, rbRec, "manual rollback requested by user", true, nil)
+}
+
+// stay keeps the version that ran when somebody asked to go back.
+func (o *Orchestrator) stay(ctx context.Context, rec JournalRecord) error {
+	ctx = context.WithoutCancel(ctx)
+	if !o.mayOpen(rec.AppID) {
+		return fmt.Errorf("%w: the door stays closed until the next recovery", ErrUnsafeJournal)
+	}
+	running := rec.FromDigests
+	if rec.StepBefore == StepCompleted {
+		running = rec.ToDigests
+	}
+	if err := o.runtime.Start(ctx, rec.AppID, maps.Clone(running)); err != nil {
+		return fmt.Errorf("start the app again: %w", err)
+	}
+	if err := o.gateway.Open(ctx, rec.AppID); err != nil {
+		return fmt.Errorf("open the door again: %w", err)
+	}
+	rec.Step, rec.StepBefore = rec.StepBefore, ""
+	rec.UpdatedAt = o.now().UTC()
+	return o.store.Write(rec)
+}
+
+// mayOpen looks at what a restart would find. When a write fails, the disk can
+// still hold it. If the journal says there that the data goes back, nobody may
+// write anything new until that has happened.
+func (o *Orchestrator) mayOpen(appID string) bool {
+	rec, ok, err := o.store.Read(appID)
+	if err != nil || !ok {
+		return false
+	}
+	switch rec.Step {
+	case StepStartNew, StepVerify, StepRollingBack:
+		return false
+	default:
+		return true
+	}
 }
 
 // PruneExpired deletes every retained rollback snapshot and failed-update data
