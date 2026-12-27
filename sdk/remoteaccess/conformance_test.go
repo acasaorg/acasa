@@ -22,28 +22,62 @@ func runConformance(t *testing.T, opts fakeOptions, bug string) {
 	}, &conformance.Guests{
 		Visit: func(t *testing.T, _ *remoteaccess.Client, id string, headers http.Header) error {
 			t.Helper()
-			return fake.visit(t.Context(), id, headers)
+			switch _, address := headers["X-Real-Ip"]; {
+			case bug == "Visit forgets the headers":
+				headers = http.Header{}
+			case bug == "Visit fails with X-Real-Ip" && address:
+				return errBroken
+			}
+			return fake.visit(t.Context(), id, mariasPhone, headers)
 		},
 		Dial: func(t *testing.T, _ *remoteaccess.Client, id string) (net.Conn, error) {
 			t.Helper()
-			return fake.comeIn(t.Context(), id)
+			return fake.comeIn(t.Context(), id, mariasPhone)
 		},
 		Revoke: func(*testing.T, *remoteaccess.Client) {
 			fake.mu.Lock()
 			defer fake.mu.Unlock()
-			delete(fake.access, mariasAddress)
+			delete(fake.access, mariasPhone)
 		},
-		OtherAddress: evesAddress,
-		Break: func(*testing.T) func() {
-			set := func(broken bool) {
+		OtherAddress: mariasLaptop,
+		VisitOther: func(t *testing.T, _ *remoteaccess.Client, id string) error {
+			t.Helper()
+			address := mariasLaptop
+			switch bug {
+			case "OtherAddress has no access":
+				address = "100.64.0.99"
+			case "OtherAddress belongs to Eve":
+				address = "100.64.0.3"
 				fake.mu.Lock()
-				defer fake.mu.Unlock()
-				fake.broken = broken
+				fake.access[address] = "1002"
+				fake.mu.Unlock()
 			}
-			set(true)
-			return func() { set(false) }
+			return fake.visit(t.Context(), id, address, http.Header{})
+		},
+		Break:      func(*testing.T) func() { return fake.trouble(&fake.broken) },
+		LoseAnswer: func(*testing.T) func() { return fake.trouble(&fake.loses) },
+		Exists: func(_ *testing.T, id string) bool {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			return fake.resources[id]
+		},
+		LocalAddress: func(_ *testing.T, id string) string {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			return fake.ports[id].Addr().String()
 		},
 	})
+}
+
+// trouble turns one kind of trouble with the network on, until repair.
+func (p *fakeProvider) trouble(kind *bool) (repair func()) {
+	set := func(on bool) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		*kind = on
+	}
+	set(true)
+	return func() { set(false) }
 }
 
 func TestContractFullFake(t *testing.T) {

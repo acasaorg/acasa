@@ -32,28 +32,76 @@ import (
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
-func TestConformance(t *testing.T) {
-	var phone *http.Client // of the guest, in the tunnel of the newest provider
-	comeIn := func(t *testing.T, client *remoteaccess.Client, id string) *http.Client {
-		t.Helper()
-		if phone != nil {
-			return phone
-		}
-		device, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: 1})
+// guest is a person with a phone and a laptop in the tunnel of a provider.
+type guest struct {
+	devices []*v1alpha1.Device
+	phone   *http.Client
+	laptop  *http.Client
+	url     string // that the app had last
+}
+
+func (g *guest) setUp(t *testing.T, client *remoteaccess.Client, id string) {
+	t.Helper()
+	if g.phone != nil {
+		return
+	}
+	for i, at := range []**http.Client{&g.phone, &g.laptop} {
+		number := uint32(i) + 1
+		made, err := client.MakeDevice(t.Context(), &v1alpha1.MakeDeviceRequest{Number: number})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{Devices: []*v1alpha1.Device{
-			{Subject: device.GetSubject(), Number: 1, PublicationIds: []string{id}},
-		}}); err != nil {
-			t.Fatal(err)
-		}
-		phone = newClientFromSettings(t, device.GetSettings())
-		return phone
+		g.devices = append(g.devices, &v1alpha1.Device{Subject: made.GetSubject(), Number: number, PublicationIds: []string{id}})
+		*at = newClientFromSettings(t, made.GetSettings())
 	}
+	if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{Devices: g.devices}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// find returns the address of the app, or its last one once it is stopped. The
+// tunnel doesn't say no, so then nobody waits long for it.
+func (g *guest) find(t *testing.T, client *remoteaccess.Client, id string) (context.Context, context.CancelFunc) {
+	t.Helper()
+	g.setUp(t, client, id)
+	stream, err := client.WatchStatus(t.Context(), &v1alpha1.WatchStatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range now.GetPublications() {
+		if app.GetId() == id && len(app.GetUrls()) > 0 {
+			g.url = app.GetUrls()[0]
+			return context.WithTimeout(t.Context(), 2*time.Second)
+		}
+	}
+	return context.WithTimeout(t.Context(), 500*time.Millisecond)
+}
+
+func (g *guest) visit(t *testing.T, client *remoteaccess.Client, id string, from **http.Client, headers http.Header) error {
+	t.Helper()
+	ctx, cancel := g.find(t, client, id)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header = headers.Clone()
+	res, err := (*from).Do(req)
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+func TestConformance(t *testing.T) {
+	var g *guest // of the newest provider
 	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
 		t.Helper()
-		phone = nil
+		g = &guest{}
 		p, err := provider.New(provider.Config{
 			DefaultEndpoint: "127.0.0.1",
 			DefaultPort:     0,
@@ -66,22 +114,13 @@ func TestConformance(t *testing.T) {
 	}, &conformance.Guests{
 		Visit: func(t *testing.T, client *remoteaccess.Client, id string, headers http.Header) error {
 			t.Helper()
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, waitForURLs(t, client, id), nil)
-			if err != nil {
-				return err
-			}
-			req.Header = headers.Clone()
-			res, err := comeIn(t, client, id).Do(req)
-			if err != nil {
-				return err
-			}
-			return res.Body.Close()
+			return g.visit(t, client, id, &g.phone, headers)
 		},
 		Dial: func(t *testing.T, client *remoteaccess.Client, id string) (net.Conn, error) {
 			t.Helper()
-			app, err := url.Parse(waitForURLs(t, client, id))
+			ctx, cancel := g.find(t, client, id)
+			defer cancel()
+			app, err := url.Parse(g.url)
 			if err != nil {
 				return nil, err
 			}
@@ -89,15 +128,19 @@ func TestConformance(t *testing.T) {
 			if app.Port() == "" {
 				address += ":80"
 			}
-			return comeIn(t, client, id).Transport.(*http.Transport).DialContext(t.Context(), "tcp", address)
+			return g.phone.Transport.(*http.Transport).DialContext(ctx, "tcp", address)
 		},
 		Revoke: func(t *testing.T, client *remoteaccess.Client) {
 			t.Helper()
-			if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{}); err != nil {
+			if _, err := client.SetDevices(t.Context(), &v1alpha1.SetDevicesRequest{Devices: g.devices[1:]}); err != nil {
 				t.Fatal(err)
 			}
 		},
-		OtherAddress:   "10.199.0.2",
+		OtherAddress: "10.199.0.2", // of the laptop
+		VisitOther: func(t *testing.T, client *remoteaccess.Client, id string) error {
+			t.Helper()
+			return g.visit(t, client, id, &g.laptop, http.Header{})
+		},
 		NothingOutside: "the tunnel runs inside the provider, and there is no server of the network",
 	})
 }
