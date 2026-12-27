@@ -20,7 +20,7 @@ func downloaded(t *testing.T, version string) (archive string) {
 	t.Cleanup(func() { at = old })
 	at = release.At(t.TempDir())
 	archive = release.Archive(at.Hostd, version)
-	if err := errors.Join(os.MkdirAll(filepath.Dir(archive), 0o700), os.MkdirAll(at.Updater, 0o700), os.MkdirAll(at.Releases, 0o700),
+	if err := errors.Join(os.MkdirAll(filepath.Dir(archive), 0o700), os.MkdirAll(at.Updater, 0o700), os.MkdirAll(at.Releases, 0o700), os.MkdirAll(at.Core, 0o700),
 		os.WriteFile(archive, []byte("archive"), 0o600), at.SaveState(release.State{Version: "v1.0.0", Finished: true})); err != nil {
 		t.Fatal(err)
 	}
