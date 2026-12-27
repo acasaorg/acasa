@@ -112,27 +112,6 @@ func waitWatchCondition(t *testing.T, watch func(context.Context, func(*v1alpha1
 	return got
 }
 
-func waitClientPubReady(t *testing.T, client *remoteaccess.Client, pubID string) *v1alpha1.Publication {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	stream, err := client.WatchStatus(ctx, &v1alpha1.WatchStatusRequest{})
-	if err != nil {
-		t.Fatalf("WatchStatus: %v", err)
-	}
-	for {
-		resp, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("WatchStatus recv waiting for %s: %v", pubID, err)
-		}
-		for _, pub := range resp.GetPublications() {
-			if pub.GetId() == pubID && pub.GetState() == v1alpha1.State_STATE_READY && len(pub.GetUrls()) > 0 {
-				return pub
-			}
-		}
-	}
-}
-
 func nodeTargetIP(t *testing.T, ctrl *testcontrol.Server, hostname string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
