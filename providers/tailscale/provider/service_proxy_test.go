@@ -412,11 +412,16 @@ func TestServiceProxyLoopbackAuthProxyProtoAndDoubleWhoIs(t *testing.T) {
 
 	// 7. RegisterServicePeer still strips identity when PROXY sender is behind a subnet router.
 	subnetSender := netip.MustParseAddrPort("192.168.1.50:55555")
+	subnetLocal := netip.MustParseAddrPort("127.0.0.1:44444")
 	fb.whoByAddr[subnetSender.String()] = WhoIsInfo{
 		NodeID: "node-maria", UserID: "7", LoginName: "maria@example.org",
 		ControlURL: OfficialTailscaleControlURL, ViaSubnetRouter: true,
 	}
-	if ref, err := p.RegisterServicePeer(ctx, "svc-http", subnetSender, netip.MustParseAddrPort("127.0.0.1:44444"), http.Header{}); err != nil || ref != "" {
+	fb.whoByAddr[subnetLocal.String()] = WhoIsInfo{
+		NodeID: "node-maria", UserID: "7", LoginName: "maria@example.org",
+		ControlURL: OfficialTailscaleControlURL,
+	}
+	if ref, err := p.RegisterServicePeer(ctx, "svc-photos", subnetSender, subnetLocal, http.Header{}); err != nil || ref != "" {
 		t.Fatalf("subnet-routed PROXY sender got ref=%q err=%v, want empty ref", ref, err)
 	}
 }
