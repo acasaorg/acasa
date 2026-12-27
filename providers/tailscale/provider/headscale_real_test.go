@@ -21,7 +21,6 @@ import (
 	"tailscale.com/tsnet"
 
 	"github.com/acasaorg/acasa/sdk/remoteaccess"
-	"github.com/acasaorg/acasa/sdk/remoteaccess/conformance"
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
@@ -367,56 +366,10 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 	mariaKey := hs.createPreAuthKey(mariaID, true)
 	taggedKey := hs.createPreAuthKey(mariaID, false, "tag:bot")
 
-	// Run conformance suite against real Headscale with real caller.
-	conformanceCaller := startClientNode(t, hs.serverURL, "hs-conf-caller", mariaKey, nil)
-	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
-		stateDir := filepath.Join(t.TempDir(), "hs-conf-state")
-		backend, err := NewTSNetBackend(TSNetConfig{
-			Mode:              ModeHeadscale,
-			StateDir:          stateDir,
-			AllowLoopbackHTTP: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := New(Config{
-			Mode:                  ModeHeadscale,
-			Backend:               backend,
-			StateDir:              stateDir,
-			HostTailscaledSockets: []string{},
-			DefaultHeadscaleURL:   hs.serverURL,
-			AllowLoopbackHTTP:     true,
-			AllowUnknownSettings:  true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = p.Close() })
-		return p
-	}, func(t *testing.T, client *remoteaccess.Client, publicationID string) {
-		settings := fmt.Sprintf(`{"control_url":%q,"auth_key":%q,"hostname":"acasa-hs-conf"}`, hs.serverURL, acasaKey)
-		if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: settings}); err != nil {
-			t.Fatalf("Connect: %v", err)
-		}
-		waitClientPubReady(t, client, publicationID)
-		ip := hs.nodeIP("acasa-hs-conf")
-		hc := conformanceCaller.HTTPClient()
-		hc.Timeout = 15 * time.Second
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ip+"/", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := hc.Do(req)
-		if err != nil {
-			t.Fatalf("headscale caller GET %s: %v", ip, err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("headscale caller GET status = %d, want 200", resp.StatusCode)
-		}
-	})
-
-	// Dedicated end-to-end test: maria, tagged device, shared_outside refusal, then rebuild server!
+	// End-to-end test on real headscale v0.29.9: maria, visitor-address header
+	// rejection, tagged device, shared_outside refusal, live node revocation,
+	// and server rebuild isolation. (Headscale conformance.Run + Guests is
+	// covered by TestConformanceHeadscale in provider_test.go.)
 	stateDir := filepath.Join(t.TempDir(), "hs-main-state")
 	backend, err := NewTSNetBackend(TSNetConfig{
 		Mode:              ModeHeadscale,
@@ -454,6 +407,7 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	refs := make(chan string, 16)
+	hdrsCh := make(chan http.Header, 16)
 	gwSock := startGatewayUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ref, ok := token.VerifyForwardHeaders(r.Header)
 		if !ok {
@@ -461,6 +415,7 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 			return
 		}
 		refs <- ref
+		hdrsCh <- r.Header.Clone()
 		_, _ = io.WriteString(w, "HS-OK")
 	}))
 
@@ -492,13 +447,16 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 	mariaNode := startClientNode(t, hs.serverURL, "maria-phone", mariaKey, nil)
 	taggedNode := startClientNode(t, hs.serverURL, "bot-node", taggedKey, nil)
 
-	httpGet := func(client *tsnet.Server, ip string) string {
+	httpGetHeaders := func(client *tsnet.Server, ip string, extra http.Header) string {
 		t.Helper()
 		hc := client.HTTPClient()
 		hc.Timeout = 15 * time.Second
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ip+"/", nil)
 		if err != nil {
 			t.Fatal(err)
+		}
+		for k, vs := range extra {
+			req.Header[k] = vs
 		}
 		resp, err := hc.Do(req)
 		if err != nil {
@@ -511,11 +469,16 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 		}
 		return string(b)
 	}
+	httpGet := func(client *tsnet.Server, ip string) string {
+		t.Helper()
+		return httpGetHeaders(client, ip, nil)
+	}
 
 	if got := httpGet(mariaNode, acasaIP1); got != "HS-OK" {
 		t.Fatalf("maria GET = %q, want HS-OK", got)
 	}
 	mariaRef := <-refs
+	<-hdrsCh
 	idMaria, err := p.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: "pub-hs", PeerRef: mariaRef})
 	if err != nil || idMaria.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_USER ||
 		idMaria.GetSubject() != strconv.FormatUint(mariaID, 10) ||
@@ -524,10 +487,57 @@ func TestHeadscaleRealServerAndRebuild(t *testing.T) {
 		t.Fatalf("IdentifyPeer(maria) = %+v, err=%v", idMaria, err)
 	}
 
+	// Visitor-address headers from the caller must be stripped and yield no identity.
+	for _, hdrName := range []string{"X-Envoy-External-Address", "X-Forwarded-For"} {
+		_ = httpGetHeaders(mariaNode, acasaIP1, http.Header{hdrName: {"100.64.0.99"}})
+		gotRef := <-refs
+		gotHdrs := <-hdrsCh
+		if gotRef != "" {
+			t.Fatalf("request with %s got peer_ref=%q, want empty", hdrName, gotRef)
+		}
+		if gotHdrs.Get(hdrName) != "" {
+			t.Fatalf("visitor address header %s was not stripped", hdrName)
+		}
+	}
+
 	// Tagged Headscale node gets NO identity!
 	_ = httpGet(taggedNode, acasaIP1)
-	if taggedRef := <-refs; taggedRef != "" {
+	taggedRef := <-refs
+	<-hdrsCh
+	if taggedRef != "" {
 		t.Fatalf("tagged Headscale node got peer_ref=%q, want empty", taggedRef)
+	}
+
+	// Delete maria's node on Headscale: her existing peer_ref must fail live WhoIs re-check.
+	var mariaNodeID string
+	listOut := hs.cli("nodes", "list")
+	var hsNodes []struct {
+		ID        any    `json:"id"`
+		Name      string `json:"name"`
+		GivenName string `json:"given_name"`
+	}
+	if err := json.Unmarshal([]byte(listOut), &hsNodes); err != nil {
+		t.Fatalf("parse nodes list %q: %v", listOut, err)
+	}
+	for _, n := range hsNodes {
+		if n.GivenName == "maria-phone" || n.Name == "maria-phone" {
+			mariaNodeID = fmt.Sprint(n.ID)
+			break
+		}
+	}
+	if mariaNodeID == "" {
+		t.Fatalf("maria-phone not found in headscale nodes list: %s", listOut)
+	}
+	hs.cli("nodes", "delete", "-i", mariaNodeID, "--force")
+	revokeDeadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(revokeDeadline) {
+		if res, _ := p.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: "pub-hs", PeerRef: mariaRef}); res.GetKind() == v1alpha1.IdentityKind_IDENTITY_KIND_NONE {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if res, _ := p.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: "pub-hs", PeerRef: mariaRef}); res.GetKind() != v1alpha1.IdentityKind_IDENTITY_KIND_NONE {
+		t.Fatalf("deleted headscale node still identified: %+v", res)
 	}
 
 	// Rebuild Headscale server on the SAME URL (127.0.0.1:port): wiped DB + new noise key!

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
+	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 
 	"github.com/acasaorg/acasa/sdk/remoteaccess"
@@ -146,11 +148,45 @@ func nodeTargetIP(t *testing.T, ctrl *testcontrol.Server, hostname string) strin
 	return ""
 }
 
+type connectInjectProvider struct {
+	*Provider
+	settingsFn func() string
+}
+
+func (w *connectInjectProvider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*v1alpha1.ConnectResponse, error) {
+	if s := strings.TrimSpace(req.GetSettings()); s == "" || s == "{}" {
+		req = &v1alpha1.ConnectRequest{Settings: w.settingsFn()}
+	}
+	return w.Provider.Connect(ctx, req)
+}
+
 func TestConformanceTailscaleLive(t *testing.T) {
 	env := startTestControl(t, nil)
-	caller := startClientNode(t, env.baseURL, "conformance-caller", "", nil)
+	other := startClientNode(t, env.baseURL, "other-peer", "", nil)
+	otherIP := nodeTargetIP(t, env.ctrl, "other-peer")
+	_ = other
+
+	var (
+		seq          atomic.Int64
+		curBackend   *TSNetBackend
+		curHostname  string
+		curGuest     *tsnet.Server
+		curGuestName string
+	)
+	ensureGuest := func(t *testing.T) *tsnet.Server {
+		t.Helper()
+		if curGuest != nil {
+			return curGuest
+		}
+		curGuestName = fmt.Sprintf("conf-guest-%d", seq.Add(1))
+		curGuest = startClientNode(t, env.baseURL, curGuestName, "", nil)
+		return curGuest
+	}
 
 	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
+		curGuest = nil
+		curGuestName = ""
+		curHostname = fmt.Sprintf("acasa-conf-%d", seq.Add(1))
 		stateDir := filepath.Join(t.TempDir(), "state")
 		backend, err := NewTSNetBackend(TSNetConfig{
 			Mode:                  ModeTailscale,
@@ -174,28 +210,101 @@ func TestConformanceTailscaleLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		curBackend = backend
 		t.Cleanup(func() { _ = p.Close() })
-		return p
-	}, func(t *testing.T, client *remoteaccess.Client, publicationID string) {
-		if _, err := client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{"hostname":"acasa-conf"}`}); err != nil {
-			t.Fatalf("Connect: %v", err)
+		host := curHostname
+		return &connectInjectProvider{
+			Provider: p,
+			settingsFn: func() string {
+				return fmt.Sprintf(`{"hostname":%q}`, host)
+			},
 		}
-		waitClientPubReady(t, client, publicationID)
-		targetIP := nodeTargetIP(t, env.ctrl, "acasa-conf")
-		hc := caller.HTTPClient()
-		hc.Timeout = 10 * time.Second
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+targetIP+"/", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := hc.Do(req)
-		if err != nil {
-			t.Fatalf("caller GET %s: %v", targetIP, err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("caller GET status = %d, want 200", resp.StatusCode)
-		}
+	}, &conformance.Guests{
+		Visit: func(t *testing.T, _ *remoteaccess.Client, _ string, headers http.Header) error {
+			t.Helper()
+			targetIP, err := curBackend.mainIP(t.Context())
+			if err != nil {
+				return err
+			}
+			guest := ensureGuest(t)
+			hc := guest.HTTPClient()
+			hc.Timeout = 3 * time.Second
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+targetIP+"/", nil)
+			if err != nil {
+				return err
+			}
+			req.Header = headers.Clone()
+			resp, err := hc.Do(req)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode >= 400 {
+				return fmt.Errorf("status %d", resp.StatusCode)
+			}
+			return nil
+		},
+		Dial: func(t *testing.T, client *remoteaccess.Client, publicationID string) (net.Conn, error) {
+			t.Helper()
+			targetIP, err := curBackend.mainIP(t.Context())
+			if err != nil {
+				return nil, err
+			}
+			pub := waitClientPubReady(t, client, publicationID)
+			u, err := url.Parse(pub.GetUrls()[0])
+			if err != nil {
+				return nil, err
+			}
+			port := u.Port()
+			if port == "" {
+				if u.Scheme == "tcp" {
+					port = "8080"
+				} else {
+					port = "80"
+				}
+			}
+			return ensureGuest(t).Dial(t.Context(), "tcp", net.JoinHostPort(targetIP, port))
+		},
+		Revoke: func(t *testing.T, _ *remoteaccess.Client) {
+			t.Helper()
+			if curGuest == nil {
+				t.Fatal("Revoke called before guest visited")
+			}
+			var guestNodeID tailcfg.NodeID
+			var hostNodeKey key.NodePublic
+			var hasHostKey bool
+			for _, n := range env.ctrl.AllNodes() {
+				if n.Hostinfo.Valid() && n.Hostinfo.Hostname() == curGuestName {
+					guestNodeID = n.ID
+				}
+				if n.Hostinfo.Valid() && n.Hostinfo.Hostname() == curHostname {
+					hostNodeKey = n.Key
+					hasHostKey = true
+				}
+			}
+			if guestNodeID == 0 || !hasHostKey {
+				t.Fatalf("missing node info in testcontrol (guest=%q id=%d, host=%q ok=%v)", curGuestName, guestNodeID, curHostname, hasHostKey)
+			}
+			env.ctrl.AddRawMapResponse(hostNodeKey, &tailcfg.MapResponse{
+				PeersRemoved: []tailcfg.NodeID{guestNodeID},
+			})
+			guestIP := nodeTargetIP(t, env.ctrl, curGuestName)
+			curBackend.mu.Lock()
+			lc := curBackend.mainLC
+			curBackend.mu.Unlock()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := lc.WhoIs(t.Context(), net.JoinHostPort(guestIP, "12345")); err != nil {
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			t.Fatal("timed out waiting for revoked guest to disappear from WhoIs")
+		},
+		OtherAddress:   otherIP,
+		NothingOutside: "tsnet listeners and nodes run in-process, so Unpublish and Disconnect close them locally even when the control server is unreachable",
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,35 +21,74 @@ import (
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
-func TestConformanceTailscale(t *testing.T) {
+func runBreakableConformance(t *testing.T, mode Mode) {
+	t.Helper()
+	var cur *breakableBackend
 	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
-		p, err := New(Config{
-			Mode:                  ModeTailscale,
-			Backend:               NewFakeBackend(ModeTailscale),
+		cur = newBreakableBackend()
+		cfg := Config{
+			Mode:                  mode,
+			Backend:               cur,
 			HostTailscaledSockets: []string{},
 			AllowUnknownSettings:  true,
-		})
+		}
+		if mode == ModeHeadscale {
+			cfg.DefaultHeadscaleURL = "https://headscale.example.internal"
+		}
+		p, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = p.Close() })
 		return p
-	}, nil)
+	}, &conformance.Guests{
+		Visit: func(t *testing.T, _ *remoteaccess.Client, pubID string, headers http.Header) error {
+			addr := cur.addr(pubID)
+			if addr == "" {
+				return errors.New("publication not listening")
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/", nil)
+			if err != nil {
+				return err
+			}
+			req.Header = headers.Clone()
+			resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode >= 400 {
+				return fmt.Errorf("unexpected status %d", resp.StatusCode)
+			}
+			return nil
+		},
+		Dial: func(t *testing.T, _ *remoteaccess.Client, pubID string) (net.Conn, error) {
+			addr := cur.addr(pubID)
+			if addr == "" {
+				return nil, errors.New("publication not listening")
+			}
+			var d net.Dialer
+			return d.DialContext(t.Context(), "tcp", addr)
+		},
+		Revoke: func(*testing.T, *remoteaccess.Client) {
+			cur.revoked.Store(true)
+		},
+		OtherAddress: "100.64.0.99",
+		Break: func(*testing.T) func() {
+			cur.broken.Store(true)
+			return func() { cur.broken.Store(false) }
+		},
+	})
+}
+
+func TestConformanceTailscale(t *testing.T) {
+	runBreakableConformance(t, ModeTailscale)
 }
 
 func TestConformanceHeadscale(t *testing.T) {
-	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
-		p, err := New(Config{
-			Mode:                  ModeHeadscale,
-			Backend:               NewFakeBackend(ModeHeadscale),
-			HostTailscaledSockets: []string{},
-			DefaultHeadscaleURL:   "https://headscale.example.internal",
-			AllowUnknownSettings:  true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}, nil)
+	runBreakableConformance(t, ModeHeadscale)
 }
 
 type fakeBackend struct {
@@ -433,4 +473,129 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 	if s := fmt.Sprintf("%+v", p); s == "" {
 		t.Fatalf("unexpected empty formatting")
 	}
+}
+
+type breakableBackend struct {
+	mu      sync.Mutex
+	broken  atomic.Bool
+	revoked atomic.Bool
+	ctrlURL string
+	lns     map[string]net.Listener
+	addrs   map[string]string
+}
+
+func newBreakableBackend() *breakableBackend {
+	return &breakableBackend{
+		lns:   make(map[string]net.Listener),
+		addrs: make(map[string]string),
+	}
+}
+
+func (b *breakableBackend) ConnectMain(ctx context.Context, controlURL, hostname, authKey string) (NodeStatus, error) {
+	return b.ConnectMainAsync(ctx, controlURL, hostname, authKey, nil)
+}
+
+func (b *breakableBackend) ConnectMainAsync(_ context.Context, controlURL, hostname, _ string, _ func(NodeStatus)) (NodeStatus, error) {
+	if b.broken.Load() {
+		return NodeStatus{}, errors.New("backend unreachable")
+	}
+	b.mu.Lock()
+	b.ctrlURL = controlURL
+	b.mu.Unlock()
+	return NodeStatus{
+		ControlURL:   controlURL,
+		ServerPubKey: "mkey-breakable",
+		NodeID:       "node-breakable-1",
+		DNSName:      hostname + ".test.ts.net",
+	}, nil
+}
+
+func (b *breakableBackend) DisconnectMain(context.Context) error {
+	if b.broken.Load() {
+		return errors.New("disconnect unreachable")
+	}
+	b.mu.Lock()
+	lns := make([]net.Listener, 0, len(b.lns))
+	for _, ln := range b.lns {
+		lns = append(lns, ln)
+	}
+	clear(b.lns)
+	clear(b.addrs)
+	b.mu.Unlock()
+	for _, ln := range lns {
+		_ = ln.Close()
+	}
+	return nil
+}
+
+func (b *breakableBackend) PublishApp(ctx context.Context, pubID, name string, placement Placement, protocol v1alpha1.Protocol, port uint32) (NodeStatus, error) {
+	st, ln, err := b.ListenApp(ctx, pubID, name, placement, protocol, port, nil)
+	if ln != nil {
+		_ = ln.Close()
+	}
+	return st, err
+}
+
+func (b *breakableBackend) ListenApp(ctx context.Context, pubID, name string, _ Placement, _ v1alpha1.Protocol, _ uint32, _ func(NodeStatus)) (NodeStatus, net.Listener, error) {
+	if b.broken.Load() {
+		return NodeStatus{}, nil, errors.New("publish unreachable")
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return NodeStatus{}, nil, err
+	}
+	b.mu.Lock()
+	prev := b.lns[pubID]
+	b.lns[pubID] = ln
+	b.addrs[pubID] = ln.Addr().String()
+	ctrl := b.ctrlURL
+	b.mu.Unlock()
+	if prev != nil {
+		_ = prev.Close()
+	}
+	return NodeStatus{
+		ControlURL:   ctrl,
+		ServerPubKey: "mkey-breakable",
+		NodeID:       "node-breakable-1",
+		DNSName:      name + ".test.ts.net",
+	}, ln, nil
+}
+
+func (b *breakableBackend) UnpublishApp(_ context.Context, pubID string) error {
+	if b.broken.Load() {
+		return errors.New("unpublish unreachable")
+	}
+	b.mu.Lock()
+	ln := b.lns[pubID]
+	delete(b.lns, pubID)
+	delete(b.addrs, pubID)
+	b.mu.Unlock()
+	if ln != nil {
+		_ = ln.Close()
+	}
+	return nil
+}
+
+func (b *breakableBackend) WhoIs(_ context.Context, _ string, _ netip.AddrPort) (WhoIsInfo, error) {
+	if b.broken.Load() || b.revoked.Load() {
+		return WhoIsInfo{}, errors.New("peer unavailable")
+	}
+	b.mu.Lock()
+	ctrl := b.ctrlURL
+	b.mu.Unlock()
+	return WhoIsInfo{
+		NodeID:      "peer-breakable-1",
+		UserID:      "42",
+		LoginName:   "alice",
+		DisplayName: "Alice",
+		Email:       "alice@example.org",
+		ControlURL:  ctrl,
+	}, nil
+}
+
+func (b *breakableBackend) addr(pubID string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.addrs[pubID]
 }
