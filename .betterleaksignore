@@ -3,3 +3,6 @@
 
 # `+phrase+`: Go code in a test on feat/disks (5d13abc), the name of a variable.
 d2e48ca70be7cde16aeabbc390d318ecdda6811abad43bae69385c27a665d735
+
+# A list of Linux users with only root and nobody, and no password, in internal/hostd/linuxusers_test.go.
+67c9ccbbee5427c9ac977cf8e75b2b8115c5b678076969013681c541359e85a5
