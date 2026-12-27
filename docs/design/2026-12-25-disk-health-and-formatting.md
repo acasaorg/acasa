@@ -1,6 +1,6 @@
 # Disk health, and formatting one disk
 
-Status: proposed · 25 December 2026 · Nothing here is built
+Status: goes ahead as recommended, see the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 25 December 2026 · Nothing here is built
 
 ## Problem
 

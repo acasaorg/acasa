@@ -1,6 +1,6 @@
 # The safety check of apps
 
-Status: check built, questions proposed · 25 December 2026 · Red · [Issue 57](https://github.com/acasaorg/acasa/issues/57)
+Status: check built, questions answered in the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 25 December 2026 · Red · [Issue 57](https://github.com/acasaorg/acasa/issues/57)
 
 ## Problem
 

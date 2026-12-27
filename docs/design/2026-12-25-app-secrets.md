@@ -1,6 +1,6 @@
 # Secrets of an app
 
-Status: proposed · 25 December 2026 · Red · [Issue 57](https://github.com/acasaorg/acasa/issues/57), change 1
+Status: goes ahead as recommended, see the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 25 December 2026 · Red · [Issue 57](https://github.com/acasaorg/acasa/issues/57), change 1
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Names and cookies of apps
 
-Status: proposed · 26 December 2026 · Red · **Only the owner can agree to this.** Until then, nothing here is decided and nothing gets built.
+Status: goes ahead as recommended, see the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 26 December 2026 · Red · Not built
 
 ## Recommendation
 

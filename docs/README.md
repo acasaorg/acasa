@@ -108,6 +108,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 
 | Note | What it decided |
 | --- | --- |
+| [Decisions for the next steps](design/2026-12-27-decisions-for-the-next-steps.md) | **Read this first.** The answer to every open question of the notes below, and what only the owner decides |
 | [Accounts, setup and sign-in](design/2026-12-24-accounts-and-sign-in.md) | Tables, sessions, slowing down wrong passwords, and how `acasad` follows `acasa-hostd` |
 | [Access grants and Linux users](design/2026-12-24-access-and-linux-users.md) | Rights to folders, and a Linux user for each person with an ID that is never given twice |
 | [Authenticator codes and API tokens](design/2026-12-24-totp-and-api-tokens.md) | Pure-stdlib RFC 6238 TOTP with replay/rate-limit defenses, hashed recovery codes, and scoped API tokens |

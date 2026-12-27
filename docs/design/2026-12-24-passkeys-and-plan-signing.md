@@ -1,6 +1,6 @@
 # Passkeys and plan-bound admin step-up verification
 
-Status: proposed · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
+Status: replaced by the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md), which choose the library go-webauthn · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
 
 ## Problem
 

@@ -14,7 +14,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - acasa installs only apps from our own signed catalogue. There are no custom Compose files in v1.
 - `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
-- **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. The owner decides whether any app may ever have one, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
+- **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. None may have one in the first release, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
 - **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
 - **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
 - **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.
@@ -76,7 +76,7 @@ Browsers keep cookies by host name and path, never by port, also with HTTPS. All
 - **The person before stays signed in inside an app.** Ana signs out of acasa, and Ion signs in with the same browser. When Ion opens an app that Ana used, the app still receives her session.
 - **A page of one app can send requests to another** in the visitor's name. acasa itself refuses them, but many apps don't.
 
-**No app may be installed, and no app may sign people in without acasa,** before the owner has agreed to a solution and it is built. The [proposal](../design/2026-12-25-app-names-and-cookies.md) names four things:
+**No app may be installed, and no app may sign people in without acasa,** before these four things are built. The [note](../design/2026-12-25-app-names-and-cookies.md) says how:
 
 1. Sealed cookies, tied to one app and one account.
 2. Emptying the browser's storage when another person opens an app.

@@ -1,6 +1,6 @@
 # Storage: Btrfs, ext4, mergerfs and SnapRAID
 
-Date: 2026-12-26 · Status: Proposed · Risk: Red · See [storage.md](../architecture/storage.md)
+Date: 2026-12-26 · Status: goes ahead, in the order of the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · Risk: Red · See [storage.md](../architecture/storage.md)
 
 ## Problem
 
