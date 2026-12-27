@@ -20,6 +20,10 @@ import (
 // patience is how long a download in the terminal waits for the internet.
 const patience = time.Minute
 
+// longestDownload is as long as acasa-hostd gives the web interface. The lock is
+// held meanwhile, so a website that sends very slowly must not keep it.
+var longestDownload = time.Hour
+
 // UpdateNewest finds the newest version, downloads it, and installs it. It is for
 // whoever can't reach the web interface.
 func UpdateNewest(ctx context.Context, out io.Writer) error {
@@ -52,12 +56,13 @@ func newest(ctx context.Context, source channel.Source, installed string) (*chan
 	if !source.Known() || name == "" {
 		return nil, fmt.Errorf("acasa %s doesn't look for new versions yet. With one that you have downloaded, use: sudo acasa update <archive>", installed)
 	}
-	path := filepath.Join(at.Hostd, channel.SeenFile)
-	seen, err := channel.LoadSeen(path)
+	file, err := source.File(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	file, err := source.File(ctx, name)
+	// Only now, because acasa-hostd may have saved newer numbers meanwhile.
+	path := filepath.Join(at.Hostd, channel.SeenFile)
+	seen, err := channel.LoadSeen(path)
 	if err != nil {
 		return nil, err
 	}
@@ -80,13 +85,6 @@ func newest(ctx context.Context, source channel.Source, installed string) (*chan
 // download goes on with what an earlier command has left.
 func download(ctx context.Context, source channel.Source, r *channel.Release, say say) (path string, err error) {
 	archive := r.Archives[channel.Processor]
-	free, needed, err := at.Space()
-	if err != nil {
-		return "", err
-	}
-	if needed += archive.Size; free < needed {
-		return "", fmt.Errorf("only %d MB are free, and this update needs %d MB", free>>20, needed>>20)
-	}
 	path = filepath.Join(at.Updater, "download-"+archive.SHA256)
 	old, err := filepath.Glob(filepath.Join(at.Updater, "download-*"))
 	if err != nil {
@@ -109,6 +107,13 @@ func download(ctx context.Context, source channel.Source, r *channel.Release, sa
 		return "", err
 	}
 	done, told := info.Size(), int64(-1)
+	free, needed, err := at.Space()
+	if err != nil {
+		return "", err
+	}
+	if needed += max(0, archive.Size-done); free < needed { // a part may be here already
+		return "", fmt.Errorf("only %d MB are free, and this update needs %d MB", free>>20, needed>>20)
+	}
 	tell := func() {
 		if tenth := done * 10 / archive.Size; tenth > told {
 			told = tenth
@@ -116,13 +121,18 @@ func download(ctx context.Context, source channel.Source, r *channel.Release, sa
 		}
 	}
 	tell()
-	err = source.Archive(ctx, r.Version, done, archive.Size, patience, func(data []byte) error {
+	limited, stop := context.WithTimeoutCause(ctx, longestDownload, errors.New("it took too long"))
+	defer stop()
+	err = source.Archive(limited, r.Version, done, archive.Size, patience, func(data []byte) error {
 		n, err := f.Write(data)
 		done += int64(n)
 		tell()
 		return err
 	})
 	if err != nil {
+		if ctx.Err() == nil && limited.Err() != nil {
+			err = context.Cause(limited)
+		}
 		return "", fmt.Errorf("the download stopped. The same command goes on where it was: %w", err)
 	}
 	if err := f.Sync(); err != nil {

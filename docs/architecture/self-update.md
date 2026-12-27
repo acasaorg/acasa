@@ -22,7 +22,7 @@ Working today, with a test key: acasa looks for a new version, an admin starts t
 - **Only what acasa can't run without may stop it from starting.** A result that can't be written may not.
 - `acasa install` and `acasa uninstall` refuse while an update is open.
 - **`acasa-hostd` decides alone which archive may run.** It reads the signed list itself, takes version, size and checksum from it, and never opens a file of `acasad`. See [releases.md](releases.md).
-- **One proof counts for one version, for one hour.** It is gone when `acasa-hostd` restarts.
+- **One proof counts for one version, for one hour.** It is gone when `acasa-hostd` restarts, when the admin who gave it is removed, and when a newer list withdraws the version or has another archive for it.
 - The question for new versions says nothing about the server: no ID, and no version.
 - What is new in a version is plain text. acasa never shows it as HTML.
 - `acasad` can write in its own folder, so a program with root rights never follows a link there.
@@ -49,7 +49,7 @@ The journal says after every power cut whether to go back or to clean up.
 
 **An open page** hears `updating` shortly before the server goes away. When the connection then breaks, it says so, asks `/api/v1/health` every second, and loads again. After 10 minutes it says that somebody has to look at the server.
 
-In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`).
+In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`). It stops after an hour, because no other command can change the installation meanwhile. The same command then goes on where it was.
 
 The gateway is part of `acasad`, so apps are unreachable during an update, for about 10 to 15 seconds. The new version is closed to visitors until it has proved itself, so nobody loses a change when it goes back.
 
@@ -63,7 +63,7 @@ The gateway is part of `acasad`, so apps are unreachable during an update, for a
 | The list isn't signed by acasa, or is older than one that the server knows | Nothing changes. The page says so, and it is in the audit log |
 | The archive isn't the one in the list | `acasa-hostd` deletes it, and it is in the audit log |
 | The download takes longer than an hour, or `acasa-hostd` restarts | The page asks for the password again, and the download goes on where it was |
-| The archive can't be unpacked, or there is too little space by then | Nothing changes, and the page says why |
+| The archive can't be unpacked, there is too little space by then, or another command holds the lock | Nothing changes, and the page says why. The archive is deleted |
 | Looking hasn't worked for a week | A line on the home page of the admins |
 
 ## Why this way

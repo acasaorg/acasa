@@ -26,22 +26,34 @@ endif
 ifneq ($(origin TEST_SITE),command line)
 TEST_SITE :=
 endif
-BIN := bin
+# MAKEFLAGS in the environment looks like the command line. So such a build always
+# needs a version for tests, and stays out of the folders of a real one.
+ifneq ($(TEST_SITE),)
+ifeq ($(TEST_VERSION),)
+$(error TEST_SITE needs a TEST_VERSION such as v99.0.0, because such a build must never look like a real one)
+endif
+endif
+FOR_TESTS := $(TEST_VERSION)$(TEST_SITE)
+BIN := $(if $(FOR_TESTS),.dev/test-build/bin,bin)
 MODULE := github.com/acasaorg/acasa/internal
 programs:
 	mkdir -p $(BIN)
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
-		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
+		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(GOARCH= go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
 # An archive for the installer, for this processor or with GOARCH=arm64. One
-# with TEST_VERSION goes to another folder, so nobody installs it by mistake.
-RELEASES := $(if $(TEST_VERSION),.dev/releases,dist)
+# for tests goes to another folder, so nobody installs it by mistake. A real one
+# must not have the test key, wherever it came from.
+RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 .PHONY: release
 release: build
+	$(if $(FOR_TESTS),,key="$$(GOARCH= go run ./internal/channel/testsite)"; \
+		[ "$$(grep -LF -- "$$key" $(addprefix $(BIN)/,$(PROGRAMS)) | wc -l)" = $(words $(PROGRAMS)) ] || \
+		{ echo "a program trusts the test key, or is missing"; exit 1; })
 	mkdir -p $(RELEASES)
-	echo "$(or $(TEST_VERSION),$$(go version -m bin/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
+	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
-		$(addprefix bin/,$(PROGRAMS)) -C install units -C $(CURDIR)/$(RELEASES) version
+		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS)) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile

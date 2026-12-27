@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,8 +41,12 @@ func TestTheNewestVersion(t *testing.T) {
 		})
 	}
 	file, sent := list(5), content
+	var meanwhile func()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "release.json") {
+			if meanwhile != nil {
+				meanwhile()
+			}
 			_, _ = w.Write(file)
 			return
 		}
@@ -63,6 +68,21 @@ func TestTheNewestVersion(t *testing.T) {
 	file = list(4)
 	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
 		t.Errorf("an older list: %v", err)
+	}
+
+	// acasa-hostd sees a newer list while this one arrives.
+	file = list(6)
+	seenFile := filepath.Join(at.Hostd, channel.SeenFile)
+	meanwhile = func() {
+		if err := (channel.Seen{Key: 1, List: 7}).Save(seenFile); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
+		t.Errorf("another program saw a newer list: %v", err)
+	}
+	if seen, err := channel.LoadSeen(seenFile); err != nil || seen.List != 7 {
+		t.Errorf("the numbers went back: %v, %v", seen, err)
 	}
 
 	// A part is here from before, and one of another version.
@@ -92,5 +112,39 @@ func TestTheNewestVersion(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err == nil {
 		t.Error("the wrong archive stays")
+	}
+}
+
+// Otherwise a website that sends a byte now and then would keep the lock, and
+// nobody could update or remove acasa.
+func TestADownloadThatTakesTooLong(t *testing.T) {
+	downloaded(t, "v1.1.0")
+	defer func(old time.Duration) { longestDownload = old }(longestDownload)
+	longestDownload = 300 * time.Millisecond
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for r.Context().Err() == nil {
+			_, _ = w.Write([]byte("a"))
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	defer site.Close()
+	sum := strings.Repeat("a", 64)
+	r := &channel.Release{Version: "v1.1.0", Archives: map[string]channel.Archive{channel.Processor: {Size: 1000, SHA256: sum}}}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := download(t.Context(), channel.Source{Site: site.URL}, r, sayTo(io.Discard))
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err == nil || !strings.Contains(err.Error(), "took too long") {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it goes on")
+	}
+	if info, err := os.Stat(filepath.Join(at.Updater, "download-"+sum)); err != nil || info.Size() == 0 {
+		t.Errorf("what has arrived is gone: %v", err)
 	}
 }
