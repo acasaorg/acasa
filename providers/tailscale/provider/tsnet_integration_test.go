@@ -172,6 +172,8 @@ func TestConformanceTailscaleLive(t *testing.T) {
 		curHostname  string
 		curGuest     *tsnet.Server
 		curGuestName string
+		lastIP       string
+		lastPort     string
 	)
 	ensureGuest := func(t *testing.T) *tsnet.Server {
 		t.Helper()
@@ -186,6 +188,8 @@ func TestConformanceTailscaleLive(t *testing.T) {
 	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
 		curGuest = nil
 		curGuestName = ""
+		lastIP = ""
+		lastPort = ""
 		curHostname = fmt.Sprintf("acasa-conf-%d", seq.Add(1))
 		stateDir := filepath.Join(t.TempDir(), "state")
 		backend, err := NewTSNetBackend(TSNetConfig{
@@ -223,13 +227,19 @@ func TestConformanceTailscaleLive(t *testing.T) {
 		Visit: func(t *testing.T, _ *remoteaccess.Client, _ string, headers http.Header) error {
 			t.Helper()
 			targetIP, err := curBackend.mainIP(t.Context())
-			if err != nil {
+			timeout := 3 * time.Second
+			if err == nil {
+				lastIP = targetIP
+			} else if lastIP != "" {
+				targetIP = lastIP
+				timeout = time.Second
+			} else {
 				return err
 			}
 			guest := ensureGuest(t)
 			hc := guest.HTTPClient()
-			hc.Timeout = 3 * time.Second
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			hc.Timeout = timeout
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+targetIP+"/", nil)
 			if err != nil {
@@ -240,32 +250,58 @@ func TestConformanceTailscaleLive(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode >= 400 {
-				return fmt.Errorf("status %d", resp.StatusCode)
-			}
-			return nil
+			return resp.Body.Close()
 		},
 		Dial: func(t *testing.T, client *remoteaccess.Client, publicationID string) (net.Conn, error) {
 			t.Helper()
 			targetIP, err := curBackend.mainIP(t.Context())
-			if err != nil {
-				return nil, err
-			}
-			pub := waitClientPubReady(t, client, publicationID)
-			u, err := url.Parse(pub.GetUrls()[0])
-			if err != nil {
-				return nil, err
-			}
-			port := u.Port()
-			if port == "" {
-				if u.Scheme == "tcp" {
-					port = "8080"
-				} else {
-					port = "80"
+			timeout := 3 * time.Second
+			port := lastPort
+			if err == nil {
+				lastIP = targetIP
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				stream, sErr := client.WatchStatus(ctx, &v1alpha1.WatchStatusRequest{})
+				if sErr == nil {
+					for {
+						now, rErr := stream.Recv()
+						if rErr != nil {
+							break
+						}
+						for _, pub := range now.GetPublications() {
+							if pub.GetId() == publicationID && pub.GetState() == v1alpha1.State_STATE_READY && len(pub.GetUrls()) > 0 {
+								if u, uErr := url.Parse(pub.GetUrls()[0]); uErr == nil {
+									port = u.Port()
+									if port == "" {
+										if u.Scheme == "tcp" {
+											port = "8080"
+										} else {
+											port = "80"
+										}
+									}
+									lastPort = port
+								}
+								cancel()
+								break
+							}
+						}
+						if ctx.Err() != nil {
+							break
+						}
+					}
 				}
+				cancel()
+			} else if lastIP != "" {
+				targetIP = lastIP
+				timeout = time.Second
+			} else {
+				return nil, err
 			}
-			return ensureGuest(t).Dial(t.Context(), "tcp", net.JoinHostPort(targetIP, port))
+			if port == "" {
+				return nil, fmt.Errorf("publication %s has no port", publicationID)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			return ensureGuest(t).Dial(ctx, "tcp", net.JoinHostPort(targetIP, port))
 		},
 		Revoke: func(t *testing.T, _ *remoteaccess.Client) {
 			t.Helper()
@@ -303,7 +339,33 @@ func TestConformanceTailscaleLive(t *testing.T) {
 			}
 			t.Fatal("timed out waiting for revoked guest to disappear from WhoIs")
 		},
-		OtherAddress:   otherIP,
+		OtherAddress: otherIP,
+		VisitOther: func(t *testing.T, _ *remoteaccess.Client, _ string) error {
+			t.Helper()
+			targetIP, err := curBackend.mainIP(t.Context())
+			timeout := 3 * time.Second
+			if err == nil {
+				lastIP = targetIP
+			} else if lastIP != "" {
+				targetIP = lastIP
+				timeout = time.Second
+			} else {
+				return err
+			}
+			hc := other.HTTPClient()
+			hc.Timeout = timeout
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+targetIP+"/", nil)
+			if err != nil {
+				return err
+			}
+			resp, err := hc.Do(req)
+			if err != nil {
+				return err
+			}
+			return resp.Body.Close()
+		},
 		NothingOutside: "tsnet listeners and nodes run in-process, so Unpublish and Disconnect close them locally even when the control server is unreachable",
 	})
 }

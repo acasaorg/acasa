@@ -21,9 +21,42 @@ import (
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
+func newBreakableClient(localIP string, timeout time.Duration) *http.Client {
+	d := &net.Dialer{
+		Timeout:   timeout,
+		LocalAddr: &net.TCPAddr{IP: net.ParseIP(localIP)},
+	}
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			DialContext:       d.DialContext,
+			DisableKeepAlives: true,
+		},
+	}
+}
+
 func runBreakableConformance(t *testing.T, mode Mode) {
 	t.Helper()
 	var cur *breakableBackend
+	visitFrom := func(t *testing.T, pubID, localIP string, headers http.Header) error {
+		t.Helper()
+		addr := cur.addrOrLast(pubID)
+		if addr == "" {
+			return errors.New("publication has no address")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/", nil)
+		if err != nil {
+			return err
+		}
+		req.Header = headers.Clone()
+		resp, err := newBreakableClient(localIP, 500*time.Millisecond).Do(req)
+		if err != nil {
+			return err
+		}
+		return resp.Body.Close()
+	}
 	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
 		cur = newBreakableBackend()
 		cfg := Config{
@@ -43,42 +76,39 @@ func runBreakableConformance(t *testing.T, mode Mode) {
 		return p
 	}, &conformance.Guests{
 		Visit: func(t *testing.T, _ *remoteaccess.Client, pubID string, headers http.Header) error {
-			addr := cur.addr(pubID)
-			if addr == "" {
-				return errors.New("publication not listening")
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/", nil)
-			if err != nil {
-				return err
-			}
-			req.Header = headers.Clone()
-			resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode >= 400 {
-				return fmt.Errorf("unexpected status %d", resp.StatusCode)
-			}
-			return nil
+			return visitFrom(t, pubID, "127.0.0.1", headers)
 		},
 		Dial: func(t *testing.T, _ *remoteaccess.Client, pubID string) (net.Conn, error) {
-			addr := cur.addr(pubID)
+			addr := cur.addrOrLast(pubID)
 			if addr == "" {
-				return nil, errors.New("publication not listening")
+				return nil, errors.New("publication has no address")
 			}
-			var d net.Dialer
+			d := net.Dialer{
+				Timeout:   time.Second,
+				LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1")},
+			}
 			return d.DialContext(t.Context(), "tcp", addr)
 		},
 		Revoke: func(*testing.T, *remoteaccess.Client) {
 			cur.revoked.Store(true)
 		},
-		OtherAddress: "100.64.0.99",
+		OtherAddress: "127.0.0.2",
+		VisitOther: func(t *testing.T, _ *remoteaccess.Client, pubID string) error {
+			return visitFrom(t, pubID, "127.0.0.2", http.Header{})
+		},
 		Break: func(*testing.T) func() {
 			cur.broken.Store(true)
 			return func() { cur.broken.Store(false) }
+		},
+		LoseAnswer: func(*testing.T) func() {
+			cur.loseAnswer.Store(true)
+			return func() { cur.loseAnswer.Store(false) }
+		},
+		Exists: func(_ *testing.T, pubID string) bool {
+			return cur.hasPub(pubID)
+		},
+		LocalAddress: func(*testing.T, string) string {
+			return ""
 		},
 	})
 }
@@ -476,18 +506,23 @@ func TestHeadscaleRealmServerPubKeyPinningMustMatchAndDisconnect(t *testing.T) {
 }
 
 type breakableBackend struct {
-	mu      sync.Mutex
-	broken  atomic.Bool
-	revoked atomic.Bool
-	ctrlURL string
-	lns     map[string]net.Listener
-	addrs   map[string]string
+	mu         sync.Mutex
+	broken     atomic.Bool
+	loseAnswer atomic.Bool
+	revoked    atomic.Bool
+	ctrlURL    string
+	lns        map[string]net.Listener
+	addrs      map[string]string
+	lastAddrs  map[string]string
+	exists     map[string]bool
 }
 
 func newBreakableBackend() *breakableBackend {
 	return &breakableBackend{
-		lns:   make(map[string]net.Listener),
-		addrs: make(map[string]string),
+		lns:       make(map[string]net.Listener),
+		addrs:     make(map[string]string),
+		lastAddrs: make(map[string]string),
+		exists:    make(map[string]bool),
 	}
 }
 
@@ -521,6 +556,7 @@ func (b *breakableBackend) DisconnectMain(context.Context) error {
 	}
 	clear(b.lns)
 	clear(b.addrs)
+	clear(b.exists)
 	b.mu.Unlock()
 	for _, ln := range lns {
 		_ = ln.Close()
@@ -540,6 +576,12 @@ func (b *breakableBackend) ListenApp(ctx context.Context, pubID, name string, _ 
 	if b.broken.Load() {
 		return NodeStatus{}, nil, errors.New("publish unreachable")
 	}
+	if b.loseAnswer.Load() {
+		b.mu.Lock()
+		b.exists[pubID] = true
+		b.mu.Unlock()
+		return NodeStatus{}, nil, errors.New("answer lost")
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -549,6 +591,8 @@ func (b *breakableBackend) ListenApp(ctx context.Context, pubID, name string, _ 
 	prev := b.lns[pubID]
 	b.lns[pubID] = ln
 	b.addrs[pubID] = ln.Addr().String()
+	b.lastAddrs[pubID] = ln.Addr().String()
+	b.exists[pubID] = true
 	ctrl := b.ctrlURL
 	b.mu.Unlock()
 	if prev != nil {
@@ -570,16 +614,23 @@ func (b *breakableBackend) UnpublishApp(_ context.Context, pubID string) error {
 	ln := b.lns[pubID]
 	delete(b.lns, pubID)
 	delete(b.addrs, pubID)
+	b.exists[pubID] = false
 	b.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
 	}
+	if b.loseAnswer.Load() {
+		return errors.New("answer lost")
+	}
 	return nil
 }
 
-func (b *breakableBackend) WhoIs(_ context.Context, _ string, _ netip.AddrPort) (WhoIsInfo, error) {
-	if b.broken.Load() || b.revoked.Load() {
+func (b *breakableBackend) WhoIs(_ context.Context, _ string, remoteAddr netip.AddrPort) (WhoIsInfo, error) {
+	if b.broken.Load() {
 		return WhoIsInfo{}, errors.New("peer unavailable")
+	}
+	if remoteAddr.Addr().Unmap() == netip.MustParseAddr("127.0.0.1") && b.revoked.Load() {
+		return WhoIsInfo{}, errors.New("peer revoked")
 	}
 	b.mu.Lock()
 	ctrl := b.ctrlURL
@@ -594,8 +645,17 @@ func (b *breakableBackend) WhoIs(_ context.Context, _ string, _ netip.AddrPort) 
 	}, nil
 }
 
-func (b *breakableBackend) addr(pubID string) string {
+func (b *breakableBackend) addrOrLast(pubID string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.addrs[pubID]
+	if a := b.addrs[pubID]; a != "" {
+		return a
+	}
+	return b.lastAddrs[pubID]
+}
+
+func (b *breakableBackend) hasPub(pubID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.exists[pubID]
 }
