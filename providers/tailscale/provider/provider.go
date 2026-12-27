@@ -241,6 +241,7 @@ type Provider struct {
 	gatewayToken          remoteaccess.GatewayToken
 
 	lifecycleMu sync.Mutex
+	activateMu  sync.Mutex // lock order: lifecycleMu -> activateMu -> mu
 
 	mu                 sync.Mutex
 	existingTailscaled bool

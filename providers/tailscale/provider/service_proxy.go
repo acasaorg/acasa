@@ -130,11 +130,15 @@ func (p *Provider) startServiceHTTPProxy(ln net.Listener, pubID, target string) 
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			for u, ok := c.(interface{ Unwrap() net.Conn }); ok; u, ok = c.(interface{ Unwrap() net.Conn }) {
-				c = u.Unwrap()
-			}
-			if sc, ok := c.(*serviceConn); ok {
-				return context.WithValue(ctx, serviceConnContextKey{}, sc)
+			for cur := c; cur != nil; {
+				if sc, ok := cur.(*serviceConn); ok {
+					return context.WithValue(ctx, serviceConnContextKey{}, sc)
+				}
+				u, ok := cur.(interface{ Unwrap() net.Conn })
+				if !ok {
+					break
+				}
+				cur = u.Unwrap()
 			}
 			return ctx
 		},

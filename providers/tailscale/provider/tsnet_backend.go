@@ -57,7 +57,7 @@ type TSNetBackend struct {
 	mainLC       *local.Client
 	controlURL   string
 	serverPubKey string
-	authKey      string
+	authKey      func() string // hidden behind closure so fmt never prints secret auth keys
 	apps         map[string]*tsnetApp
 }
 
@@ -169,7 +169,8 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 	b.mainLC = lc
 	b.controlURL = controlURL
 	b.serverPubKey = serverPubKey
-	b.authKey = authKey
+	ak := authKey
+	b.authKey = func() string { return ak }
 	b.mu.Unlock()
 
 	st, err := b.waitNodeReady(ctx, lc, controlURL, serverPubKey, onStatus)
@@ -237,7 +238,10 @@ func (b *TSNetBackend) ListenApp(ctx context.Context, pubID, name string, placem
 	mainLC := b.mainLC
 	ctrlURL := b.controlURL
 	serverKey := b.serverPubKey
-	authKey := b.authKey
+	var authKey string
+	if b.authKey != nil {
+		authKey = b.authKey()
+	}
 	b.mu.Unlock()
 
 	if mainSrv == nil || mainLC == nil || ctrlURL == "" {
@@ -409,6 +413,21 @@ func (b *TSNetBackend) UnpublishApp(_ context.Context, pubID string) error {
 // response into WhoIsInfo, detecting tagged nodes, subnet-router traffic,
 // unsigned Funnel peers, and the actual control URL in use.
 func (b *TSNetBackend) WhoIs(ctx context.Context, pubID string, remoteAddr netip.AddrPort) (WhoIsInfo, error) {
+	return b.whoIs(ctx, pubID, remoteAddr, true)
+}
+
+// WhoIsLocal queries LocalClient.WhoIs for a loopback ProxyMapper local socket
+// address registered by tsnet.Server.ListenService. Loopback ProxyMapper
+// entries are never in who.Node.Addresses, so subnet-router detection is
+// checked only on the PROXY-protocol sender address (via WhoIs), never here.
+func (b *TSNetBackend) WhoIsLocal(ctx context.Context, pubID string, localConnAddr netip.AddrPort) (WhoIsInfo, error) {
+	if !localConnAddr.IsValid() || !localConnAddr.Addr().IsLoopback() {
+		return WhoIsInfo{}, errors.New("WhoIsLocal requires a loopback address")
+	}
+	return b.whoIs(ctx, pubID, localConnAddr, false)
+}
+
+func (b *TSNetBackend) whoIs(ctx context.Context, pubID string, remoteAddr netip.AddrPort, checkSubnet bool) (WhoIsInfo, error) {
 	b.mu.Lock()
 	app, ok := b.apps[pubID]
 	var lc *local.Client
@@ -448,9 +467,9 @@ func (b *TSNetBackend) WhoIs(ctx context.Context, pubID string, remoteAddr netip
 		}
 	}
 
-	// Fail closed: if remoteAddr IP is not one of the peer node's own assigned
-	// addresses, treat it as arriving behind a subnet router.
-	viaSubnet := !ipBelongsToNode(remoteAddr.Addr().Unmap(), who.Node.Addresses)
+	// Fail closed for direct/PROXY sender lookups: if remoteAddr IP is not one
+	// of the peer node's own assigned addresses, treat it as behind a subnet router.
+	viaSubnet := checkSubnet && !ipBelongsToNode(remoteAddr.Addr().Unmap(), who.Node.Addresses)
 
 	return WhoIsInfo{
 		NodeID:          nodeID,

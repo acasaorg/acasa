@@ -58,7 +58,17 @@ func (p *Provider) RegisterServicePeer(ctx context.Context, pubID string, proxyS
 	if err != nil {
 		return "", err
 	}
-	whoLocal, err := p.backend.WhoIs(ctx, pubID, localConnAddr)
+	// ListenService registers a loopback ProxyMapper entry for localConnAddr,
+	// whose IP is never in who.Node.Addresses. Prefer WhoIsLocal so loopback
+	// lookups don't trip subnet-router rejection while proxySender still enforces it.
+	var whoLocal WhoIsInfo
+	if lw, ok := p.backend.(interface {
+		WhoIsLocal(context.Context, string, netip.AddrPort) (WhoIsInfo, error)
+	}); ok {
+		whoLocal, err = lw.WhoIsLocal(ctx, pubID, localConnAddr)
+	} else {
+		whoLocal, err = p.backend.WhoIs(ctx, pubID, localConnAddr)
+	}
 	if err != nil {
 		return "", err
 	}

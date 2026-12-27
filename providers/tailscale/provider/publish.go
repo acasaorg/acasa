@@ -105,16 +105,19 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 		return &v1alpha1.PublishResponse{}, nil
 	}
 
-	if err := p.activatePublication(ctx, req.GetId()); err != nil {
+	if err := p.activatePublication(ctx, req.GetId(), gen); err != nil {
 		return nil, err
 	}
 	return &v1alpha1.PublishResponse{}, nil
 }
 
-func (p *Provider) activatePublication(ctx context.Context, pubID string) error {
+func (p *Provider) activatePublication(ctx context.Context, pubID string, expectedGen uint64) error {
+	p.activateMu.Lock()
+	defer p.activateMu.Unlock()
+
 	p.mu.Lock()
 	pub, ok := p.pubs[pubID]
-	if !ok {
+	if !ok || pub.gen != expectedGen {
 		p.mu.Unlock()
 		return nil
 	}

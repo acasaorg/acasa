@@ -171,6 +171,23 @@ func (b *serviceFakeBackend) ListenApp(_ context.Context, pubID, name string, pl
 	return st, b.ln, nil
 }
 
+// WhoIs mirrors real TSNetBackend.WhoIs: a loopback ProxyMapper local address is
+// never in who.Node.Addresses, so plain WhoIs sets ViaSubnetRouter=true.
+func (b *serviceFakeBackend) WhoIs(ctx context.Context, pubID string, remoteAddr netip.AddrPort) (WhoIsInfo, error) {
+	info, err := b.fakeBackend.WhoIs(ctx, pubID, remoteAddr)
+	if err != nil {
+		return WhoIsInfo{}, err
+	}
+	if remoteAddr.Addr().IsLoopback() {
+		info.ViaSubnetRouter = true
+	}
+	return info, nil
+}
+
+func (b *serviceFakeBackend) WhoIsLocal(ctx context.Context, pubID string, localConnAddr netip.AddrPort) (WhoIsInfo, error) {
+	return b.fakeBackend.WhoIs(ctx, pubID, localConnAddr)
+}
+
 func TestServiceProxyLoopbackAuthProxyProtoAndDoubleWhoIs(t *testing.T) {
 	ctx := t.Context()
 	fb := newFakeBackend()
@@ -382,5 +399,24 @@ func TestServiceProxyLoopbackAuthProxyProtoAndDoubleWhoIs(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for TCP service payload")
+	}
+
+	// 6. TSNetBackend.WhoIsLocal refuses non-loopback addresses (fail closed).
+	tsb, err := NewTSNetBackend(TSNetConfig{Mode: ModeTailscale, StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tsb.WhoIsLocal(ctx, "svc-http", netip.MustParseAddrPort("100.64.0.7:12345")); err == nil {
+		t.Fatal("TSNetBackend.WhoIsLocal accepted non-loopback address")
+	}
+
+	// 7. RegisterServicePeer still strips identity when PROXY sender is behind a subnet router.
+	subnetSender := netip.MustParseAddrPort("192.168.1.50:55555")
+	fb.whoByAddr[subnetSender.String()] = WhoIsInfo{
+		NodeID: "node-maria", UserID: "7", LoginName: "maria@example.org",
+		ControlURL: OfficialTailscaleControlURL, ViaSubnetRouter: true,
+	}
+	if ref, err := p.RegisterServicePeer(ctx, "svc-http", subnetSender, netip.MustParseAddrPort("127.0.0.1:44444"), http.Header{}); err != nil || ref != "" {
+		t.Fatalf("subnet-routed PROXY sender got ref=%q err=%v, want empty ref", ref, err)
 	}
 }

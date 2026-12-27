@@ -202,11 +202,15 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 		p.state = v1alpha1.State_STATE_READY
 	}
 	p.notifyLocked()
-	var pendingPubs []*pubEntry
+	type pendingPub struct {
+		id  string
+		gen uint64
+	}
+	var pendingPubs []pendingPub
 	if !st.NeedsAdmin {
 		for _, pub := range p.pubs {
 			if pub.state != v1alpha1.State_STATE_READY {
-				pendingPubs = append(pendingPubs, pub)
+				pendingPubs = append(pendingPubs, pendingPub{id: pub.id, gen: pub.gen})
 			}
 		}
 	}
@@ -217,7 +221,7 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 		if ctx.Err() != nil {
 			return
 		}
-		_ = p.activatePublication(ctx, pub.id)
+		_ = p.activatePublication(ctx, pub.id, pub.gen)
 	}
 }
 
