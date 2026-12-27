@@ -101,17 +101,20 @@ func TestStoppingWithoutAPluginIsAFailure(t *testing.T) {
 // Nobody knows what a change did that didn't end well.
 func TestAnUnfinishedPublishStaysVisible(t *testing.T) {
 	p := newBarePlugin("pangolin")
+	p.publish = func(ctx context.Context, r *v1alpha1.PublishRequest) error {
+		if r.GetId() == "refused" {
+			return status.Error(codes.FailedPrecondition, "off")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	m := openPlugin(t, p, ra.Config{CallTimeout: 50 * time.Millisecond})
-	p.publish = func(ctx context.Context, _ *v1alpha1.PublishRequest) error { <-ctx.Done(); return ctx.Err() }
 	spec := ra.PublishSpec{ID: "photos", Name: "photos", Audience: internet, Protocol: overHTTP}
 	if m.Publish(t.Context(), spec) == nil {
 		t.Error("Publish reported success")
 	}
 	if app, ok := appIn(m.Status(), "photos"); !ok || app.State != failed || app.ErrorCode != "publish_failed" {
 		t.Errorf("got %+v, listed: %v", app, ok)
-	}
-	p.publish = func(context.Context, *v1alpha1.PublishRequest) error {
-		return status.Error(codes.FailedPrecondition, "off")
 	}
 	spec.ID = "refused"
 	if m.Publish(t.Context(), spec) == nil {
