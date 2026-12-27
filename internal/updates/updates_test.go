@@ -722,3 +722,72 @@ func TestFullDisk(t *testing.T) {
 		}
 	}
 }
+
+// The command opens the update before the updater runs. After a power cut there,
+// only an open update is cleaned up at the start of the server, so a whole new
+// release may never be there without one. The next update deletes the rest.
+func TestPowerCutsBeforeTheUpdater(t *testing.T) {
+	for n := 0; ; n++ {
+		s := newServer(t, false)
+		j, err := release.OpenUpdate(s.p.Updater)
+		s.must(err)
+		target := s.p.Release(newVersion)
+		s.must(errors.Join(j.Close(s.p.Updater), os.Rename(target, release.Staged(target)))) //nolint:forbidigo // as after unpacking
+		wasCut := cut(t, n, func() error { return j.Begin(s.p) })
+
+		open, err := release.OpenUpdate(s.p.Updater)
+		s.must(err)
+		if open == nil && s.read(target+"/bin/acasa") != "nothing" {
+			t.Errorf("cut after %d changes: the new release is there, and nothing says so", n)
+		}
+		if !wasCut {
+			if n < 3 {
+				t.Errorf("only %d changes", n)
+			}
+			s.must(s.run().Run(t.Context()))
+			s.done(newVersion)
+			return
+		}
+		s.must(s.restart())
+		s.whole(oldVersion)
+		s.allRun()
+		if open != nil {
+			s.done(oldVersion) // nothing is left for the next update
+			continue
+		}
+		s.must(s.p.RemoveLeftovers(oldVersion))
+		if left, err := filepath.Glob(s.p.Updater + "/.*"); err != nil || len(left) > 0 {
+			t.Errorf("cut after %d changes: %v stay, %v", n, left, err)
+		}
+		if left, err := filepath.Glob(s.p.Releases + "/*"); err != nil || len(left) != 2 {
+			t.Errorf("cut after %d changes: %v stay, %v", n, left, err)
+		}
+	}
+}
+
+// It deletes releases, so it must know for sure which one runs.
+func TestLeftoversOfAnotherVersion(t *testing.T) {
+	s := newServer(t, false)
+	if err := s.p.RemoveLeftovers(newVersion); err == nil {
+		t.Error("the link leads to another version")
+	}
+	s.whole(oldVersion)
+	if s.read(s.p.Release(newVersion)+"/bin/acasa") != newVersion {
+		t.Error("something was deleted")
+	}
+	// Downloads wait for this update, or go on with the next one.
+	downloads := []string{release.Archive(s.p.Hostd, newVersion), s.p.Updater + "/download-abc"}
+	for _, path := range downloads {
+		s.write(path, "archive")
+	}
+	s.must(s.p.RemoveLeftovers(oldVersion))
+	s.whole(oldVersion)
+	for _, path := range downloads {
+		if s.read(path) != "archive" {
+			t.Errorf("%s is gone", path)
+		}
+	}
+	if s.read(s.p.Release(newVersion)+"/bin/acasa") != "nothing" {
+		t.Error("the other release stays")
+	}
+}

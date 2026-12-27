@@ -93,6 +93,32 @@ func (j Journal) Save(updater string) error {
 	return writeJSON(filepath.Join(updater, journalFile), j, 0o600)
 }
 
+// Begin opens the update and puts the unpacked release in its place. The old
+// version runs on until the updater starts.
+func (j Journal) Begin(p Paths) error {
+	// In this order, a release that nobody wants any more is always in the journal.
+	if err := j.Save(p.Updater); err != nil {
+		return err
+	}
+	return Place(p.Release(j.To))
+}
+
+// Forget ends an update that the updater never started.
+func (j Journal) Forget(p Paths) error {
+	target := p.Release(j.To)
+	return errors.Join(RemoveAll(target), RemoveAll(Staged(target)), j.Close(p.Updater))
+}
+
+// RemoveLeftovers deletes what a power cut left behind before an update was open.
+// Then nothing says so at the next start of the server. Only for a finished
+// installation without an open update.
+func (p Paths) RemoveLeftovers(version string) error {
+	if used, err := os.Readlink(p.Current); err != nil || used != version {
+		return errors.Join(fmt.Errorf("%s doesn't lead to %s. Run the installer again", p.Current, version), err)
+	}
+	return errors.Join(p.RemoveOtherReleases(version), RemoveNewFiles(p.Updater, p.Releases))
+}
+
 // Close ends the update.
 func (j Journal) Close(updater string) error { return Remove(filepath.Join(updater, journalFile)) }
 

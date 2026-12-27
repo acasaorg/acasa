@@ -99,17 +99,14 @@ func replace(ctx context.Context, from, archive, want string, say say) (started 
 	if err := noForeignUnits(at.Current, release.Staged(target)); err != nil {
 		return false, errors.Join(err, release.RemoveAll(release.Staged(target)))
 	}
-	if err := release.Place(target); err != nil {
-		return false, err
-	}
 	j := release.Journal{ID: rand.Text(), From: from, To: to, Step: release.Asked}
-	if err := j.Save(at.Updater); err != nil {
-		return false, err
+	if err := j.Begin(at); err != nil {
+		err = errors.Join(err, j.Forget(at))
+		return stillOpen(), err
 	}
 	say("Updating acasa from %s to %s. It can't be reached for some seconds", from, to)
-	if err := startUpdater(context.WithoutCancel(ctx), j, target); err != nil {
-		open, openErr := release.OpenUpdate(at.Updater)
-		return openErr != nil || open != nil, err
+	if err := startUpdater(context.WithoutCancel(ctx), j); err != nil {
+		return stillOpen(), err
 	}
 	r, err := follow(ctx, j.ID)
 	if err != nil {
@@ -122,9 +119,15 @@ func replace(ctx context.Context, from, archive, want string, say say) (started 
 	return true, whetherItRuns(ctx)
 }
 
+// stillOpen says whether the end of an update that didn't start comes later.
+func stillOpen() bool {
+	j, err := release.OpenUpdate(at.Updater)
+	return err != nil || j != nil
+}
+
 // startUpdater doesn't stop for Ctrl+C, because then nobody would know whether
 // the updater runs.
-func startUpdater(ctx context.Context, j release.Journal, target string) error {
+func startUpdater(ctx context.Context, j release.Journal) error {
 	// Without this, systemd refuses the sixth update in five minutes.
 	_ = platform.Systemctl(ctx, "reset-failed", release.UpdateUnit)
 	err := platform.Systemctl(ctx, "start", release.UpdateUnit)
@@ -138,7 +141,7 @@ func startUpdater(ctx context.Context, j release.Journal, target string) error {
 	if readErr != nil || now == nil || now.Step != release.Asked {
 		return errors.Join(err, readErr, errors.New("the update stopped in the middle. Restart the server, and the old version comes back"))
 	}
-	return errors.Join(err, release.RemoveAll(target), j.Close(at.Updater))
+	return errors.Join(err, j.Forget(at))
 }
 
 // forgetUnstarted cleans up after a command that was killed before the updater
@@ -157,7 +160,7 @@ func forgetUnstarted(ctx context.Context) error {
 	if j, err = release.OpenUpdate(at.Updater); err != nil || j == nil || j.Step != release.Asked {
 		return err
 	}
-	return errors.Join(release.RemoveAll(at.Release(j.To)), j.Close(at.Updater))
+	return j.Forget(at)
 }
 
 func mayUpdate() (version string, err error) {
@@ -170,6 +173,10 @@ func mayUpdate() (version string, err error) {
 	}
 	if !s.Finished {
 		return "", errors.New("acasa isn't installed completely. Run the installer again")
+	}
+	// Before the space is counted, because it can be a whole release.
+	if err := at.RemoveLeftovers(s.Version); err != nil {
+		return "", err
 	}
 	free, needed, err := at.Space()
 	if err != nil {

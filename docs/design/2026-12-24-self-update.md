@@ -42,9 +42,9 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 
 ## Forward
 
-1. **Look, and change nothing:** root, a finished installation, no open update, no other command of acasa at the same time, and enough free space: 500 MB for the new release, and twice `acasa.db`.
-2. **Unpack** into `releases/<version>.partial`, up to 500 MB on the disk, compare the checksum at the end of the archive, and check that it is a whole release for this processor and newer than the installed one. Refuse if a unit of either release has the name of somebody else's, see [which files are acasa's own](2026-12-24-installation.md#which-files-are-acasas-own). Flush, and rename to `releases/<version>`.
-3. **Open the journal** with `asked`. From now on, `acasa-hostd` refuses every change of an admin. Start `acasa-update.service`.
+1. **Look, and change nothing that is in use:** root, a finished installation, no open update, no other command of acasa at the same time, and enough free space: 500 MB for the new release, and twice `acasa.db`. Before it counts the space, delete what a power cut before step 3 can leave: every release that isn't the installed one, also half unpacked, and a half-written journal.
+2. **Unpack** into `releases/<version>.partial`, up to 500 MB on the disk, compare the checksum at the end of the archive, and check that it is a whole release for this processor and newer than the installed one. Refuse if a unit of either release has the name of somebody else's, see [which files are acasa's own](2026-12-24-installation.md#which-files-are-acasas-own). Flush.
+3. **Open the journal** with `asked`. From now on, `acasa-hostd` refuses every change of an admin. Only then rename the new release to `releases/<version>`, so that after a power cut the journal always names it. Start `acasa-update.service`.
 4. Check that `core`, `hostd` and `updater` are on the same disk and Btrfs subvolume, so that the copies can be moved back. Ask the old version whether it has admins. **Try the new updater**, see [below](#does-it-work). Then **write `copy`.**
 5. **Stop** every unit of the old release: `acasad.socket`, `acasad`, `acasa-hostd`, and whatever comes later.
 6. **Copy** `acasa.db` and the folder `hostd/state` into `updater`. Write a reserve of 4 MB beside them and in `/etc/systemd/system`. Flush.
@@ -143,6 +143,7 @@ So a root program must not trust anything in `core`, neither when `acasad` is ta
 | The new updater doesn't start, or its units don't | The update ends before anything stops |
 | `acasa.db` can't be copied, for example because it is damaged | The old version starts again, unchanged |
 | Power cut, at any moment | See the table of steps |
+| Power cut before the journal is open | The old version runs. A part of the new release can stay on the disk until the next `acasa update`, which deletes it first |
 | Somebody visits during the update | The browser can't connect. An open page says so and tries again |
 | The disk is full | The update doesn't start. If it fills up later, it goes back. A start of the server on a full disk with an open update doesn't keep the whole version off. `acasad` itself can't open its database without any space, with or without an update. It tries again every 2 seconds, and runs as soon as there is some |
 | The updater itself crashes | systemd starts it again after a second, up to 5 times, and it goes back. After that, acasa can't be reached until a restart of the server |
