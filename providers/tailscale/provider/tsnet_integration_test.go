@@ -161,7 +161,9 @@ func (w *connectInjectProvider) Connect(ctx context.Context, req *v1alpha1.Conne
 }
 
 func TestConformanceTailscaleLive(t *testing.T) {
-	env := startTestControl(t, nil)
+	env := startTestControl(t, func(s *testcontrol.Server) {
+		s.AllNodesSameUser = true
+	})
 	other := startClientNode(t, env.baseURL, "other-peer", "", nil)
 	otherIP := nodeTargetIP(t, env.ctrl, "other-peer")
 	_ = other
@@ -299,9 +301,10 @@ func TestConformanceTailscaleLive(t *testing.T) {
 			if port == "" {
 				return nil, fmt.Errorf("publication %s has no port", publicationID)
 			}
+			guest := ensureGuest(t)
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			return ensureGuest(t).Dial(ctx, "tcp", net.JoinHostPort(targetIP, port))
+			return guest.Dial(ctx, "tcp", net.JoinHostPort(targetIP, port))
 		},
 		Revoke: func(t *testing.T, _ *remoteaccess.Client) {
 			t.Helper()
