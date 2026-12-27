@@ -84,7 +84,7 @@ func (r Restic) limits(program string) ([]string, error) {
 		"RootDirectory=" + r.Root, "MountAPIVFS=yes", "ProtectSystem=strict",
 		"BindReadOnlyPaths=" + bind(program, program),
 		"TemporaryFileSystem=/tmp",
-		"CapabilityBoundingSet=", "NoNewPrivileges=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=none",
+		"CapabilityBoundingSet=", "NoNewPrivileges=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX",
 		"PrivateDevices=yes", "PrivateIPC=yes", "ProtectClock=yes", "ProtectControlGroups=yes", "ProtectHostname=yes",
 		"ProtectKernelLogs=yes", "ProtectKernelModules=yes", "ProtectKernelTunables=yes", "ProtectProc=invisible",
 		"RestrictNamespaces=yes", "RestrictRealtime=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes",

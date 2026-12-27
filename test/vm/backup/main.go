@@ -90,8 +90,12 @@ func run(ctx context.Context, args []string) error {
 		}
 		return say.Encode(good.Accounts)
 	case "limits":
+		self, err := os.Executable()
+		if err != nil {
+			return err
+		}
 		return platform.Restic{
-			Program: os.Args[0], Repository: p.Folder, Write: args[1] == "write", Files: "/etc",
+			Program: self, Repository: p.Folder, Write: args[1] == "write", Files: "/etc",
 			Root: paths.Home + "/backup/root", Key: "KEY", Out: os.Stdout,
 		}.Run(ctx)
 	}
