@@ -1,5 +1,7 @@
 // Package remoteaccess manages acasad's provider-agnostic connection to a
 // remote_access.v1alpha1 provider plugin over a Unix socket, enforcing:
+//   - Whoever is at the socket is the provider that acasad expects there, by the
+//     name in its own list, never by what the plugin says about itself.
 //   - Fresh in-memory gateway token rotation coupled atomically to connection
 //     generation (connGen) on every connect/reconnect.
 //   - Background WatchStatus supervision with bounded reconnect attempts and
@@ -10,6 +12,9 @@
 //     Publish succeeds, and tightening immediately on PRIVATE -> INTERNET.
 //   - Constant-time gateway token verification, unconditional header stripping,
 //     and fail-closed IdentifyPeer conversion into accounts.Peer.
+//   - A time limit for each call, and one change at a time per app, so that an
+//     app that hangs doesn't hold up another one.
+//   - A stop that failed stays visible until it has worked.
 package remoteaccess
 
 import (
@@ -19,7 +24,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,6 +36,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	sdk "github.com/acasaorg/acasa/sdk/remoteaccess"
@@ -38,18 +47,34 @@ import (
 const (
 	defaultIdentifyTimeout = 5 * time.Second
 	defaultConnectTimeout  = 5 * time.Second
+	defaultCallTimeout     = 30 * time.Second
 	defaultReconnectDelay  = 250 * time.Millisecond
 	maxReconnectDelay      = 5 * time.Second
 	maxPeerFieldLen        = 512
+	maxShownName           = 256
+)
+
+// Codes that the manager itself puts into a status.
+const (
+	// CodePublishFailed says that nobody knows which part of a change was made.
+	CodePublishFailed = "publish_failed"
+	// CodeUnpublishFailed says that the app may still be reachable.
+	CodeUnpublishFailed = "unpublish_failed"
+	// CodeDisconnectFailed says that the provider may still be connected.
+	CodeDisconnectFailed = "disconnect_failed"
+	// CodeUnknown replaces what isn't a code.
+	CodeUnknown = "unknown"
 )
 
 var (
 	goodProviderRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+	goodCodeRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 	reservedNames  = map[string]bool{"password": true, "passkey": true, "oidc": true}
 )
 
 // Errors returned by Manager.
 var (
+	ErrWrongProvider      = errors.New("remoteaccess: another provider answers at the socket")
 	ErrDisconnected       = errors.New("remoteaccess: provider plugin is not connected")
 	ErrUnsupportedFeature = errors.New("remoteaccess: provider does not support requested audience, protocol, or device management")
 	ErrUntrustedRequest   = errors.New("remoteaccess: request did not carry a valid gateway token")
@@ -191,11 +216,18 @@ func (v VerifiedCaller) AccountPeer() (accounts.Peer, bool) {
 
 // Config configures a remote access plugin Manager.
 type Config struct {
-	SocketPath      string
+	SocketPath string
+	// Provider is who has to be at the socket: the ID in the manifest of the
+	// plugin that acasad started there. All identities belong to this name.
+	Provider        string
 	IdentifyTimeout time.Duration
-	ConnectTimeout  time.Duration
-	ReconnectDelay  time.Duration
+	// ConnectTimeout limits Open and each attempt to reconnect.
+	ConnectTimeout time.Duration
+	// CallTimeout limits each call that changes something.
+	CallTimeout    time.Duration
+	ReconnectDelay time.Duration
 	// OnStatus runs synchronously on the watcher goroutine when status changes.
+	// A call that failed changes Status too, but only its caller hears of it.
 	// Callbacks must be fast, non-blocking, and must NOT call Close().
 	// After a plugin restart (Connected: false -> true), callers must
 	// re-reconcile publications and device lists.
@@ -211,12 +243,12 @@ type trackedPub struct {
 // Manager supervises one remote_access.v1alpha1 provider plugin over a Unix socket.
 type Manager struct {
 	socketPath      string
+	provider        string
 	identifyTimeout time.Duration
 	connectTimeout  time.Duration
+	callTimeout     time.Duration
 	reconnectDelay  time.Duration
 	onStatus        func(StatusSnapshot)
-
-	opLock chan struct{} // buffered(1) context-aware lock for lifecycle RPCs
 
 	mu           sync.Mutex
 	gatewayToken sdk.GatewayToken
@@ -227,6 +259,13 @@ type Manager struct {
 	status       StatusSnapshot
 	pubs         map[string]*trackedPub
 	closed       bool
+	busy         map[string]chan struct{} // what is being changed now, see lock
+	// Why an app may not be as it should. Kept until a call has worked, also when
+	// the plugin forgets the app or starts again.
+	unfinished map[string]string
+	// off from a Disconnect to the next Connect. Nobody signs in then.
+	off     bool
+	stillOn bool // the Disconnect failed
 
 	closeOnce  sync.Once
 	stopCancel context.CancelFunc
@@ -245,6 +284,9 @@ func Open(ctx context.Context, cfg Config) (*Manager, error) {
 	if strings.TrimSpace(cfg.SocketPath) == "" {
 		return nil, errors.New("remoteaccess: socket path is required")
 	}
+	if !validProviderName(cfg.Provider) {
+		return nil, errors.New("remoteaccess: the name of the expected provider is required")
+	}
 	idTimeout := cfg.IdentifyTimeout
 	if idTimeout <= 0 {
 		idTimeout = defaultIdentifyTimeout
@@ -252,6 +294,10 @@ func Open(ctx context.Context, cfg Config) (*Manager, error) {
 	connTimeout := cfg.ConnectTimeout
 	if connTimeout <= 0 {
 		connTimeout = defaultConnectTimeout
+	}
+	callTimeout := cfg.CallTimeout
+	if callTimeout <= 0 {
+		callTimeout = defaultCallTimeout
 	}
 	reconn := cfg.ReconnectDelay
 	if reconn <= 0 {
@@ -261,12 +307,15 @@ func Open(ctx context.Context, cfg Config) (*Manager, error) {
 	watchCtx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		socketPath:      cfg.SocketPath,
+		provider:        cfg.Provider,
 		identifyTimeout: idTimeout,
 		connectTimeout:  connTimeout,
+		callTimeout:     callTimeout,
 		reconnectDelay:  reconn,
 		onStatus:        cfg.OnStatus,
-		opLock:          make(chan struct{}, 1),
 		pubs:            make(map[string]*trackedPub),
+		busy:            make(map[string]chan struct{}),
+		unfinished:      make(map[string]string),
 		stopCancel:      cancel,
 		watchDone:       make(chan struct{}),
 	}
@@ -296,7 +345,7 @@ func (m *Manager) Close() error {
 		clear(m.pubs)
 		c := m.client
 		m.client = nil
-		m.status = StatusSnapshot{Connected: false, Provider: m.caps.Provider}
+		m.status = StatusSnapshot{Connected: false, Provider: m.provider}
 		m.mu.Unlock()
 		if c != nil {
 			closeErr = c.Close()
@@ -315,29 +364,78 @@ func (m *Manager) Capabilities() Capabilities {
 	return out
 }
 
-// Status returns the latest status snapshot reported by the plugin.
+// Status returns the latest status that the plugin reported, with what couldn't
+// be stopped or changed as failed.
 func (m *Manager) Status() StatusSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return cloneSnapshot(m.status)
+	return m.statusLocked()
 }
 
-func (m *Manager) lockOp(ctx context.Context) (func(), error) {
-	select {
-	case m.opLock <- struct{}{}:
+func (m *Manager) statusLocked() StatusSnapshot {
+	out := cloneSnapshot(m.status)
+	if m.stillOn {
+		out.State, out.ErrorCode = v1alpha1.State_STATE_FAILED, CodeDisconnectFailed
+	}
+	listed := make(map[string]bool, len(out.Publications))
+	for i := range out.Publications {
+		app := &out.Publications[i]
+		listed[app.ID] = true
+		if code := m.unfinished[app.ID]; code != "" {
+			app.State, app.ErrorCode = v1alpha1.State_STATE_FAILED, code
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(m.unfinished)) {
+		if !listed[id] {
+			out.Publications = append(out.Publications, PublicationStatus{
+				ID: id, State: v1alpha1.State_STATE_FAILED, ErrorCode: m.unfinished[id],
+			})
+		}
+	}
+	return out
+}
+
+// What lock keeps apart, besides single apps.
+const (
+	theConnection = "connection"
+	theDevices    = "devices"
+)
+
+func theApp(id string) string { return "app " + id }
+
+// lock waits for another change of the same thing, but not for longer than the
+// caller does.
+func (m *Manager) lock(ctx context.Context, what string) (unlock func(), err error) {
+	for {
+		m.mu.Lock()
 		if err := ctx.Err(); err != nil {
-			<-m.opLock
+			m.mu.Unlock()
 			return nil, err
 		}
-		return func() { <-m.opLock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		other := m.busy[what]
+		if other == nil {
+			done := make(chan struct{})
+			m.busy[what] = done
+			m.mu.Unlock()
+			return func() {
+				m.mu.Lock()
+				delete(m.busy, what)
+				m.mu.Unlock()
+				close(done)
+			}, nil
+		}
+		m.mu.Unlock()
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 }
 
 // Connect asks the provider to sign in with JSON settings.
 func (m *Manager) Connect(ctx context.Context, settingsJSON string) error {
-	unlock, err := m.lockOp(ctx)
+	unlock, err := m.lock(ctx, theConnection)
 	if err != nil {
 		return err
 	}
@@ -346,21 +444,39 @@ func (m *Manager) Connect(ctx context.Context, settingsJSON string) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.Connect(ctx, &v1alpha1.ConnectRequest{Settings: settingsJSON})
-	return err
+	ctx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
+	if _, err := c.Connect(ctx, &v1alpha1.ConnectRequest{Settings: settingsJSON}); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.off, m.stillOn = false, false
+	m.mu.Unlock()
+	return nil
 }
 
-// Disconnect asks the provider to sign out.
-func (m *Manager) Disconnect(ctx context.Context) error {
-	unlock, err := m.lockOp(ctx)
+// Disconnect asks the provider to sign out. Nobody signs in through it from now
+// on. If it fails, the status stays failed until it has worked.
+func (m *Manager) Disconnect(ctx context.Context) (err error) {
+	unlock, err := m.lock(ctx, theConnection)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	m.mu.Lock()
+	m.off = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.stillOn = err != nil
+		m.mu.Unlock()
+	}()
 	c, _, err := m.activeClient()
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
 	_, err = c.Disconnect(ctx, &v1alpha1.DisconnectRequest{})
 	return err
 }
@@ -368,7 +484,8 @@ func (m *Manager) Disconnect(ctx context.Context) error {
 // Publish publishes or updates an app through the provider. It refuses any
 // unspecified or unsupported audience/protocol (never widening reach), never
 // inserts PRIVATE_NETWORK before the RPC succeeds (C2), and tightens existing
-// publications immediately before calling the plugin.
+// publications immediately before calling the plugin. After an error, the app may
+// be half published: it stays failed until a Publish or Unpublish has worked.
 func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 	if strings.TrimSpace(spec.ID) == "" {
 		return errors.New("remoteaccess: publication id is required")
@@ -380,7 +497,7 @@ func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 		return ErrUnsupportedFeature
 	}
 
-	unlock, err := m.lockOp(ctx)
+	unlock, err := m.lock(ctx, theApp(spec.ID))
 	if err != nil {
 		return err
 	}
@@ -414,7 +531,9 @@ func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 	}
 	m.mu.Unlock()
 
-	_, err = c.Publish(ctx, &v1alpha1.PublishRequest{
+	callCtx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
+	_, err = c.Publish(callCtx, &v1alpha1.PublishRequest{
 		Id:            spec.ID,
 		Name:          spec.Name,
 		Protocol:      spec.Protocol,
@@ -424,6 +543,11 @@ func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 		SharedOutside: spec.SharedOutside,
 	})
 	if err != nil {
+		if !refused(err) {
+			m.mu.Lock()
+			m.unfinished[spec.ID] = CodePublishFailed
+			m.mu.Unlock()
+		}
 		return err
 	}
 
@@ -433,6 +557,7 @@ func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 	if m.closed || m.connGen != connGen {
 		return ErrDisconnected
 	}
+	delete(m.unfinished, spec.ID)
 	m.nextPubGen++
 	m.pubs[spec.ID] = &trackedPub{
 		audience: spec.Audience,
@@ -442,53 +567,60 @@ func (m *Manager) Publish(ctx context.Context, spec PublishSpec) error {
 	return nil
 }
 
-// Unpublish removes a publication from the provider and local guardrails.
-func (m *Manager) Unpublish(ctx context.Context, pubID string) error {
+// refused reports whether the plugin did nothing at all.
+func refused(err error) bool {
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.FailedPrecondition, codes.Unimplemented:
+		return true
+	default:
+		return false
+	}
+}
+
+// Unpublish removes a publication from the provider and local guardrails. If it
+// fails, the app may still be reachable: nobody signs in to it any more, and the
+// status shows it as failed until an Unpublish has worked.
+func (m *Manager) Unpublish(ctx context.Context, pubID string) (err error) {
 	if strings.TrimSpace(pubID) == "" {
 		return errors.New("remoteaccess: publication id is required")
 	}
-	unlock, err := m.lockOp(ctx)
+	unlock, err := m.lock(ctx, theApp(pubID))
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
-	c, connGen, err := m.activeClient()
-	if err != nil {
-		return err
-	}
-	// Immediately drop signing trust before calling Unpublish.
+	// Immediately drop signing trust, before anything can fail.
 	m.mu.Lock()
-	if m.closed || m.connGen != connGen {
-		m.mu.Unlock()
-		return ErrDisconnected
-	}
 	if cur, ok := m.pubs[pubID]; ok {
 		m.nextPubGen++
 		cur.gen = m.nextPubGen
 		cur.audience = v1alpha1.Audience_AUDIENCE_INTERNET
 	}
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err != nil {
+			m.unfinished[pubID] = CodeUnpublishFailed
+			return
+		}
+		delete(m.unfinished, pubID)
+		delete(m.pubs, pubID)
+	}()
 
-	if _, err := c.Unpublish(ctx, &v1alpha1.UnpublishRequest{Id: pubID}); err != nil {
+	c, _, err := m.activeClient()
+	if err != nil {
 		return err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed || m.connGen != connGen {
-		return ErrDisconnected
-	}
-	delete(m.pubs, pubID)
-	return nil
+	ctx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
+	_, err = c.Unpublish(ctx, &v1alpha1.UnpublishRequest{Id: pubID})
+	return err
 }
 
 // MakeDevice requests a new device configuration from a device-managing provider.
 func (m *Manager) MakeDevice(ctx context.Context, number uint32) (*v1alpha1.MakeDeviceResponse, error) {
-	unlock, err := m.lockOp(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	c, _, caps, err := m.activeClientAndCaps()
 	if err != nil {
 		return nil, err
@@ -496,12 +628,14 @@ func (m *Manager) MakeDevice(ctx context.Context, number uint32) (*v1alpha1.Make
 	if !caps.ManagesDevices {
 		return nil, ErrUnsupportedFeature
 	}
+	ctx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
 	return c.MakeDevice(ctx, &v1alpha1.MakeDeviceRequest{Number: number})
 }
 
 // SetDevices pushes the full authorized device list to a device-managing provider.
 func (m *Manager) SetDevices(ctx context.Context, devices []*v1alpha1.Device) error {
-	unlock, err := m.lockOp(ctx)
+	unlock, err := m.lock(ctx, theDevices)
 	if err != nil {
 		return err
 	}
@@ -513,6 +647,8 @@ func (m *Manager) SetDevices(ctx context.Context, devices []*v1alpha1.Device) er
 	if !caps.ManagesDevices {
 		return ErrUnsupportedFeature
 	}
+	ctx, cancel := context.WithTimeout(ctx, m.callTimeout)
+	defer cancel()
 	_, err = c.SetDevices(ctx, &v1alpha1.SetDevicesRequest{Devices: devices})
 	return err
 }
@@ -532,10 +668,11 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 	peerRef, ok := m.gatewayToken.VerifyForwardHeaders(headers)
 	c := m.client
 	connGen := m.connGen
-	provider := m.caps.Provider
+	provider := m.provider
 	bestID := m.caps.BestIdentity
 	realm := m.status.Realm
 	state := m.status.State
+	off := m.off
 	pub, hasPub := m.pubs[pubID]
 	var pubAud v1alpha1.Audience
 	var pubProto v1alpha1.Protocol
@@ -552,7 +689,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 	if !ok {
 		return none, ErrUntrustedRequest
 	}
-	if strings.TrimSpace(peerRef) == "" || c == nil || !hasPub || pubProto != v1alpha1.Protocol_PROTOCOL_HTTP {
+	if off || strings.TrimSpace(peerRef) == "" || c == nil || !hasPub || pubProto != v1alpha1.Protocol_PROTOCOL_HTTP {
 		return none, nil
 	}
 	if bestID == v1alpha1.IdentityKind_IDENTITY_KIND_NONE || bestID == v1alpha1.IdentityKind_IDENTITY_KIND_UNSPECIFIED {
@@ -572,7 +709,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 
 	// Re-check connection generation, publication state, protocol, and realm after RPC (C1, C3, I2).
 	m.mu.Lock()
-	sameConn := !m.closed && m.connGen == connGen
+	sameConn := !m.closed && !m.off && m.connGen == connGen
 	curPub, stillExists := m.pubs[pubID]
 	curRealm := m.status.Realm
 	curState := m.status.State
@@ -583,8 +720,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 	}
 
 	kind := res.GetKind()
-	disp := strings.TrimSpace(res.GetDisplayName())
-	email := strings.TrimSpace(res.GetEmail())
+	disp, email := toShow(res.GetDisplayName()), toShow(res.GetEmail())
 
 	// Validate the reported kind BEFORE any internet downgrade so NONE/invalid
 	// responses are never upgraded into NAME_ONLY (I2).
@@ -601,7 +737,8 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 		if !validIDField(resRealm) {
 			return none, nil
 		}
-		if !validSubject(kind, sub, disp, email) {
+		// Also as the plugin wrote them, because a long one was cut.
+		if !validSubject(kind, sub, disp, email) || !validSubject(kind, sub, res.GetDisplayName(), res.GetEmail()) {
 			// Email-like or display-name USER IDs downgrade to NAME_ONLY; empty/zero/bad IDs yield NONE.
 			if kind == v1alpha1.IdentityKind_IDENTITY_KIND_USER && !isZeroOrEmptySubject(sub) && validIDField(sub) {
 				return nameOnlyOrNone(provider, disp, email), nil
@@ -641,6 +778,8 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 }
 
 func (m *Manager) connectOnce(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, m.connectTimeout)
+	defer cancel()
 	c, err := sdk.DialUnix(ctx, m.socketPath)
 	if err != nil {
 		return err
@@ -651,10 +790,10 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 		_ = c.Close()
 		return fmt.Errorf("remoteaccess: GetCapabilities: %w", err)
 	}
-	provName := capsResp.GetProvider()
-	if !validProviderName(provName) {
+	// Before it gets the token.
+	if name := capsResp.GetProvider(); name != m.provider {
 		_ = c.Close()
-		return errors.New("remoteaccess: provider reported invalid or reserved name")
+		return fmt.Errorf("%w: %.40q instead of %q", ErrWrongProvider, name, m.provider)
 	}
 
 	var validAudiences []v1alpha1.Audience
@@ -678,7 +817,7 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 	}
 
 	caps := Capabilities{
-		Provider:         provName,
+		Provider:         m.provider,
 		SharesSingleApps: capsResp.GetSharesSingleApps(),
 		ProvidesHTTPS:    capsResp.GetProvidesHttps(),
 		Audiences:        validAudiences,
@@ -688,18 +827,12 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 		ManagesDevices:   capsResp.GetManagesDevices(),
 	}
 
-	// C3 & C4: Atomically validate provider continuity, rotate gateway token,
-	// swap client, clear stale publications & status, and bump connGen under m.mu!
+	// C3 & C4: Atomically rotate the gateway token, swap client, clear stale publications & status, and bump connGen under m.mu!
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 		_ = c.Close()
 		return ErrDisconnected
-	}
-	if m.caps.Provider != "" && m.caps.Provider != caps.Provider {
-		m.mu.Unlock()
-		_ = c.Close()
-		return fmt.Errorf("remoteaccess: provider changed across reconnect from %q to %q", m.caps.Provider, caps.Provider)
 	}
 	if err := m.gatewayToken.Set(token); err != nil {
 		m.mu.Unlock()
@@ -716,7 +849,7 @@ func (m *Manager) connectOnce(ctx context.Context) error {
 		Provider:  caps.Provider,
 		State:     v1alpha1.State_STATE_UNSPECIFIED,
 	}
-	snap := cloneSnapshot(m.status)
+	snap := m.statusLocked()
 	m.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
@@ -754,11 +887,7 @@ func (m *Manager) watchLoop(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		// I3: Always bound each reconnect attempt with connectTimeout so a hung plugin cannot wedge watchLoop!
-		attemptCtx, cancel := context.WithTimeout(ctx, m.connectTimeout)
-		reconnErr := m.connectOnce(attemptCtx)
-		cancel()
-		if reconnErr == nil {
+		if m.connectOnce(ctx) == nil {
 			delay = m.reconnectDelay
 		} else {
 			delay = min(delay*2, maxReconnectDelay)
@@ -781,9 +910,9 @@ func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint6
 			pubs = append(pubs, PublicationStatus{
 				ID:        p.GetId(),
 				State:     p.GetState(),
-				URLs:      slices.Clone(p.GetUrls()),
-				ActionURL: p.GetActionUrl(),
-				ErrorCode: p.GetErrorCode(),
+				URLs:      slices.DeleteFunc(slices.Clone(p.GetUrls()), func(u string) bool { return !linkWith(u, "https", "http", "tcp") }),
+				ActionURL: signInLink(p.GetActionUrl()),
+				ErrorCode: goodCode(p.GetErrorCode()),
 			})
 		}
 		realm := msg.GetRealm()
@@ -797,14 +926,14 @@ func (m *Manager) streamStatus(ctx context.Context, c *sdk.Client, connGen uint6
 		}
 		m.status = StatusSnapshot{
 			Connected:    true,
-			Provider:     m.caps.Provider,
+			Provider:     m.provider,
 			State:        msg.GetState(),
-			ActionURL:    msg.GetActionUrl(),
-			ErrorCode:    msg.GetErrorCode(),
+			ActionURL:    signInLink(msg.GetActionUrl()),
+			ErrorCode:    goodCode(msg.GetErrorCode()),
 			Realm:        realm,
 			Publications: pubs,
 		}
-		snap := cloneSnapshot(m.status)
+		snap := m.statusLocked()
 		m.mu.Unlock()
 		if m.onStatus != nil {
 			m.onStatus(snap)
@@ -821,10 +950,10 @@ func (m *Manager) markDisconnected() {
 	m.client = nil
 	m.status = StatusSnapshot{
 		Connected: false,
-		Provider:  m.caps.Provider,
+		Provider:  m.provider,
 		State:     v1alpha1.State_STATE_UNSPECIFIED,
 	}
-	snap := cloneSnapshot(m.status)
+	snap := m.statusLocked()
 	m.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
@@ -860,6 +989,42 @@ func cloneSnapshot(s StatusSnapshot) StatusSnapshot {
 		out.Publications[i] = p
 	}
 	return out
+}
+
+// linkWith reports whether a link from the plugin has one of these schemes. The
+// interface shows it as a link, so it must not be a script.
+func linkWith(link string, schemes ...string) bool {
+	u, err := url.Parse(link)
+	return err == nil && slices.Contains(schemes, u.Scheme) && u.Host != "" && u.User == nil
+}
+
+// signInLink returns the link, or nothing if it isn't safe to open.
+func signInLink(link string) string {
+	if !linkWith(link, "https") {
+		return ""
+	}
+	return link
+}
+
+func goodCode(code string) string {
+	if code == "" || goodCodeRe.MatchString(code) {
+		return code
+	}
+	return CodeUnknown
+}
+
+// toShow makes a name from outside safe to show.
+func toShow(text string) string {
+	if len(text) > 16*maxShownName { // enough for any name, before looking at each letter
+		text = text[:16*maxShownName]
+	}
+	kept := []rune(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(text, "")))
+	return strings.TrimSpace(string(kept[:min(len(kept), maxShownName)]))
 }
 
 func validProviderName(name string) bool {

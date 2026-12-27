@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -45,14 +46,20 @@ type fakeProvider struct {
 	nextKey      int
 	watch        chan struct{}
 
-	broken bool              // the server of the network doesn't answer
-	access map[string]string // from an address in the network to a person
-	refs   map[string]string // from a publication and reference to an address
-	conns  map[net.Conn]string
-	bug    string // one mistake, see broken_test.go
+	broken    bool                    // the server of the network refuses everything
+	loses     bool                    // it does everything, but its answer gets lost
+	resources map[string]bool         // the apps that it knows
+	ports     map[string]net.Listener // where it sends the visitors of each app
+	access    map[string]string       // from an address in the network to a person
+	refs      map[string]string       // from a publication and reference to an address
+	conns     map[net.Conn]string
+	known     map[string]*v1alpha1.PublishRequest // also of apps that are gone
+	stopped   string                              // what happened last
+	bug       string                              // one mistake, see broken_test.go
 }
 
-const mariasAddress, evesAddress = "100.64.0.1", "100.64.0.2"
+// Both belong to Maria.
+const mariasPhone, mariasLaptop = "100.64.0.1", "100.64.0.2"
 
 func newFakeProvider(opts fakeOptions) *fakeProvider {
 	if len(opts.audiences) == 0 {
@@ -83,7 +90,10 @@ func newFakeProvider(opts fakeOptions) *fakeProvider {
 		requests:     map[string]*v1alpha1.PublishRequest{},
 		peers:        map[string]*v1alpha1.IdentifyPeerResponse{},
 		watch:        make(chan struct{}),
-		access:       map[string]string{mariasAddress: "1001", evesAddress: "1002"},
+		resources:    map[string]bool{},
+		ports:        map[string]net.Listener{},
+		known:        map[string]*v1alpha1.PublishRequest{},
+		access:       map[string]string{mariasPhone: "1001", mariasLaptop: "1001"},
 		refs:         map[string]string{},
 		conns:        map[net.Conn]string{},
 	}
@@ -104,13 +114,32 @@ func (p *fakeProvider) SetGatewayToken(_ context.Context, req *v1alpha1.SetGatew
 
 var errBroken = errors.New("no answer from the network")
 
+// askNetwork changes something at the server of the network.
+func (p *fakeProvider) askNetwork(do func()) error {
+	if p.broken {
+		return errBroken
+	}
+	do()
+	if p.loses {
+		return errBroken
+	}
+	return nil
+}
+
 func (p *fakeProvider) Connect(context.Context, *v1alpha1.ConnectRequest) (*v1alpha1.ConnectResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.changedLocked()
-	if p.broken {
+	p.stopped = ""
+	if err := p.askNetwork(func() {
+		for id := range p.publications {
+			p.resources[id] = true
+		}
+	}); err != nil {
+		p.stopped = "a failed Connect"
 		p.setLocked(v1alpha1.State_STATE_FAILED)
-		return nil, errBroken
+		p.hangUpLocked("")
+		return nil, err
 	}
 	p.setLocked(v1alpha1.State_STATE_READY)
 	return &v1alpha1.ConnectResponse{}, nil
@@ -120,14 +149,16 @@ func (p *fakeProvider) Disconnect(context.Context, *v1alpha1.DisconnectRequest) 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.changedLocked()
-	if p.broken && p.bug != "a failed Disconnect is a success" {
-		p.setLocked(v1alpha1.State_STATE_FAILED)
-		return nil, errBroken
-	}
-	p.setLocked(v1alpha1.State_STATE_OFF)
 	if p.bug != "connections survive Disconnect" {
 		p.hangUpLocked("")
 	}
+	if err := p.askNetwork(func() { clear(p.resources) }); err != nil && p.bug != "a failed Disconnect is a success" {
+		p.stopped = "a failed Disconnect"
+		p.setLocked(v1alpha1.State_STATE_FAILED)
+		return nil, err
+	}
+	p.stopped = "Disconnect"
+	p.setLocked(v1alpha1.State_STATE_OFF)
 	return &v1alpha1.DisconnectResponse{}, nil
 }
 
@@ -196,7 +227,7 @@ func (p *fakeProvider) changedLocked() {
 	p.watch = make(chan struct{})
 }
 
-func (p *fakeProvider) Publish(_ context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
+func (p *fakeProvider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*v1alpha1.PublishResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	_, exists := p.publications[req.GetId()]
@@ -214,39 +245,71 @@ func (p *fakeProvider) Publish(_ context.Context, req *v1alpha1.PublishRequest) 
 		}
 	}
 	p.requests[req.GetId()] = proto.Clone(req).(*v1alpha1.PublishRequest)
+	p.known[req.GetId()] = p.requests[req.GetId()]
 	p.showLocked(req.GetId())
-	p.changedLocked()
+	defer p.changedLocked()
+	if p.state != v1alpha1.State_STATE_READY {
+		return &v1alpha1.PublishResponse{}, nil // Connect makes it
+	}
+	if p.ports[req.GetId()] == nil {
+		var lc net.ListenConfig
+		ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		p.ports[req.GetId()] = ln
+	}
+	if err := p.askNetwork(func() { p.resources[req.GetId()] = true }); err != nil {
+		p.failLocked(req.GetId())
+		if p.bug == "forgets a resource without an answer" {
+			delete(p.publications, req.GetId())
+		}
+		return nil, err
+	}
 	return &v1alpha1.PublishResponse{}, nil
 }
 
+func (p *fakeProvider) failLocked(id string) {
+	p.publications[id] = &v1alpha1.Publication{Id: id, State: v1alpha1.State_STATE_FAILED, ErrorCode: "network_unreachable"}
+}
+
+func (p *fakeProvider) freePortLocked(id string) {
+	if ln := p.ports[id]; ln != nil {
+		_ = ln.Close()
+		delete(p.ports, id)
+	}
+}
+
 func (p *fakeProvider) Unpublish(_ context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
+	if p.bug == "Unpublish never answers" {
+		select {}
+	}
+	id := req.GetId()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, exists := p.publications[req.GetId()]; !exists {
+	if _, exists := p.publications[id]; !exists {
 		return &v1alpha1.UnpublishResponse{}, nil
 	}
-	if p.broken && p.bug != "a failed Unpublish is a success" {
-		p.publications[req.GetId()].State = v1alpha1.State_STATE_FAILED
-		p.publications[req.GetId()].ErrorCode = "network_unreachable"
-		p.changedLocked()
-		if p.bug == "forgets an app that it couldn't stop" {
-			delete(p.publications, req.GetId())
-		}
-		return nil, errBroken
-	}
+	defer p.changedLocked()
 	if p.bug != "connections survive Unpublish" {
-		p.hangUpLocked(req.GetId())
+		p.hangUpLocked(id)
 	}
-	delete(p.publications, req.GetId())
-	delete(p.requests, req.GetId())
-	kept := p.order[:0]
-	for _, id := range p.order {
-		if id != req.GetId() {
-			kept = append(kept, id)
+	if err := p.askNetwork(func() { delete(p.resources, id) }); err != nil && p.bug != "a failed Unpublish is a success" {
+		p.stopped = "a failed Unpublish"
+		p.failLocked(id)
+		if p.bug == "forgets an app that it couldn't stop" {
+			delete(p.publications, id)
 		}
+		if p.bug == "frees the port too early" {
+			p.freePortLocked(id)
+		}
+		return nil, err
 	}
-	p.order = kept
-	p.changedLocked()
+	p.stopped = "Unpublish"
+	p.freePortLocked(id)
+	delete(p.publications, id)
+	delete(p.requests, id)
+	p.order = slices.DeleteFunc(p.order, func(other string) bool { return other == id })
 	return &v1alpha1.UnpublishResponse{}, nil
 }
 
@@ -297,11 +360,12 @@ func (p *fakeProvider) seedPeer(publicationID, ref string, res *v1alpha1.Identif
 }
 
 // comeIn forwards a connection of Maria to an app. Over HTTP, that is one request.
-func (p *fakeProvider) comeIn(ctx context.Context, id string) (net.Conn, error) {
+func (p *fakeProvider) comeIn(ctx context.Context, id, address string) (net.Conn, error) {
 	p.mu.Lock()
-	req := p.requests[id]
+	req := p.known[id]
+	open := p.publications[id].GetState() == v1alpha1.State_STATE_READY || p.stopped != "" && p.bug == "lets visitors in after "+p.stopped
 	p.mu.Unlock()
-	if req == nil {
+	if !open {
 		return nil, errors.New("no such app")
 	}
 	gateway, err := (&net.Dialer{}).DialContext(ctx, "unix", req.GetTarget())
@@ -315,7 +379,7 @@ func (p *fakeProvider) comeIn(ctx context.Context, id string) (net.Conn, error) 
 	go func() {
 		defer func() { _ = here.Close(); _ = gateway.Close() }()
 		from := bufio.NewReader(here)
-		if req.GetProtocol() == v1alpha1.Protocol_PROTOCOL_HTTP && p.forwardRequest(id, from, gateway) != nil {
+		if req.GetProtocol() == v1alpha1.Protocol_PROTOCOL_HTTP && p.forwardRequest(id, address, from, gateway) != nil {
 			return
 		}
 		go func() { _, _ = io.Copy(gateway, from); _ = gateway.Close() }()
@@ -324,12 +388,11 @@ func (p *fakeProvider) comeIn(ctx context.Context, id string) (net.Conn, error) 
 	return visitor, nil
 }
 
-func (p *fakeProvider) forwardRequest(id string, from *bufio.Reader, to io.Writer) error {
+func (p *fakeProvider) forwardRequest(id, address string, from *bufio.Reader, to io.Writer) error {
 	req, err := http.ReadRequest(from)
 	if err != nil {
 		return err
 	}
-	address := mariasAddress
 	if chosen := req.Header.Get("X-Real-Ip"); chosen != "" && p.bug == "believes X-Real-Ip" {
 		address = chosen
 	}
@@ -357,8 +420,8 @@ func (p *fakeProvider) forwardRequest(id string, from *bufio.Reader, to io.Write
 	return req.Write(to)
 }
 
-func (p *fakeProvider) visit(ctx context.Context, id string, headers http.Header) error {
-	conn, err := p.comeIn(ctx, id)
+func (p *fakeProvider) visit(ctx context.Context, id, address string, headers http.Header) error {
+	conn, err := p.comeIn(ctx, id, address)
 	if err != nil {
 		return err
 	}

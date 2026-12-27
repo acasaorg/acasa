@@ -26,8 +26,8 @@ import (
 // Run tests a provider against the remote_access.v1alpha1 contract. The
 // factory must return a new, unconnected provider for each call.
 //
-// Without guests, everything about visitors, open connections and failed stops
-// is skipped.
+// Without guests, everything about visitors, open connections and failures is
+// skipped.
 func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, guests *Guests) {
 	t.Helper()
 	if newProvider == nil {
@@ -69,8 +69,7 @@ func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, gue
 		return newHome(t, newProvider(t), guests)
 	}
 	t.Run("nothing is ready without Connect", func(t *testing.T) {
-		guests.check(t)
-		testNotReady(t, newProvider(t))
+		testNotReady(t, newProvider(t), guests)
 	})
 	t.Run("permanent IDs", func(t *testing.T) { testPermanentID(t, home(t)) })
 	t.Run("a changed audience", func(t *testing.T) { testChangedAudience(t, home(t)) })
@@ -78,6 +77,26 @@ func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, gue
 	t.Run("access taken away", func(t *testing.T) { testRevoked(t, home(t)) })
 	t.Run("open connections", func(t *testing.T) { testOpenConnections(t, home) })
 	t.Run("failures", func(t *testing.T) { testFailures(t, home) })
+}
+
+// callLimit is how long any call may take. Connect and the others return before
+// slow work is done.
+const callLimit = 10 * time.Second
+
+// limited ends a call that hangs. That is always a mistake, also where the test
+// expects an error.
+func limited(t *testing.T) grpc.UnaryClientInterceptor {
+	t.Helper()
+	return func(ctx context.Context, method string, req, res any, conn *grpc.ClientConn, call grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		begin := time.Now()
+		ctx, cancel := context.WithTimeout(ctx, callLimit)
+		defer cancel()
+		err := call(ctx, method, req, res, conn, opts...)
+		if err != nil && (ctx.Err() != nil || time.Since(begin) >= callLimit) {
+			t.Errorf("%s never answered", method)
+		}
+		return err
+	}
 }
 
 func start(t *testing.T, provider remoteaccess.Provider) *remoteaccess.Client {
@@ -95,7 +114,7 @@ func start(t *testing.T, provider remoteaccess.Provider) *remoteaccess.Client {
 	srv := grpc.NewServer()
 	remoteaccess.Register(srv, provider)
 	go func() { _ = srv.Serve(ln) }()
-	client, err := remoteaccess.DialUnix(ctx, socket)
+	client, err := remoteaccess.DialUnix(ctx, socket, grpc.WithUnaryInterceptor(limited(t)))
 	if err != nil {
 		srv.Stop()
 		_ = ln.Close()

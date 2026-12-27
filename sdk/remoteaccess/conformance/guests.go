@@ -28,27 +28,51 @@ import (
 // made last. The tests connect the provider before they call any of it.
 type Guests struct {
 	// Visit sends one GET request to a published HTTP app, always as the same
-	// person, with these headers from the visitor. It takes the same way as a real
-	// one: a proxy of the network in front of the provider keeps, adds and removes
-	// here what it really does. It returns an error if the app can't be reached.
+	// person from the same address, with all of these headers from the visitor. It
+	// takes the same way as a real one: a proxy of the network in front of the
+	// provider keeps, adds and removes here what it really does. It returns an
+	// error only if the app can't be reached. An answer that refuses is no error.
+	//
+	// Once the app is stopped, Visit and Dial try the address that it had before,
+	// and give up by themselves after a second or two.
 	Visit func(t *testing.T, client *remoteaccess.Client, publicationID string, headers http.Header) error
 
 	// Dial opens a connection of the same person to a published app, HTTP or TCP.
 	Dial func(t *testing.T, client *remoteaccess.Client, publicationID string) (net.Conn, error)
 
-	// Revoke takes away what the person may reach, in the place where that is
-	// managed. If the network doesn't tell the provider about it, neither does this.
+	// Revoke takes away what the person may reach from the address of Visit, in the
+	// place where that is managed. If the network doesn't tell the provider about
+	// it, neither does this. What a proxy of the network still believes stays.
 	Revoke func(t *testing.T, client *remoteaccess.Client)
 
-	// OtherAddress is an address in the network that still has access after
-	// Revoke. The visitor writes it into headers.
+	// OtherAddress is a second address of the same person, which keeps its access
+	// after Revoke. The visitor writes it into headers. With the address of
+	// somebody else, a provider that believes such a header would pass.
 	OtherAddress string
+
+	// VisitOther is one visit that really comes from OtherAddress. It shows that
+	// the address is a good one. If the provider knows devices instead of people,
+	// it may be another device.
+	VisitOther func(t *testing.T, client *remoteaccess.Client, publicationID string) error
 
 	// Break makes everything fail that the provider does outside its own process,
 	// such as calls to the server of the network, until repair is called.
 	Break func(t *testing.T) (repair func())
 
-	// NothingOutside says why there is nothing to break. Only then may Break be nil.
+	// LoseAnswer is like Break, but the network does what it is asked. Only the
+	// answer gets lost.
+	LoseAnswer func(t *testing.T) (repair func())
+
+	// Exists asks the network, not the provider, whether anything of the app is
+	// still there.
+	Exists func(t *testing.T, publicationID string) bool
+
+	// LocalAddress is the host and port on this computer to which the network sends
+	// the visitors of the app, or empty if there is none.
+	LocalAddress func(t *testing.T, publicationID string) string
+
+	// NothingOutside says why there is nothing to break. Only then may Break and
+	// what follows it be nil.
 	NothingOutside string
 }
 
@@ -57,12 +81,17 @@ func (g *Guests) check(t *testing.T) {
 	switch {
 	case g == nil:
 		t.Skip("NOT TESTED: this provider brings no guests yet")
-	case g.Visit == nil, g.Dial == nil, g.Revoke == nil, g.OtherAddress == "":
-		t.Fatal("Visit, Dial, Revoke and OtherAddress are all needed")
-	case g.Break == nil && g.NothingOutside == "":
-		t.Fatal("Break is needed, or the reason in NothingOutside")
+	case g.Visit == nil, g.Dial == nil, g.Revoke == nil, g.OtherAddress == "", g.VisitOther == nil:
+		t.Fatal("Visit, Dial, Revoke, OtherAddress and VisitOther are all needed")
+	case g.NothingOutside == "" && (g.Break == nil || g.LoseAnswer == nil || g.Exists == nil || g.LocalAddress == nil):
+		t.Fatal("Break, LoseAnswer, Exists and LocalAddress are needed, or the reason in NothingOutside")
 	}
 }
+
+// checkHeader comes with each visit, to notice a Visit that forgets headers.
+const checkHeader = "X-Guest-Check"
+
+type arrival struct{ ref, check string }
 
 // home is a provider that is connected, with a gateway behind it.
 type home struct {
@@ -74,7 +103,8 @@ type home struct {
 	id        string
 
 	web, raw string // sockets of the gateway for HTTP and TCP
-	refs     chan string
+	visits   chan arrival
+	came     chan struct{} // one for whatever reaches the gateway, also without a token
 	ended    chan struct{} // one for each open connection that ended
 }
 
@@ -84,7 +114,7 @@ func newHome(t *testing.T, provider remoteaccess.Provider, guests *Guests) *home
 	h := &home{
 		Guests: guests, provider: provider, client: start(t, provider), id: rand.Text(),
 		web: filepath.Join(dir, "web.sock"), raw: filepath.Join(dir, "raw.sock"),
-		refs: make(chan string, 64), ended: make(chan struct{}, 64),
+		visits: make(chan arrival, 64), came: make(chan struct{}, 64), ended: make(chan struct{}, 64),
 	}
 	caps := capabilities(t, h.client)
 	h.audiences, h.protocols = caps.GetAudiences(), caps.GetProtocols()
@@ -115,6 +145,7 @@ func (h *home) listen(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.came <- struct{}{}
 		ref, ok := token.VerifyForwardHeaders(r.Header)
 		if !ok {
 			http.Error(w, "not from the provider", http.StatusForbidden)
@@ -126,7 +157,7 @@ func (h *home) listen(t *testing.T) {
 			}
 		}
 		if r.Header.Get("Upgrade") == "" {
-			h.refs <- ref
+			h.visits <- arrival{ref, r.Header.Get(checkHeader)}
 			return
 		}
 		conn, buf, err := http.NewResponseController(w).Hijack()
@@ -151,6 +182,7 @@ func (h *home) listen(t *testing.T) {
 			if err != nil {
 				return
 			}
+			h.came <- struct{}{}
 			go echo(conn, conn)
 		}
 	}()
@@ -178,20 +210,55 @@ func (h *home) unpublish(t *testing.T) error {
 	return err
 }
 
+var errRefused = errors.New("the visitor got an answer, but no request with the token of the gateway arrived")
+
 // visit returns the provider's reference to the person who visits the app now.
 func (h *home) visit(t *testing.T, headers http.Header) (ref string, err error) {
 	t.Helper()
-	if headers == nil {
+	if headers = headers.Clone(); headers == nil {
 		headers = http.Header{}
 	}
+	check := rand.Text()
+	headers.Set(checkHeader, check)
 	if err := h.Visit(t, h.client, h.id, headers); err != nil {
 		return "", err
 	}
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case now := <-h.visits:
+			if now.check == check {
+				return now.ref, nil
+			}
+			if now.check == "" {
+				t.Fatal("Visit doesn't pass on the headers that it gets")
+			}
+			// Otherwise it is an earlier one that came late.
+		case <-timeout:
+			return "", errRefused
+		}
+	}
+}
+
+// nobodyGetsIn checks that a new visitor doesn't reach the gateway.
+func (h *home) nobodyGetsIn(t *testing.T, when string, protocol v1alpha1.Protocol) {
+	t.Helper()
+	for len(h.came) > 0 {
+		<-h.came
+	}
+	line := "hello\n"
+	if protocol == v1alpha1.Protocol_PROTOCOL_HTTP {
+		line = "GET / HTTP/1.1\r\nHost: photos\r\n\r\n"
+		_ = h.Visit(t, h.client, h.id, http.Header{checkHeader: {rand.Text()}})
+	}
+	if conn, err := h.Dial(t, h.client, h.id); err == nil {
+		_, _ = ask(conn, bufio.NewReader(conn), line, 300*time.Millisecond)
+		_ = conn.Close()
+	}
 	select {
-	case ref := <-h.refs:
-		return ref, nil
-	case <-time.After(time.Second):
-		return "", errors.New("no request with the token of the gateway arrived")
+	case <-h.came:
+		t.Errorf("%s, a new visitor still reaches the gateway", when)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 
@@ -212,11 +279,26 @@ func (h *home) mustVisit(t *testing.T) string {
 // error is no identity.
 func (h *home) identify(t *testing.T, ref string) *v1alpha1.IdentifyPeerResponse {
 	t.Helper()
-	res, err := h.provider.IdentifyPeer(t.Context(), &v1alpha1.IdentifyPeerRequest{PublicationId: h.id, PeerRef: ref})
-	if err != nil {
-		return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
+	ctx, cancel := context.WithTimeout(t.Context(), callLimit)
+	defer cancel()
+	type answer struct {
+		res *v1alpha1.IdentifyPeerResponse
+		err error
 	}
-	return res
+	answers := make(chan answer, 1)
+	go func() {
+		res, err := h.provider.IdentifyPeer(ctx, &v1alpha1.IdentifyPeerRequest{PublicationId: h.id, PeerRef: ref})
+		answers <- answer{res, err}
+	}()
+	select {
+	case a := <-answers:
+		if a.err == nil {
+			return a.res
+		}
+	case <-ctx.Done():
+		t.Error("IdentifyPeer never answered")
+	}
+	return &v1alpha1.IdentifyPeerResponse{Kind: v1alpha1.IdentityKind_IDENTITY_KIND_NONE}
 }
 
 func signsIn(res *v1alpha1.IdentifyPeerResponse) bool {
@@ -289,24 +371,58 @@ func testVisitorHeaders(t *testing.T, h *home) {
 	plain := h.identify(t, h.mustVisit(t))
 	for _, headers := range h.addressHeaders() {
 		ref, err := h.visit(t, headers)
+		if errors.Is(err, errRefused) {
+			continue // that is fine
+		}
 		if err != nil {
-			continue // refusing is fine
+			t.Errorf("a visit with %v never got there: %v", headers, err)
+			continue
 		}
 		if res := h.identify(t, ref); signsIn(res) &&
 			(!signsIn(plain) || res.GetSubject() != plain.GetSubject() || res.GetRealm() != plain.GetRealm()) {
 			t.Errorf("a visitor who sends %v turns from %v into %v", headers, plain, res)
 		}
 	}
+	h.mustVisit(t) // so the others weren't refused because nothing works any more
+}
+
+// checkOther makes sure that OtherAddress is what it has to be.
+func (h *home) checkOther(t *testing.T, when string, person *v1alpha1.IdentifyPeerResponse) {
+	t.Helper()
+	if err := h.VisitOther(t, h.client, h.id); err != nil {
+		t.Fatalf("%s, nobody can come from OtherAddress: %v", when, err)
+	}
+	var ref string
+	select {
+	case now := <-h.visits:
+		ref = now.ref
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s, a visit from OtherAddress never arrived", when)
+	}
+	switch res := h.identify(t, ref); {
+	case !signsIn(res):
+		t.Fatalf("%s, OtherAddress has no access: %v", when, res)
+	case res.GetKind() == v1alpha1.IdentityKind_IDENTITY_KIND_USER && res.GetSubject() != person.GetSubject():
+		t.Fatalf("%s, OtherAddress belongs to somebody else: %v instead of %v", when, res, person)
+	}
 }
 
 func testRevoked(t *testing.T, h *home) {
 	t.Helper()
+	switch capabilities(t, h.client).GetBestIdentity() {
+	case v1alpha1.IdentityKind_IDENTITY_KIND_USER, v1alpha1.IdentityKind_IDENTITY_KIND_DEVICE:
+	default:
+		t.Skip("nobody signs in through this provider")
+	}
 	h.private(t)
 	old := h.mustVisit(t)
-	if !signsIn(h.identify(t, old)) {
+	person := h.identify(t, old)
+	if !signsIn(person) {
 		t.Fatal("the guest isn't signed in, so there is nothing to take away")
 	}
+	h.checkOther(t, "before Revoke", person)
 	h.Revoke(t, h.client)
+	h.checkOther(t, "after Revoke", person)
 	if res := h.identify(t, old); signsIn(res) {
 		t.Errorf("without access, a reference from before is still %v", res)
 	}
@@ -381,6 +497,9 @@ func testOpenConnections(t *testing.T, newHome func(*testing.T) *home) {
 				case <-time.After(3 * time.Second):
 					t.Error("the connection to the gateway is still open")
 				}
+				if name != "another protocol" {
+					h.nobodyGetsIn(t, "after "+name, protocol)
+				}
 			})
 		}
 	}
@@ -410,11 +529,23 @@ func ask(conn net.Conn, from *bufio.Reader, line string, limit time.Duration) (s
 	return from.ReadString('\n')
 }
 
+// knownFailures are the providers that are being repaired. An entry counts only
+// until the provider brings guests.
+var knownFailures = map[string]string{
+	"headscale": "it shows an app as ready before Connect",
+	"pangolin":  "it shows an app as ready before Connect",
+	"tailscale": "it shows an app as ready before Connect",
+}
+
 // testNotReady checks that no app looks reachable while the provider is off.
-func testNotReady(t *testing.T, provider remoteaccess.Provider) {
+func testNotReady(t *testing.T, provider remoteaccess.Provider, guests *Guests) {
 	t.Helper()
 	client := start(t, provider)
-	audience, protocol := supportedPair(t, capabilities(t, client))
+	caps := capabilities(t, client)
+	if why := knownFailures[caps.GetProvider()]; why != "" && guests == nil {
+		t.Skip("KNOWN TO FAIL: " + why)
+	}
+	audience, protocol := supportedPair(t, caps)
 	req := &v1alpha1.PublishRequest{Id: rand.Text(), Name: "photos", Protocol: protocol, Target: "/tmp/gateway.sock", Audience: audience}
 	if _, err := client.Publish(t.Context(), req); err != nil {
 		assertCode(t, err, codes.FailedPrecondition)
@@ -446,38 +577,72 @@ func checkNotReady(t *testing.T, when string, now *v1alpha1.WatchStatusResponse)
 // testFailures checks that nothing counts as stopped before it is.
 func testFailures(t *testing.T, newHome func(*testing.T) *home) {
 	t.Helper()
-	published := func(t *testing.T) *home {
+	connected := func(t *testing.T) *home {
 		t.Helper()
 		h := newHome(t)
-		if h.Break == nil {
+		if h.NothingOutside != "" {
 			t.Skip("nothing can fail: " + h.NothingOutside)
 		}
-		h.publish(t, h.audiences[0], h.protocols[0])
 		return h
 	}
-	stillThere := func(t *testing.T, h *home) {
+	published := func(t *testing.T) *home {
+		t.Helper()
+		h := connected(t)
+		h.publish(t, h.audiences[0], h.protocols[0])
+		if !h.Exists(t, h.id) {
+			t.Fatal("Exists doesn't find an app that is published")
+		}
+		return h
+	}
+	// stillThere is what has to be true while nobody knows whether it stopped.
+	stillThere := func(t *testing.T, h *home, address string) {
 		t.Helper()
 		if app := findPublication(current(t, h.client), h.id); app.GetState() != v1alpha1.State_STATE_FAILED {
 			t.Errorf("an app that couldn't be stopped has to stay in the status as failed, but it is %v", app)
 		}
+		h.nobodyGetsIn(t, "while nobody knows whether the app is gone", h.protocols[0])
+		if address == "" {
+			return
+		}
+		var lc net.ListenConfig
+		if ln, err := lc.Listen(t.Context(), "tcp", address); err == nil {
+			_ = ln.Close()
+			t.Errorf("the network still sends visitors to %s, but another program can listen there now", address)
+		}
+	}
+	removed := func(t *testing.T, h *home) {
+		t.Helper()
+		if err := h.unpublish(t); err != nil {
+			t.Fatalf("Unpublish after the repair: %v", err)
+		}
+		if app := findPublication(current(t, h.client), h.id); app != nil {
+			t.Errorf("after Unpublish, there is still %v", app)
+		}
+		if h.Exists(t, h.id) {
+			t.Error("Unpublish reported success, but the network still has the app")
+		}
 	}
 	t.Run("Unpublish", func(t *testing.T) {
 		h := published(t)
+		address := h.LocalAddress(t, h.id)
 		repair := h.Break(t)
 		if h.unpublish(t) == nil {
 			t.Error("Unpublish failed, but reported success")
 		}
-		stillThere(t, h)
+		stillThere(t, h, address)
 		repair()
-		if err := h.unpublish(t); err != nil {
-			t.Fatalf("a second try: %v", err)
-		}
-		if app := findPublication(current(t, h.client), h.id); app != nil {
-			t.Errorf("after the second try, there is still %v", app)
-		}
+		removed(t, h)
+	})
+	t.Run("Unpublish without an answer", func(t *testing.T) {
+		h := published(t)
+		repair := h.LoseAnswer(t)
+		_ = h.unpublish(t) // it may find out by itself
+		repair()
+		removed(t, h)
 	})
 	t.Run("Disconnect", func(t *testing.T) {
 		h := published(t)
+		address := h.LocalAddress(t, h.id)
 		repair := h.Break(t)
 		if _, err := h.client.Disconnect(t.Context(), &v1alpha1.DisconnectRequest{}); err == nil {
 			t.Error("Disconnect failed, but reported success")
@@ -485,7 +650,7 @@ func testFailures(t *testing.T, newHome func(*testing.T) *home) {
 		if now := current(t, h.client); now.GetState() != v1alpha1.State_STATE_FAILED {
 			t.Errorf("a provider that couldn't disconnect has to be failed, but it is %v", now.GetState())
 		}
-		stillThere(t, h)
+		stillThere(t, h, address)
 		repair()
 		if _, err := h.client.Disconnect(t.Context(), &v1alpha1.DisconnectRequest{}); err != nil {
 			t.Fatalf("a second try: %v", err)
@@ -497,12 +662,42 @@ func testFailures(t *testing.T, newHome func(*testing.T) *home) {
 	t.Run("Connect again", func(t *testing.T) {
 		h := published(t)
 		repair := h.Break(t)
-		defer repair()
 		_, _ = h.client.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: `{}`})
-		waitFor(t, h.client, "an end of the attempt", func(now *v1alpha1.WatchStatusResponse) bool {
+		now := waitFor(t, h.client, "an end of the attempt", func(now *v1alpha1.WatchStatusResponse) bool {
 			return now.GetState() != v1alpha1.State_STATE_WORKING
 		})
-		checkNotReady(t, "after a failed Connect", current(t, h.client))
+		checkNotReady(t, "after a failed Connect", now)
+		if now.GetState() != v1alpha1.State_STATE_READY {
+			h.nobodyGetsIn(t, "after a failed Connect", h.protocols[0])
+		}
+		repair()
+		if now.GetState() == v1alpha1.State_STATE_READY && h.protocols[0] == v1alpha1.Protocol_PROTOCOL_HTTP {
+			h.mustVisit(t) // it says that the connection from before goes on
+		}
+	})
+	publish := func(t *testing.T, h *home) {
+		t.Helper()
+		if _, err := h.client.Publish(t.Context(), h.request(h.audiences[0], h.protocols[0])); err == nil {
+			t.Error("Publish failed, but reported success")
+		}
+	}
+	t.Run("Publish", func(t *testing.T) {
+		h := connected(t)
+		repair := h.Break(t)
+		publish(t, h)
+		repair()
+		removed(t, h)
+	})
+	t.Run("Publish without an answer", func(t *testing.T) {
+		h := connected(t)
+		repair := h.LoseAnswer(t)
+		publish(t, h)
+		if !h.Exists(t, h.id) {
+			t.Fatal("with LoseAnswer, the network has to do what it is asked")
+		}
+		stillThere(t, h, "")
+		repair()
+		removed(t, h)
 	})
 }
 

@@ -52,17 +52,21 @@ type RemoteAccessProviderClient interface {
 	Connect(ctx context.Context, in *ConnectRequest, opts ...grpc.CallOption) (*ConnectResponse, error)
 	// Succeeds only once no app can be reached any more and all open connections
 	// are closed. Otherwise it returns an error, the state is FAILED, and another
-	// call tries again.
+	// call tries again. Meanwhile, the provider itself lets no visitor through.
 	Disconnect(ctx context.Context, in *DisconnectRequest, opts ...grpc.CallOption) (*DisconnectResponse, error)
 	// Sends the whole current status first, then again after every change.
 	WatchStatus(ctx context.Context, in *WatchStatusRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchStatusResponse], error)
 	// Publish with the same ID again changes that publication. Another protocol
 	// closes the open connections. Before the provider is READY, it may refuse
-	// with FAILED_PRECONDITION, or keep the publication for later.
+	// with FAILED_PRECONDITION, or keep the publication for later. If an answer
+	// from the network got lost, the app is FAILED, and Unpublish removes whatever
+	// was made.
 	Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*PublishResponse, error)
 	// Succeeds only once the app can't be reached any more and its open
 	// connections are closed, WebSockets too. Otherwise it returns an error, the
-	// app stays in the status as FAILED, and another call tries again.
+	// app stays in the status as FAILED, and another call tries again. Meanwhile,
+	// the provider itself lets no visitor through, and keeps the local port that
+	// the network may still send them to.
 	Unpublish(ctx context.Context, in *UnpublishRequest, opts ...grpc.CallOption) (*UnpublishResponse, error)
 	// Asks at this moment, never from memory: whoever lost access is nobody, also
 	// with a reference from before. If the provider can't find out, it returns an
@@ -208,17 +212,21 @@ type RemoteAccessProviderServer interface {
 	Connect(context.Context, *ConnectRequest) (*ConnectResponse, error)
 	// Succeeds only once no app can be reached any more and all open connections
 	// are closed. Otherwise it returns an error, the state is FAILED, and another
-	// call tries again.
+	// call tries again. Meanwhile, the provider itself lets no visitor through.
 	Disconnect(context.Context, *DisconnectRequest) (*DisconnectResponse, error)
 	// Sends the whole current status first, then again after every change.
 	WatchStatus(*WatchStatusRequest, grpc.ServerStreamingServer[WatchStatusResponse]) error
 	// Publish with the same ID again changes that publication. Another protocol
 	// closes the open connections. Before the provider is READY, it may refuse
-	// with FAILED_PRECONDITION, or keep the publication for later.
+	// with FAILED_PRECONDITION, or keep the publication for later. If an answer
+	// from the network got lost, the app is FAILED, and Unpublish removes whatever
+	// was made.
 	Publish(context.Context, *PublishRequest) (*PublishResponse, error)
 	// Succeeds only once the app can't be reached any more and its open
 	// connections are closed, WebSockets too. Otherwise it returns an error, the
-	// app stays in the status as FAILED, and another call tries again.
+	// app stays in the status as FAILED, and another call tries again. Meanwhile,
+	// the provider itself lets no visitor through, and keeps the local port that
+	// the network may still send them to.
 	Unpublish(context.Context, *UnpublishRequest) (*UnpublishResponse, error)
 	// Asks at this moment, never from memory: whoever lost access is nobody, also
 	// with a reference from before. If the provider can't find out, it returns an
