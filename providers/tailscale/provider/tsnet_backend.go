@@ -137,7 +137,7 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 	b.mainLC = nil
 	b.controlURL = ""
 	b.serverPubKey = ""
-	b.authKey = ""
+	b.authKey = nil
 	b.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
@@ -194,7 +194,7 @@ func (b *TSNetBackend) DisconnectMain(context.Context) error {
 	b.mainLC = nil
 	b.controlURL = ""
 	b.serverPubKey = ""
-	b.authKey = ""
+	b.authKey = nil
 	b.mu.Unlock()
 
 	var errs []error
