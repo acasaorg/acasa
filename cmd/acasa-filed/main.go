@@ -142,6 +142,17 @@ func runWithOptions(ctx context.Context, opt options) error {
 		}
 	}
 
+	// In the background, because it can take long, and the first person is already waiting.
+	tidyCtx, stopTidy := context.WithCancel(ctx)
+	tidied := make(chan struct{})
+	go func() {
+		defer close(tidied)
+		if err := tree.Tidy(tidyCtx); err != nil && tidyCtx.Err() == nil {
+			slog.Error("cleaning up failed", "error", err)
+		}
+	}()
+	defer func() { stopTidy(); <-tidied }() // before the folder is closed
+
 	allowedUIDs := []int{0, opt.uid}
 	if opt.hasAllowUID && opt.allowUID != opt.uid {
 		allowedUIDs = append(allowedUIDs, opt.allowUID)

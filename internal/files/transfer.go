@@ -2,18 +2,16 @@ package files
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"math/bits"
 	"os"
 	"path"
 	"strings"
-	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -23,10 +21,6 @@ const (
 	maxTransferEntries  = 100_000
 	transferCopyBufSize = 64 << 10
 )
-
-// transferFreeReserve is the minimum free space left on the destination disk.
-// Smaller in tests.
-var transferFreeReserve uint64 = 16 << 20
 
 // TransferProgress reports progress during a Copy or CrossMove operation.
 type TransferProgress struct {
@@ -57,9 +51,9 @@ func (t *Tree) Copy(ctx context.Context, from, to string, onProgress func(Transf
 
 // CrossMove moves a file, symlink, or directory tree from from to to. If both
 // live on the same filesystem/subvolume it performs an atomic RENAME_NOREPLACE
-// (falling through to copy on bind-mount EXDEV). Otherwise it stages inside an
-// empty private 0700 hidden directory, copies with SHA-256 verification and
-// mtime preservation, moves into place with RENAME_NOREPLACE, flushes, and only
+// (falling through to copy on bind-mount EXDEV). Otherwise it copies into this
+// person's own folder on the other disk, with SHA-256 verification and mtime
+// preservation, moves into place with RENAME_NOREPLACE, flushes, and only
 // then removes each verified-unchanged entry from the manifest (never deleting
 // newly created or mutated files).
 func (t *Tree) CrossMove(ctx context.Context, from, to string, onProgress func(TransferProgress)) error {
@@ -67,9 +61,12 @@ func (t *Tree) CrossMove(ctx context.Context, from, to string, onProgress func(T
 }
 
 func (t *Tree) transfer(ctx context.Context, from, to string, deleteSource bool, onProgress func(TransferProgress)) error {
-	if err := ctx.Err(); err != nil {
+	// A copy ends with the request, and with the worker.
+	ctx, end, err := t.begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer end()
 	select {
 	case t.transfers <- struct{}{}:
 		defer func() { <-t.transfers }()
@@ -177,48 +174,11 @@ func (t *Tree) transfer(ctx context.Context, from, to string, deleteSource bool,
 	if err := m.walk(srcParent, oldName, srcParentSt.Dev, 0); err != nil {
 		return translate(err)
 	}
-	if err := checkTransferFreeSpace(dstParent, m.totalBytes); err != nil {
+	stage, err := t.newCopy(dstParent, canonTo, m.totalBytes)
+	if err != nil {
 		return err
 	}
-
-	// Stage inside a private 0700 hidden directory in dstParent so no other member
-	// of a shared folder can tamper with staged bytes before checksum & move.
-	hidden := ours + "new-" + rand.Text()
-	if err := unix.Mkdirat(int(dstParent.Fd()), hidden, 0o700); err != nil {
-		return translate(err)
-	}
-	hiddenRemoved := false
-	var stageDir *os.File
-	const stagedName = "item"
-	cleanupHidden := func() {
-		if hiddenRemoved {
-			return
-		}
-		hiddenRemoved = true
-		// C1: NEVER recursively remove `hidden` by name in `dstParent`!
-		// Remove ONLY `stagedName` via the already-open verified `stageDir` FD,
-		// then remove `hidden` itself strictly as an empty directory (AT_REMOVEDIR).
-		if stageDir != nil {
-			_ = removeStagedAt(stageDir, stagedName, dstParentSt.Dev)
-			_ = stageDir.Close()
-			stageDir = nil
-		}
-		_ = unix.Unlinkat(int(dstParent.Fd()), hidden, unix.AT_REMOVEDIR)
-	}
-	defer cleanupHidden()
-
-	var openErr error
-	stageDir, openErr = openFolder(dstParent, hidden)
-	if openErr != nil {
-		return translate(openErr)
-	}
-	if err := private(stageDir); err != nil {
-		return translate(err)
-	}
-	// C1: Verify stageDir is empty (defends against swapping a non-empty 0700 dir before openFolder).
-	if entries, err := stageDir.ReadDir(1); !errors.Is(err, io.EOF) || len(entries) != 0 {
-		return ErrNotPossible
-	}
+	defer stage.discard() // whatever hasn't been put into place
 
 	state := &transferState{
 		ctx:          ctx,
@@ -229,14 +189,14 @@ func (t *Tree) transfer(ctx context.Context, from, to string, deleteSource bool,
 		buf:          make([]byte, transferCopyBufSize),
 	}
 
-	manifest, err := state.copyNode(srcParent, oldName, stageDir, stagedName, dstParent, srcParentSt.Dev, 0)
+	manifest, err := state.copyNode(srcParent, oldName, stage.dir, stage.item(), dstParent, srcParentSt.Dev, 0)
 	if err != nil {
 		if errors.Is(err, errChecksumMismatch) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
 		return translate(err)
 	}
-	if err := flush(stageDir); err != nil {
+	if err := flush(stage.dir); err != nil {
 		return translate(err)
 	}
 	// I8: Check cancellation right before committing Renameat2!
@@ -245,15 +205,13 @@ func (t *Tree) transfer(ctx context.Context, from, to string, deleteSource bool,
 	}
 
 	// Atomically move verified staged item into destination without ever overwriting.
-	if err := unix.Renameat2(int(stageDir.Fd()), stagedName, int(dstParent.Fd()), destName, unix.RENAME_NOREPLACE); err != nil {
+	if err := unix.Renameat2(int(stage.dir.Fd()), stage.item(), int(dstParent.Fd()), destName, unix.RENAME_NOREPLACE); err != nil {
 		return translate(err)
 	}
-	// I1: Post-mutation flush returns raw error (not translate).
-	if err := flush(dstParent); err != nil {
+	// I1: Post-mutation flush returns raw error (not translate). The source stays until it worked.
+	if err := errors.Join(flush(dstParent), flush(stage.dir)); err != nil {
 		return err
 	}
-	cleanupHidden()
-	_ = flush(dstParent)
 
 	if !deleteSource {
 		return nil
@@ -439,6 +397,18 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 	if srcSt.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, ErrNotAFile
 	}
+	// A second change within one step of the clock would have the same time, and nobody would
+	// notice it. So a file that has just changed waits for the next step.
+	if age := time.Since(time.Unix(srcSt.Ctim.Unix())); age >= 0 && age < settled {
+		select {
+		case <-time.After(settled):
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		}
+		if err := unix.Fstat(int(srcFile.Fd()), &srcSt); err != nil {
+			return nil, err
+		}
+	}
 
 	dstFD, err := unix.Openat(int(dstParent.Fd()), dstName, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -448,12 +418,13 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 	defer func() { _ = dstFile.Close() }()
 
 	srcHash := sha256.New()
+	source := io.LimitReader(srcFile, srcSt.Size+1) // a file that keeps growing must not fill the disk
 	var copied int64
 	for {
 		if err := s.ctx.Err(); err != nil {
 			return nil, err
 		}
-		n, readErr := srcFile.Read(s.buf)
+		n, readErr := source.Read(s.buf)
 		if n > 0 {
 			if _, err := srcHash.Write(s.buf[:n]); err != nil {
 				return nil, err
@@ -486,7 +457,7 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 		return nil, ErrBusy
 	}
 
-	if err := dstFile.Sync(); err != nil {
+	if err := fsync(dstFile); err != nil {
 		return nil, err
 	}
 	// C5: Advise kernel to drop clean page-cache pages so re-read verifies storage!
@@ -518,13 +489,13 @@ func (s *transferState) copyFileVerified(srcParent *os.File, srcName string, dst
 		return nil, errChecksumMismatch
 	}
 
-	if err := likeTransferFile(dstFile, rightsRef); err != nil {
+	if err := likeFile(dstFile, rightsRef); err != nil {
 		return nil, err
 	}
 	// M1: Preserve original modification time.
 	ts := []unix.Timespec{srcSt.Atim, srcSt.Mtim}
 	_ = unix.UtimesNanoAt(int(dstParent.Fd()), dstName, ts, unix.AT_SYMLINK_NOFOLLOW)
-	if err := dstFile.Sync(); err != nil {
+	if err := fsync(dstFile); err != nil {
 		return nil, err
 	}
 	s.filesCopied++
@@ -658,58 +629,6 @@ func deleteVerifiedManifest(parent *os.File, node *copiedNode) error {
 	}
 }
 
-func likeTransferFile(file, destParent *os.File) error {
-	// I5: Check POSIX ACLs on BOTH destParent and file.
-	for _, f := range []*os.File{destParent, file} {
-		if listed, err := hasList(f); err != nil {
-			return err
-		} else if listed {
-			_ = unix.Fchown(int(file.Fd()), -1, os.Getegid())
-			return file.Chmod(0o600)
-		}
-	}
-	info, err := destParent.Stat()
-	if err != nil {
-		return err
-	}
-	mode := info.Mode() & 0o0666
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		err := unix.Fchown(int(file.Fd()), -1, int(st.Gid))
-		if errors.Is(err, unix.EPERM) {
-			mode &^= (0o006 &^ (mode >> 3)) | 0o060
-		} else if err != nil {
-			return err
-		}
-	}
-	return file.Chmod(mode | 0o600)
-}
-
-func checkTransferFreeSpace(dir *os.File, needBytes int64) error {
-	if needBytes < 0 {
-		return ErrDiskFull
-	}
-	var fsSt unix.Statfs_t
-	if err := unix.Fstatfs(int(dir.Fd()), &fsSt); err != nil {
-		return translate(err)
-	}
-	unit := fsSt.Frsize
-	if unit <= 0 {
-		unit = fsSt.Bsize
-	}
-	if unit <= 0 {
-		return ErrNotPossible
-	}
-	hi, avail := bits.Mul64(fsSt.Bavail, uint64(unit))
-	if hi > 0 {
-		return nil
-	}
-	need := uint64(needBytes)
-	if avail < transferFreeReserve || need > avail-transferFreeReserve {
-		return ErrDiskFull
-	}
-	return nil
-}
-
 func readlinkAt(dir *os.File, name string) (string, error) {
 	buf := make([]byte, 256)
 	for {
@@ -725,122 +644,6 @@ func readlinkAt(dir *os.File, name string) (string, error) {
 		}
 		buf = make([]byte, len(buf)*2)
 	}
-}
-
-type stagedRemoveFrame struct {
-	parent *os.File
-	name   string
-}
-
-// removeStagedAt iteratively removes stagedName inside the private stageDir FD
-// (reopening between batches so ext4/Btrfs never skips entries, C3).
-func removeStagedAt(stageDir *os.File, name string, expectedDev uint64) error {
-	var st unix.Stat_t
-	if err := unix.Fstatat(int(stageDir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		if errors.Is(err, unix.ENOENT) {
-			return nil
-		}
-		return err
-	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
-		if err := unix.Unlinkat(int(stageDir.Fd()), name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
-			return err
-		}
-		return nil
-	}
-	if st.Dev != expectedDev {
-		return ErrNotPossible
-	}
-
-	stack := []stagedRemoveFrame{{parent: stageDir, name: name}}
-	openDirs := []*os.File{}
-	defer func() {
-		for i := len(openDirs) - 1; i >= 0; i-- {
-			_ = openDirs[i].Close()
-		}
-	}()
-
-	for len(stack) > 0 {
-		top := stack[len(stack)-1]
-		child, err := openFolder(top.parent, top.name)
-		if errors.Is(err, unix.ENOENT) {
-			stack = stack[:len(stack)-1]
-			if len(openDirs) > 0 && len(openDirs) == len(stack) {
-				_ = openDirs[len(openDirs)-1].Close()
-				openDirs = openDirs[:len(openDirs)-1]
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		var childSt unix.Stat_t
-		if err := unix.Fstat(int(child.Fd()), &childSt); err != nil || childSt.Dev != expectedDev {
-			_ = child.Close()
-			return ErrNotPossible
-		}
-
-		entries, readErr := child.ReadDir(128)
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			_ = child.Close()
-			return readErr
-		}
-		if len(entries) == 0 {
-			_ = child.Close()
-			if err := unix.Unlinkat(int(top.parent.Fd()), top.name, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOENT) {
-				return err
-			}
-			stack = stack[:len(stack)-1]
-			if len(openDirs) > 0 && len(openDirs) == len(stack) {
-				_ = openDirs[len(openDirs)-1].Close()
-				openDirs = openDirs[:len(openDirs)-1]
-			}
-			continue
-		}
-
-		var nextSubdir string
-		unlinked := 0
-		for _, d := range entries {
-			ename := d.Name()
-			var est unix.Stat_t
-			if err := unix.Fstatat(int(child.Fd()), ename, &est, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-				if errors.Is(err, unix.ENOENT) {
-					continue
-				}
-				_ = child.Close()
-				return err
-			}
-			if est.Mode&unix.S_IFMT == unix.S_IFDIR {
-				if est.Dev != expectedDev {
-					_ = child.Close()
-					return ErrNotPossible
-				}
-				if nextSubdir == "" {
-					nextSubdir = ename
-				}
-				continue
-			}
-			if err := unix.Unlinkat(int(child.Fd()), ename, 0); err != nil && !errors.Is(err, unix.ENOENT) {
-				_ = child.Close()
-				return err
-			}
-			unlinked++
-		}
-		if nextSubdir != "" {
-			if len(stack) >= maxTransferDepth+2 {
-				_ = child.Close()
-				return ErrNotPossible
-			}
-			openDirs = append(openDirs, child)
-			stack = append(stack, stagedRemoveFrame{parent: child, name: nextSubdir})
-			continue
-		}
-		_ = child.Close()
-		if unlinked == 0 {
-			return ErrNotPossible
-		}
-	}
-	return nil
 }
 
 func joinRel(parentRel, name string) string {

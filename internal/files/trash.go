@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,15 +19,15 @@ import (
 )
 
 const (
-	// TrashRetention is how long trashed items are kept before automatic purge.
+	// TrashRetention is how long trashed items are kept at least before automatic purge.
 	TrashRetention = 30 * 24 * time.Hour
 
-	trashDirName       = ours + "trash"
-	maxTrashMetaSize   = 8 << 10
-	maxTrashPurgeBatch = 5000
-	maxDeleteDepth     = 128
-	orphanMetaAge      = 5 * time.Minute
+	trashDirName   = ours + "trash"
+	maxDeleteDepth = 128
 )
+
+// maxTrashMetaSize is far above what the longest path that Linux opens at once needs. Smaller in a test.
+var maxTrashMetaSize int64 = 64 << 10
 
 // TrashItem describes one item currently held in a person's per-subvolume trash.
 type TrashItem struct {
@@ -39,6 +39,8 @@ type TrashItem struct {
 	Size         int64
 	TrashedAt    time.Time
 	ExpiresAt    time.Time
+	// Deleting is set when its deletion has started. Parts of it may be gone.
+	Deleting bool
 }
 
 type trashMeta struct {
@@ -55,7 +57,7 @@ type trashMeta struct {
 // .acasa-trash/<uid> folder on the same subvolume, writing and flushing
 // metadata first so a power cut never leaves an unrecoverable payload.
 // Nested mountpoints / Btrfs subvolumes are refused (ErrOtherDisk).
-func (t *Tree) Trash(target string) (TrashItem, error) {
+func (t *Tree) Trash(ctx context.Context, target string) (TrashItem, error) {
 	parent, name, err := t.parent(target)
 	if err != nil {
 		return TrashItem{}, err
@@ -93,8 +95,11 @@ func (t *Tree) Trash(target string) (TrashItem, error) {
 	// Serialize trash metadata/orphan mutations on this Tree (C4).
 	t.trashMu.Lock()
 	defer t.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return TrashItem{}, err // nobody waits for it anymore, so nothing should move
+	}
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, true)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, true)
 	if err != nil {
 		return TrashItem{}, err
 	}
@@ -176,7 +181,7 @@ func (t *Tree) ListTrash(ctx context.Context, subvolPath string) (items []TrashI
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if errors.Is(err, ErrNotFound) {
 		return []TrashItem{}, false, nil
 	}
@@ -211,9 +216,13 @@ func (t *Tree) ListTrash(ctx context.Context, subvolPath string) (items []TrashI
 				continue
 			}
 			// Only expose entries whose payload actually moved into trash.
-			var itemSt unix.Stat_t
-			if err := unix.Fstatat(int(uidDir.Fd()), id+".item", &itemSt, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			deleting := false
+			if there, err := exists(uidDir, id+".item"); err != nil {
 				continue
+			} else if !there {
+				if deleting, err = exists(uidDir, id+goneSuffix); err != nil || !deleting {
+					continue
+				}
 			}
 			meta, err := readTrashMeta(uidDir, id)
 			if err != nil {
@@ -228,6 +237,7 @@ func (t *Tree) ListTrash(ctx context.Context, subvolPath string) (items []TrashI
 				Size:         meta.Size,
 				TrashedAt:    time.UnixMilli(meta.TrashedMs).UTC(),
 				ExpiresAt:    time.UnixMilli(meta.ExpiresMs).UTC(),
+				Deleting:     deleting,
 			})
 		}
 	}
@@ -244,7 +254,10 @@ done:
 // Restore moves a trashed item back to its original path (or to overridePath if
 // non-empty) using RENAME_NOREPLACE so it never overwrites an existing file.
 // Refuses if any parent component of the destination was swapped for a symlink.
-func (t *Tree) Restore(subvolPath, id, overridePath string) error {
+// An item whose deletion has started only comes back when rest is set: its
+// owner then knows that parts are missing. They can belong to somebody else,
+// which is one reason why a deletion stops.
+func (t *Tree) Restore(ctx context.Context, subvolPath, id, overridePath string, rest bool) error {
 	if !validTrashID(id) {
 		return ErrBadName
 	}
@@ -264,10 +277,21 @@ func (t *Tree) Restore(subvolPath, id, overridePath string) error {
 	}
 	defer func() { _ = subvolDir.Close() }()
 
+	if rest { // a deletion that still runs would go on in the restored folder
+		select {
+		case t.trashOps <- struct{}{}:
+			defer func() { <-t.trashOps }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	t.trashMu.Lock()
 	defer t.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if err != nil {
 		return err
 	}
@@ -312,6 +336,14 @@ func (t *Tree) Restore(subvolPath, id, overridePath string) error {
 	}
 
 	itemName := id + ".item"
+	if deleting, err := exists(uidDir, id+goneSuffix); err != nil {
+		return translate(err)
+	} else if deleting {
+		if !rest {
+			return ErrPartlyDeleted
+		}
+		itemName = id + goneSuffix
+	}
 	metaName := id + ".json"
 	if err := unix.Renameat2(int(uidDir.Fd()), itemName, int(destParent.Fd()), destName, unix.RENAME_NOREPLACE); err != nil {
 		return translate(err)
@@ -353,49 +385,84 @@ func (t *Tree) DeleteTrash(ctx context.Context, subvolPath, id string) error {
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	t.trashMu.Lock()
-	defer t.trashMu.Unlock()
-
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = uidDir.Close() }()
 
-	itemName := id + ".item"
-	metaName := id + ".json"
-	var st unix.Stat_t
-	itemErr := unix.Fstatat(int(uidDir.Fd()), itemName, &st, unix.AT_SYMLINK_NOFOLLOW)
-	metaErr := unix.Fstatat(int(uidDir.Fd()), metaName, &st, unix.AT_SYMLINK_NOFOLLOW)
-	if errors.Is(itemErr, unix.ENOENT) && errors.Is(metaErr, unix.ENOENT) {
-		return ErrNotFound
-	}
-	// C4: Never drop .json if Fstatat on .item failed with a non-ENOENT error!
-	if itemErr != nil && !errors.Is(itemErr, unix.ENOENT) {
-		return translate(itemErr)
-	}
-	if metaErr != nil && !errors.Is(metaErr, unix.ENOENT) {
-		return translate(metaErr)
-	}
-
-	if itemErr == nil {
-		if err := removeAt(ctx, uidDir, itemName, subvolDev); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
-			return translate(err)
-		}
-	}
-	if err := unix.Unlinkat(int(uidDir.Fd()), metaName, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+	described, err := exists(uidDir, id+".json")
+	if err != nil {
 		return translate(err)
+	}
+	found, err := t.deleteItem(ctx, uidDir, id, subvolDev)
+	if err != nil {
+		return err
+	}
+	if !found && !described {
+		return ErrNotFound
 	}
 	return flush(uidDir)
 }
 
-// PurgeExpiredTrash permanently removes up to maxTrashPurgeBatch expired items
-// in this person's trash whose 30-day retention period has elapsed at now, and
-// cleans up stale orphan metadata. One undeletable item does not block purging
-// other expired items.
+// deleteItem deletes one item for good, or what an earlier try has left of it.
+func (t *Tree) deleteItem(ctx context.Context, uidDir *os.File, id string, subvolDev uint64) (found bool, err error) {
+	name, err := t.mark(uidDir, id)
+	if err != nil {
+		return false, translate(err)
+	}
+	if name != "" {
+		if err := removeAt(ctx, uidDir, name, subvolDev); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return true, err
+			}
+			return true, translate(err)
+		}
+	}
+	// Only now, because a description without an item can go, but not the other way around.
+	if err := unix.Unlinkat(int(uidDir.Fd()), id+".json", 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return true, translate(err)
+	}
+	return name != "", nil
+}
+
+// goneSuffix ends the name of an item whose deletion has started.
+const goneSuffix = ".gone"
+
+// mark gives an item another name before its first part is deleted. After an
+// interruption, nobody can then restore half a folder and believe that all is
+// well. It returns the name that is there now, or none.
+func (t *Tree) mark(uidDir *os.File, id string) (string, error) {
+	t.trashMu.Lock()
+	defer t.trashMu.Unlock()
+	err := unix.Renameat2(int(uidDir.Fd()), id+".item", int(uidDir.Fd()), id+goneSuffix, unix.RENAME_NOREPLACE)
+	switch {
+	case err == nil:
+		return id + goneSuffix, flush(uidDir)
+	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return id + ".item", nil // the disk is so full that not even the name fits, so deleting comes first
+	case !errors.Is(err, unix.ENOENT):
+		return "", err
+	}
+	if marked, err := exists(uidDir, id+goneSuffix); err != nil || !marked {
+		return "", err
+	}
+	return id + goneSuffix, nil
+}
+
+func exists(dir *os.File, name string) (bool, error) {
+	var st unix.Stat_t
+	err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// PurgeExpiredTrash permanently removes what has been in this person's trash
+// for at least 30 days, and descriptions without an item. It never trusts the
+// clock alone, see sighting, so it only works when it is called every day. One
+// undeletable item does not block purging other expired items.
 func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -423,10 +490,7 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	t.trashMu.Lock()
-	defer t.trashMu.Unlock()
-
-	uidDir, err := openTrashDir(subvolDir, subvolDev, false)
+	uidDir, err := ownFolder(subvolDir, subvolDev, trashDirName, false)
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil
 	}
@@ -436,12 +500,12 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 	defer func() { _ = uidDir.Close() }()
 
 	// C2: Snapshot candidate IDs BEFORE unlinking anything from uidDir!
-	var ids []string
-	for len(ids) < maxTrashPurgeBatch {
+	var ids, gone []string // gone: their deletion was cut off
+	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		entries, readErr := uidDir.ReadDir(min(1000, maxTrashPurgeBatch-len(ids)))
+		entries, readErr := uidDir.ReadDir(1000)
 		if errors.Is(readErr, io.EOF) {
 			break
 		}
@@ -452,56 +516,70 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 			if id, ok := strings.CutSuffix(d.Name(), ".json"); ok && validTrashID(id) {
 				ids = append(ids, id)
 			}
+			if id, ok := strings.CutSuffix(d.Name(), goneSuffix); ok && validTrashID(id) {
+				gone = append(gone, id)
+			}
 		}
 	}
 
+	before := readSightings(uidDir)
+	seen := make(map[string]sighting, len(ids))
+	for _, id := range ids {
+		seen[id] = before[id].again(now)
+	}
 	removed := 0
 	var errs []error
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
+	if err := writeSightings(uidDir, seen); err != nil {
+		errs = append(errs, translate(err)) // on a full disk, deleting is what helps
+	}
+	remove := func(id string) error {
+		found, err := t.deleteItem(ctx, uidDir, id, subvolDev)
+		if ctx.Err() != nil {
 			_ = flush(uidDir)
+			return ctx.Err()
+		}
+		if err != nil {
+			// C3: Keep purging remaining expired items even if one item fails!
+			errs = append(errs, err)
+		} else if found {
+			removed++
+		}
+		return nil
+	}
+	for _, id := range gone {
+		if err := remove(id); err != nil {
 			return removed, err
 		}
-		metaName := id + ".json"
-		itemName := id + ".item"
-
-		var itemSt unix.Stat_t
-		itemErr := unix.Fstatat(int(uidDir.Fd()), itemName, &itemSt, unix.AT_SYMLINK_NOFOLLOW)
-		if errors.Is(itemErr, unix.ENOENT) {
-			var metaSt unix.Stat_t
-			if err := unix.Fstatat(int(uidDir.Fd()), metaName, &metaSt, unix.AT_SYMLINK_NOFOLLOW); err == nil {
-				if now.Sub(time.Unix(metaSt.Mtim.Unix())) >= orphanMetaAge {
-					_ = unix.Unlinkat(int(uidDir.Fd()), metaName, 0)
-				}
+	}
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		there, err := exists(uidDir, id+".item")
+		if err != nil {
+			errs = append(errs, translate(err))
+			continue
+		}
+		if !there {
+			if seen[id].Days >= orphanDays {
+				t.removeOrphan(uidDir, id)
 			}
 			continue
 		}
-		if itemErr != nil {
-			errs = append(errs, translate(itemErr))
-			continue
-		}
-
 		meta, err := readTrashMeta(uidDir, id)
 		if err != nil {
 			continue
 		}
-		if now.Before(time.UnixMilli(meta.ExpiresMs).UTC()) {
+		if seen[id].Days < trashDays || now.Before(time.UnixMilli(meta.ExpiresMs)) {
 			continue
 		}
-		if err := removeAt(ctx, uidDir, itemName, subvolDev); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				_ = flush(uidDir)
-				return removed, err
-			}
-			// C3: Keep purging remaining expired items even if one item fails!
-			errs = append(errs, translate(err))
-			continue
+		if err := remove(id); err != nil {
+			return removed, err
 		}
-		if err := unix.Unlinkat(int(uidDir.Fd()), metaName, 0); err != nil && !errors.Is(err, unix.ENOENT) {
-			errs = append(errs, translate(err))
-			continue
-		}
-		removed++
+	}
+	if err := ctx.Err(); err != nil {
+		_ = flush(uidDir)
+		return removed, err
 	}
 	if err := flush(uidDir); err != nil {
 		errs = append(errs, err)
@@ -509,161 +587,35 @@ func (t *Tree) PurgeExpiredTrash(ctx context.Context, subvolPath string, now tim
 	return removed, errors.Join(errs...)
 }
 
-// subvolumeRoot walks up from dir via fd-relative openat("..") (zero path
-// TOCTOU, I1) while st_dev matches dir's st_dev and stops at t.root's (dev, ino).
-func (t *Tree) subvolumeRoot(dir *os.File) (string, *os.File, uint64, error) {
-	top, err := t.root.Open(".")
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	defer func() { _ = top.Close() }()
-
-	var topSt, curSt unix.Stat_t
-	if err := unix.Fstat(int(top.Fd()), &topSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	if err := unix.Fstat(int(dir.Fd()), &curSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	targetDev := curSt.Dev
-
-	// Duplicate dir's fd so bestDir owns an independent handle to close safely.
-	dupFD, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	bestDir := os.NewFile(uintptr(dupFD), "subvol")
-	bestIno := curSt.Ino
-
-	for targetDev != topSt.Dev || bestIno != topSt.Ino {
-		candFD, openErr := unix.Openat(int(bestDir.Fd()), "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		if openErr != nil {
-			break
+// removeOrphan removes a description whose item never came, or was restored.
+func (t *Tree) removeOrphan(uidDir *os.File, id string) {
+	t.trashMu.Lock()
+	defer t.trashMu.Unlock()
+	for _, end := range []string{".item", goneSuffix} {
+		if there, err := exists(uidDir, id+end); there || err != nil {
+			return
 		}
-		cand := os.NewFile(uintptr(candFD), "parent")
-		var candSt unix.Stat_t
-		if statErr := unix.Fstat(int(cand.Fd()), &candSt); statErr != nil || candSt.Dev != targetDev || candSt.Ino == bestIno {
-			_ = cand.Close()
-			break
-		}
-		// Ensure cand is still inside t.root before accepting it.
-		if _, whereErr := t.where(cand); whereErr != nil {
-			_ = cand.Close()
-			break
-		}
-		_ = bestDir.Close()
-		bestDir = cand
-		bestIno = candSt.Ino
 	}
-
-	bestRel, err := t.where(bestDir)
-	if err != nil {
-		_ = bestDir.Close()
-		return "", nil, 0, err
-	}
-	return bestRel, bestDir, targetDev, nil
-}
-
-// openTrashDir opens (and optionally creates when this person owns subvolDir)
-// subvolDir/.acasa-trash/<uid>, strictly verifying O_NOFOLLOW, matching st_dev,
-// no setuid/setgid/sticky/group-write/ACL on .acasa-trash, and private 0700 +
-// no special bits + no ACL on <uid>.
-func openTrashDir(subvolDir *os.File, subvolDev uint64, create bool) (*os.File, error) {
-	euid := os.Geteuid()
-	var subvolSt unix.Stat_t
-	if err := unix.Fstat(int(subvolDir.Fd()), &subvolSt); err != nil {
-		return nil, translate(err)
-	}
-	// C1: Self-create .acasa-trash ONLY when this person owns subvolDir and it
-	// is not a setgid shared folder; in root-owned/shared subvolumes acasa-hostd
-	// creates .acasa-trash (root:root 0755) and .acasa-trash/<uid> (0700).
-	canCreateBase := create && int(subvolSt.Uid) == euid && subvolSt.Mode&unix.S_ISGID == 0
-
-	base, err := openFolder(subvolDir, trashDirName)
-	if errors.Is(err, unix.ENOENT) && canCreateBase {
-		if mkErr := unix.Mkdirat(int(subvolDir.Fd()), trashDirName, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(subvolDir); err != nil {
-			return nil, translate(err)
-		}
-		base, err = openFolder(subvolDir, trashDirName)
-	}
-	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
-		}
-		return nil, translate(err)
-	}
-	defer func() { _ = base.Close() }()
-
-	var baseSt unix.Stat_t
-	if err := unix.Fstat(int(base.Fd()), &baseSt); err != nil {
-		return nil, translate(err)
-	}
-	if baseSt.Dev != subvolDev {
-		return nil, ErrNotPossible
-	}
-	if baseSt.Uid != 0 && int(baseSt.Uid) != euid {
-		return nil, ErrNotPossible
-	}
-	// Refuse setuid, setgid, sticky, group-writable, world-writable, or ACL on .acasa-trash.
-	if baseSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX|0o022) != 0 {
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(base); err != nil || listed {
-		return nil, ErrNotPossible
-	}
-
-	uidStr := strconv.Itoa(euid)
-	uidDir, err := openFolder(base, uidStr)
-	if errors.Is(err, unix.ENOENT) && create && int(baseSt.Uid) == euid {
-		if mkErr := unix.Mkdirat(int(base.Fd()), uidStr, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(base); err != nil {
-			return nil, translate(err)
-		}
-		uidDir, err = openFolder(base, uidStr)
-	}
-	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
-		}
-		return nil, translate(err)
-	}
-	if err := private(uidDir); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	var uidSt unix.Stat_t
-	if err := unix.Fstat(int(uidDir.Fd()), &uidSt); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	if uidSt.Dev != subvolDev || uidSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX) != 0 {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(uidDir); err != nil || listed {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	return uidDir, nil
+	_ = unix.Unlinkat(int(uidDir.Fd()), id+".json", 0)
 }
 
 func writeTrashMeta(uidDir *os.File, name string, meta trashMeta) error {
-	raw, err := json.Marshal(meta)
-	if err != nil {
+	var raw bytes.Buffer
+	enc := json.NewEncoder(&raw)
+	enc.SetEscapeHTML(false) // it would make six letters out of each "&"
+	if err := enc.Encode(meta); err != nil {
 		return err
+	}
+	if int64(raw.Len()) > maxTrashMetaSize {
+		return ErrNotPossible // nobody could read it again
 	}
 	fd, err := unix.Openat(int(uidDir.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return err
 	}
 	f := os.NewFile(uintptr(fd), name)
-	_, writeErr := f.Write(raw)
-	syncErr := f.Sync()
+	_, writeErr := f.Write(raw.Bytes())
+	syncErr := fsync(f)
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		_ = unix.Unlinkat(int(uidDir.Fd()), name, 0)
@@ -689,7 +641,7 @@ func readTrashMeta(uidDir *os.File, id string) (trashMeta, error) {
 		return trashMeta{}, ErrNotPossible
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxTrashMetaSize+1))
-	if err != nil || len(raw) > maxTrashMetaSize {
+	if err != nil || int64(len(raw)) > maxTrashMetaSize {
 		return trashMeta{}, ErrNotPossible
 	}
 	var meta trashMeta
@@ -711,6 +663,74 @@ func readTrashMeta(uidDir *os.File, id string) (trashMeta, error) {
 	return meta, nil
 }
 
+// sighting counts the days on which the worker has seen an item in the trash.
+//
+// A clock can be wrong by years: many small servers have no battery for it, and
+// start with an old time until they reach the network. An item that came in
+// under such a clock looks old, and under a clock that is ahead everything
+// does. A wrong clock can add one day here, but never thirty.
+type sighting struct {
+	Days int   `json:"days"`
+	Last int64 `json:"last"` // the last of these days, counted from 1970
+}
+
+const (
+	// trashDays is one more than the retention, because the first and the last day aren't full ones.
+	trashDays  = int(TrashRetention/(24*time.Hour)) + 1
+	orphanDays = 2 // so that it can't belong to a move that is still going on
+
+	sightingsName    = "seen.json"
+	maxSightingsSize = 64 << 20
+)
+
+// again counts today, unless that has been done.
+func (s sighting) again(now time.Time) sighting {
+	today := now.Unix() / (24 * 60 * 60)
+	switch {
+	case s.Last == 0 || today < s.Last-1:
+		// Seen for the first time. Or the clock went back, so the days until now may never have
+		// been. One day back is only a correction around midnight.
+		return sighting{0, today}
+	case today > s.Last:
+		return sighting{s.Days + 1, today}
+	}
+	return s
+}
+
+// readSightings returns nothing when the file is missing or damaged. Everything is then kept for longer.
+func readSightings(uidDir *os.File) map[string]sighting {
+	fd, err := unix.Openat(int(uidDir.Fd()), sightingsName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	f := os.NewFile(uintptr(fd), sightingsName)
+	defer func() { _ = f.Close() }()
+	var seen map[string]sighting
+	if json.NewDecoder(io.LimitReader(f, maxSightingsSize)).Decode(&seen) != nil {
+		return nil
+	}
+	return seen
+}
+
+func writeSightings(uidDir *os.File, seen map[string]sighting) error {
+	raw, err := json.Marshal(seen)
+	if err != nil {
+		return err
+	}
+	const next = sightingsName + ".new"
+	fd, err := unix.Openat(int(uidDir.Fd()), next, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), next)
+	_, err = f.Write(raw)
+	if err := errors.Join(err, fsync(f), f.Close()); err != nil {
+		_ = unix.Unlinkat(int(uidDir.Fd()), next, 0)
+		return err
+	}
+	return unix.Renameat(int(uidDir.Fd()), next, int(uidDir.Fd()), sightingsName)
+}
+
 type removeFrame struct {
 	parent *os.File // borrowed for frame[0], owned by previous frame otherwise
 	name   string
@@ -720,26 +740,38 @@ type removeFrame struct {
 // calls. It never follows symlinks, never crosses st_dev boundaries, uses
 // O_PATH + /proc/self/fd for zero-TOCTOU chmod on 0000 user-owned directories
 // (C5), and reopens directories between mutation batches so ext4 HTree/Btrfs
-// never skips entries (C2).
+// never skips entries (C2). A folder with too many levels is taken apart: what
+// is too deep moves up into rootDir, marked as gone, and follows afterwards.
 func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev uint64) error {
+	for names := []string{name}; len(names) > 0; names = names[1:] {
+		tooDeep, err := removeTree(ctx, rootDir, names[0], expectedDev)
+		if err != nil {
+			return err
+		}
+		names = append(names, tooDeep...)
+	}
+	return nil
+}
+
+func removeTree(ctx context.Context, rootDir *os.File, name string, expectedDev uint64) (tooDeep []string, err error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return tooDeep, err
 	}
 	var st unix.Stat_t
 	if err := unix.Fstatat(int(rootDir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if errors.Is(err, unix.ENOENT) {
-			return nil
+			return tooDeep, nil
 		}
-		return err
+		return tooDeep, err
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
 		if err := unix.Unlinkat(int(rootDir.Fd()), name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
-			return err
+			return tooDeep, err
 		}
-		return nil
+		return tooDeep, nil
 	}
 	if st.Dev != expectedDev {
-		return ErrNotPossible
+		return tooDeep, ErrNotPossible
 	}
 
 	stack := []removeFrame{{parent: rootDir, name: name}}
@@ -752,7 +784,7 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 
 	for len(stack) > 0 {
 		if err := ctx.Err(); err != nil {
-			return err
+			return tooDeep, err
 		}
 		top := stack[len(stack)-1]
 		child, err := openOwnedDirForDelete(top.parent, top.name, expectedDev)
@@ -765,7 +797,7 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 			continue
 		}
 		if err != nil {
-			return err
+			return tooDeep, err
 		}
 
 		// Read one small batch; unlink all non-directories in it, and capture
@@ -773,12 +805,12 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 		entries, readErr := child.ReadDir(128)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			_ = child.Close()
-			return readErr
+			return tooDeep, readErr
 		}
 		if len(entries) == 0 {
 			_ = child.Close()
 			if err := unix.Unlinkat(int(top.parent.Fd()), top.name, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOENT) {
-				return err
+				return tooDeep, err
 			}
 			stack = stack[:len(stack)-1]
 			if len(openDirs) > 0 && len(openDirs) == len(stack) {
@@ -793,7 +825,7 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 		for _, d := range entries {
 			if err := ctx.Err(); err != nil {
 				_ = child.Close()
-				return err
+				return tooDeep, err
 			}
 			ename := d.Name()
 			var est unix.Stat_t
@@ -802,12 +834,12 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 					continue
 				}
 				_ = child.Close()
-				return err
+				return tooDeep, err
 			}
 			if est.Mode&unix.S_IFMT == unix.S_IFDIR {
 				if est.Dev != expectedDev {
 					_ = child.Close()
-					return ErrNotPossible
+					return tooDeep, ErrNotPossible
 				}
 				if nextSubdir == "" {
 					nextSubdir = ename
@@ -816,15 +848,20 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 			}
 			if err := unix.Unlinkat(int(child.Fd()), ename, 0); err != nil && !errors.Is(err, unix.ENOENT) {
 				_ = child.Close()
-				return err
+				return tooDeep, err
 			}
 			unlinked++
 		}
 
 		if nextSubdir != "" {
 			if len(stack) >= maxDeleteDepth {
+				moved, err := moveUp(rootDir, child, nextSubdir, expectedDev)
 				_ = child.Close()
-				return ErrNotPossible
+				if err != nil {
+					return tooDeep, err
+				}
+				tooDeep = append(tooDeep, moved)
+				continue
 			}
 			openDirs = append(openDirs, child)
 			stack = append(stack, removeFrame{parent: child, name: nextSubdir})
@@ -834,10 +871,21 @@ func removeAt(ctx context.Context, rootDir *os.File, name string, expectedDev ui
 		// Close child after unlinking batch so next iteration reopens from offset 0 (C2).
 		_ = child.Close()
 		if unlinked == 0 {
-			return ErrNotPossible
+			return tooDeep, ErrNotPossible
 		}
 	}
-	return nil
+	return tooDeep, nil
+}
+
+// moveUp puts a folder that is too deep next to the item that it is in.
+func moveUp(rootDir, parent *os.File, name string, expectedDev uint64) (string, error) {
+	dir, err := openOwnedDirForDelete(parent, name, expectedDev) // which also makes sure that it can be moved
+	if err != nil {
+		return "", err
+	}
+	_ = dir.Close()
+	moved := rand.Text() + goneSuffix
+	return moved, unix.Renameat2(int(parent.Fd()), name, int(rootDir.Fd()), moved, unix.RENAME_NOREPLACE)
 }
 
 // openOwnedDirForDelete opens a directory with O_NOFOLLOW|O_DIRECTORY, verifies

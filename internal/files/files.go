@@ -42,8 +42,8 @@ const maxLists = 4
 // slow searches never starve interactive folder browsing.
 const maxSearches = 2
 
-// maxTrashOps caps concurrent recursive trash deletes/purges to bound FDs and I/O.
-const maxTrashOps = 2
+// maxTrashOps is how many deletes and purges run at once. Two could work on the same item.
+const maxTrashOps = 1
 
 // maxTransfers caps concurrent cross-disk copy/move operations to bound FDs and I/O.
 const maxTransfers = 2
@@ -55,13 +55,16 @@ type Tree struct {
 	lists      chan struct{} // holds one for each listing that runs
 	searches   chan struct{} // holds one for each search that runs
 	trashOps   chan struct{} // holds one for each recursive delete/purge
-	trashMu    sync.Mutex    // serializes trash metadata/orphan mutations
+	trashMu    sync.Mutex    // held for a moment, while something enters or leaves the trash
 	transfers  chan struct{} // holds one for each cross-disk copy/move
 	uploadOnce sync.Once
 	uploadMgr  *uploadManager
 	thumbMu    sync.RWMutex
 	thumbGen   *thumbs.Generator
 	closed     bool
+	ctx        context.Context // ends with Close
+	stop       context.CancelFunc
+	working    sync.WaitGroup // copies, which clean up at their end
 }
 
 // Open opens the folder. It stays open, so its disk can't be unmounted until Close.
@@ -83,7 +86,10 @@ func Open(folder string) (*Tree, error) {
 		_ = root.Close()
 		return nil, err
 	}
+	ctx, stop := context.WithCancel(context.Background())
 	return &Tree{
+		ctx:       ctx,
+		stop:      stop,
 		rootDir:   realDir,
 		root:      root,
 		lists:     make(chan struct{}, maxLists),
@@ -93,13 +99,15 @@ func Open(folder string) (*Tree, error) {
 	}, nil
 }
 
-// Close ends all access.
+// Close ends all access. Copies that still run stop, and clean up first.
 func (t *Tree) Close() error {
 	t.thumbMu.Lock()
 	t.closed = true
 	gen := t.thumbGen
 	t.thumbGen = nil
 	t.thumbMu.Unlock()
+	t.stop()
+	t.working.Wait()
 
 	var thumbErr error
 	if gen != nil {
@@ -480,9 +488,12 @@ func newName(name string) error {
 	return nil
 }
 
+// fsync writes a file or a folder to the disk. A test looks at when that happens.
+var fsync = (*os.File).Sync
+
 // flush writes a folder to the disk, so that a change survives a power cut.
 func flush(dir *os.File) error {
-	err := dir.Sync()
+	err := fsync(dir)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) {
 		return nil // some file systems can't, and have no better way
 	}

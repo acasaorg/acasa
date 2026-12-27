@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math/bits"
 	"mime"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,9 +31,9 @@ const (
 	uploadCopyBufBytes = 64 << 10
 )
 
-// uploadFreeReserve is the minimum free space left on disk after an upload.
+// freeReserve is the minimum free space left on disk after an upload or a copy.
 // Smaller in tests.
-var uploadFreeReserve uint64 = 16 << 20
+var freeReserve uint64 = 16 << 20
 
 // Upload-specific refusal errors.
 var (
@@ -71,13 +71,62 @@ type uploadLockEntry struct {
 // Tree (one Linux user). Persistent upload index metadata lives on disk in the
 // user's own verified top-level .acasa-uploads/<uid> directory (C2).
 type uploadManager struct {
-	mu    sync.Mutex
-	locks map[string]*uploadLockEntry
+	mu       sync.Mutex
+	locks    map[string]*uploadLockEntry
+	finished map[string]UploadInfo // so that a client that lost the last answer can ask again
 }
+
+// maxFinished is how many finished uploads are remembered, until the worker stops.
+const maxFinished = 1000
 
 func newUploadManager() *uploadManager {
 	return &uploadManager{
-		locks: make(map[string]*uploadLockEntry),
+		locks:    make(map[string]*uploadLockEntry),
+		finished: make(map[string]UploadInfo),
+	}
+}
+
+func (m *uploadManager) finish(info UploadInfo) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.finished) >= maxFinished {
+		clear(m.finished)
+	}
+	m.finished[info.ID] = info
+}
+
+// ifFinished returns the upload when it has been finished, and err otherwise.
+func (m *uploadManager) ifFinished(id string, err error) (UploadInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if info, ok := m.finished[id]; ok && errors.Is(err, ErrNotFound) {
+		return info, nil
+	}
+	return UploadInfo{}, err
+}
+
+// acquireIdle locks an upload that nobody writes, and returns nil for any other.
+func (m *uploadManager) acquireIdle(id string) (release func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.locks[id] != nil {
+		return nil
+	}
+	return m.lock(id, func() {}, nil)
+}
+
+// lock takes a free upload. m.mu is held.
+func (m *uploadManager) lock(id string, cancel context.CancelFunc, abort func()) (release func()) {
+	entry := &uploadLockEntry{cancel: cancel, abort: abort, done: make(chan struct{})}
+	m.locks[id] = entry
+	return func() {
+		cancel()
+		m.mu.Lock()
+		if m.locks[id] == entry {
+			delete(m.locks, id)
+		}
+		m.mu.Unlock()
+		close(entry.done)
 	}
 }
 
@@ -93,18 +142,8 @@ func (m *uploadManager) acquire(ctx context.Context, id string, abort func()) (c
 		prev := m.locks[id]
 		if prev == nil {
 			wctx, cancel := context.WithCancel(ctx)
-			entry := &uploadLockEntry{cancel: cancel, abort: abort, done: make(chan struct{})}
-			m.locks[id] = entry
+			release := m.lock(id, cancel, abort)
 			m.mu.Unlock()
-			release := func() {
-				cancel()
-				m.mu.Lock()
-				if m.locks[id] == entry {
-					delete(m.locks, id)
-				}
-				m.mu.Unlock()
-				close(entry.done)
-			}
 			return wctx, release, nil
 		}
 		// Preempt the stale writer immediately (e.g. phone switched networks).
@@ -135,7 +174,7 @@ func (t *Tree) uploads() *uploadManager {
 // free space; creates a staged .part in the destination subvolume's verified
 // .acasa-uploads/<uid> folder and persists metadata in the user's top-level
 // verified .acasa-uploads/<uid> index so restarts never lose shared-subvolume uploads.
-func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
+func (t *Tree) CreateUpload(ctx context.Context, destPath string, size int64) (UploadInfo, error) {
 	if size < 0 {
 		return UploadInfo{}, ErrBadName
 	}
@@ -156,21 +195,17 @@ func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
 		return UploadInfo{}, err
 	}
 
-	subvolRel, subvolDir, subvolDev, err := t.uploadSubvolumeRoot(destParent)
+	subvolRel, subvolDir, subvolDev, err := t.subvolumeRoot(destParent)
 	if err != nil {
 		return UploadInfo{}, err
 	}
 	defer func() { _ = subvolDir.Close() }()
 
-	stageDir, err := openUploadsDir(subvolDir, subvolDev, true)
+	stageDir, err := ownFolder(subvolDir, subvolDev, uploadsDirName, true)
 	if err != nil {
 		return UploadInfo{}, err
 	}
 	defer func() { _ = stageDir.Close() }()
-
-	if err := checkFreeSpace(stageDir, size); err != nil {
-		return UploadInfo{}, err
-	}
 
 	// Open the person's top-level upload index dir (same as stageDir when subvolRel == ".").
 	indexDir, closeIndex, err := t.openUploadIndexDir(subvolRel, stageDir, true)
@@ -179,8 +214,15 @@ func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
 	}
 	defer closeIndex()
 
-	if err := enforceActiveUploadCap(indexDir); err != nil {
-		return UploadInfo{}, err
+	roomFor := func() error { return errors.Join(checkFreeSpace(stageDir, size), checkUploadCount(indexDir)) }
+	if roomFor() != nil {
+		// Uploads that were given up may take the place.
+		if err := errors.Join(t.tidyUploads(ctx, indexDir, indexDir), t.tidyUploads(ctx, indexDir, stageDir)); err != nil {
+			slog.Warn("old uploads could not be removed", "error", err)
+		}
+		if err := roomFor(); err != nil {
+			return UploadInfo{}, err
+		}
 	}
 
 	canonDest := destName
@@ -202,7 +244,7 @@ func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
 		return UploadInfo{}, translate(err)
 	}
 	partFile := os.NewFile(uintptr(partFD), partName)
-	if err := errors.Join(partFile.Sync(), partFile.Close()); err != nil {
+	if err := errors.Join(fsync(partFile), partFile.Close()); err != nil {
 		_ = unix.Unlinkat(int(stageDir.Fd()), partName, 0)
 		return UploadInfo{}, translate(err)
 	}
@@ -227,14 +269,21 @@ func (t *Tree) CreateUpload(destPath string, size int64) (UploadInfo, error) {
 
 // UploadStatus returns the current offset and size of upload id.
 func (t *Tree) UploadStatus(id string) (UploadInfo, error) {
+	info, err := t.uploadStatus(id)
+	if err != nil {
+		return t.uploads().ifFinished(id, err)
+	}
+	return info, nil
+}
+
+func (t *Tree) uploadStatus(id string) (UploadInfo, error) {
 	if !validUploadID(id) {
 		return UploadInfo{}, ErrBadName
 	}
-	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	_, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		return UploadInfo{}, err
 	}
-	_ = indexDir
 	defer closeDirs()
 
 	var st unix.Stat_t
@@ -269,9 +318,13 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 	}
 	defer release()
 
-	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
-		return UploadInfo{}, err
+		info, err := t.uploads().ifFinished(id, err)
+		if err == nil && expectedOffset != info.Size {
+			err = ErrOffsetMismatch
+		}
+		return info, err
 	}
 	defer closeDirs()
 
@@ -312,12 +365,12 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 		if errors.Is(copyErr, ErrUploadTooLarge) {
 			// C4: Truncate back to expectedOffset so refused oversized request mutates nothing.
 			_ = partFile.Truncate(expectedOffset)
-			_ = partFile.Sync()
+			_ = fsync(partFile)
 			return UploadInfo{ID: id, DestPath: meta.DestPath, Subvolume: meta.Subvolume, Size: meta.Size, Offset: expectedOffset}, ErrUploadTooLarge
 		}
 		// I5: Flush any bytes written before disconnect/preemption.
 		if written > 0 {
-			_ = partFile.Sync()
+			_ = fsync(partFile)
 		}
 		if wctx.Err() != nil && ctx.Err() == nil {
 			return UploadInfo{ID: id, DestPath: meta.DestPath, Subvolume: meta.Subvolume, Size: meta.Size, Offset: st.Size + written}, ErrUploadPreempted
@@ -328,7 +381,7 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 		return UploadInfo{}, copyErr
 	}
 
-	if err := partFile.Sync(); err != nil {
+	if err := fsync(partFile); err != nil {
 		if errors.Is(translate(err), ErrDiskFull) {
 			_ = partFile.Close()
 			_ = unix.Unlinkat(int(stageDir.Fd()), partName, 0)
@@ -353,6 +406,7 @@ func (t *Tree) writeUploadChunk(ctx context.Context, id string, expectedOffset, 
 			return info, err
 		}
 		info.Finished = true
+		t.uploads().finish(info)
 	}
 	return info, nil
 }
@@ -375,8 +429,12 @@ func (t *Tree) FinishUpload(ctx context.Context, id, overrideDest string, replac
 	}
 	defer release()
 
-	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, meta, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
+		info, finished := t.uploads().ifFinished(id, err)
+		if finished == nil && (overrideDest == "" || overrideDest == info.DestPath) {
+			return info, nil
+		}
 		return UploadInfo{}, err
 	}
 	defer closeDirs()
@@ -391,14 +449,16 @@ func (t *Tree) FinishUpload(ctx context.Context, id, overrideDest string, replac
 	if err != nil {
 		return UploadInfo{ID: meta.ID, DestPath: meta.DestPath, Subvolume: meta.Subvolume, Size: meta.Size, Offset: st.Size}, err
 	}
-	return UploadInfo{
+	info := UploadInfo{
 		ID:        meta.ID,
 		DestPath:  canonDest,
 		Subvolume: meta.Subvolume,
 		Size:      meta.Size,
 		Offset:    meta.Size,
 		Finished:  true,
-	}, nil
+	}
+	t.uploads().finish(info)
+	return info, nil
 }
 
 // CancelUpload stops any in-flight writer for id and removes its staged files.
@@ -412,7 +472,7 @@ func (t *Tree) CancelUpload(ctx context.Context, id string) error {
 	}
 	defer release()
 
-	indexDir, stageDir, _, closeDirs, err := t.openUploadDirs(id)
+	indexDir, stageDir, _, closeDirs, err := t.openUploadDirs(id, ".json")
 	if err != nil {
 		return err
 	}
@@ -485,7 +545,7 @@ func (t *Tree) finalizeLocked(indexDir, stageDir, partFile *os.File, meta upload
 	if err := likeFile(partFile, destParent); err != nil {
 		return "", translate(err)
 	}
-	if err := partFile.Sync(); err != nil {
+	if err := fsync(partFile); err != nil {
 		revertPartRights(partFile)
 		return "", translate(err)
 	}
@@ -518,7 +578,7 @@ func revertPartRights(file *os.File) {
 	_ = file.Chmod(0o600)
 }
 
-// likeFile gives an uploaded regular file the group and read/write rights of
+// likeFile gives an uploaded or copied regular file the group and read/write rights of
 // its destination folder (without execute or special bits). Checks POSIX ACLs
 // on BOTH destParent and file (C3).
 func likeFile(file, destParent *os.File) error {
@@ -628,7 +688,7 @@ func (t *Tree) openUploadIndexDir(subvolRel string, stageDir *os.File, create bo
 	if err := unix.Fstat(int(topDir.Fd()), &topSt); err != nil {
 		return nil, nil, translate(err)
 	}
-	indexDir, err := openUploadsDir(topDir, topSt.Dev, create)
+	indexDir, err := ownFolder(topDir, topSt.Dev, uploadsDirName, create)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -638,12 +698,12 @@ func (t *Tree) openUploadIndexDir(subvolRel string, stageDir *os.File, create bo
 // openUploadDirs resolves id solely from the persistent top-level upload index
 // (surviving worker restarts for any subvolume, C2) and opens the verified
 // staging directory for meta.Subvolume.
-func (t *Tree) openUploadDirs(id string) (indexDir, stageDir *os.File, meta uploadMeta, closeAll func(), err error) {
+func (t *Tree) openUploadDirs(id, end string) (indexDir, stageDir *os.File, meta uploadMeta, closeAll func(), err error) {
 	indexDir, closeIdx, err := t.openUploadIndexDir("", nil, false)
 	if err != nil {
 		return nil, nil, uploadMeta{}, nil, err
 	}
-	meta, err = readUploadMeta(indexDir, id)
+	meta, err = readUploadMeta(indexDir, id, end)
 	if err != nil {
 		closeIdx()
 		return nil, nil, uploadMeta{}, nil, err
@@ -667,7 +727,7 @@ func (t *Tree) openUploadDirs(id string) (indexDir, stageDir *os.File, meta uplo
 		closeIdx()
 		return nil, nil, uploadMeta{}, nil, translate(err)
 	}
-	stageDir, err = openUploadsDir(subvolDir, subSt.Dev, false)
+	stageDir, err = ownFolder(subvolDir, subSt.Dev, uploadsDirName, false)
 	if err != nil {
 		closeIdx()
 		return nil, nil, uploadMeta{}, nil, err
@@ -678,165 +738,52 @@ func (t *Tree) openUploadDirs(id string) (indexDir, stageDir *os.File, meta uplo
 	}, nil
 }
 
-func enforceActiveUploadCap(indexDir *os.File) error {
-	// Duplicate fd so ReadDir starts at offset 0 cleanly without disturbing caller.
-	dupFD, err := unix.FcntlInt(indexDir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+func checkUploadCount(indexDir *os.File) error {
+	names, err := namesIn(indexDir)
 	if err != nil {
-		return translate(err)
+		return err
 	}
-	d := os.NewFile(uintptr(dupFD), "index")
-	defer func() { _ = d.Close() }()
-	_, _ = unix.Seek(int(d.Fd()), 0, io.SeekStart)
-
 	count := 0
-	for {
-		entries, err := d.ReadDir(512)
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return translate(err)
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".json") {
-				count++
-				if count >= maxActiveUploads {
-					return ErrTooManyUploads
-				}
-			}
+	for _, name := range names {
+		if strings.HasSuffix(name, ".json") {
+			count++
 		}
 	}
+	if count >= maxActiveUploads {
+		return ErrTooManyUploads
+	}
+	return nil
 }
 
-// uploadSubvolumeRoot walks up from dir via fd-relative openat("..") (zero
-// path TOCTOU, M1) while st_dev matches dir's st_dev and stops at t.root.
-func (t *Tree) uploadSubvolumeRoot(dir *os.File) (string, *os.File, uint64, error) {
-	top, err := t.root.Open(".")
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	defer func() { _ = top.Close() }()
-
-	var topSt, curSt unix.Stat_t
-	if err := unix.Fstat(int(top.Fd()), &topSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	if err := unix.Fstat(int(dir.Fd()), &curSt); err != nil {
-		return "", nil, 0, translate(err)
-	}
-	targetDev := curSt.Dev
-
-	dupFD, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return "", nil, 0, translate(err)
-	}
-	bestDir := os.NewFile(uintptr(dupFD), "subvol")
-	bestIno := curSt.Ino
-
-	for targetDev != topSt.Dev || bestIno != topSt.Ino {
-		candFD, openErr := unix.Openat(int(bestDir.Fd()), "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		if openErr != nil {
-			break
-		}
-		cand := os.NewFile(uintptr(candFD), "parent")
-		var candSt unix.Stat_t
-		if statErr := unix.Fstat(int(cand.Fd()), &candSt); statErr != nil || candSt.Dev != targetDev || candSt.Ino == bestIno {
-			_ = cand.Close()
-			break
-		}
-		if _, whereErr := t.where(cand); whereErr != nil {
-			_ = cand.Close()
-			break
-		}
-		_ = bestDir.Close()
-		bestDir = cand
-		bestIno = candSt.Ino
-	}
-
-	bestRel, err := t.where(bestDir)
-	if err != nil {
-		_ = bestDir.Close()
-		return "", nil, 0, err
-	}
-	return bestRel, bestDir, targetDev, nil
-}
-
-// openUploadsDir verifies .acasa-uploads/<uid> with O_NOFOLLOW, matching st_dev,
-// root-or-self non-writable parent (no setuid/setgid/sticky/ACL), and strictly
-// 0700 owner-only <uid> (no special bits, no ACL, C3). Only self-creates
-// .acasa-uploads when this person owns subvolDir without setgid (I1).
-func openUploadsDir(subvolDir *os.File, subvolDev uint64, create bool) (*os.File, error) {
-	euid := os.Geteuid()
-	var subvolSt unix.Stat_t
-	if err := unix.Fstat(int(subvolDir.Fd()), &subvolSt); err != nil {
-		return nil, translate(err)
-	}
-	canCreateBase := create && int(subvolSt.Uid) == euid && subvolSt.Mode&unix.S_ISGID == 0
-
-	base, err := openFolder(subvolDir, uploadsDirName)
-	if errors.Is(err, unix.ENOENT) && canCreateBase {
-		if mkErr := unix.Mkdirat(int(subvolDir.Fd()), uploadsDirName, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(subvolDir); err != nil {
-			return nil, translate(err)
-		}
-		base, err = openFolder(subvolDir, uploadsDirName)
+// ListUploads returns the uploads that aren't finished, so that an app can
+// continue them or free their space.
+func (t *Tree) ListUploads(ctx context.Context) ([]UploadInfo, error) {
+	open := []UploadInfo{}
+	indexDir, closeIndex, err := t.openUploadIndexDir("", nil, false)
+	if errors.Is(err, ErrNotFound) {
+		return open, nil
 	}
 	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
-		}
-		return nil, translate(err)
+		return nil, err
 	}
-	defer func() { _ = base.Close() }()
-
-	var baseSt unix.Stat_t
-	if err := unix.Fstat(int(base.Fd()), &baseSt); err != nil {
-		return nil, translate(err)
-	}
-	if baseSt.Dev != subvolDev || (baseSt.Uid != 0 && int(baseSt.Uid) != euid) || baseSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX|0o022) != 0 {
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(base); err != nil || listed {
-		return nil, ErrNotPossible
-	}
-
-	uidStr := strconv.Itoa(euid)
-	uidDir, err := openFolder(base, uidStr)
-	if errors.Is(err, unix.ENOENT) && create && int(baseSt.Uid) == euid {
-		if mkErr := unix.Mkdirat(int(base.Fd()), uidStr, 0o700); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-			return nil, translate(mkErr)
-		}
-		if err := flush(base); err != nil {
-			return nil, translate(err)
-		}
-		uidDir, err = openFolder(base, uidStr)
-	}
+	defer closeIndex()
+	names, err := namesIn(indexDir)
 	if err != nil {
-		if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
-			return nil, ErrNotPossible
+		return nil, err
+	}
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		return nil, translate(err)
+		id, ok := strings.CutSuffix(name, ".json")
+		if !ok {
+			continue
+		}
+		if info, err := t.uploadStatus(id); err == nil { // the others are finished in this moment, or damaged
+			open = append(open, info)
+		}
 	}
-	if err := private(uidDir); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	var uidSt unix.Stat_t
-	if err := unix.Fstat(int(uidDir.Fd()), &uidSt); err != nil {
-		_ = uidDir.Close()
-		return nil, translate(err)
-	}
-	if uidSt.Dev != subvolDev || uidSt.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX) != 0 {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	if listed, err := hasList(uidDir); err != nil || listed {
-		_ = uidDir.Close()
-		return nil, ErrNotPossible
-	}
-	return uidDir, nil
+	return open, nil
 }
 
 func checkFreeSpace(dir *os.File, size int64) error {
@@ -856,7 +803,7 @@ func checkFreeSpace(dir *os.File, size int64) error {
 		return nil // > 16 EiB available
 	}
 	need := uint64(size) //nolint:gosec // size >= 0 verified by caller
-	if avail < uploadFreeReserve || need > avail-uploadFreeReserve {
+	if avail < freeReserve || need > avail-freeReserve {
 		return ErrDiskFull
 	}
 	return nil
@@ -876,7 +823,7 @@ func writeUploadMeta(indexDir *os.File, name string, meta uploadMeta) error {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	_, writeErr := f.Write(raw)
-	syncErr := f.Sync()
+	syncErr := fsync(f)
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		_ = unix.Unlinkat(int(indexDir.Fd()), name, 0)
@@ -885,8 +832,8 @@ func writeUploadMeta(indexDir *os.File, name string, meta uploadMeta) error {
 	return nil
 }
 
-func readUploadMeta(indexDir *os.File, id string) (uploadMeta, error) {
-	name := id + ".json"
+func readUploadMeta(indexDir *os.File, id, end string) (uploadMeta, error) {
+	name := id + end
 	fd, err := unix.Openat(int(indexDir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return uploadMeta{}, translate(err)

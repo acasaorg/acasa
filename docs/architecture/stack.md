@@ -39,7 +39,7 @@ This applies to what we build with. On users' servers, OS packages and Docker ar
 | Backups | restic 0.20 | Bundled binary, driven through its JSON output |
 | Metrics | procfs 0.23 and cgroup v2 | Stored in a separate `metrics.db` |
 | System services | go-systemd 22.8 | Units, socket activation, journal, D-Bus |
-| Uploads | tusd 2.10 embedded in `acasa-filed` | Resumable raw-stream uploads (`creation-with-upload` enabled), reverse-proxied by `acasad` |
+| Uploads | The `tus` 1.0.0 protocol, written in `acasa-filed` itself | Resumable raw-stream uploads (`creation-with-upload` enabled), reverse-proxied by `acasad`. Spike 4 used tusd, but needed a store of its own for all file work, and little of tusd was left |
 | Thumbnails | `gen2brain/h265` 0.3 for HEIC and `gen2brain/vpx` 0.4 for WebP | Go's standard library cannot read iPhone HEIC photos or write WebP. These need no C compiler. In [spike 4](../design/2026-12-24-files-and-proof.md) they were about as fast as libvips on HEIC |
 | Video thumbnails | FFmpeg from the OS package | Optional: without it, videos show an icon |
 | MCP | Official Go SDK 1.9 | See [mcp.md](mcp.md) |
@@ -88,7 +88,7 @@ No plan can be 100% right before anything has run. This table says what each cho
 | OpenAPI as the contract | Very high | Standard format with generators for web, Android and iOS | Nothing foreseeable |
 | Huma | High | Silo runs a larger API on it. Low lock-in at the HTTP edge | Maintenance stops |
 | Separate root helper (`acasa-hostd`) | High | Follows from the Docker socket being equal to root. Nothing got around it in spike 4 | Asking for proof annoys people in daily use |
-| Socket-activated `acasa-filed` and `tusd` | High | Standard Linux privilege model (Cockpit, systemd). Avoids custom `setuid` and double disk writes. Worked in spike 4, with a tusd store of our own | A real phone or browser upload fails through the proxy |
+| Socket-activated `acasa-filed` with `tus` uploads | High | Standard Linux privilege model (Cockpit, systemd). Avoids custom `setuid` and double disk writes. Worked in spike 4, with a tusd store of our own | A real phone or browser upload fails through the proxy |
 | Moby, `compose-go` and the Compose binary | High | Clean process isolation, low dependency bloat, battle-tested by DDEV and Portainer | A future Compose SDK is much smaller |
 | restic | High | Mature, stable format | Restore tests fail |
 | Remote access contract on systemd (Tailscale first) | Medium | Survives `acasad` restarts, but one provider can't prove a shared contract. Stays alpha until Pangolin works | Spike 3 or the paper mapping shows a bad fit |

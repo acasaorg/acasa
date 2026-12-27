@@ -407,3 +407,12 @@ func TestDecodeListingBoundedDamagedTimestamp(t *testing.T) {
 		t.Fatalf("empty listing failed: %v", err)
 	}
 }
+
+// A refusal that the client doesn't know becomes an internal error for the person.
+func TestTheClientKnowsEveryRefusal(t *testing.T) {
+	for e := range statuses {
+		if knownErrorCodes[e.Code] != e {
+			t.Errorf("the client doesn't know %q", e.Code)
+		}
+	}
+}

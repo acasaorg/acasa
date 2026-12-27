@@ -654,6 +654,8 @@ var knownErrorCodes = map[string]*Error{
 	ErrIntoItself.Code:       ErrIntoItself,
 	ErrOtherDisk.Code:        ErrOtherDisk,
 	ErrBusy.Code:             ErrBusy,
+	ErrNotSetUp.Code:         ErrNotSetUp,
+	ErrPartlyDeleted.Code:    ErrPartlyDeleted,
 	ErrOffsetMismatch.Code:   ErrOffsetMismatch,
 	ErrIncompleteUpload.Code: ErrIncompleteUpload,
 	ErrUploadPreempted.Code:  ErrUploadPreempted,

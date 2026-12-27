@@ -28,6 +28,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,7 +80,12 @@ const (
 	maxHeaderConcurrency  = 4
 	backgroundQueueCap    = 256
 	backgroundWorkerCount = 2
+	maxTooSlow            = 1000
 )
+
+// renderTime is how long one picture may take. An ordinary photo of 50
+// megapixels takes a few seconds, also on a small computer. Shorter in a test.
+var renderTime = 30 * time.Second
 
 var (
 	// ErrIconFallback indicates the file cannot or should not be thumbnailed
@@ -92,6 +98,8 @@ var (
 	ErrNotRegularFile = errors.New("thumbnail source is not a regular file")
 	// ErrInsecureDir indicates the cache directory is symlinked, wrong owner, or group/world accessible.
 	ErrInsecureDir = errors.New("thumbnail cache directory has insecure permissions or is a symlink")
+
+	errTooSlow = errors.New("it takes too long")
 
 	// Fixed thumbnail edge buckets to eliminate arbitrary-width cache-busting DoS.
 	widthBuckets = []int{128, 256, 400, 512, 1024}
@@ -168,8 +176,10 @@ type Generator struct {
 
 	flightMu sync.Mutex
 	inflight map[string]*inflightCall
+	tooSlow  map[string]struct{} // pictures that took too long, so that they do it only once
 
-	cacheMu sync.Mutex
+	cacheMu   sync.Mutex
+	cacheSize int64 // what the cache holds, or less than zero before the first look
 
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
@@ -318,6 +328,8 @@ func NewGenerator(cfg Config) (*Generator, error) {
 		sched:           newWeightedScheduler(schedulerCapacity),
 		headerSem:       make(chan struct{}, maxHeaderConcurrency),
 		inflight:        make(map[string]*inflightCall),
+		tooSlow:         make(map[string]struct{}),
+		cacheSize:       -1,
 		bgCtx:           bgCtx,
 		bgCancel:        bgCancel,
 		bgQueue:         make(chan bgJob, backgroundQueueCap),
@@ -362,15 +374,19 @@ func QuantizeWidth(w int) int {
 	return MaxWidth
 }
 
-// CacheKey computes the deterministic cache key from (path, mtime, size, maxEdge, quality).
-func CacheKey(relPath string, mtime time.Time, size int64, maxEdge, jpegQuality int) string {
+// CacheKey computes the deterministic cache key from the path, the version of
+// the file, maxEdge and quality. Size and date alone don't make a version: a
+// program can set the date back. Nobody can do that with the kernel's own time.
+func CacheKey(relPath string, st fs.FileInfo, maxEdge, jpegQuality int) string {
 	h := sha256.New()
-	_, _ = h.Write([]byte("acasa-thumb-v2\x00"))
+	_, _ = h.Write([]byte("acasa-thumb-v3\x00"))
 	_, _ = h.Write([]byte(relPath))
 	_, _ = h.Write([]byte("\x00"))
-	_, _ = h.Write([]byte(strconv.FormatInt(mtime.UTC().UnixNano(), 10)))
+	_, _ = h.Write([]byte(strconv.FormatInt(st.ModTime().UnixNano(), 10)))
 	_, _ = h.Write([]byte("\x00"))
-	_, _ = h.Write([]byte(strconv.FormatInt(size, 10)))
+	_, _ = h.Write([]byte(strconv.FormatInt(changed(st), 10)))
+	_, _ = h.Write([]byte("\x00"))
+	_, _ = h.Write([]byte(strconv.FormatInt(st.Size(), 10)))
 	_, _ = h.Write([]byte("\x00"))
 	_, _ = h.Write([]byte(strconv.Itoa(maxEdge)))
 	_, _ = h.Write([]byte("\x00"))
@@ -461,7 +477,7 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 		return Result{}, fmt.Errorf("%w: empty file", ErrIconFallback)
 	}
 
-	key := CacheKey(cleanRel, st.ModTime(), st.Size(), bucketWidth, g.jpegQuality)
+	key := CacheKey(cleanRel, st, bucketWidth, g.jpegQuality)
 
 	// Fast path: check disk cache first without taking a scheduler slot.
 	if cached, w, h, ok := g.readCache(key); ok {
@@ -479,6 +495,11 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 	// Singleflight with refcounted shared generation context so one caller
 	// cancelling never poisons other waiting callers.
 	g.flightMu.Lock()
+	if _, slow := g.tooSlow[key]; slow {
+		g.flightMu.Unlock()
+		g.closeMu.RUnlock()
+		return Result{}, fmt.Errorf("%w: %w", ErrIconFallback, errTooSlow)
+	}
 	call, exists := g.inflight[key]
 	if !exists {
 		genCtx, genCancel := context.WithCancel(g.bgCtx)
@@ -502,7 +523,9 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 				}
 				g.flightMu.Lock()
 				call.cancel()
-				delete(g.inflight, key)
+				if g.inflight[key] == call {
+					delete(g.inflight, key)
+				}
 				close(call.done)
 				g.flightMu.Unlock()
 			}()
@@ -511,6 +534,12 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 			g.flightMu.Lock()
 			call.res = res
 			call.err = genErr
+			if errors.Is(genErr, errTooSlow) {
+				if len(g.tooSlow) >= maxTooSlow {
+					clear(g.tooSlow)
+				}
+				g.tooSlow[key] = struct{}{}
+			}
 			g.flightMu.Unlock()
 		}()
 	} else {
@@ -525,12 +554,18 @@ func (g *Generator) Get(ctx context.Context, relPath string, maxEdge int) (Resul
 		if res.Data != nil {
 			res.Data = slices.Clone(res.Data) // prevent caller mutation data race
 		}
+		if errors.Is(call.err, context.Canceled) && g.closed.Load() {
+			return Result{}, fs.ErrClosed
+		}
 		return res, call.err
 	case <-ctx.Done():
 		g.flightMu.Lock()
 		call.waiters--
 		if call.waiters == 0 {
 			call.cancel()
+			if g.inflight[key] == call {
+				delete(g.inflight, key) // whoever asks next starts again, instead of getting this end
+			}
 		}
 		g.flightMu.Unlock()
 		return Result{}, ctx.Err()
@@ -592,71 +627,22 @@ func (g *Generator) generateAndStore(ctx context.Context, cleanRel string, initi
 	}
 
 	// Bounded header probe (max 4 concurrent) to determine pixel count, RAM budget, and weight.
-	pixels, estBytes, err := g.probeImageHeader(ctx, ext, cleanRel)
+	weight, err := g.probeWeight(ctx, ext, cleanRel)
 	if err != nil {
 		return Result{}, err
-	}
-	if pixels > g.maxPixels || estBytes > g.maxDecodedBytes {
-		return Result{}, fmt.Errorf("%w: image exceeds pixel (%d) or RAM (%d) limit", ErrIconFallback, g.maxPixels, g.maxDecodedBytes)
-	}
-
-	weight := 1
-	if pixels > LargePhotoPixels || estBytes > LargeDecodedBytes {
-		weight = schedulerCapacity // >12 MP or high-memory image runs exclusively!
 	}
 	if err := g.sched.acquire(ctx, weight); err != nil {
 		return Result{}, err
 	}
 	defer g.sched.release(weight)
 
-	// Re-open fresh FD after acquiring slot so waiting callers hold zero FDs,
-	// and re-verify stat + header to defeat TOCTOU in-place overwrite attacks.
-	f, curSt, err := g.openRegularNoFollow(cleanRel)
+	thumb, unchanged, err := g.render(ctx, ext, cleanRel, initialStat, maxEdge, weight)
+	if weight == schedulerCapacity {
+		// Otherwise the next large picture comes on top of what is left of this one.
+		debug.FreeOSMemory()
+	}
 	if err != nil {
 		return Result{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	if curSt.Size() <= 0 || curSt.Size() > g.maxSourceBytes {
-		return Result{}, fmt.Errorf("%w: source file size invalid", ErrIconFallback)
-	}
-
-	sr := io.NewSectionReader(f, 0, g.maxSourceBytes)
-	cfg, err := g.decodeConfigReader(ext, sr)
-	if err != nil {
-		return Result{}, classifyDecodeErr(ctx, err)
-	}
-	p2, b2, ok := imageBudget(cfg)
-	if !ok || p2 > g.maxPixels || b2 > g.maxDecodedBytes {
-		return Result{}, fmt.Errorf("%w: image exceeds pixel/RAM limit on re-check", ErrIconFallback)
-	}
-	// If the file grew from normal to heavy while queued, refuse to decode under weight-1!
-	if weight == 1 && (p2 > LargePhotoPixels || b2 > LargeDecodedBytes) {
-		return Result{}, fmt.Errorf("%w: image changed to heavy size during queue wait", ErrIconFallback)
-	}
-
-	// Parse JPEG EXIF orientation (if JPEG) before full decode.
-	orientation := 1
-	if ext == ".jpg" || ext == ".jpeg" {
-		orientation = readJPEGExifOrientation(io.NewSectionReader(f, 0, maxHeaderReadBytes))
-	}
-
-	srFull := io.NewSectionReader(f, 0, g.maxSourceBytes)
-	img, err := g.decodeImageReader(ext, srFull)
-	if err != nil {
-		return Result{}, classifyDecodeErr(ctx, err)
-	}
-
-	// Re-check actual decoded bounds against maxPixels.
-	bounds := img.Bounds()
-	actualPixels := int64(bounds.Dx()) * int64(bounds.Dy())
-	if bounds.Dx() <= 0 || bounds.Dy() <= 0 || actualPixels <= 0 || actualPixels > g.maxPixels {
-		return Result{}, fmt.Errorf("%w: decoded dimensions exceed limit", ErrIconFallback)
-	}
-
-	thumb := resizeBoxCompositeWhite(img, maxEdge)
-	if orientation > 1 {
-		thumb = applyExifOrientation(thumb, orientation)
 	}
 
 	var buf bytes.Buffer
@@ -666,11 +652,9 @@ func (g *Generator) generateAndStore(ctx context.Context, cleanRel string, initi
 	outBytes := buf.Bytes()
 
 	// Only persist under initial cache key if the file wasn't modified in-place mid-decode.
-	if ctx.Err() == nil && !g.closed.Load() && sameStat(initialStat, curSt) {
-		if postSt, err := f.Stat(); err == nil && sameStat(initialStat, postSt) {
-			if err := g.writeCache(key, outBytes); err != nil {
-				g.logger.Warn("thumbnail cache write failed", "err", err)
-			}
+	if unchanged && ctx.Err() == nil && !g.closed.Load() {
+		if err := g.writeCache(key, outBytes); err != nil {
+			g.logger.Warn("thumbnail cache write failed", "err", err)
 		}
 	}
 
@@ -684,97 +668,108 @@ func (g *Generator) generateAndStore(ctx context.Context, cleanRel string, initi
 	}, nil
 }
 
-func (g *Generator) probeImageHeader(ctx context.Context, ext, cleanRel string) (pixels, estBytes int64, err error) {
+// render decodes a picture and makes it small. unchanged says that the file is
+// still the one that was asked for.
+func (g *Generator) render(ctx context.Context, ext, cleanRel string, initialStat fs.FileInfo, maxEdge, weight int) (thumb *image.RGBA, unchanged bool, err error) {
+	// Re-open fresh FD after acquiring slot so waiting callers hold zero FDs.
+	f, st, err := g.openRegularNoFollow(cleanRel)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }()
+	if st.Size() <= 0 || st.Size() > g.maxSourceBytes {
+		return nil, false, fmt.Errorf("%w: source file size invalid", ErrIconFallback)
+	}
+
+	timed, cancel := context.WithTimeout(ctx, renderTime)
+	defer cancel()
+	failed := func(err error) (*image.RGBA, bool, error) {
+		if ctx.Err() == nil && timed.Err() != nil {
+			return nil, false, fmt.Errorf("%w: %w", ErrIconFallback, errTooSlow)
+		}
+		return nil, false, classifyDecodeErr(ctx, err)
+	}
+	pic, err := openPicture(timed, f, st.Size())
+	if err != nil {
+		return failed(err)
+	}
+	// The file may be another one than before the wait, so look at it again.
+	pixels, size, err := g.cost(ext, pic)
+	if err != nil {
+		return failed(err)
+	}
+	if weigh(pixels, size) > weight {
+		return nil, false, fmt.Errorf("%w: it grew in the meantime", ErrIconFallback)
+	}
+	img, err := g.decode(ext, pic)
+	if err != nil {
+		return failed(err)
+	}
+	bounds := img.Bounds()
+	if bounds.Dx() <= 0 || bounds.Dy() <= 0 || int64(bounds.Dx()) > g.maxPixels/int64(bounds.Dy()) {
+		return nil, false, fmt.Errorf("%w: decoded dimensions exceed limit", ErrIconFallback)
+	}
+	if thumb, err = resizeBoxCompositeWhite(timed, img, maxEdge); err != nil {
+		return failed(err)
+	}
+	if ext == ".jpg" || ext == ".jpeg" {
+		if orientation := readJPEGExifOrientation(bytes.NewReader(pic.head)); orientation > 1 {
+			thumb = applyExifOrientation(thumb, orientation)
+		}
+	}
+	after, err := f.Stat()
+	return thumb, err == nil && sameStat(initialStat, st) && sameStat(initialStat, after), nil
+}
+
+func (g *Generator) probeWeight(ctx context.Context, ext, cleanRel string) (int, error) {
 	select {
 	case g.headerSem <- struct{}{}:
 		defer func() { <-g.headerSem }()
 	case <-ctx.Done():
-		return 0, 0, ctx.Err()
+		return 0, ctx.Err()
 	}
 
 	f, st, err := g.openRegularNoFollow(cleanRel)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	defer func() { _ = f.Close() }()
 
 	if st.Size() <= 0 || st.Size() > g.maxSourceBytes {
-		return 0, 0, fmt.Errorf("%w: invalid source file size", ErrIconFallback)
+		return 0, fmt.Errorf("%w: invalid source file size", ErrIconFallback)
 	}
-	limit := min(st.Size(), maxHeaderReadBytes)
-	if g.extraConfigDec != nil && (ext == ".heic" || ext == ".heif" || ext == ".webp") {
-		limit = min(st.Size(), g.maxSourceBytes)
-	}
-	sr := io.NewSectionReader(f, 0, limit)
-	cfg, err := g.decodeConfigReader(ext, sr)
+	pic, err := openPicture(ctx, f, st.Size())
 	if err != nil {
-		return 0, 0, classifyDecodeErr(ctx, err)
+		return 0, classifyDecodeErr(ctx, err)
 	}
-	p, b, ok := imageBudget(cfg)
-	if !ok {
-		return 0, 0, fmt.Errorf("%w: invalid image dimensions", ErrIconFallback)
+	pixels, size, err := g.cost(ext, pic)
+	if err != nil {
+		return 0, classifyDecodeErr(ctx, err)
 	}
-	return p, b, nil
+	return weigh(pixels, size), nil
 }
 
-func imageBudget(cfg image.Config) (pixels, estBytes int64, ok bool) {
-	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return 0, 0, false
+// weigh says how many of the places a picture needs. A large one runs alone.
+func weigh(pixels, size int64) int {
+	if pixels > LargePhotoPixels || size > LargeDecodedBytes {
+		return schedulerCapacity
 	}
-	w, h := int64(cfg.Width), int64(cfg.Height)
-	pixels = w * h
-	if pixels <= 0 || pixels/w != h {
-		return 0, 0, false
-	}
-	bpp := int64(4)
-	switch cfg.ColorModel {
-	case color.RGBA64Model, color.NRGBA64Model:
-		bpp = 8
-	case color.CMYKModel:
-		// Progressive CMYK JPEG can allocate int32 DCT blocks + CMYK plane (~16 B/px).
-		bpp = 16
-	case color.Gray16Model:
-		bpp = 2
-	case color.GrayModel:
-		bpp = 1
-	}
-	estBytes = pixels * bpp
-	if estBytes <= 0 || estBytes/bpp != pixels {
-		return 0, 0, false
-	}
-	return pixels, estBytes, true
+	return 1
 }
 
-func (g *Generator) decodeConfigReader(ext string, r io.ReadSeeker) (image.Config, error) {
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return image.Config{}, err
-	}
-	cfg, _, err := image.DecodeConfig(r)
-	if err == nil {
-		return cfg, nil
-	}
-	if g.extraConfigDec != nil {
-		if _, seekErr := r.Seek(0, io.SeekStart); seekErr != nil {
-			return image.Config{}, seekErr
-		}
-		return g.extraConfigDec(ext, r)
-	}
-	return image.Config{}, err
-}
-
-func (g *Generator) decodeImageReader(ext string, r io.ReadSeeker) (image.Image, error) {
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
+func (g *Generator) decode(ext string, p *picture) (image.Image, error) {
+	if _, err := p.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(r)
+	img, _, err := image.Decode(p)
 	if err == nil {
 		return img, nil
 	}
-	if g.extraDecoder != nil {
-		if _, seekErr := r.Seek(0, io.SeekStart); seekErr != nil {
+	if g.extraDecoder != nil && p.ctx.Err() == nil {
+		if _, seekErr := p.Seek(0, io.SeekStart); seekErr != nil {
 			return nil, seekErr
 		}
-		return g.extraDecoder(ext, r)
+		return g.extraDecoder(ext, p)
 	}
 	return nil, err
 }
@@ -793,7 +788,15 @@ func classifyDecodeErr(ctx context.Context, err error) error {
 }
 
 func sameStat(a, b fs.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && changed(a) == changed(b)
+}
+
+// changed is the last change that the kernel recorded.
+func changed(info fs.FileInfo) int64 {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return st.Ctim.Nano()
+	}
+	return 0
 }
 
 // statRegularNoFollow opens relPath using strict O_NOFOLLOW per component and
@@ -989,11 +992,19 @@ func (g *Generator) writeCache(key string, data []byte) error {
 		return err
 	}
 
-	g.evictIfNeededLocked()
+	// Looking through the whole folder each time would take longer than the picture.
+	if g.cacheSize >= 0 {
+		g.cacheSize += int64(len(data))
+	}
+	if g.cacheSize < 0 || g.cacheSize > g.maxCacheBytes {
+		g.tidyCacheLocked()
+	}
 	return nil
 }
 
-func (g *Generator) evictIfNeededLocked() {
+// tidyCacheLocked counts what the cache holds, removes what a killed worker left
+// behind, and deletes the oldest pictures when there are too many.
+func (g *Generator) tidyCacheLocked() {
 	type entry struct {
 		shard string
 		name  string
@@ -1017,6 +1028,10 @@ func (g *Generator) evictIfNeededLocked() {
 			continue
 		}
 		for _, fi := range files {
+			if strings.HasSuffix(fi.Name(), ".tmp") { // nobody else writes at this moment
+				_ = os.Remove(filepath.Join(g.cacheDir, sh.Name(), fi.Name()))
+				continue
+			}
 			if fi.IsDir() || !strings.HasSuffix(fi.Name(), ".jpg") {
 				continue
 			}
@@ -1033,9 +1048,11 @@ func (g *Generator) evictIfNeededLocked() {
 			})
 		}
 	}
+	defer func() { g.cacheSize = total }()
 	if total <= g.maxCacheBytes {
 		return
 	}
+	enough := g.maxCacheBytes / 10 * 9 // so that the next one doesn't look again
 	slices.SortFunc(entries, func(a, b entry) int {
 		if a.mtime.Before(b.mtime) {
 			return -1
@@ -1046,7 +1063,7 @@ func (g *Generator) evictIfNeededLocked() {
 		return strings.Compare(a.name, b.name)
 	})
 	for _, e := range entries {
-		if total <= g.maxCacheBytes {
+		if total <= enough {
 			break
 		}
 		if shardFD, err := syscall.Openat(g.cacheFD, e.shard, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0); err == nil {
@@ -1062,11 +1079,11 @@ func (g *Generator) evictIfNeededLocked() {
 // with int64 coordinate arithmetic (no 32-bit overflow, no nearest-neighbor
 // aliasing) and composites non-opaque pixels onto a solid white background so
 // transparent PNG/GIF logos never render as black rectangles in JPEG.
-func resizeBoxCompositeWhite(src image.Image, maxEdge int) *image.RGBA {
+func resizeBoxCompositeWhite(ctx context.Context, src image.Image, maxEdge int) (*image.RGBA, error) {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
 	if sw <= 0 || sh <= 0 {
-		return image.NewRGBA(image.Rect(0, 0, 1, 1))
+		return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
 	}
 	dw, dh := sw, sh
 	if sw > maxEdge || sh > maxEdge {
@@ -1079,17 +1096,21 @@ func resizeBoxCompositeWhite(src image.Image, maxEdge int) *image.RGBA {
 		}
 	}
 
+	at := colorsOf(src)
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	if dw == sw && dh == sh {
 		for y := range dh {
 			for x := range dw {
-				dst.SetRGBA(x, y, compositeWhite(src.At(b.Min.X+x, b.Min.Y+y)))
+				dst.SetRGBA(x, y, compositeWhite(at(b.Min.X+x, b.Min.Y+y)))
 			}
 		}
-		return dst
+		return dst, nil
 	}
 
 	for y := range dh {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		y0 := b.Min.Y + int((int64(y)*int64(sh))/int64(dh))
 		y1 := b.Min.Y + int((int64(y+1)*int64(sh))/int64(dh))
 		if y1 <= y0 {
@@ -1110,7 +1131,7 @@ func resizeBoxCompositeWhite(src image.Image, maxEdge int) *image.RGBA {
 			var rSum, gSum, bSum, count uint64
 			for sy := y0; sy < y1; sy++ {
 				for sx := x0; sx < x1; sx++ {
-					c := compositeWhite(src.At(sx, sy))
+					c := compositeWhite(at(sx, sy))
 					rSum += uint64(c.R)
 					gSum += uint64(c.G)
 					bSum += uint64(c.B)
@@ -1129,26 +1150,28 @@ func resizeBoxCompositeWhite(src image.Image, maxEdge int) *image.RGBA {
 			}
 		}
 	}
-	return dst
+	return dst, nil
 }
 
 // compositeWhite alpha-blends a premultiplied color over opaque white (0xffff).
-func compositeWhite(c color.Color) color.RGBA {
-	r, g, b, a := c.RGBA()
-	if a == 0xffff {
-		return color.RGBA{
-			R: uint8(r >> 8), //nolint:gosec // 16-bit channel >> 8 fits in uint8
-			G: uint8(g >> 8), //nolint:gosec // 16-bit channel >> 8 fits in uint8
-			B: uint8(b >> 8), //nolint:gosec // 16-bit channel >> 8 fits in uint8
-			A: 255,
-		}
-	}
-	invA := 0xffff - a
+func compositeWhite(c color.RGBA64) color.RGBA {
+	invA := 0xffff - uint32(c.A)
 	return color.RGBA{
-		R: uint8((r + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
-		G: uint8((g + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
-		B: uint8((b + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
+		R: uint8((uint32(c.R) + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
+		G: uint8((uint32(c.G) + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
+		B: uint8((uint32(c.B) + invA) >> 8), //nolint:gosec // <= 0xffff >> 8 fits in uint8
 		A: 255,
+	}
+}
+
+// colorsOf returns how to read one pixel. Each At of an image makes a value
+// that has to be cleaned up, which for a large picture is as much as the picture.
+func colorsOf(src image.Image) func(x, y int) color.RGBA64 {
+	if fast, ok := src.(image.RGBA64Image); ok {
+		return fast.RGBA64At
+	}
+	return func(x, y int) color.RGBA64 {
+		return color.RGBA64Model.Convert(src.At(x, y)).(color.RGBA64)
 	}
 }
 

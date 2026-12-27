@@ -2,7 +2,6 @@ package files
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -402,19 +401,10 @@ func TestAFolderIsOnlyMadeWhereNobodyElseCanEnter(t *testing.T) {
 // list can have, and not what the group has.
 func TestAnAccessListGivesTheGroupNothing(t *testing.T) {
 	tr, dir := tree(t)
-	list := binary.LittleEndian.AppendUint32(nil, 2) // the version
-	for _, e := range []struct {
-		tag, rights uint16
-		id          uint32
-	}{{0x01, 7, ^uint32(0)}, {0x02, 7, 1005}, {0x04, 5, ^uint32(0)}, {0x10, 7, ^uint32(0)}, {0x20, 5, ^uint32(0)}} {
-		list = binary.LittleEndian.AppendUint16(list, e.tag)
-		list = binary.LittleEndian.AppendUint16(list, e.rights)
-		list = binary.LittleEndian.AppendUint32(list, e.id)
-	}
 	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
 		folder := filepath.Ext(name)[1:]
 		must(t, os.Mkdir(dir+"/"+folder, 0o755))
-		if err := unix.Setxattr(dir+"/"+folder, name, list, 0); err != nil {
+		if err := unix.Setxattr(dir+"/"+folder, name, accessList(), 0); err != nil {
 			t.Skip("no access lists here: ", err)
 		}
 		must(t, tr.MakeFolder(folder+"/new"))
