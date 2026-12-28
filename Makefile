@@ -36,9 +36,10 @@ endif
 FOR_TESTS := $(TEST_VERSION)$(TEST_SITE)
 BIN := $(if $(FOR_TESTS),.dev/test-build/bin,bin)
 MODULE := github.com/acasaorg/acasa/internal
+# -s -w leaves out what only a debugger reads, and halves the download.
 programs:
 	mkdir -p $(BIN)
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
 		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(GOARCH= go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
 # restic for backups, from its source. It isn't in a release yet: that comes with
@@ -64,6 +65,26 @@ release: build
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
 		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS)) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
+
+# What the website needs for a first installation: install.sh, and an archive for
+# each processor. Their checksums are in the script, so it fits only to them.
+#   make install-script SITE=https://example.com/releases
+SITE := $(TEST_SITE)
+SITE_FOLDER := $(RELEASES)/site
+.PHONY: install-script
+install-script:
+	$(if $(SITE),,$(error install-script needs the address of the website, such as SITE=https://example.com/releases))
+	GOARCH=arm64 $(MAKE) release
+	GOARCH=amd64 $(MAKE) release
+	version="$$(cat $(RELEASES)/version)"; mkdir -p "$(SITE_FOLDER)/$$version"; \
+	fill=(-e "s|@VERSION@|$$version|g" -e "s|@SITE@|$(SITE)|g"); \
+	for processor in amd64 arm64; do \
+		archive="$(SITE_FOLDER)/$$version/acasa-$$version-linux-$$processor.tar.gz"; \
+		cp "$(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$processor.tar.gz" "$$archive"; \
+		fill+=(-e "s|@SHA256_$${processor^^}@|$$(sha256sum "$$archive" | cut -d' ' -f1)|g"); \
+	done; \
+	sed "$${fill[@]}" install/install.sh > $(SITE_FOLDER)/install.sh
+	! grep -E '@[A-Z0-9_]+@' $(SITE_FOLDER)/install.sh
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
@@ -104,13 +125,16 @@ texts:
 # ---- Virtual machines ----
 
 # One scenario on one system: make vm-test T=TestMachine VM=debian-13
-# All systems run at the same time. Each needs 1 GB of memory.
+# Two systems run at the same time. Each needs 1 GB of memory.
+# acasa supports those in VM. It installs on the OTHERS too, and this shows
+# whether it still does: make vm-test T='TestScript|TestUpdate$$' VM='$(OTHERS)'
 VM := debian-13 ubuntu-26.04
+OTHERS := debian-12 ubuntu-24.04 fedora-44 almalinux-9 almalinux-10 opensuse-16 arch
 T := .
 .PHONY: vm-test
 vm-test:
 	$(MAKE) release TEST_VERSION=v99.1.0 TEST_SITE=http://127.0.0.1:9000
-	$(MAKE) release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
+	$(MAKE) install-script TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
 	CGO_ENABLED=0 go build -o .dev/releases/ ./internal/channel/testsite
 	$(MAKE) release
 	$(MAKE) restic
@@ -128,7 +152,7 @@ in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses check-shell
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -186,6 +210,9 @@ check-generated:
 check-queries:
 	sqlc diff
 
+# install.sh runs in whatever sh a server has.
+check-shell:
+	shellcheck --shell=sh --enable=all --exclude=SC2250,SC2310,SC2312 install/install.sh
 check-links:
 	lychee --offline --include-fragments --no-progress --exclude-path node_modules '**/*.md'
 # What git leaves in a file when two changes don't fit together.
