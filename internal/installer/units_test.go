@@ -70,5 +70,9 @@ func TestBundledUnitsAreMarked(t *testing.T) {
 		if !strings.HasPrefix(string(raw), "# Managed by acasa.\n") {
 			t.Errorf("install/units/%s does not start with %q", e.Name(), "# Managed by acasa.")
 		}
+		// Five starts in ten seconds would close it for good, also to the old version.
+		if strings.Contains(string(raw), "\n[Install]\n") && !strings.Contains(string(raw), "\nStartLimitIntervalSec=0\n") {
+			t.Errorf("install/units/%s has a limit for starts", e.Name())
+		}
 	}
 }

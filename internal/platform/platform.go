@@ -100,6 +100,38 @@ func Systemctl(ctx context.Context, args ...string) error {
 	return run(ctx, "systemctl", args...)
 }
 
+// Until systemd 254, a login prompt that is about to start keeps a copy of every
+// open port, for up to 5 seconds after the server has started.
+const (
+	portTime = 10 * time.Second
+	portWait = time.Second
+)
+
+// Start is Systemctl for a command that also starts the socket unit. When the
+// port is still in use, it tries again for a while, and at least once, because the
+// other units can take longer than that. Any other failure counts at once.
+func Start(ctx context.Context, socket string, args ...string) error {
+	return start(ctx, portTime, portWait, socket, args...)
+}
+
+func start(ctx context.Context, limit, wait time.Duration, socket string, args ...string) error {
+	end := time.Now().Add(limit)
+	for again := false; ; again = true {
+		err := Systemctl(ctx, args...)
+		if err == nil || again && time.Now().After(end) {
+			return err
+		}
+		if state, stateErr := UnitActiveState(ctx, socket); stateErr != nil || state != "failed" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
+}
+
 // UnitActiveState returns systemd's active state for unit (e.g. "active",
 // "inactive", "failed", "activating"). systemctl exits non-zero for inactive
 // or failed units while still printing the state to stdout.

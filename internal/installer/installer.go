@@ -163,7 +163,7 @@ func Install(ctx context.Context, o Options) error {
 	if err := platform.Systemctl(ctx, "enable", release.RecoverUnit); err != nil {
 		return err
 	}
-	if err := platform.Systemctl(ctx, append([]string{"enable", "--now"}, units.Starting()...)...); err != nil {
+	if err := platform.Start(ctx, release.SocketUnit, append([]string{"enable", "--now"}, units.Starting()...)...); err != nil {
 		return err
 	}
 	if err := waitForAnswer(ctx, o.Port); err != nil {
@@ -302,7 +302,7 @@ func look(ctx context.Context, o *Options) error {
 		problem("can't read the port of before. Choose one, for example: --port 80. %w", err)
 	} else if o.Port < 1 || o.Port > 65535 {
 		problem("%d is not a port", o.Port)
-	} else if o.Port != before || platform.Systemctl(ctx, "is-active", "--quiet", "acasad.socket") != nil {
+	} else if o.Port != before || platform.Systemctl(ctx, "is-active", "--quiet", release.SocketUnit) != nil {
 		var lc net.ListenConfig
 		ln, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(o.Port))
 		if err != nil {

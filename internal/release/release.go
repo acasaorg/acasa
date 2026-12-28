@@ -74,6 +74,9 @@ func At(root string) Paths {
 // Account is the Linux user of acasad.
 const Account = "acasa"
 
+// SocketUnit holds the port of the web interface.
+const SocketUnit = "acasad.socket"
+
 // The units that replace and repair the others. They change last, and only
 // after an update has worked.
 const (
@@ -121,7 +124,7 @@ func Downloaded(hostd string) (path, version string, err error) {
 // nothing needs.
 var (
 	programs = []string{"acasa", "acasa-hostd", "acasa-updater", "acasad"}
-	units    = []string{"acasad.service", "acasad.socket", "acasa-hostd.service", UpdateUnit, RecoverUnit}
+	units    = []string{"acasad.service", SocketUnit, "acasa-hostd.service", UpdateUnit, RecoverUnit}
 	folders  = []string{"bin", "units"}
 )
 

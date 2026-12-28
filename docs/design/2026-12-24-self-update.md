@@ -66,6 +66,7 @@ A damaged journal, one without two versions, an unknown step, or a copy that is 
 - A job that a timer starts has no `[Install]` section.
 - Before it switches, it also stops everything that was made from a template, but never a slice, because that would kill all programs inside. Installing again and uninstalling do the same. Whoever starts those, such as `acasa-hostd`, does it again after its own start.
 - Every unit that starts with the server needs `Requires=` and `After=acasa-recover.service`, or it would start beside the repair after a power cut. A test checks this.
+- It also needs `StartLimitIntervalSec=0`. By default, systemd refuses the sixth start in ten seconds. A few updates that go back quickly reach that, and then the old version stays off. A test checks this, too.
 - Another public port, for example for HTTPS, belongs into `acasad.socket`. `zzz-acasa-private.conf` closes only that one, so visitors would reach any other during the trial.
 - `/api/v1/health` with the version, and `/api/v1/setup` with the `state` of the admins (`ready`, `waiting` or `damaged`), always answer over plain HTTP on `127.0.0.1`.
 - `acasa-updater version` prints `acasa-updater` and the version. The two units of the updater call `/var/lib/acasa/updater/acasa-updater`, one with `recover` and one with `run`.
@@ -148,6 +149,7 @@ So a root program must not trust anything in `core`, neither when `acasad` is ta
 | The disk is full | The update doesn't start. If it fills up later, it goes back. A start of the server on a full disk with an open update doesn't keep the whole version off. `acasad` itself can't open its database without any space, with or without an update. It tries again every 2 seconds, and runs as soon as there is some |
 | The updater itself crashes | systemd starts it again after a second, up to 5 times, and it goes back. After that, acasa can't be reached until a restart of the server |
 | `recover` fails | acasa doesn't start, and its port stays closed. `acasa doctor` and the journal of the unit say why |
+| The port is still in use for a moment, as right after a start of the server with systemd before 254 | It tries again for 10 seconds |
 | Another program takes the port in these seconds | The new version works, but can't be reached. The command says so |
 | Two commands at once | The second is refused. A lock in `/run` covers the time before the journal exists |
 | The command is killed after `asked`, before the updater runs | Changes of admins are refused until the next `acasa update`, which cleans up and starts anew, or until a restart of the server |

@@ -82,7 +82,10 @@ func (linux) Stop(ctx context.Context, units ...string) error { return systemctl
 func (linux) Start(ctx context.Context, units ...string) error {
 	ctx, stop := context.WithTimeout(ctx, startTime)
 	defer stop()
-	return systemctl(ctx, "start", units)
+	if len(units) == 0 {
+		return nil
+	}
+	return platform.Start(ctx, release.SocketUnit, append([]string{"start"}, units...)...)
 }
 
 func (linux) Enable(ctx context.Context, units ...string) error {

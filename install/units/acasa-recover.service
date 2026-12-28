@@ -12,6 +12,8 @@ DefaultDependencies=no
 After=sysinit.target
 Conflicts=shutdown.target
 Before=shutdown.target
+# Installing again stops and starts it. Without it, nothing else starts.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

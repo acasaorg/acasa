@@ -7,6 +7,8 @@ Documentation=https://github.com/acasaorg/acasa
 # starts an update, because only a change of the file counts.
 Requires=acasa-recover.service
 After=acasa-recover.service
+# A few updates that go back at once must not close the port for good.
+StartLimitIntervalSec=0
 
 [Path]
 PathChanged=/var/lib/acasa/hostd/start-update

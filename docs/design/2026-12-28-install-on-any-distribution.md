@@ -34,11 +34,12 @@ So it doesn't install on Alpine, Devuan and Void (no systemd), NixOS, RHEL 8 and
 
 ## What was in the way
 
-Tried in virtual machines. Arch worked at once. Three things were different elsewhere:
+Tried in virtual machines. Arch worked at once. Four things were different elsewhere:
 
 - **SELinux** (Fedora, AlmaLinux, openSUSE) doesn't let systemd start a program from `/var/lib`. So acasa gives its programs the label `bin_t` when it writes them, in the same step for an installation and an update. The installer also adds a small rule with `semodule`, or a system that labels all files again would take the label away. SELinux needs five to seven seconds for that, once. `acasa uninstall` removes the rule.
 - **Firewalls** (`firewalld`, `ufw`) can keep other devices out. The installer never changes one. It prints the command that opens the port.
 - **`sudo acasa`** isn't found on AlmaLinux and RHEL, because `sudo` doesn't look into `/usr/local/bin` there. The installer then says so, with the whole path.
+- **The port** can still be in use in the first 5 seconds after a start of the server, with systemd before 254 (AlmaLinux 9, Debian 12). Login prompts that are about to start keep a copy of it. So the installer and the updater try again for 10 seconds.
 
 ## Speed
 
