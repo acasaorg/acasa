@@ -110,10 +110,56 @@ func write(path string, from io.Reader, mode os.FileMode) error {
 	if err = Space(); err == nil {
 		_, err = io.Copy(f, from)
 	}
+	if err == nil && mode&0o111 != 0 {
+		err = label(f)
+	}
 	if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
 	return Replace(f.Name(), path)
+}
+
+// programLabel is what SELinux calls a program. It lets systemd start one only
+// with such a label, and files in /var/lib get another.
+const programLabel = "system_u:object_r:bin_t:s0"
+
+// HasSELinux says whether SELinux is on, also when it only warns.
+func HasSELinux() bool {
+	_, err := os.Stat("/sys/fs/selinux/enforce")
+	return err == nil
+}
+
+// enforced says whether SELinux forbids something, and doesn't only warn.
+func enforced() bool {
+	text, err := os.ReadFile("/sys/fs/selinux/enforce")
+	return err != nil || strings.TrimSpace(string(text)) != "0"
+}
+
+// label marks a program, on systems that have labels.
+func label(f *os.File) error {
+	if !HasSELinux() {
+		return nil
+	}
+	if err := unix.Fsetxattr(int(f.Fd()), "security.selinux", []byte(programLabel+"\x00"), 0); err != nil && enforced() { //nolint:gosec // a file number always fits
+		return fmt.Errorf("SELinux doesn't let acasa mark its programs: %w", err)
+	}
+	return nil
+}
+
+// labelled says whether a program still has its label. Without SELinux, none needs one.
+func labelled(path string) (bool, error) {
+	if !HasSELinux() {
+		return true, nil
+	}
+	text := make([]byte, 256)
+	n, err := unix.Lgetxattr(path, "security.selinux", text)
+	if !enforced() {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	return strings.Contains(string(text[:n]), ":bin_t:"), nil
 }
 
 // Program is where the command leads.

@@ -365,6 +365,11 @@ func sameRelease(a, b string) (bool, error) {
 		if same, err := SameFile(filepath.Join(a, name), filepath.Join(b, name)); err != nil || !same {
 			return false, err
 		}
+		if strings.HasPrefix(name, "bin/") {
+			if ok, err := labelled(filepath.Join(b, name)); err != nil || !ok {
+				return false, err
+			}
+		}
 	}
 	return true, nil
 }
