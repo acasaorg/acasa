@@ -58,6 +58,13 @@ func Install(ctx context.Context, o Options) error {
 	}
 	say := func(text string) { _, _ = fmt.Fprintln(o.Out, text) }
 
+	if system, err := platform.Current(); err != nil || !system.Supported() {
+		name := system.Name
+		if name == "" {
+			name = "this system"
+		}
+		say("acasa isn't tested on " + name + ", only on Debian 13 and Ubuntu 26.04. This server has what it needs, so it installs anyway")
+	}
 	if s, err := at.LoadState(); err != nil {
 		return err
 	} else if s.Version != "" && s.Version != o.Version {
@@ -138,6 +145,9 @@ func Install(ctx context.Context, o Options) error {
 	if err := at.SavePort(o.Port); err != nil {
 		return err
 	}
+	if err := teachSELinux(ctx, say); err != nil {
+		say(fmt.Sprintf("SELinux didn't take the rule for acasa, and acasa goes on without it: %v\nIf acasa ever stops working after an upgrade of this system, install it again", err))
+	}
 	code, err := hostd.CreateSetupCode(at.Hostd)
 	if err != nil && !errors.Is(err, hostd.ErrHasOwner) {
 		return err
@@ -171,7 +181,44 @@ func Install(ctx context.Context, o Options) error {
 	if code != "" {
 		say("\nIt asks for this setup code, so that nobody else can take your server:\n\n  " + code)
 	}
+	if command := platform.FirewallAdvice(ctx, o.Port); command != "" {
+		say("\nThe firewall of this server may keep other devices out. This lets them in:\n\n  " + command)
+	}
+	// sudo looks for commands only in its own list of folders.
+	if folder := filepath.Dir(at.Command); !slices.Contains(filepath.SplitList(os.Getenv("PATH")), folder) {
+		say("\nsudo doesn't look into " + folder + " on this system. So write the whole path, for example: sudo " + at.Command + " update")
+	}
 	return nil
+}
+
+// teachSELinux keeps the programs of acasa startable. They have the right label
+// already. But a system that labels all files again, as Fedora does after some
+// upgrades, would take it away.
+func teachSELinux(ctx context.Context, say func(string)) error {
+	if !release.HasSELinux() {
+		return nil
+	}
+	folder := filepath.Join(at.Updater, "selinux")
+	if err := release.RemoveAll(folder); err != nil { // from before a power cut
+		return err
+	}
+	if known, err := platform.KnowsLabels(ctx); err != nil || known {
+		return err
+	}
+	say("Telling SELinux about acasa. This takes some seconds")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		return err
+	}
+	var rule strings.Builder
+	for _, programs := range []string{at.Releases + "/[^/]+/bin/[^/]+", at.Updater + "/acasa-updater"} {
+		_, _ = fmt.Fprintf(&rule, "(filecon %q file (system_u object_r bin_t ((s0) (s0))))\n", programs)
+	}
+	file := filepath.Join(folder, "acasa.cil") // the rule gets the name of the file
+	err := os.WriteFile(file, []byte(rule.String()), 0o600)
+	if err == nil {
+		err = platform.TeachLabels(ctx, file)
+	}
+	return errors.Join(err, release.RemoveAll(folder))
 }
 
 // look finds every reason not to install, so that nobody fixes them one by one.
@@ -179,15 +226,11 @@ func look(ctx context.Context, o *Options) error {
 	var problems []error
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
 
-	system, err := platform.Current()
-	switch {
-	case err != nil:
-		problem("can't tell which system this is: %w", err)
-	case !system.Supported():
-		problem("%s isn't supported. acasa runs on Debian 13 and Ubuntu 26.04", system.Name)
-	}
-	if !platform.HasSystemd() {
-		problem("systemd isn't running this server")
+	problems = append(problems, platform.Missing(ctx)...)
+	for _, folder := range []string{at.Units, filepath.Dir(at.Command), filepath.Dir(at.Home)} {
+		if err := unix.Access(folder, unix.W_OK); err != nil {
+			problem("acasa can't write to %s: %w. Some systems, such as NixOS, are set up in another way, and acasa doesn't work there yet", folder, err)
+		}
 	}
 	if version, err := release.Version(o.Release); err != nil {
 		problem("this download isn't complete: %w", err)
@@ -484,6 +527,15 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 	// could leave units that start nothing, for ever.
 	if err := release.Flush("/etc"); err != nil {
 		return err
+	}
+	if release.HasSELinux() {
+		known, err := platform.KnowsLabels(ctx)
+		if known {
+			err = platform.ForgetLabels(ctx)
+		}
+		if err != nil { // the rule does no harm, so the rest goes on
+			_, _ = fmt.Fprintf(out, "SELinux may keep the rule for acasa: %v\nThis removes it: sudo semodule --remove acasa\n", err)
+		}
 	}
 	s, err := at.LoadState()
 	if err != nil {

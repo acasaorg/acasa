@@ -19,7 +19,8 @@ import (
 	"time"
 )
 
-// supported are the systems on which every version is tested.
+// supported are the systems on which every version is tested. acasa installs on
+// any other one too, if Missing finds nothing.
 var supported = map[string][]string{
 	"debian": {"13"},
 	"ubuntu": {"26.04"},
@@ -59,6 +60,39 @@ func parse(r io.Reader) (System, error) {
 func HasSystemd() bool {
 	_, err := os.Stat("/run/systemd/system")
 	return err == nil
+}
+
+// oldestSystemd is the first that knows every protection in install/units. An
+// older one ignores those that it doesn't know, and acasad would have more rights.
+const oldestSystemd = 247
+
+// Missing says what acasa needs and this server doesn't have, on any distribution.
+func Missing(ctx context.Context) []error {
+	if !HasSystemd() {
+		return []error{errors.New("systemd isn't running this server, and acasa can't start without it")}
+	}
+	var problems []error
+	out, err := exec.CommandContext(ctx, "systemctl", "--version").Output()
+	if version, readErr := systemdVersion(string(out)); err != nil || readErr != nil {
+		problems = append(problems, fmt.Errorf("can't tell the version of systemd: %w", errors.Join(err, readErr)))
+	} else if version < oldestSystemd {
+		problems = append(problems, fmt.Errorf("this server has systemd %d, and acasa needs %d or newer. A newer version of your system has it", version, oldestSystemd))
+	}
+	if _, err := exec.LookPath("systemd-sysusers"); err != nil {
+		problems = append(problems, errors.New("the program systemd-sysusers is missing. It belongs to systemd, and some systems have it in a package of its own"))
+	}
+	return problems
+}
+
+// systemdVersion reads "systemd 257 (257.9-1~deb13u1)".
+func systemdVersion(text string) (int, error) {
+	fields := strings.Fields(text)
+	if len(fields) < 2 {
+		return 0, fmt.Errorf("systemctl says %q", text)
+	}
+	number, _, _ := strings.Cut(fields[1], ".")
+	number, _, _ = strings.Cut(number, "~")
+	return strconv.Atoi(number)
 }
 
 // Systemctl asks systemd to do something with units.
