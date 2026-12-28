@@ -39,6 +39,7 @@ func (m *machine) publish(number int) {
 
 func (m *machine) serve() {
 	m.t.Helper()
+	m.run("chcon -t bin_t /root/testsite 2>/dev/null || true") // SELinux: or systemd may not start it
 	m.run("systemd-run --quiet --collect --unit=site /root/testsite -folder " + site + " -listen 127.0.0.1:9000; sleep 1")
 }
 

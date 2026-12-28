@@ -142,14 +142,15 @@ installation.json root:root 644
 /run/acasa/hostd.sock root:acasa 660`)
 	m.want("ps -o user= -C acasad; ps -o user= -C acasa-hostd", "acasa\nroot")
 	m.want("systemctl is-enabled acasad.socket acasad.service acasa-hostd.service", "enabled\nenabled\nenabled")
-	// The same limits as the service, for somebody who has taken it over.
+	// The same limits as the service, for somebody who has taken it over. Without
+	// --pipe, because SELinux doesn't let systemd have the pipe of this connection.
 	limits := "$(systemctl cat acasad.service | grep -E '^(Protect|Private|Restrict|Read|Capability|NoNew|Memory|SystemCall|Lock)' | sed 's/^/-p /')"
 	for _, path := range []string{home, home + "/releases/current/bin", home + "/hostd", "/etc", "/usr/local/bin", "/root", "/home"} {
-		if _, err := m.try("IFS=$'\\n'; systemd-run --quiet --wait --pipe -p User=acasa " + strings.ReplaceAll(limits, "-p ", "--property=") + " touch " + path + "/x"); err == nil {
+		if _, err := m.try("IFS=$'\\n'; systemd-run --quiet --wait -p User=acasa " + strings.ReplaceAll(limits, "-p ", "--property=") + " touch " + path + "/x"); err == nil {
 			m.t.Errorf("acasad could write to %s", path)
 		}
 	}
-	m.run("IFS=$'\\n'; systemd-run --quiet --wait --pipe -p User=acasa " + strings.ReplaceAll(limits, "-p ", "--property=") + " touch " + home + "/core/x")
+	m.run("IFS=$'\\n'; systemd-run --quiet --wait -p User=acasa " + strings.ReplaceAll(limits, "-p ", "--property=") + " touch " + home + "/core/x")
 	m.run("rm " + home + "/core/x")
 }
 

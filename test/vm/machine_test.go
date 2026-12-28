@@ -81,7 +81,11 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 
 	ctx, stop := context.WithCancel(context.Background()) // t.Context ends before the cleanup
 	m := &machine{t: t, ctx: ctx, addr: freeAddress(t)}
-	seed := m.seed()
+	source := "nocloud"
+	if system == "debian-12" { // its cloud-init is older, and wants another name
+		source = "nocloud-net"
+	}
+	seed := source + ";s=" + m.seed()
 	console := filepath.Join(folder, strings.ReplaceAll(t.Name(), "/", "-")+".log")
 
 	args := []string{
@@ -91,7 +95,7 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 		"-S", "-qmp", "stdio", // waits until its disk is large enough
 		"-device", "virtio-rng-pci",
 		"-netdev", "user,id=net,hostfwd=tcp:" + m.addr + "-:22", "-device", "virtio-net-pci,netdev=net",
-		"-smbios", "type=1,serial=ds=nocloud;s=" + seed,
+		"-smbios", "type=1,serial=ds=" + seed,
 		"-drive", "if=none,id=system,format=qcow2,snapshot=on,file=" + disk, "-device", "virtio-blk-pci,drive=system",
 	}
 	for i, size := range disks {
