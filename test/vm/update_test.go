@@ -80,7 +80,7 @@ func (m *machine) whole(want string) {
 	m.answers(want)
 	m.want("readlink "+home+"/releases/current", want)
 	m.want("ls -A /run/systemd/system/acasad.socket.d 2>/dev/null || true", "")
-	m.want("journalctl --boot _PID=1 --grep 'ordering cycle' --quiet || true", "")
+	m.want("journalctl --boot _PID=1 --grep 'ordering cycle' --quiet 2>/dev/null || true", "")
 	m.want("ls -A "+home+"/core "+home+"/hostd/state /etc/systemd/system | grep -E 'reserve|new|before|old$' || true", "")
 	m.want("grep -o '\"version\":\"[^\"]*\"' "+home+"/installation.json", `"version":"`+want+`"`)
 	m.want("systemctl is-active acasad.socket acasad.service acasa-hostd.service", "active\nactive\nactive")
@@ -165,7 +165,7 @@ exit 1`), "acasa-hostd")},
 			t.Logf("%s: %s", broken.name, out)
 			m.is(old)
 		}
-		m.want("journalctl --boot --unit acasa-hostd --grep '^it still has space' --quiet || true", "")
+		m.want("journalctl --boot --unit acasa-hostd --grep '^it still has space' --quiet 2>/dev/null || true", "")
 		m.restart()
 		m.is(old)
 		keepsOverride()

@@ -50,7 +50,7 @@ func TestInstall(t *testing.T) {
 		const name, phrase = "Ana", "seven quiet windows at night"
 
 		// Nothing changes while something is wrong.
-		m.run("python3 -m http.server 80 >/dev/null 2>&1 & echo $! > /root/other; sleep 1")
+		m.run("python3 -m http.server 80 >/dev/null 2>&1 & echo $! > /root/other; timeout 30 sh -c 'until curl -so /dev/null http://127.0.0.1; do sleep 0.2; done'")
 		if out, err := m.try(install); err == nil || !strings.Contains(out, "port 80") {
 			t.Errorf("a taken port: %v", err)
 		}

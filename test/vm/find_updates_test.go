@@ -152,8 +152,9 @@ func TestUpdateFromTheWebInterface(t *testing.T) {
 		m.want("systemctl --failed --no-legend", "")
 
 		// The power goes away in the middle of the download.
-		m.run("cp /root/new.tar.gz " + published + "; touch " + site + "/slow; systemctl reset-failed; sync")
+		m.run("cp /root/new.tar.gz " + published + "; touch " + site + "/slow; systemctl reset-failed")
 		m.publish(4)
+		m.run("sync") // or the website itself loses its archive, as on Btrfs
 		m.ask("POST", "/look", "{}")
 		m.start()
 		m.until("half of it", isHalf)
@@ -176,7 +177,7 @@ func TestUpdateFromTheWebInterface(t *testing.T) {
 		}
 		m.want("ls -A "+home+"/hostd/download", "")
 		m.is(oldOne)
-		m.run("rm /root/full; touch " + site + "/slow")
+		m.run("rm /root/full; sync; touch " + site + "/slow") // Btrfs frees the space with the sync
 
 		// Then only the connection breaks, and the browser is closed.
 		m.start()

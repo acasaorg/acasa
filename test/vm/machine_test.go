@@ -117,6 +117,10 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 	must(t, cmd.Start())
 	t.Cleanup(func() {
 		if t.Failed() {
+			if m.client != nil {
+				log, _ := m.within(20*time.Second, "journalctl --boot --no-pager --lines 150 --output short-precise --unit 'acasa*' --unit init.scope; systemctl list-units --all --no-pager --no-legend 'acasa*'", nil)
+				t.Logf("The end of the journal:\n%s", log)
+			}
 			t.Logf("QEMU: %s\nThe end of the console, all of it is in %s:\n%s", problems.String(), console, tail(console, 40))
 		}
 		stop()
@@ -396,7 +400,9 @@ func (m *machine) within(limit time.Duration, script string, input io.Reader) (s
 	}
 	defer func() { _ = session.Close() }()
 	session.Stdin = input
-	out, err := session.CombinedOutput("sudo bash -euo pipefail -c " + quote(script))
+	// sudo doesn't look into /usr/local/bin everywhere, and ls sorts by language.
+	const same = "export PATH=$PATH:/usr/local/bin LC_ALL=C.UTF-8\n"
+	out, err := session.CombinedOutput("sudo bash -euo pipefail -c " + quote(same+script))
 	text := strings.TrimSpace(string(out))
 	if err != nil {
 		return text, fmt.Errorf("%s\n%s\n%w", script, text, err)
