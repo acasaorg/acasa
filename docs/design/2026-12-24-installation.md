@@ -2,7 +2,7 @@
 
 Status: agreed · 24 December 2026 · [Issue 23](https://github.com/acasaorg/acasa/issues/23)
 
-Built with the first pull requests of the issue: the present is in [installer.md](../architecture/installer.md).
+Built with the first pull requests of the issue: the present is in [installer.md](../architecture/installer.md). Since 28 December 2026 it installs [on any distribution](2026-12-28-install-on-any-distribution.md), not only on a supported one.
 
 ## Problem
 
@@ -38,7 +38,7 @@ Where does acasa live on a server, who owns which file, and what happens when th
 
 `acasa install` first looks, and changes nothing until every answer is yes:
 
-- root, a supported system, systemd, and a complete release for this processor
+- root, [everything that acasa needs](2026-12-28-install-on-any-distribution.md) from the system, and a complete release for this processor
 - 1 GB of space, and programs may run from `/var/lib` (no `noexec`)
 - a free port, or one that acasa itself already holds
 - nobody else is called `acasa`, and nobody else is in the group `acasa`. They could talk to `acasa-hostd`
@@ -94,7 +94,7 @@ This changes the rule in installer.md that the installer checks a signature.
 
 ## Only `internal/platform` runs programs
 
-It may start `systemctl`, `systemd-sysusers` and later `apt-get`, always with an argument list and never through a shell. Nothing else in the installer may.
+It may start the programs that [installer.md](../architecture/installer.md) lists, and later `apt-get`, always with an argument list and never through a shell. Nothing else in the installer may.
 
 ## What was rejected
 

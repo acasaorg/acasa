@@ -49,7 +49,7 @@ Reasons are in [root-boundary.md](docs/architecture/root-boundary.md).
 - `acasad` can never set an admin credential without proof of an existing one, checked by hostd.
 - hostd gives Compose only the resolved file that it checked itself, never the original.
 - The core must start without Docker, without internet and with a data disk missing.
-- Runtime data goes in `/var/lib/acasa`, configuration in `/etc/acasa`. Never write to `/usr`. Only the installer adds units, a Linux user and one link. See the [design note](docs/design/2026-12-24-installation.md).
+- Runtime data goes in `/var/lib/acasa`, configuration in `/etc/acasa`. Never write to `/usr`. Only the installer adds units, a Linux user, one link and a rule for SELinux. See the [design note](docs/design/2026-12-24-installation.md).
 - The product name comes from `internal/brand`.
 
 ## Storage changes

@@ -10,7 +10,7 @@ acasa is different in four ways. **If a feature supports none of these four, it 
 
 1. **Every app update is tested before users get it**, and rolls back cleanly (code and data together) if it still goes wrong.
 2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale integration in v1. Headscale, WireGuard, Pangolin and NetBird follow on the same contract.
-3. **It installs on a server you already have**: Debian or Ubuntu, amd64 or arm64, and still boots when Docker or a data disk is down.
+3. **It installs on a server you already have**: Debian 13 and Ubuntu 26.04 are supported and tested, other distributions with systemd are allowed, amd64 or arm64, and it still boots when Docker or a data disk is down.
 4. **Built for modern operability and extension**: AI-assisted diagnostics (MCP and a troubleshooting skill), clean versioned contracts, and a fast daily companion app.
 
 ### Not in v1
@@ -18,7 +18,7 @@ acasa is different in four ways. **If a feature supports none of these four, it 
 - Virtual machines
 - ZFS or mdadm creation
 - Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
-- Arch Linux and CachyOS Server
+- Support for other distributions than Debian and Ubuntu. acasa [installs there](../design/2026-12-28-install-on-any-distribution.md), untested
 - Custom Compose files
 - Importing CasaOS stores
 - Our own relay, for network or push
@@ -67,7 +67,7 @@ The open risks, and what to do about each:
 | Risk | What to do |
 | --- | --- |
 | The name is close to CasaOS, which IceWhale claims as a trademark, in the same product category | Get advice before buying domains or making a logo. Keep the name in `internal/brand` |
-| One person maintains everything | Keep the [build order](build-order.md). Keep to the few planned repositories, and to Debian and Ubuntu. Find catalogue maintainers before adding apps |
+| One person maintains everything | Keep the [build order](build-order.md). Keep to the few planned repositories, and support only Debian and Ubuntu. Find catalogue maintainers before adding apps |
 | Community testing needs a community | Until there are testers, the owner is the tester. That limits the number of apps |
 | Other home-server systems already have more features | Compete on tested updates, built-in remote access, modern operability and running on any server, not on feature count |
 | Always using the latest versions brings new bugs and hijacked packages sooner | Three-day wait before automatic merges, VM tests before every merge, exact pins, no beta versions. Rolling back a dependency is one revert |

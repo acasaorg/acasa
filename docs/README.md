@@ -118,6 +118,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [File worker](design/2026-12-24-file-worker.md) | What `acasa-filed` accepts and answers, and why nothing it does can replace a file |
 | [Files as each person, and root only with proof](design/2026-12-24-files-and-proof.md) | A staging folder per person, our own upload store, how a proof is tied to a plan, and the thumbnail libraries |
 | [Installation](design/2026-12-24-installation.md) | Where every file lives and who owns it, the order of the steps, and whom the first installation trusts |
+| [One line to install, on any distribution](design/2026-12-28-install-on-any-distribution.md) | What a server needs instead of a certain name, SELinux and firewalls, and why the script is short |
 | [Self-update](design/2026-12-24-self-update.md) | The journal, the order of the steps forwards and back, and what happens after a power cut in each |
 | [Backup and restore of acasa itself](design/2026-12-25-backup-and-restore.md) | What one backup holds, the recovery key, why admin credentials stay out, and how a restore can go back |
 | [Three clients from one file](design/2026-12-24-three-clients-one-file.md) | How answers are written so that an installed app keeps working with a newer server |
