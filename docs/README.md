@@ -136,3 +136,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
 | [Alerts from `acasa doctor`](design/2026-12-26-alerts-from-doctor.md) | Which `doctor` checks raise background alerts in `acasad`, cadence, hysteresis and zero-migration restart state |
 | [Storage: Btrfs, ext4, mergerfs and SnapRAID](design/2026-12-26-storage-ext4-mergerfs-snapraid.md) | Proposed: single-disk ext4/Btrfs, `mergerfs` media/file pools, scheduled SnapRAID parity/scrub, and why `acasa-os` stays on Debian |
+| [HTTPS and TLS listeners in `acasad`](design/2026-12-29-https-and-tls.md) | Plain HTTP on day one, CertMagic ACME for custom domains, separate mobile-TLS pairing listener and setup warnings |
+| [MCP server wiring, persistence and live tools](design/2026-12-29-mcp-server-wiring.md) | SQLite token persistence (`0008_mcp.sql`), live read-only diagnostic tools, `/mcp` mounting and admin API/UI |
+| [Shares, Samba and discovery wiring](design/2026-12-29-shares-and-samba.md) | Typed `acasa-hostd` RPCs for managed Samba/Avahi config, password sync, reloads and share management UI |
+| [Remote access supervision, gateway wiring and network sign-in](design/2026-12-29-remote-access-wiring-and-sign-in.md) | `acasa-plugin@<id>` supervision, gateway `IdentifyPeer` + "Continue as …" wiring, declarative settings UI and live Pangolin/Newt |
