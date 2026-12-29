@@ -32,32 +32,47 @@ VALUES (?, ?, ?, ?, ?, ?);
 -- name: GetAlert :one
 SELECT * FROM alerts WHERE id = ?;
 
--- name: ListAlerts :many
-SELECT * FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?;
+-- name: ListServerAlerts :many
+SELECT * FROM alerts WHERE account_id IS NULL ORDER BY created_at DESC, id DESC LIMIT ?;
+
+-- name: ListAlertsForAdmin :many
+SELECT * FROM alerts WHERE account_id IS NULL OR account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
 -- name: ListAlertsOf :many
 SELECT * FROM alerts WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
--- name: CountUnreadAlerts :one
-SELECT COUNT(*) FROM alerts WHERE read_at IS NULL;
+-- name: CountUnreadServerAlerts :one
+SELECT COUNT(*) FROM alerts WHERE account_id IS NULL AND read_at IS NULL;
+
+-- name: CountUnreadAlertsForAdmin :one
+SELECT COUNT(*) FROM alerts WHERE (account_id IS NULL OR account_id = ?) AND read_at IS NULL;
 
 -- name: CountUnreadAlertsOf :one
 SELECT COUNT(*) FROM alerts WHERE account_id = ? AND read_at IS NULL;
 
--- name: MarkAlertRead :execrows
-UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ?;
+-- name: MarkServerAlertRead :execrows
+UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ? AND account_id IS NULL;
+
+-- name: MarkAlertReadForAdmin :execrows
+UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ? AND (account_id IS NULL OR account_id = ?);
 
 -- name: MarkAlertReadOf :execrows
 UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ? AND account_id = ?;
 
--- name: MarkAllAlertsRead :exec
-UPDATE alerts SET read_at = ? WHERE read_at IS NULL;
+-- name: MarkAllServerAlertsRead :exec
+UPDATE alerts SET read_at = ? WHERE account_id IS NULL AND read_at IS NULL;
+
+-- name: MarkAllAlertsReadForAdmin :exec
+UPDATE alerts SET read_at = ? WHERE (account_id IS NULL OR account_id = ?) AND read_at IS NULL;
 
 -- name: MarkAllAlertsReadOf :exec
 UPDATE alerts SET read_at = ? WHERE account_id = ? AND read_at IS NULL;
 
--- name: DeleteAlert :execrows
-DELETE FROM alerts WHERE id = ?;
+-- name: DeleteServerAlert :execrows
+DELETE FROM alerts WHERE id = ? AND account_id IS NULL;
+
+-- name: DeleteAlertForAdmin :execrows
+DELETE FROM alerts WHERE id = ? AND (account_id IS NULL OR account_id = ?);
 
 -- name: DeleteAlertOf :execrows
 DELETE FROM alerts WHERE id = ? AND account_id = ?;

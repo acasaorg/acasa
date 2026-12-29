@@ -20,8 +20,11 @@ type Event struct {
 	// reader hasn't read yet, so Data is the whole state and never a difference.
 	Key  string
 	Data any
-	// Account may see the event, and so may every admin.
+	// Account may see the event, and so may every admin unless Private is set.
 	Account string
+	// Private restricts the event strictly to Account; admins do not see it
+	// unless their own account matches Account.
+	Private bool
 	// Everybody may see it.
 	Everybody bool
 }
@@ -51,7 +54,11 @@ func (h *Hub) Publish(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for r := range h.readers {
-		if !r.admin && !e.Everybody && (e.Account == "" || e.Account != r.account) {
+		if e.Private {
+			if e.Account == "" || e.Account != r.account {
+				continue
+			}
+		} else if !r.admin && !e.Everybody && (e.Account == "" || e.Account != r.account) {
 			continue
 		}
 		r.add(e)

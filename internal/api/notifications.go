@@ -189,12 +189,12 @@ func toNotificationChannel(c notifications.ChannelRecord) NotificationChannel {
 	return out
 }
 
-func alertScope(ctx context.Context) string {
+func alertViewer(ctx context.Context) notifications.Viewer {
 	me := callerOf(ctx).session.Account
-	if me.Role == accounts.Admin {
-		return ""
+	return notifications.Viewer{
+		AccountID: me.ID,
+		Admin:     me.Role == accounts.Admin,
 	}
-	return me.ID
 }
 
 func addNotifications(r *routes) {
@@ -202,17 +202,17 @@ func addNotifications(r *routes) {
 		OperationID: "list-alerts",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/alerts",
-		Summary:     "List the alert inbox: all alerts for an admin, their own for a member",
+		Summary:     "List the alert inbox: server alerts and their own for an admin, their own for a member",
 	}, func(ctx context.Context, in *struct {
 		Limit int `query:"limit" minimum:"1" maximum:"200" default:"100"`
 	},
 	) (*struct{ Body AlertList }, error) {
-		scope := alertScope(ctx)
-		list, err := r.Notifications.ListAlerts(ctx, scope, in.Limit)
+		viewer := alertViewer(ctx)
+		list, err := r.Notifications.ListAlerts(ctx, viewer, in.Limit)
 		if err != nil {
 			return nil, err
 		}
-		unread, err := r.Notifications.CountUnread(ctx, scope)
+		unread, err := r.Notifications.CountUnread(ctx, viewer)
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +232,7 @@ func addNotifications(r *routes) {
 		ID string `path:"id"`
 	},
 	) (*struct{ Body Alert }, error) {
-		a, err := r.Notifications.MarkRead(ctx, alertScope(ctx), in.ID)
+		a, err := r.Notifications.MarkRead(ctx, alertViewer(ctx), in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +245,7 @@ func addNotifications(r *routes) {
 		Path:        "/api/v1/alerts/read-all",
 		Summary:     "Mark all visible alerts as read",
 	}, func(ctx context.Context, _ *none) (*struct{}, error) {
-		return &struct{}{}, r.Notifications.MarkAllRead(ctx, alertScope(ctx))
+		return &struct{}{}, r.Notifications.MarkAllRead(ctx, alertViewer(ctx))
 	})
 
 	add(r, signedIn, huma.Operation{
@@ -257,7 +257,7 @@ func addNotifications(r *routes) {
 		ID string `path:"id"`
 	},
 	) (*struct{}, error) {
-		return &struct{}{}, r.Notifications.DeleteAlert(ctx, alertScope(ctx), in.ID)
+		return &struct{}{}, r.Notifications.DeleteAlert(ctx, alertViewer(ctx), in.ID)
 	})
 
 	add(r, admins, huma.Operation{
@@ -269,7 +269,7 @@ func addNotifications(r *routes) {
 		ID string `path:"id"`
 	},
 	) (*struct{ Body []AlertDelivery }, error) {
-		list, err := r.Notifications.ListDeliveries(ctx, "", in.ID)
+		list, err := r.Notifications.ListDeliveries(ctx, alertViewer(ctx), in.ID)
 		if err != nil {
 			return nil, err
 		}

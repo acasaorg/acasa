@@ -338,7 +338,7 @@ func (m *Monitor) apply(ctx context.Context, fam familyID, obs observation, now 
 		if st.healthyCount < healthyRuns[min(st.returns, len(healthyRuns)-1)] {
 			return
 		}
-		if !m.raise(ctx, st, SeverityInfo, obs, now) {
+		if !m.raiseRecovery(ctx, st, obs, now) {
 			return
 		}
 		st.active = false
@@ -398,6 +398,24 @@ func (m *Monitor) raise(ctx context.Context, st *familyState, severity Severity,
 		return false
 	}
 	st.activeSev = severity
+	st.told[obs.code] = told{obs.count, now}
+	st.lastAlertedAt = now
+	st.unsaved = true
+	return true
+}
+
+func (m *Monitor) raiseRecovery(ctx context.Context, st *familyState, obs observation, now time.Time) bool {
+	var err error
+	if st.activeSev.Valid() {
+		_, err = m.svc.NotifyRecovery(ctx, "", st.activeSev, obs.code, obs.params)
+	} else {
+		_, err = m.svc.Notify(ctx, "", SeverityInfo, obs.code, obs.params)
+	}
+	if err != nil {
+		slog.Warn("could not raise doctor recovery alert", "code", obs.code, "error", err)
+		return false
+	}
+	st.activeSev = SeverityInfo
 	st.told[obs.code] = told{obs.count, now}
 	st.lastAlertedAt = now
 	st.unsaved = true

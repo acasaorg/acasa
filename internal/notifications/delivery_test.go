@@ -145,7 +145,7 @@ func (o *office) repair() {
 func (o *office) delivery(alert Alert) Delivery {
 	o.Helper()
 	synctest.Wait()
-	list, err := o.ListDeliveries(o.Context(), "", alert.ID)
+	list, err := o.ListDeliveries(o.Context(), ServerAlerts, alert.ID)
 	if err != nil || len(list) != 1 {
 		o.Fatalf("deliveries: %+v, %v", list, err)
 	}
@@ -199,7 +199,7 @@ func TestARestartGoesOnSending(t *testing.T) {
 		alert := o.notify("x")
 		o.want(t, "a x", "b x")
 		o.Close()
-		if list, err := o.ListDeliveries(t.Context(), "", alert.ID); err != nil || len(list) != 1 || list[0].ChannelID != o.channels[a] {
+		if list, err := o.ListDeliveries(t.Context(), ServerAlerts, alert.ID); err != nil || len(list) != 1 || list[0].ChannelID != o.channels[a] {
 			t.Errorf("a stop isn't a failure: %+v, %v", list, err)
 		}
 		o.fail(a, nil)
@@ -246,11 +246,11 @@ func TestAlertsLeaveWhenTheDatabaseCantBeWritten(t *testing.T) {
 				time.Sleep(time.Minute + time.Second)
 				synctest.Wait()
 				m.Step(t.Context())
-				list, err := o.ListAlerts(t.Context(), "", 1)
+				list, err := o.ListAlerts(t.Context(), ServerAlerts, 1)
 				if err != nil || len(list) != 1 || list[0].Code != "disk_readonly" {
 					t.Fatalf("the inbox never got it: %+v, %v", list, err)
 				}
-				deliveries, err := o.ListDeliveries(t.Context(), "", list[0].ID)
+				deliveries, err := o.ListDeliveries(t.Context(), ServerAlerts, list[0].ID)
 				if err != nil || len(deliveries) != 2 || deliveries[0].State != "sent" || deliveries[1].State != "sent" {
 					t.Errorf("deliveries: %+v, %v", deliveries, err)
 				}
@@ -293,7 +293,7 @@ func TestWhoWaitsAndWhoDoesnt(t *testing.T) {
 		if _, err := o.UpdateChannel(t.Context(), o.channels[b], off); err != nil {
 			t.Fatal(err)
 		}
-		if err := o.DeleteAlert(t.Context(), "", alert.ID); err != nil {
+		if err := o.DeleteAlert(t.Context(), ServerAlerts, alert.ID); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

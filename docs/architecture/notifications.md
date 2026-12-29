@@ -17,6 +17,8 @@ Working today: the alert inbox, delivery tracking, live `alert` server-sent even
 Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`alerts`, `notification_channels`, `alert_deliveries` and `waiting_deliveries` in `acasa.db`). An alert is deleted after a year, but never one of the newest 500, because the clock may be wrong.
 
 - `Notify` writes the alert to `acasa.db`, together with one waiting message for each enabled channel whose minimum severity matches. It then publishes an `alert` event on `internal/live` and sends. A failing channel never removes or blocks the alert in the inbox, and never holds up another channel.
+- **Personal alerts stay private.** Alerts addressed to a specific account (`account_id` set) are visible only to that account in the inbox and over `internal/live` — admins do not see, mark, or delete another member's personal alerts, and server-wide notification channels never send them. Admins see server alerts together with their own personal alerts.
+- **Recovery alerts reach channels that reported the problem.** When a `warning` or `critical` problem ends, `NotifyRecovery` records an `info` alert in the inbox and also sends it to enabled channels whose minimum severity matched the problem that ended (for example, a `warning` channel receives recovery notices for warnings and criticals, and a `critical` channel receives recovery notices for criticals, while plain `info` alerts stay filtered out).
 - **A message that fails is tried again** after 1, 5 and 15 minutes, 1, 3, 6 and 12 hours, and twice after a day: ten tries in about three days. Tries are counted, not days, so a wrong clock can't end them. A stop of `acasad` counts as no try, and it goes on after the next start. Each try uses the channel as it is then. When a channel works again or is changed, everything that waits for it goes out at once. Deleting the alert, or switching off the channel, ends it.
 - **When `acasa.db` can't be written, alerts go out all the same,** because they may be about that very disk. Up to 100 alerts and the results wait in memory, and are written once that works. Until then the inbox doesn't show them. A stop before that loses them from the inbox.
 - **Twice is possible, never is worse.** A message arrives twice when the receiver got it but its answer was lost, or when `acasad` stops before it could write down the result. So each email has the same `Message-ID` at every try, ntfy the same sequence ID, and a webhook the same `id` in its body.
@@ -54,6 +56,4 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 ## Not yet
 
-- **Alerts of one member.** An admin sees and can delete them, and the channels would send them too. Only alerts about the server exist today. This has to be decided before the first personal one.
-- The end of a problem is only information, so a channel that starts at "warning" doesn't get it.
 - UnifiedPush, Pushover, and wiring further features (backups, storage SMART, updates) to raise alerts automatically.

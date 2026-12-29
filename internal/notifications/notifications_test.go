@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,7 +111,7 @@ func TestAlertStaysInInboxWhenChannelFails(t *testing.T) {
 	svc.wg.Wait()
 
 	// Alert must remain in the inbox even though delivery failed.
-	got, err := svc.ListAlerts(t.Context(), "", 10)
+	got, err := svc.ListAlerts(t.Context(), ServerAlerts, 10)
 	if err != nil || len(got) != 1 || got[0].ID != alert.ID {
 		t.Fatalf("alerts = %+v, err = %v", got, err)
 	}
@@ -118,7 +119,7 @@ func TestAlertStaysInInboxWhenChannelFails(t *testing.T) {
 		t.Fatalf("critical-only channel received warning alert: %+v", okCh.sent)
 	}
 
-	deliveries, err := svc.ListDeliveries(t.Context(), "", alert.ID)
+	deliveries, err := svc.ListDeliveries(t.Context(), ServerAlerts, alert.ID)
 	if err != nil || len(deliveries) != 1 {
 		t.Fatalf("deliveries = %+v, err = %v", deliveries, err)
 	}
@@ -145,10 +146,35 @@ func TestAlertStaysInInboxWhenChannelFails(t *testing.T) {
 
 func TestAlertIsolationReadAndPrune(t *testing.T) {
 	svc, d, _ := openTestService(t)
+	insertAccount(t, d, "acc-admin", "admin")
 	insertAccount(t, d, "acc-ana", "ana")
 	insertAccount(t, d, "acc-ion", "ion")
 
+	adminViewer := Viewer{AccountID: "acc-admin", Admin: true}
+	anaViewer := Viewer{AccountID: "acc-ana"}
+	ionViewer := Viewer{AccountID: "acc-ion"}
+
+	// Server-wide channels must NOT receive personal member alerts.
+	hookCh := &stubChannel{done: make(chan struct{}, 4)}
+	svc.build = func(_ Kind, _ ChannelConfig, _ string) (Channel, error) {
+		return hookCh, nil
+	}
+	ch, err := svc.CreateChannel(t.Context(), ChannelInput{
+		Kind:        KindWebhook,
+		Name:        "All server alerts",
+		Enabled:     true,
+		MinSeverity: SeverityInfo,
+		Config:      ChannelConfig{Webhook: &WebhookConfig{URL: "https://server.example/hook"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	sysAlert, err := svc.Notify(t.Context(), "", SeverityCritical, "system_fault", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminPersonal, err := svc.Notify(t.Context(), "acc-admin", SeverityInfo, "admin_personal", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,48 +182,109 @@ func TestAlertIsolationReadAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Notify(t.Context(), "acc-ion", SeverityInfo, "backup_done", nil); err != nil {
+	ionAlert, err := svc.Notify(t.Context(), "acc-ion", SeverityInfo, "backup_done", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-hookCh.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for server alert delivery")
+	}
+	svc.wg.Wait()
+	if len(hookCh.sent) != 1 || hookCh.sent[0].ID != sysAlert.ID {
+		t.Fatalf("server channel received personal alerts: %+v", hookCh.sent)
+	}
+	if err := svc.DeleteChannel(t.Context(), ch.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	anaList, err := svc.ListAlerts(t.Context(), "acc-ana", 10)
+	// Member sees only their own alerts, never server or other members' alerts.
+	anaList, err := svc.ListAlerts(t.Context(), anaViewer, 10)
 	if err != nil || len(anaList) != 1 || anaList[0].ID != anaAlert.ID {
 		t.Fatalf("ana alerts = %+v, err = %v", anaList, err)
 	}
-	if _, err := svc.MarkRead(t.Context(), "acc-ana", sysAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+	if _, err := svc.MarkRead(t.Context(), anaViewer, sysAlert.ID); !errors.Is(err, ErrAlertNotFound) {
 		t.Fatalf("member marked system alert read: %v", err)
 	}
-	if err := svc.DeleteAlert(t.Context(), "acc-ana", sysAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+	if err := svc.DeleteAlert(t.Context(), anaViewer, sysAlert.ID); !errors.Is(err, ErrAlertNotFound) {
 		t.Fatalf("member deleted system alert: %v", err)
 	}
 
-	if unread, err := svc.CountUnread(t.Context(), ""); err != nil || unread != 3 {
-		t.Fatalf("admin unread = %d, err = %v", unread, err)
+	// Admin sees server alerts plus their own personal alerts, NEVER another member's personal alerts.
+	adminList, err := svc.ListAlerts(t.Context(), adminViewer, 10)
+	if err != nil || len(adminList) != 2 {
+		t.Fatalf("admin alerts = %+v, err = %v", adminList, err)
 	}
-	updated, err := svc.MarkRead(t.Context(), "acc-ana", anaAlert.ID)
+	for _, a := range adminList {
+		if a.ID == anaAlert.ID || a.ID == ionAlert.ID {
+			t.Fatalf("admin saw member personal alert: %+v", a)
+		}
+	}
+	if _, err := svc.GetAlert(t.Context(), adminViewer, anaAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+		t.Fatalf("admin read member personal alert: %v", err)
+	}
+	if _, err := svc.MarkRead(t.Context(), adminViewer, anaAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+		t.Fatalf("admin marked member personal alert read: %v", err)
+	}
+	if err := svc.DeleteAlert(t.Context(), adminViewer, anaAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+		t.Fatalf("admin deleted member personal alert: %v", err)
+	}
+	if _, err := svc.ListDeliveries(t.Context(), adminViewer, anaAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+		t.Fatalf("admin listed deliveries of member personal alert: %v", err)
+	}
+	// Server-only viewer excludes every account's personal alerts (even admin's).
+	serverOnly, err := svc.ListAlerts(t.Context(), ServerAlerts, 10)
+	if err != nil || len(serverOnly) != 1 || serverOnly[0].ID != sysAlert.ID {
+		t.Fatalf("server-only alerts = %+v, err = %v", serverOnly, err)
+	}
+
+	if unread, err := svc.CountUnread(t.Context(), adminViewer); err != nil || unread != 2 {
+		t.Fatalf("admin unread = %d, want 2 (server + own personal), err = %v", unread, err)
+	}
+	if unread, err := svc.CountUnread(t.Context(), ServerAlerts); err != nil || unread != 1 {
+		t.Fatalf("server unread = %d, want 1, err = %v", unread, err)
+	}
+
+	updated, err := svc.MarkRead(t.Context(), anaViewer, anaAlert.ID)
 	if err != nil || updated.ReadAt.IsZero() {
 		t.Fatalf("MarkRead = %+v, err = %v", updated, err)
 	}
-	if unread, err := svc.CountUnread(t.Context(), "acc-ana"); err != nil || unread != 0 {
+	if unread, err := svc.CountUnread(t.Context(), anaViewer); err != nil || unread != 0 {
 		t.Fatalf("ana unread = %d, err = %v", unread, err)
 	}
-	if err := svc.MarkAllRead(t.Context(), ""); err != nil {
+
+	// Admin MarkAllRead must NOT mark ion's personal alert as read.
+	if err := svc.MarkAllRead(t.Context(), adminViewer); err != nil {
 		t.Fatal(err)
 	}
-	if unread, err := svc.CountUnread(t.Context(), ""); err != nil || unread != 0 {
+	if unread, err := svc.CountUnread(t.Context(), adminViewer); err != nil || unread != 0 {
 		t.Fatalf("admin unread after MarkAllRead = %d, err = %v", unread, err)
+	}
+	if unread, err := svc.CountUnread(t.Context(), ionViewer); err != nil || unread != 1 {
+		t.Fatalf("ion unread after admin MarkAllRead = %d, want 1, err = %v", unread, err)
+	}
+	if _, err := svc.GetAlert(t.Context(), adminViewer, adminPersonal.ID); err != nil {
+		t.Fatalf("admin lost own personal alert: %v", err)
 	}
 
 	// Prune removes alerts older than one year only.
 	now := time.Now()
-	svc.now = func() time.Time { return now.Add(-366 * 24 * time.Hour) }
-	oldAlert, err := svc.Notify(t.Context(), "", SeverityInfo, "old_event", nil)
+	var clockNs atomic.Int64
+	clockNs.Store(now.UnixNano())
+	// Use a dedicated service with a synchronized clock for retention testing.
+	svc2 := New(d, &live.Hub{})
+	svc2.now = func() time.Time { return time.Unix(0, clockNs.Load()) }
+	t.Cleanup(svc2.Close)
+
+	clockNs.Store(now.Add(-366 * 24 * time.Hour).UnixNano())
+	oldAlert, err := svc2.Notify(t.Context(), "", SeverityInfo, "old_event", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.now = func() time.Time { return now }
-	svc.Prune(t.Context())
-	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); err != nil {
+	clockNs.Store(now.UnixNano())
+	svc2.Prune(t.Context())
+	if _, err := svc2.GetAlert(t.Context(), ServerAlerts, oldAlert.ID); err != nil {
 		t.Fatalf("one of the newest is gone, although only the clock may be wrong: %v", err)
 	}
 	if err := d.Write(t.Context(), func(tx *sql.Tx) error {
@@ -207,20 +294,20 @@ func TestAlertIsolationReadAndPrune(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	svc.Prune(t.Context()) // 497 newer ones
-	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); err != nil {
+	svc2.Prune(t.Context()) // 497 newer ones
+	if _, err := svc2.GetAlert(t.Context(), ServerAlerts, oldAlert.ID); err != nil {
 		t.Fatalf("gone too early: %v", err)
 	}
 	for range 3 {
-		if _, err := svc.Notify(t.Context(), "", SeverityInfo, "newer", nil); err != nil {
+		if _, err := svc2.Notify(t.Context(), "", SeverityInfo, "newer", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	svc.Prune(t.Context())
-	if _, err := svc.GetAlert(t.Context(), "", oldAlert.ID); !errors.Is(err, ErrAlertNotFound) {
+	svc2.Prune(t.Context())
+	if _, err := svc2.GetAlert(t.Context(), ServerAlerts, oldAlert.ID); !errors.Is(err, ErrAlertNotFound) {
 		t.Fatalf("expected old alert pruned, got %v", err)
 	}
-	if _, err := svc.GetAlert(t.Context(), "", sysAlert.ID); err != nil {
+	if _, err := svc2.GetAlert(t.Context(), ServerAlerts, sysAlert.ID); err != nil {
 		t.Fatalf("expected recent alert kept, got %v", err)
 	}
 }
@@ -291,7 +378,7 @@ func TestChannelSecretLifecycleAndTestSend(t *testing.T) {
 	if err := svc.TestChannel(t.Context(), ch.ID); !errors.Is(err, ErrDeliveryFailed) {
 		t.Fatalf("expected ErrDeliveryFailed, got %v", err)
 	}
-	alerts, err := svc.ListAlerts(t.Context(), "", 10)
+	alerts, err := svc.ListAlerts(t.Context(), ServerAlerts, 10)
 	if err != nil || len(alerts) != 0 {
 		t.Fatalf("expected empty inbox after TestChannel, got %+v, err = %v", alerts, err)
 	}
@@ -349,7 +436,7 @@ func TestCancellationDoesNotRecordFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.wg.Wait()
-	deliveries, err := svc.ListDeliveries(t.Context(), "", alert.ID)
+	deliveries, err := svc.ListDeliveries(t.Context(), ServerAlerts, alert.ID)
 	if err != nil || len(deliveries) != 0 {
 		t.Fatalf("expected no delivery row on canceled send, got %+v (err=%v)", deliveries, err)
 	}

@@ -91,10 +91,11 @@ func (s *Service) rememberChannels(ctx context.Context) {
 	s.mu.Unlock()
 }
 
-func targets(channels []store.NotificationChannel, severity Severity) []string {
+func targets(channels []store.NotificationChannel, severity, recoveredFrom Severity) []string {
 	var ids []string
 	for _, ch := range channels {
-		if severity.AtLeast(Severity(ch.MinSeverity)) {
+		minSev := Severity(ch.MinSeverity)
+		if severity.AtLeast(minSev) || (recoveredFrom != "" && recoveredFrom.AtLeast(minSev)) {
 			ids = append(ids, ch.ID)
 		}
 	}
@@ -103,15 +104,17 @@ func targets(channels []store.NotificationChannel, severity Severity) []string {
 
 // hold keeps an alert that the database couldn't take. It is sent all the same:
 // the alert may be about this very disk.
-func (s *Service) hold(alert Alert) bool {
+func (s *Service) hold(alert Alert, recoveredFrom Severity) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || len(s.unsaved) >= maxUnsaved {
 		return false
 	}
 	s.unsaved = append(s.unsaved, alert)
-	for _, id := range targets(s.channels, alert.Severity) {
-		s.enqueue(&waiting{alert: alert, channel: id, next: alert.CreatedAt})
+	if alert.AccountID == "" {
+		for _, id := range targets(s.channels, alert.Severity, recoveredFrom) {
+			s.enqueue(&waiting{alert: alert, channel: id, next: alert.CreatedAt})
+		}
 	}
 	return true
 }

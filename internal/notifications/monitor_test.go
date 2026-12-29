@@ -31,7 +31,7 @@ func openTestServiceWithClock(t *testing.T, now *time.Time) (*Service, *database
 
 func listCodes(t *testing.T, svc *Service) []string {
 	t.Helper()
-	alerts, err := svc.ListAlerts(t.Context(), "", 100)
+	alerts, err := svc.ListAlerts(t.Context(), ServerAlerts, 100)
 	if err != nil {
 		t.Fatalf("ListAlerts: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestMonitorDiskFlappingAndHysteresis(t *testing.T) {
 	mon.Step(t.Context())
 	assertCodeSet(t, svc, "disk_space_low", "disk_space_critical", "disk_space_ok")
 
-	alerts, err := svc.ListAlerts(t.Context(), "", 10)
+	alerts, err := svc.ListAlerts(t.Context(), ServerAlerts, 10)
 	if err != nil {
 		t.Fatalf("ListAlerts: %v", err)
 	}
@@ -456,5 +456,114 @@ func TestMonitorRunsRealDoctorChecksAndStopsOnCancel(t *testing.T) {
 	}
 	if !seen["memory_low"] || !seen["hostd_unavailable"] {
 		t.Fatalf("expected memory_low and hostd_unavailable from real doctor.RunChecks, got %v", codes)
+	}
+}
+
+func TestMonitorRecoveryAlertReachesReportingChannels(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	svc, storeDB := openTestServiceWithClock(t, &now)
+
+	warnCh := &stubChannel{done: make(chan struct{}, 10)}
+	critCh := &stubChannel{done: make(chan struct{}, 10)}
+	byURL := map[string]*stubChannel{
+		"https://warn.example/hook": warnCh,
+		"https://crit.example/hook": critCh,
+	}
+	svc.build = func(_ Kind, cfg ChannelConfig, _ string) (Channel, error) {
+		return byURL[cfg.Webhook.URL], nil
+	}
+	if _, err := svc.CreateChannel(t.Context(), ChannelInput{
+		Kind:        KindWebhook,
+		Name:        "Warn+",
+		Enabled:     true,
+		MinSeverity: SeverityWarning,
+		Config:      ChannelConfig{Webhook: &WebhookConfig{URL: "https://warn.example/hook"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateChannel(t.Context(), ChannelInput{
+		Kind:        KindWebhook,
+		Name:        "Crit only",
+		Enabled:     true,
+		MinSeverity: SeverityCritical,
+		Config:      ChannelConfig{Webhook: &WebhookConfig{URL: "https://crit.example/hook"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unrelated plain info alert must NOT reach warning or critical channels.
+	if _, err := svc.Notify(t.Context(), "", SeverityInfo, "plain_info", nil); err != nil {
+		t.Fatal(err)
+	}
+	svc.wg.Wait()
+	if len(warnCh.sent) != 0 || len(critCh.sent) != 0 {
+		t.Fatalf("plain info reached filtered channels: warn=%+v crit=%+v", warnCh.sent, critCh.sent)
+	}
+
+	// Warning problem (memory_low) followed by recovery: warnCh gets both; critCh gets neither.
+	var checks []doctor.Check
+	mon := NewMonitor(svc, doctor.Config{}, MonitorOptions{
+		Now:       func() time.Time { return now },
+		RunDoctor: func(context.Context) doctor.Report { return doctor.Report{Checks: checks} },
+	})
+	step := func(c ...doctor.Check) {
+		checks = c
+		now = now.Add(5 * time.Minute)
+		mon.Step(t.Context())
+	}
+	lowMem := doctor.Check{Name: "system", Status: doctor.StatusWarn, Code: "memory_low", Details: map[string]string{"memory_available_bytes": fmt.Sprintf("%d", uint64(80<<20))}}
+	okMem := doctor.Check{Name: "system", Status: doctor.StatusOK, Code: "ok", Details: map[string]string{"memory_available_bytes": fmt.Sprintf("%d", uint64(512<<20))}}
+	step(lowMem)
+	step(lowMem)
+	step(okMem)
+	step(okMem)
+	svc.wg.Wait()
+
+	var warnCodes, critCodes []string
+	for _, a := range warnCh.sent {
+		warnCodes = append(warnCodes, a.Code)
+	}
+	for _, a := range critCh.sent {
+		critCodes = append(critCodes, a.Code)
+	}
+	if !slices.Equal(warnCodes, []string{"memory_low", "memory_ok"}) {
+		t.Fatalf("warning channel got %v, want [memory_low memory_ok]", warnCodes)
+	}
+	if len(critCodes) != 0 {
+		t.Fatalf("critical channel got warning/recovery alerts: %v", critCodes)
+	}
+
+	// Critical problem followed by restart then recovery: BOTH warnCh and critCh get the recovery alert.
+	step(doctor.Check{Name: "btrfs", Status: doctor.StatusFail, Code: "missing_device", Details: map[string]string{"missing_devices": "1"}})
+	svc.wg.Wait()
+
+	// Restart service & monitor using the same DB before recovery.
+	svc2 := New(storeDB, &live.Hub{})
+	svc2.now = func() time.Time { return now }
+	svc2.build = svc.build
+	t.Cleanup(svc2.Close)
+	mon2 := NewMonitor(svc2, doctor.Config{}, MonitorOptions{
+		Now:       func() time.Time { return now },
+		RunDoctor: func(context.Context) doctor.Report { return doctor.Report{Checks: checks} },
+	})
+	checks = []doctor.Check{{Name: "btrfs", Status: doctor.StatusOK, Code: "ok"}}
+	now = now.Add(5 * time.Minute)
+	mon2.Step(t.Context())
+	now = now.Add(5 * time.Minute)
+	mon2.Step(t.Context())
+	svc2.wg.Wait()
+
+	warnCodes, critCodes = nil, nil
+	for _, a := range warnCh.sent {
+		warnCodes = append(warnCodes, a.Code)
+	}
+	for _, a := range critCh.sent {
+		critCodes = append(critCodes, a.Code)
+	}
+	if !slices.Equal(warnCodes, []string{"memory_low", "memory_ok", "btrfs_missing_device", "btrfs_ok"}) {
+		t.Fatalf("warning channel got %v", warnCodes)
+	}
+	if !slices.Equal(critCodes, []string{"btrfs_missing_device", "btrfs_ok"}) {
+		t.Fatalf("critical channel got %v, want [btrfs_missing_device btrfs_ok]", critCodes)
 	}
 }

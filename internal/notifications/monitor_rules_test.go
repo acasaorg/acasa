@@ -143,11 +143,11 @@ func TestDeletingAlertsDoesntHideTheNextProblem(t *testing.T) {
 	w := newWatch(t)
 	w.after(2, disk(8), "disk_space_low")
 	w.after(2, disk(40), "disk_space_ok")
-	alerts, err := w.svc.ListAlerts(t.Context(), "", 1)
+	alerts, err := w.svc.ListAlerts(t.Context(), ServerAlerts, 1)
 	if err != nil || alerts[0].Code != "disk_space_ok" {
 		t.Fatal(alerts, err)
 	}
-	if err := w.svc.DeleteAlert(t.Context(), "", alerts[0].ID); err != nil {
+	if err := w.svc.DeleteAlert(t.Context(), ServerAlerts, alerts[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	w.read--
@@ -159,12 +159,12 @@ func TestDeletingAlertsDoesntHideTheNextProblem(t *testing.T) {
 	if _, err := w.svc.db.Read().ExecContext(t.Context(), "DELETE FROM alerts"); err == nil {
 		t.Fatal("reading must not write")
 	}
-	alerts, err = w.svc.ListAlerts(t.Context(), "", 10)
+	alerts, err = w.svc.ListAlerts(t.Context(), ServerAlerts, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range alerts {
-		if err := w.svc.DeleteAlert(t.Context(), "", a.ID); err != nil {
+		if err := w.svc.DeleteAlert(t.Context(), ServerAlerts, a.ID); err != nil {
 			t.Fatal(err)
 		}
 	}

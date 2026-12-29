@@ -186,7 +186,7 @@ func RegisterDiagnosticTools(s *Server, deps DiagnosticDeps) error {
 				if limit > 200 {
 					limit = 200
 				}
-				all, err := deps.Notifications.ListAlerts(ctx, "", limit)
+				all, err := deps.Notifications.ListAlerts(ctx, notifications.ServerAlerts, limit)
 				if err != nil {
 					return nil, err
 				}

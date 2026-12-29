@@ -10,12 +10,12 @@ import (
 	"database/sql"
 )
 
-const countUnreadAlerts = `-- name: CountUnreadAlerts :one
-SELECT COUNT(*) FROM alerts WHERE read_at IS NULL
+const countUnreadAlertsForAdmin = `-- name: CountUnreadAlertsForAdmin :one
+SELECT COUNT(*) FROM alerts WHERE (account_id IS NULL OR account_id = ?) AND read_at IS NULL
 `
 
-func (q *Queries) CountUnreadAlerts(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUnreadAlerts)
+func (q *Queries) CountUnreadAlertsForAdmin(ctx context.Context, accountID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnreadAlertsForAdmin, accountID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -27,6 +27,17 @@ SELECT COUNT(*) FROM alerts WHERE account_id = ? AND read_at IS NULL
 
 func (q *Queries) CountUnreadAlertsOf(ctx context.Context, accountID sql.NullString) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countUnreadAlertsOf, accountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUnreadServerAlerts = `-- name: CountUnreadServerAlerts :one
+SELECT COUNT(*) FROM alerts WHERE account_id IS NULL AND read_at IS NULL
+`
+
+func (q *Queries) CountUnreadServerAlerts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnreadServerAlerts)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -112,12 +123,17 @@ func (q *Queries) CreateWaiting(ctx context.Context, arg CreateWaitingParams) er
 	return err
 }
 
-const deleteAlert = `-- name: DeleteAlert :execrows
-DELETE FROM alerts WHERE id = ?
+const deleteAlertForAdmin = `-- name: DeleteAlertForAdmin :execrows
+DELETE FROM alerts WHERE id = ? AND (account_id IS NULL OR account_id = ?)
 `
 
-func (q *Queries) DeleteAlert(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteAlert, id)
+type DeleteAlertForAdminParams struct {
+	ID        string
+	AccountID sql.NullString
+}
+
+func (q *Queries) DeleteAlertForAdmin(ctx context.Context, arg DeleteAlertForAdminParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAlertForAdmin, arg.ID, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}
@@ -167,6 +183,18 @@ type DeleteOldAlertsParams struct {
 func (q *Queries) DeleteOldAlerts(ctx context.Context, arg DeleteOldAlertsParams) error {
 	_, err := q.db.ExecContext(ctx, deleteOldAlerts, arg.Before, arg.Always)
 	return err
+}
+
+const deleteServerAlert = `-- name: DeleteServerAlert :execrows
+DELETE FROM alerts WHERE id = ? AND account_id IS NULL
+`
+
+func (q *Queries) DeleteServerAlert(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteServerAlert, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteWaiting = `-- name: DeleteWaiting :exec
@@ -225,12 +253,17 @@ func (q *Queries) GetChannel(ctx context.Context, id string) (NotificationChanne
 	return i, err
 }
 
-const listAlerts = `-- name: ListAlerts :many
-SELECT id, account_id, severity, code, params, read_at, created_at FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?
+const listAlertsForAdmin = `-- name: ListAlertsForAdmin :many
+SELECT id, account_id, severity, code, params, read_at, created_at FROM alerts WHERE account_id IS NULL OR account_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
-func (q *Queries) ListAlerts(ctx context.Context, limit int64) ([]Alert, error) {
-	rows, err := q.db.QueryContext(ctx, listAlerts, limit)
+type ListAlertsForAdminParams struct {
+	AccountID sql.NullString
+	Limit     int64
+}
+
+func (q *Queries) ListAlertsForAdmin(ctx context.Context, arg ListAlertsForAdminParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listAlertsForAdmin, arg.AccountID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -455,6 +488,41 @@ func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error)
 	return items, nil
 }
 
+const listServerAlerts = `-- name: ListServerAlerts :many
+SELECT id, account_id, severity, code, params, read_at, created_at FROM alerts WHERE account_id IS NULL ORDER BY created_at DESC, id DESC LIMIT ?
+`
+
+func (q *Queries) ListServerAlerts(ctx context.Context, limit int64) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listServerAlerts, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Severity,
+			&i.Code,
+			&i.Params,
+			&i.ReadAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaiting = `-- name: ListWaiting :many
 SELECT a.id, a.account_id, a.severity, a.code, a.params, a.read_at, a.created_at, w.channel_id, w.attempts, w.next_at
 FROM waiting_deliveries AS w
@@ -503,17 +571,18 @@ func (q *Queries) ListWaiting(ctx context.Context) ([]ListWaitingRow, error) {
 	return items, nil
 }
 
-const markAlertRead = `-- name: MarkAlertRead :execrows
-UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ?
+const markAlertReadForAdmin = `-- name: MarkAlertReadForAdmin :execrows
+UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ? AND (account_id IS NULL OR account_id = ?)
 `
 
-type MarkAlertReadParams struct {
-	ReadAt sql.NullInt64
-	ID     string
+type MarkAlertReadForAdminParams struct {
+	ReadAt    sql.NullInt64
+	ID        string
+	AccountID sql.NullString
 }
 
-func (q *Queries) MarkAlertRead(ctx context.Context, arg MarkAlertReadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markAlertRead, arg.ReadAt, arg.ID)
+func (q *Queries) MarkAlertReadForAdmin(ctx context.Context, arg MarkAlertReadForAdminParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAlertReadForAdmin, arg.ReadAt, arg.ID, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}
@@ -538,12 +607,17 @@ func (q *Queries) MarkAlertReadOf(ctx context.Context, arg MarkAlertReadOfParams
 	return result.RowsAffected()
 }
 
-const markAllAlertsRead = `-- name: MarkAllAlertsRead :exec
-UPDATE alerts SET read_at = ? WHERE read_at IS NULL
+const markAllAlertsReadForAdmin = `-- name: MarkAllAlertsReadForAdmin :exec
+UPDATE alerts SET read_at = ? WHERE (account_id IS NULL OR account_id = ?) AND read_at IS NULL
 `
 
-func (q *Queries) MarkAllAlertsRead(ctx context.Context, readAt sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, markAllAlertsRead, readAt)
+type MarkAllAlertsReadForAdminParams struct {
+	ReadAt    sql.NullInt64
+	AccountID sql.NullString
+}
+
+func (q *Queries) MarkAllAlertsReadForAdmin(ctx context.Context, arg MarkAllAlertsReadForAdminParams) error {
+	_, err := q.db.ExecContext(ctx, markAllAlertsReadForAdmin, arg.ReadAt, arg.AccountID)
 	return err
 }
 
@@ -559,6 +633,32 @@ type MarkAllAlertsReadOfParams struct {
 func (q *Queries) MarkAllAlertsReadOf(ctx context.Context, arg MarkAllAlertsReadOfParams) error {
 	_, err := q.db.ExecContext(ctx, markAllAlertsReadOf, arg.ReadAt, arg.AccountID)
 	return err
+}
+
+const markAllServerAlertsRead = `-- name: MarkAllServerAlertsRead :exec
+UPDATE alerts SET read_at = ? WHERE account_id IS NULL AND read_at IS NULL
+`
+
+func (q *Queries) MarkAllServerAlertsRead(ctx context.Context, readAt sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, markAllServerAlertsRead, readAt)
+	return err
+}
+
+const markServerAlertRead = `-- name: MarkServerAlertRead :execrows
+UPDATE alerts SET read_at = COALESCE(read_at, ?) WHERE id = ? AND account_id IS NULL
+`
+
+type MarkServerAlertReadParams struct {
+	ReadAt sql.NullInt64
+	ID     string
+}
+
+func (q *Queries) MarkServerAlertRead(ctx context.Context, arg MarkServerAlertReadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markServerAlertRead, arg.ReadAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const recordChannelResult = `-- name: RecordChannelResult :exec

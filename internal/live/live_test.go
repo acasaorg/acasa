@@ -53,9 +53,11 @@ func TestWhoSeesWhat(t *testing.T) {
 	var h Hub
 	ana, ion, dan := h.Read("ana", true), h.Read("ion", false), h.Read("dan", false)
 	h.Publish(Event{Key: "of ion", Data: 1, Account: "ion"})
+	h.Publish(Event{Key: "private ion", Data: 1, Account: "ion", Private: true})
+	h.Publish(Event{Key: "private ana", Data: 1, Account: "ana", Private: true})
 	h.Publish(Event{Key: "of the server", Data: 1})
-	want(t, next(t, ana), "of ion=1 of the server=1 ")
-	want(t, next(t, ion), "of ion=1 ")
+	want(t, next(t, ana), "of ion=1 private ana=1 of the server=1 ")
+	want(t, next(t, ion), "of ion=1 private ion=1 ")
 	want(t, next(t, dan), "nothing")
 }
 

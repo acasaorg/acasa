@@ -140,11 +140,13 @@ func TestNotificationsAPIRolesSecretsAndSSE(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Admin sees both alerts; member sees only their own.
+	// Admin sees only the server alert (never ion's personal alert); member sees only their own.
 	first := anaTab.next()
-	second := anaTab.next()
-	if first["type"] != "alert" || second["type"] != "alert" {
-		t.Fatalf("admin SSE events = %v, %v", first, second)
+	if first["type"] != "alert" {
+		t.Fatalf("admin SSE event = %v", first)
+	}
+	if a, _ := first["alert"].(map[string]any); a["id"] != sysAlert.ID {
+		t.Fatalf("admin received wrong alert: %v", first)
 	}
 	ionEvent := ionTab.next()
 	if ionEvent["type"] != "alert" {
@@ -152,6 +154,17 @@ func TestNotificationsAPIRolesSecretsAndSSE(t *testing.T) {
 	}
 	if a, _ := ionEvent["alert"].(map[string]any); a["id"] != ionAlert.ID {
 		t.Fatalf("member received wrong alert: %v", ionEvent)
+	}
+
+	// Admin inbox contains server alert only, never ion's personal alert.
+	adminInbox := s.send(request{method: http.MethodGet, path: "/api/v1/alerts", token: ana})
+	s.want(adminInbox, http.StatusOK, "")
+	var adminList AlertList
+	if err := json.Unmarshal(adminInbox.Body.Bytes(), &adminList); err != nil {
+		t.Fatal(err)
+	}
+	if adminList.Unread != 1 || len(adminList.Alerts) != 1 || adminList.Alerts[0].ID != sysAlert.ID {
+		t.Fatalf("admin saw member personal alert: %+v", adminList)
 	}
 
 	// Member sees only their alert; cannot read deliveries (admin-only) or delete system alert.
@@ -165,7 +178,11 @@ func TestNotificationsAPIRolesSecretsAndSSE(t *testing.T) {
 		t.Fatalf("unexpected member inbox: %+v", list)
 	}
 	s.want(s.send(request{method: http.MethodGet, path: "/api/v1/alerts/" + ionAlert.ID + "/deliveries", token: ion}), http.StatusForbidden, "admins_only")
-	adminDeliveries := s.send(request{method: http.MethodGet, path: "/api/v1/alerts/" + ionAlert.ID + "/deliveries", token: ana})
+	// Admin cannot read deliveries, mark read, or delete a member's personal alert.
+	s.want(s.send(request{method: http.MethodGet, path: "/api/v1/alerts/" + ionAlert.ID + "/deliveries", token: ana}), http.StatusNotFound, "alert_not_found")
+	s.want(s.send(request{method: http.MethodPost, path: "/api/v1/alerts/" + ionAlert.ID + "/read", token: ana}), http.StatusNotFound, "alert_not_found")
+	s.want(s.send(request{method: http.MethodDelete, path: "/api/v1/alerts/" + ionAlert.ID, token: ana}), http.StatusNotFound, "alert_not_found")
+	adminDeliveries := s.send(request{method: http.MethodGet, path: "/api/v1/alerts/" + sysAlert.ID + "/deliveries", token: ana})
 	s.want(adminDeliveries, http.StatusOK, "")
 	var deliveries []AlertDelivery
 	if err := json.Unmarshal(adminDeliveries.Body.Bytes(), &deliveries); err != nil {

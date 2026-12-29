@@ -1704,7 +1704,7 @@
             "description": "Error"
           }
         },
-        "summary": "List the alert inbox: all alerts for an admin, their own for a member",
+        "summary": "List the alert inbox: server alerts and their own for an admin, their own for a member",
         "x-audience": "signed-in"
       }
     },

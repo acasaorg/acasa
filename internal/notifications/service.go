@@ -110,11 +110,46 @@ func (s *Service) Close() {
 	}
 }
 
+// Viewer identifies who is reading or acting on the alert inbox.
+// An admin sees server alerts (no account) plus their own personal alerts,
+// never another person's personal alerts. A non-admin sees only their own
+// personal alerts.
+type Viewer struct {
+	AccountID string
+	Admin     bool
+}
+
+// ServerAlerts views only server-wide alerts (never personal alerts of any account).
+var ServerAlerts = Viewer{Admin: true}
+
+func (v Viewer) canSee(accountID sql.NullString) bool {
+	if !accountID.Valid || accountID.String == "" {
+		return v.Admin
+	}
+	return v.AccountID != "" && accountID.String == v.AccountID
+}
+
 // Notify writes the alert to the inbox, together with the channels that should
 // get it, publishes it to live readers, and sends it beside. A channel that fails
 // is tried again, see pauses. When the database can't be written, the alert goes
 // out all the same, and reaches the inbox later.
+// Personal alerts (non-empty accountID) stay private to that account's inbox
+// and are not sent through server-wide notification channels.
 func (s *Service) Notify(ctx context.Context, accountID string, severity Severity, code string, params map[string]string) (Alert, error) {
+	return s.notify(ctx, accountID, severity, "", code, params)
+}
+
+// NotifyRecovery records an info alert announcing that a problem of severity
+// recoveredFrom has ended. Server channels configured for recoveredFrom or lower
+// also receive this recovery alert so they announce when a reported problem ends.
+func (s *Service) NotifyRecovery(ctx context.Context, accountID string, recoveredFrom Severity, code string, params map[string]string) (Alert, error) {
+	if !recoveredFrom.Valid() {
+		return Alert{}, ErrInvalidAlert
+	}
+	return s.notify(ctx, accountID, SeverityInfo, recoveredFrom, code, params)
+}
+
+func (s *Service) notify(ctx context.Context, accountID string, severity, recoveredFrom Severity, code string, params map[string]string) (Alert, error) {
 	code = strings.TrimSpace(code)
 	if !severity.Valid() || code == "" || len(code) > maxCodeLength || hasControlChars(code) {
 		return Alert{}, ErrInvalidAlert
@@ -145,11 +180,14 @@ func (s *Service) Notify(ctx context.Context, accountID string, severity Severit
 		if err := createAlert(ctx, q, alert); err != nil {
 			return err
 		}
+		if alert.AccountID != "" {
+			return nil // personal member alerts never go to server-wide channels
+		}
 		enabled, err := q.ListEnabledChannels(ctx)
 		if err != nil {
 			return err
 		}
-		channels = targets(enabled, severity)
+		channels = targets(enabled, severity, recoveredFrom)
 		for _, id := range channels {
 			if err := q.CreateWaiting(ctx, store.CreateWaitingParams{AlertID: alert.ID, ChannelID: id, NextAt: now.UnixMilli()}); err != nil {
 				return err
@@ -158,7 +196,7 @@ func (s *Service) Notify(ctx context.Context, accountID string, severity Severit
 		return nil
 	})
 	if err != nil {
-		if ctx.Err() != nil || database.IsRefused(err) || !s.hold(alert) {
+		if ctx.Err() != nil || database.IsRefused(err) || !s.hold(alert, recoveredFrom) {
 			return Alert{}, err
 		}
 		slog.Error("an alert can't be saved, so it is only sent for now", "alert", alert.ID, "code", code, "error", err)
@@ -181,12 +219,19 @@ func (s *Service) publish(alert Alert) {
 	}
 	copied := alert
 	copied.Params = maps.Clone(alert.Params)
-	s.hub.Publish(live.Event{Key: "alert " + alert.ID, Data: copied, Account: alert.AccountID})
+	s.hub.Publish(live.Event{
+		Key:     "alert " + alert.ID,
+		Data:    copied,
+		Account: alert.AccountID,
+		Private: alert.AccountID != "",
+	})
 }
 
-// ListAlerts returns the newest alerts. An empty accountID returns all alerts
-// (for admins); a non-empty accountID returns only that account's alerts.
-func (s *Service) ListAlerts(ctx context.Context, accountID string, limit int) ([]Alert, error) {
+// ListAlerts returns the newest alerts visible to viewer.
+func (s *Service) ListAlerts(ctx context.Context, viewer Viewer, limit int) ([]Alert, error) {
+	if !viewer.Admin && viewer.AccountID == "" {
+		return []Alert{}, nil
+	}
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
@@ -195,11 +240,17 @@ func (s *Service) ListAlerts(ctx context.Context, accountID string, limit int) (
 	}
 	var rows []store.Alert
 	var err error
-	if accountID == "" {
-		rows, err = s.read.ListAlerts(ctx, int64(limit))
-	} else {
+	switch {
+	case viewer.Admin && viewer.AccountID == "":
+		rows, err = s.read.ListServerAlerts(ctx, int64(limit))
+	case viewer.Admin:
+		rows, err = s.read.ListAlertsForAdmin(ctx, store.ListAlertsForAdminParams{
+			AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
+			Limit:     int64(limit),
+		})
+	default:
 		rows, err = s.read.ListAlertsOf(ctx, store.ListAlertsOfParams{
-			AccountID: sql.NullString{String: accountID, Valid: true},
+			AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
 			Limit:     int64(limit),
 		})
 	}
@@ -213,8 +264,8 @@ func (s *Service) ListAlerts(ctx context.Context, accountID string, limit int) (
 	return out, nil
 }
 
-// GetAlert returns one alert if the caller may see it.
-func (s *Service) GetAlert(ctx context.Context, accountID, id string) (Alert, error) {
+// GetAlert returns one alert if viewer may see it.
+func (s *Service) GetAlert(ctx context.Context, viewer Viewer, id string) (Alert, error) {
 	row, err := s.read.GetAlert(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Alert{}, ErrAlertNotFound
@@ -222,35 +273,51 @@ func (s *Service) GetAlert(ctx context.Context, accountID, id string) (Alert, er
 	if err != nil {
 		return Alert{}, err
 	}
-	if accountID != "" && row.AccountID.String != accountID {
+	if !viewer.canSee(row.AccountID) {
 		return Alert{}, ErrAlertNotFound
 	}
 	return alertFromStore(row), nil
 }
 
-// CountUnread returns the number of unread alerts visible to accountID (all when empty).
-func (s *Service) CountUnread(ctx context.Context, accountID string) (int64, error) {
-	if accountID == "" {
-		return s.read.CountUnreadAlerts(ctx)
+// CountUnread returns the number of unread alerts visible to viewer.
+func (s *Service) CountUnread(ctx context.Context, viewer Viewer) (int64, error) {
+	switch {
+	case viewer.Admin && viewer.AccountID == "":
+		return s.read.CountUnreadServerAlerts(ctx)
+	case viewer.Admin:
+		return s.read.CountUnreadAlertsForAdmin(ctx, sql.NullString{String: viewer.AccountID, Valid: true})
+	case viewer.AccountID != "":
+		return s.read.CountUnreadAlertsOf(ctx, sql.NullString{String: viewer.AccountID, Valid: true})
+	default:
+		return 0, nil
 	}
-	return s.read.CountUnreadAlertsOf(ctx, sql.NullString{String: accountID, Valid: true})
 }
 
 // MarkRead marks a single alert as read and returns its updated state.
-func (s *Service) MarkRead(ctx context.Context, accountID, id string) (Alert, error) {
-	now := s.now().UnixMilli()
+func (s *Service) MarkRead(ctx context.Context, viewer Viewer, id string) (Alert, error) {
+	if !viewer.Admin && viewer.AccountID == "" {
+		return Alert{}, ErrAlertNotFound
+	}
+	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
 	var row store.Alert
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
 		var n int64
 		var execErr error
-		if accountID == "" {
-			n, execErr = q.MarkAlertRead(ctx, store.MarkAlertReadParams{ReadAt: sql.NullInt64{Int64: now, Valid: true}, ID: id})
-		} else {
-			n, execErr = q.MarkAlertReadOf(ctx, store.MarkAlertReadOfParams{
-				ReadAt:    sql.NullInt64{Int64: now, Valid: true},
+		switch {
+		case viewer.Admin && viewer.AccountID == "":
+			n, execErr = q.MarkServerAlertRead(ctx, store.MarkServerAlertReadParams{ReadAt: now, ID: id})
+		case viewer.Admin:
+			n, execErr = q.MarkAlertReadForAdmin(ctx, store.MarkAlertReadForAdminParams{
+				ReadAt:    now,
 				ID:        id,
-				AccountID: sql.NullString{String: accountID, Valid: true},
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
+			})
+		default:
+			n, execErr = q.MarkAlertReadOf(ctx, store.MarkAlertReadOfParams{
+				ReadAt:    now,
+				ID:        id,
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
 			})
 		}
 		if execErr != nil {
@@ -271,36 +338,55 @@ func (s *Service) MarkRead(ctx context.Context, accountID, id string) (Alert, er
 }
 
 // MarkAllRead marks all visible unread alerts as read.
-func (s *Service) MarkAllRead(ctx context.Context, accountID string) error {
+func (s *Service) MarkAllRead(ctx context.Context, viewer Viewer) error {
+	if !viewer.Admin && viewer.AccountID == "" {
+		return nil
+	}
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
-		if accountID == "" {
-			return q.MarkAllAlertsRead(ctx, now)
+		switch {
+		case viewer.Admin && viewer.AccountID == "":
+			return q.MarkAllServerAlertsRead(ctx, now)
+		case viewer.Admin:
+			return q.MarkAllAlertsReadForAdmin(ctx, store.MarkAllAlertsReadForAdminParams{
+				ReadAt:    now,
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
+			})
+		default:
+			return q.MarkAllAlertsReadOf(ctx, store.MarkAllAlertsReadOfParams{
+				ReadAt:    now,
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
+			})
 		}
-		return q.MarkAllAlertsReadOf(ctx, store.MarkAllAlertsReadOfParams{
-			ReadAt:    now,
-			AccountID: sql.NullString{String: accountID, Valid: true},
-		})
 	})
 	if err == nil {
-		s.publishRefresh(accountID)
+		s.publishRefresh(viewer)
 	}
 	return err
 }
 
 // DeleteAlert removes an alert from the inbox.
-func (s *Service) DeleteAlert(ctx context.Context, accountID, id string) error {
+func (s *Service) DeleteAlert(ctx context.Context, viewer Viewer, id string) error {
+	if !viewer.Admin && viewer.AccountID == "" {
+		return ErrAlertNotFound
+	}
 	var n int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		q := store.New(tx)
 		var execErr error
-		if accountID == "" {
-			n, execErr = q.DeleteAlert(ctx, id)
-		} else {
+		switch {
+		case viewer.Admin && viewer.AccountID == "":
+			n, execErr = q.DeleteServerAlert(ctx, id)
+		case viewer.Admin:
+			n, execErr = q.DeleteAlertForAdmin(ctx, store.DeleteAlertForAdminParams{
+				ID:        id,
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
+			})
+		default:
 			n, execErr = q.DeleteAlertOf(ctx, store.DeleteAlertOfParams{
 				ID:        id,
-				AccountID: sql.NullString{String: accountID, Valid: true},
+				AccountID: sql.NullString{String: viewer.AccountID, Valid: true},
 			})
 		}
 		return execErr
@@ -312,20 +398,29 @@ func (s *Service) DeleteAlert(ctx context.Context, accountID, id string) error {
 		return ErrAlertNotFound
 	}
 	s.forget(func(d delivery) bool { return d.alert == id })
-	s.publishRefresh(accountID)
+	s.publishRefresh(viewer)
 	return nil
 }
 
-func (s *Service) publishRefresh(accountID string) {
+func (s *Service) publishRefresh(viewer Viewer) {
 	if s.hub == nil {
 		return
 	}
-	s.hub.Publish(live.Event{Key: "alerts-refresh " + accountID, Data: AlertRefresh{}, Account: accountID})
+	if viewer.Admin {
+		s.hub.Publish(live.Event{Key: "alerts-refresh", Data: AlertRefresh{}})
+		return
+	}
+	s.hub.Publish(live.Event{
+		Key:     "alerts-refresh " + viewer.AccountID,
+		Data:    AlertRefresh{},
+		Account: viewer.AccountID,
+		Private: true,
+	})
 }
 
-// ListDeliveries returns per-channel delivery results for an alert visible to accountID.
-func (s *Service) ListDeliveries(ctx context.Context, accountID, alertID string) ([]Delivery, error) {
-	if _, err := s.GetAlert(ctx, accountID, alertID); err != nil {
+// ListDeliveries returns per-channel delivery results for an alert visible to viewer.
+func (s *Service) ListDeliveries(ctx context.Context, viewer Viewer, alertID string) ([]Delivery, error) {
+	if _, err := s.GetAlert(ctx, viewer, alertID); err != nil {
 		return nil, err
 	}
 	rows, err := s.read.ListDeliveriesForAlert(ctx, alertID)
