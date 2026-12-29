@@ -8,7 +8,6 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -27,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/database"
 )
 
 // Token scopes from docs/architecture/mcp.md.
@@ -197,6 +197,7 @@ type storedToken struct {
 // Server serves MCP JSON-RPC 2.0 requests at /mcp. It is off by default until
 // an admin calls SetEnabled(true).
 type Server struct {
+	db             *database.DB
 	mu             sync.RWMutex
 	enabled        bool
 	tokens         map[string]storedToken // by token ID
@@ -247,14 +248,7 @@ func (s *Server) emitAudit(ev AuditEvent) {
 
 // SetEnabled turns the MCP server on or off. Off by default.
 func (s *Server) SetEnabled(on bool) {
-	s.mu.Lock()
-	s.enabled = on
-	s.mu.Unlock()
-	outcome := "disabled"
-	if on {
-		outcome = "enabled"
-	}
-	s.emitAudit(AuditEvent{Action: "set_enabled", Outcome: outcome})
+	_ = s.SetEnabledContext(context.Background(), on)
 }
 
 // Enabled reports whether the MCP server is currently enabled.
@@ -309,26 +303,7 @@ func cloneSchema(in map[string]any) (map[string]any, error) {
 // CreateToken generates a new random MCP token, stores only its SHA-256 hash,
 // and returns the raw secret once along with its metadata record.
 func (s *Server) CreateToken(label, scope string) (rawToken string, rec TokenRecord, err error) {
-	if scopeRank(scope) < 0 {
-		return "", TokenRecord{}, fmt.Errorf("invalid scope %q", scope)
-	}
-	cleanLabel := sanitizeLabel(label)
-	rawToken = strings.ToLower(brand.Name) + "_mcp_" + rand.Text()
-	rec = TokenRecord{
-		ID:        rand.Text(),
-		Label:     cleanLabel,
-		Scope:     scope,
-		CreatedAt: s.now().UTC(),
-	}
-	s.mu.Lock()
-	if len(s.tokens) >= maxTokens {
-		s.mu.Unlock()
-		return "", TokenRecord{}, errors.New("maximum number of MCP tokens reached")
-	}
-	s.tokens[rec.ID] = storedToken{record: rec, hash: sha256.Sum256([]byte(rawToken))}
-	s.mu.Unlock()
-	s.emitAudit(AuditEvent{Action: "create_token", TokenID: rec.ID, Label: rec.Label, Scope: rec.Scope, Outcome: "ok"})
-	return rawToken, rec, nil
+	return s.CreateTokenContext(context.Background(), label, scope)
 }
 
 func sanitizeLabel(s string) string {
@@ -364,15 +339,7 @@ func (s *Server) ListTokens() []TokenRecord {
 
 // RevokeToken deletes token id immediately.
 func (s *Server) RevokeToken(id string) bool {
-	s.mu.Lock()
-	st, ok := s.tokens[id]
-	if ok {
-		delete(s.tokens, id)
-	}
-	s.mu.Unlock()
-	if ok {
-		s.emitAudit(AuditEvent{Action: "revoke_token", TokenID: st.record.ID, Label: st.record.Label, Scope: st.record.Scope, Outcome: "ok"})
-	}
+	ok, _ := s.RevokeTokenContext(context.Background(), id)
 	return ok
 }
 
