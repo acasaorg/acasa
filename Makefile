@@ -147,8 +147,8 @@ vm-on-%:
 # ---- Checks ----
 
 # Go modules of their own. Each command for Go runs in them too.
-MODULES := . sdk providers/wireguard providers/tailscale providers/pangolin
-in-modules = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
+MODULES := . sdk providers/wireguard providers/tailscale providers/pangolin providers/netbird
+in-modules = for m in $(MODULES); do (cd "$$m" && GOWORK=off $(1)) || exit 1; done
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
@@ -164,7 +164,7 @@ check-licenses: $(WEB_READY)
 	@mkdir -p .dev/licenses
 	@lists=; for m in $(MODULES); do \
 		list=.dev/licenses/$$(echo "$$m" | tr / -).json; lists=$$lists,$$list; \
-		(cd "$$m" && go list -deps -test -json ./...) > $$list || exit 1; \
+		(cd "$$m" && GOWORK=off go list -deps -test -json ./...) > $$list || exit 1; \
 	done; \
 	go run ./tools/check-licenses -root . -go-modules "$${lists#,}"
 check-go-format:
@@ -231,6 +231,7 @@ verify:
 	cd providers/wireguard && GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	cd providers/tailscale && GOARCH=arm64 CGO_ENABLED=0 go build -tags ts_omit_logtail ./...
 	cd providers/pangolin && GOARCH=arm64 CGO_ENABLED=0 go build ./...
+	cd providers/netbird && GOWORK=off GOARCH=arm64 CGO_ENABLED=0 go build ./...
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
