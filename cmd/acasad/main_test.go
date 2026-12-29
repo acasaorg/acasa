@@ -195,7 +195,7 @@ func TestAnAppBehindTheRunningProgram(t *testing.T) {
 		stopped <- err
 		t.Fatal("it stopped by itself")
 	}
-	open := func(cookie string) (int, string, string) {
+	open := func(cookie string) (int, string, string, []*http.Cookie) {
 		for range 100 { // the port opens a moment after acasad is ready
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address, nil)
 			if err != nil {
@@ -210,15 +210,22 @@ func TestAnAppBehindTheRunningProgram(t *testing.T) {
 			}
 			body, _ := io.ReadAll(res.Body)
 			_ = res.Body.Close()
-			return res.StatusCode, string(body), res.Header.Get("Location")
+			return res.StatusCode, string(body), res.Header.Get("Location"), res.Cookies()
 		}
 		t.Fatal("the port of the app never opened")
-		return 0, "", ""
+		return 0, "", "", nil
 	}
-	if status, body, _ := open("acasa_session=acasa_ana"); status != 200 || body != "photos" {
+	// First browser navigation clears storage and stamps the sealed account marker;
+	// the reload carrying that marker reaches the app.
+	status, body, _, cookies := open("acasa_session=acasa_ana")
+	if status != 200 || !strings.Contains(body, "localStorage.clear()") || len(cookies) == 0 {
+		t.Fatalf("first visit: %d %s cookies=%v", status, body, cookies)
+	}
+	marker := cookies[0].Name + "=" + cookies[0].Value
+	if status, body, _, _ := open("acasa_session=acasa_ana; " + marker); status != 200 || body != "photos" {
 		t.Error(status, body)
 	}
-	if status, _, to := open(""); status != 303 || !strings.HasPrefix(to, "http://127.0.0.1:") || !strings.HasSuffix(to, "/?app=photos") {
+	if status, _, to, _ := open(""); status != 303 || !strings.HasPrefix(to, "http://127.0.0.1:") || !strings.HasSuffix(to, "/?app=photos") {
 		t.Error(status, to)
 	}
 }

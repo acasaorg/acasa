@@ -235,7 +235,7 @@ func TestTakingAnAppEndsOpenConnections(t *testing.T) {
 	h.ok(err)
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second)) // far less than a minute
-	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: acasa_session="+token("ion")+"\r\n\r\n")
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+at(photos.Port)+"\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: acasa_session="+token("ion")+"\r\n\r\n")
 	if _, err := conn.Read(make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +386,8 @@ func TestADeletedMemberIsOut(t *testing.T) {
 	}
 }
 
-// A website can point its name at this server. The gateway doesn't know its own
-// names yet, but such a page has no session: browsers keep that for our name.
+// A website can point its name at this server. The gateway refuses unknown Host
+// headers with 421 Misdirected Request before touching sessions or apps.
 func TestAWebsiteThatPointsItsNameHere(t *testing.T) {
 	h := newHome(t)
 	visits := 0
@@ -399,7 +399,7 @@ func TestAWebsiteThatPointsItsNameHere(t *testing.T) {
 		r.Header.Set("Accept", accept)
 		rec := httptest.NewRecorder()
 		h.gate.Handler("photos").ServeHTTP(rec, r)
-		if rec.Code != 401 && rec.Code != 303 {
+		if rec.Code != http.StatusMisdirectedRequest {
 			t.Error(accept, rec.Code, rec.Body)
 		}
 	}

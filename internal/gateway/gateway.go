@@ -41,9 +41,23 @@ type Options struct {
 	// Allow says whether the sender of a request may open an app. It sees the
 	// request as it came, and is asked again while a connection stays open.
 	Allow func(r *http.Request, app string) error
+	// Authenticate is like Allow, and also returns the authenticated account ID
+	// used for per-account cookie sealing and browser storage clearing. When set,
+	// it takes precedence over Allow.
+	Authenticate func(r *http.Request, app string) (accountID string, err error)
 	// SignIn is the address where a browser signs in before it may open an app,
 	// or empty when nobody can tell.
 	SignIn func(r *http.Request, app string) string
+	// AllowedHosts returns the hostnames/addresses allowed for app on request r,
+	// along with the app's own listening port (0 if default). When nil, Host
+	// filtering is skipped.
+	AllowedHosts func(r *http.Request, app string) (hosts []string, appPort uint16)
+	// Sealer encrypts HttpOnly and listed app cookies per (app, account) and
+	// seals the per-app last-account marker cookie.
+	Sealer *Sealer
+	// RequireAccountMarker requires a valid last-account marker cookie even on
+	// non-browser requests before proxying.
+	RequireAccountMarker bool
 }
 
 // Gateway knows every app and whether its door is open.
@@ -51,9 +65,11 @@ type Gateway struct {
 	Options
 	checkEvery, answerWithin time.Duration // shorter in a test
 
-	mu      sync.Mutex
-	doors   map[string]*door
-	changes uint64 // how often somebody lost the right to an app
+	mu       sync.Mutex
+	doors    map[string]*door
+	policies map[string]AppPolicy
+	learned  map[string]map[string]bool // app -> cookie names observed with HttpOnly
+	changes  uint64                     // how often somebody lost the right to an app
 }
 
 // door belongs to one app. The lock of the gateway guards it.
@@ -72,7 +88,75 @@ type visit struct {
 
 // New returns a gateway without apps.
 func New(o Options) *Gateway {
-	return &Gateway{Options: o, checkEvery: checkEvery, answerWithin: answerWithin, doors: map[string]*door{}}
+	return &Gateway{
+		Options:      o,
+		checkEvery:   checkEvery,
+		answerWithin: answerWithin,
+		doors:        map[string]*door{},
+		policies:     map[string]AppPolicy{},
+		learned:      map[string]map[string]bool{},
+	}
+}
+
+// SetPolicy configures per-app cookie sealing and allowed cross-origin rules.
+func (g *Gateway) SetPolicy(app string, policy AppPolicy) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.policies[app] = policy
+}
+
+// SetSealer replaces the gateway's cookie sealer.
+func (g *Gateway) SetSealer(sealer *Sealer) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.Sealer = sealer
+}
+
+func (g *Gateway) sealer() *Sealer {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.Sealer
+}
+
+func (g *Gateway) policyOf(app string) AppPolicy {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.policies[app]
+}
+
+func (g *Gateway) learnHTTPOnly(app, name string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := g.learned[app]
+	if m == nil {
+		m = map[string]bool{}
+		g.learned[app] = m
+	}
+	m[name] = true
+}
+
+func (g *Gateway) isLearnedHTTPOnly(app, name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.learned[app][name]
+}
+
+func (g *Gateway) checkAccess(r *http.Request, app string) (string, error) {
+	if g.Authenticate != nil {
+		return g.Authenticate(r, app)
+	}
+	if g.Allow != nil {
+		return "", g.Allow(r, app)
+	}
+	return "", nil
+}
+
+type reqMetaKey struct{}
+
+type reqMeta struct {
+	accountID  string
+	needMarker bool
+	secure     bool
 }
 
 func reachable(app string, target netip.AddrPort) error {
@@ -239,15 +323,45 @@ func (g *Gateway) enter(app string, v *visit) (to http.Handler, leave func(), ok
 // everything that the visitor may do on the same address.
 func (g *Gateway) Handler(app string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g.AllowedHosts != nil {
+			hosts, appPort := g.AllowedHosts(r, app)
+			if hosts != nil && !isAllowedHost(r.Host, r.TLS != nil, appPort, hosts) {
+				refuseUnknownHost(w, r)
+				return
+			}
+		}
+		policy := g.policyOf(app)
+		if !checkOrigin(r, policy.AllowedOrigins) {
+			answer(w, http.StatusForbidden, "forbidden_origin")
+			return
+		}
 		before := g.changed()
-		if err := g.Allow(r, app); err != nil {
+		accountID, err := g.checkAccess(r, app)
+		if err != nil {
 			g.refuse(w, r, app, err)
 			return
 		}
+		sealer := g.sealer()
+		var needMarker bool
+		if sealer != nil && accountID != "" {
+			matched, present := checkAccountMarker(r, app, accountID, sealer)
+			if !matched {
+				if present || g.RequireAccountMarker || isBrowserContext(r) {
+					serveAccountSwitch(w, r, app, accountID, sealer)
+					return
+				}
+				needMarker = true
+			}
+		}
 		ctx, end := context.WithCancelCause(r.Context())
 		defer end(nil)
+		ctx = context.WithValue(ctx, reqMetaKey{}, reqMeta{
+			accountID:  accountID,
+			needMarker: needMarker,
+			secure:     r.TLS != nil,
+		})
 		again := func() {
-			if err := g.Allow(r.WithContext(ctx), app); err != nil {
+			if _, err := g.checkAccess(r.WithContext(ctx), app); err != nil {
 				end(err)
 			}
 		}
@@ -260,7 +374,7 @@ func (g *Gateway) Handler(app string) http.Handler {
 		// Whoever lost the right between the question and here wasn't in the list
 		// that Recheck goes through.
 		if g.changed() != before {
-			if err := g.Allow(r.WithContext(ctx), app); err != nil {
+			if _, err := g.checkAccess(r.WithContext(ctx), app); err != nil {
 				g.refuse(w, r, app, err)
 				return
 			}
@@ -349,6 +463,12 @@ func (g *Gateway) proxy(app string, target netip.AddrPort, transport http.RoundT
 			r.Out.Host = r.In.Host                 // apps compare it with Origin
 			r.Out.URL.RawQuery = r.In.URL.RawQuery // as it was sent, also when Go can't read it
 			cleanRequest(r.Out.Header)
+			meta, _ := r.In.Context().Value(reqMetaKey{}).(reqMeta)
+			unsealRequestCookies(
+				app, meta.accountID, g.policyOf(app),
+				func(name string) bool { return g.isLearnedHTTPOnly(app, name) },
+				r.Out.Header, g.sealer(),
+			)
 			r.SetXForwarded()
 			if from, err := netip.ParseAddrPort(r.In.RemoteAddr); err == nil {
 				// As every app can read it: without the name of our network card.
@@ -357,6 +477,17 @@ func (g *Gateway) proxy(app string, target netip.AddrPort, transport http.RoundT
 		},
 		ModifyResponse: func(res *http.Response) error {
 			cleanAnswer(res.Header)
+			meta, _ := res.Request.Context().Value(reqMetaKey{}).(reqMeta)
+			sealer := g.sealer()
+			sealResponseCookies(
+				app, meta.accountID, g.policyOf(app),
+				func(name string) bool { return g.isLearnedHTTPOnly(app, name) },
+				func(name string) { g.learnHTTPOnly(app, name) },
+				res.Header, sealer,
+			)
+			if meta.needMarker {
+				stampAccountMarker(res.Header, app, meta.accountID, meta.secure, sealer)
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

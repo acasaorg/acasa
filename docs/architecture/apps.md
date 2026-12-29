@@ -4,7 +4,7 @@ Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/app
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
 
-Working today: `internal/gateway` proxies apps on dedicated ports with per-app access checks, header/cookie isolation, and maintenance drain (`acasad` serves `GET /api/v1/apps` and access routes); `internal/apps` checks a Compose file against a strict allow-list and writes the resolved file that may run (`Check` and `CheckFolders`); and `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification, manifest/Compose SHA-256 verification, settings validation, secret generation, rollout bucketing, and bad-version blocklists. Nothing wires them together to install an app yet.
+Working today: `internal/gateway` proxies apps on dedicated ports with per-app access checks, header/cookie isolation, AES-256-GCM per-app/per-account sealed cookies (with `Domain` stripping and plain-cookie collision dropping), browser storage clearing on account switches, cross-app `Origin` rejection (including `Origin: null`), unknown-`Host` `421` refusal pages, and maintenance drain (`acasad` serves `GET /api/v1/apps` and access routes); `internal/apps` checks a Compose file against a strict allow-list and writes the resolved file that may run (`Check` and `CheckFolders`); and `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification, manifest/Compose SHA-256 verification, settings validation, secret generation, rollout bucketing, and bad-version blocklists. Nothing wires them together to install an app yet.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -76,14 +76,14 @@ Browsers keep cookies by host name and path, never by port, also with HTTPS. All
 - **The person before stays signed in inside an app.** Ana signs out of acasa, and Ion signs in with the same browser. When Ion opens an app that Ana used, the app still receives her session.
 - **A page of one app can send requests to another** in the visitor's name. acasa itself refuses them, but many apps don't.
 
-**No app may be installed, and no app may sign people in without acasa,** before these four things are built. The [note](../design/2026-12-25-app-names-and-cookies.md) says how:
+**All four gateway prerequisites are now built in `internal/gateway`** ([2026-12-25-app-names-and-cookies.md](../design/2026-12-25-app-names-and-cookies.md), [2026-12-25-app-address.md](../design/2026-12-25-app-address.md)):
 
-1. Sealed cookies, tied to one app and one account.
-2. Emptying the browser's storage when another person opens an app.
-3. Refusing requests from one app to another, by their `Origin`.
-4. Refusing unknown names in `Host`.
+1. Sealed cookies (`internal/gateway/cookies.go`), encrypted with AES-256-GCM per `(app, account, name)` using `gateway-seal.key` (`0600`), stripping `Domain` on all cookies and dropping forged plain cookies colliding with sealed names.
+2. Browser storage clearing on account switch (`internal/gateway/switch.go`), using a per-app sealed `acasa_app_<app>__acct` marker cookie, `Clear-Site-Data: "cache", "storage"` on HTTPS, a clearing handoff page on document navigation, and `409 account_switched` for background requests until cleared.
+3. Cross-app `Origin` rejection (`internal/gateway/origin.go`) on state-changing HTTP methods and WebSockets, including `Origin: null`, with per-app `AllowedOrigins` exceptions.
+4. Unknown-`Host` refusal (`internal/gateway/hosts.go`) returning `421 Misdirected Request` (link-free HTML explanation page for browsers, JSON `unknown_host` for non-browsers), scoping provider URLs strictly to traffic arriving through that provider (`ThroughProvider`).
 
-Some of it stays open even then: apps still share cookies that scripts may read, and a tab that the person before left open isn't stopped.
+Some limits remain even with these four: apps still share cookies that scripts may read (`ReadableCookies`), and a tab that the previous person left open in memory isn't stopped by the clearing page.
 
 **What a remote access provider must do** when it publishes several apps:
 
@@ -136,7 +136,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-- `internal/gateway`: `attack_test.go`, `gateway_test.go`, `service_test.go` (forged headers, WebSockets, cookies, draining, restarts, taken ports, remote access `Through`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
+- `internal/gateway`: `attack_test.go`, `gateway_test.go`, `isolation_test.go`, `service_test.go` (forged headers, WebSockets, sealed cookies, account-switch storage clearing, cross-app `Origin` and `Origin: null`, unknown `Host` `421` and provider-scoped hosts, draining, restarts, taken ports, remote access `Through`/`ThroughProvider`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
 - `internal/apps/check_test.go`: every file in `cases.yaml`, which include the bad ones of spike 1, and the first apps of the catalogue.
 - `internal/apps/written_test.go`: the whole written file, secrets outside of `environment`, and random files (`FuzzCheck`).
 - `internal/apps/limits_test.go`: a small file that would take hours, and the largest file that passes.
@@ -147,4 +147,4 @@ Nothing has been tried with Docker except in spike 1.
 
 ## Not yet
 
-Wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`, making app folders, installing via the Compose binary and Moby client, gateway error/maintenance pages and unknown-`Host` filtering, and the web app store screens. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
+Wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`, making app folders, installing via the Compose binary and Moby client, gateway maintenance pages, and the web app store screens. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
