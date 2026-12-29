@@ -37,7 +37,7 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back) and `set.jso
 
 **CheckAll** reads the whole folder with `restic check --read-data`.
 
-**restic's unit** has root's number but no capabilities, no network and 512 MB. Its "/" is an empty folder: it sees only itself, the backup folder and the set. It can change the backup folder only while it makes a backup. In tests without root rights it runs directly.
+**restic's unit** has root's number but no capabilities, no network and 512 MB. Its "/" is an empty folder: it sees only itself, the backup folder, the set and a few empty folders that systemd makes. It can change the backup folder only while it makes a backup. In tests without root rights it runs directly.
 
 **The folder** and everything above it must belong to root, without links, and nobody else may write there. Inside, only files and folders are accepted. A disk with exFAT that is connected for one user is refused.
 

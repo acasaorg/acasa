@@ -30,6 +30,14 @@ func Need(folder string, size int64) error {
 	return nil
 }
 
+// Full makes ErrFull of what Linux says when nothing at all is left.
+func Full(err error) error {
+	if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+		return fmt.Errorf("%w: %w", ErrFull, err)
+	}
+	return err
+}
+
 func bytes(disk unix.Statfs_t) int64 {
 	free := float64(disk.Bavail) * float64(disk.Bsize)
 	return int64(min(free, math.MaxInt64/2))

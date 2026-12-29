@@ -52,7 +52,8 @@ var ErrUpdateOpen = errors.New("an update of acasa isn't finished")
 
 // alone runs do while no other backup runs on this server, and deletes what it
 // left in its folder.
-func (s *Server) alone(do func() error) error {
+func (s *Server) alone(do func() error) (err error) {
+	defer func() { err = space.Full(err) }()
 	for _, folder := range []string{s.own(), s.root()} {
 		if err := os.Mkdir(folder, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err

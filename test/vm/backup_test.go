@@ -28,7 +28,7 @@ func TestBackup(t *testing.T) {
 		// What restic can do in its unit.
 		const seen = "Uid: 0\nNoNewPrivs: 1\nCapEff: 0000000000000000\nCapBnd: 0000000000000000\n" +
 			"sees /var/lib/acasa false\nsees /etc false\nsees /root false\nsees /home false\nsees /repository true\nsees /files/hostname true\n" +
-			"writes / false\nwrites /usr false\nwrites /files false\nwrites /repository "
+			"writes / false\nwrites /usr false\nwrites /etc false\nwrites /root false\nwrites /files false\nwrites /repository "
 		for _, c := range [][2]string{{"read", "false"}, {"write", "true"}} {
 			got := strings.Split(m.run("backup-test limits "+c[0]), "\n")
 			want := strings.Split(seen+c[1]+"\nnetwork false\ninput KEY", "\n")

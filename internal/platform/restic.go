@@ -82,6 +82,7 @@ func (r Restic) limits(program string) ([]string, error) {
 	bind := func(from, to string) string { return `"` + from + `":` + to }
 	properties := []string{
 		"RootDirectory=" + r.Root, "MountAPIVFS=yes", "ProtectSystem=strict",
+		"ProtectHome=yes", // or it could write to /root, which systemd makes in our empty folder
 		"BindReadOnlyPaths=" + bind(program, program),
 		"TemporaryFileSystem=/tmp",
 		"CapabilityBoundingSet=", "NoNewPrivileges=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX",

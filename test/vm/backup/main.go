@@ -116,10 +116,17 @@ func pretendToBeRestic(ctx context.Context, _ []string) error {
 		}
 	}
 	for _, path := range []string{"/var/lib/acasa", "/etc", "/root", "/home", "/repository", "/files/hostname"} {
-		_, err := os.Stat(path)
+		// systemd makes some empty folders, such as /etc. Only what is in them counts.
+		info, err := os.Stat(path)
+		if err == nil && info.IsDir() {
+			var inside []os.DirEntry
+			inside, _ = os.ReadDir(path)
+			fmt.Println("sees", path, len(inside) > 0)
+			continue
+		}
 		fmt.Println("sees", path, err == nil)
 	}
-	for _, folder := range []string{"/", "/usr", "/files", "/repository"} {
+	for _, folder := range []string{"/", "/usr", "/etc", "/root", "/files", "/repository"} {
 		err := os.WriteFile(folder+"/probe", nil, 0o600)
 		_ = os.Remove(folder + "/probe")
 		fmt.Println("writes", folder, err == nil)
