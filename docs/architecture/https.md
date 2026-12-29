@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: internal/https, internal/gate
 
 When acasa is encrypted, when it isn't, and what the user is told about it.
 
-Working today: `internal/https` evaluates the server's browser HTTPS posture (`plain_http`, `tailscale`, `remote_provider`, `custom_domain`, never permitting self-signed browser certificates), validates public ACME/Tailscale domains, inspects request transport security without trusting spoofed `X-Forwarded-Proto` headers, checks passkey RP-ID host matching, and provides a durable `127.0.0.1` loopback port allocator for gateway apps.
+Working today: `internal/https` evaluates the server's browser HTTPS posture (`plain_http`, `tailscale`, `remote_provider`, `custom_domain`, never permitting self-signed browser certificates), validates public ACME/Tailscale domains, inspects request transport security without trusting spoofed `X-Forwarded-Proto` headers, checks passkey RP-ID host matching, and provides a durable `127.0.0.1` loopback port allocator for gateway apps. `GET /api/v1/system/https` exposes the server's HTTPS posture and the current request's transport security (unauthenticated, for setup and sign-in screens).
 
 ## Rules
 
@@ -32,6 +32,7 @@ A server at home has no public name, so it can't get a certificate that browsers
 ## Tests
 
 - `internal/https/https_test.go` verifies day-one plain-HTTP posture and certificate-readiness gating, `SelfSignedBrowserAllowed == false`, strict public & Tailscale 4-label domain validation (rejecting hex IPv4, `.local`, `.onion`, `.alt`, R-LDH, and Unicode folding), anti-spoofing `InspectRequest` with SNI and mobile-listener separation, WebAuthn RP-ID host matching, and `PortAllocator` persistence with strict JSON, symlink, permission, and `-race` concurrency tests.
+- `internal/api/https_test.go` verifies `GET /api/v1/system/https` day-one plain HTTP reporting, spoofed `X-Forwarded-Proto` rejection, browser-trusted TLS detection, and pinned mobile TLS listener separation.
 - Spike 3 publishes an app over HTTPS through Tailscale.
 
 ## Not yet

@@ -393,7 +393,7 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-mcp:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
 		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins revoke-mcp-token:admins
 		saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string

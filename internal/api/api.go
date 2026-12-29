@@ -13,6 +13,7 @@ import (
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
+	"github.com/acasaorg/acasa/internal/https"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/mcp"
@@ -51,6 +52,7 @@ type Services struct {
 	Activity      *activity.Service
 	Apps          *gateway.Service
 	Doctor        doctor.Config
+	HTTPS         func(*http.Request) (https.Posture, https.RequestStatus)
 	Jobs          *jobs.Service
 	Live          *live.Hub
 	MCP           *mcp.Server
@@ -78,6 +80,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addActivity(r)
 	addApps(r)
 	addDoctor(r)
+	addHTTPS(r)
 	addJobs(r)
 	addMCP(r)
 	addMetrics(r)

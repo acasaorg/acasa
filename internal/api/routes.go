@@ -89,6 +89,7 @@ type caller struct {
 	address string
 	client  string
 	secure  bool // the connection is HTTPS
+	req     *http.Request
 }
 
 type callerKey struct{}
@@ -96,7 +97,7 @@ type callerKey struct{}
 func callerOf(ctx context.Context) caller { return ctx.Value(callerKey{}).(caller) }
 
 func (r *routes) caller(w http.ResponseWriter, req *http.Request, who audience) (caller, error) {
-	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), secure: req.TLS != nil}
+	c := caller{address: address(req.RemoteAddr), client: req.UserAgent(), secure: req.TLS != nil, req: req}
 	var err error
 	if c.tokens, err = tokensOf(req); err != nil || who == everybody {
 		return c, problem(err)

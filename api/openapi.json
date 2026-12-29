@@ -531,6 +531,61 @@
         ],
         "type": "object"
       },
+      "HTTPSStatus": {
+        "properties": {
+          "available_options": {
+            "description": "Ways the owner can enable browser-trusted HTTPS",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "domain": {
+            "description": "Active browser-trusted HTTPS hostname, if any",
+            "type": "string"
+          },
+          "https_ready": {
+            "description": "True when the server has a browser-trusted HTTPS certificate ready",
+            "type": "boolean"
+          },
+          "passkeys_available": {
+            "description": "True when passkeys can be registered and used on this request's origin",
+            "type": "boolean"
+          },
+          "posture": {
+            "description": "Active HTTPS mode of the server",
+            "enum": [
+              "plain_http",
+              "tailscale",
+              "remote_provider",
+              "custom_domain"
+            ],
+            "type": "string"
+          },
+          "pwa_installable": {
+            "description": "True when the web app can be installed as a PWA on this request's origin",
+            "type": "boolean"
+          },
+          "request_secure": {
+            "description": "True when this request arrived over browser-trusted HTTPS",
+            "type": "boolean"
+          },
+          "show_plain_http_warning": {
+            "description": "True when the UI should warn that passwords on plain HTTP can be read on the local network",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "posture",
+          "https_ready",
+          "request_secure",
+          "passkeys_available",
+          "pwa_installable",
+          "show_plain_http_warning",
+          "available_options"
+        ],
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -2848,6 +2903,35 @@
           }
         },
         "summary": "Create the first admin with the setup code, and sign in",
+        "x-audience": "everybody"
+      }
+    },
+    "/api/v1/system/https": {
+      "get": {
+        "operationId": "get-https",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPSStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Report the server's browser HTTPS posture and this request's transport security",
         "x-audience": "everybody"
       }
     },
