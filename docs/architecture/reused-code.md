@@ -9,8 +9,8 @@ What we learn from Silo and ReCasaOS, and under which conditions their code may 
 - Read first, then write our own version. Copy only when the code fits without its surroundings.
 - Copied code keeps its copyright header and gets a line in `THIRD_PARTY_NOTICES.md`. Changed Apache files say they were changed.
 - Don't use the names or logos of Silo, CasaOS or IceWhale.
-- Keep `acasa-android` and `acasa-apple` strictly Apache-2.0. They use only the OpenAPI file and the design tokens, and never copy AGPL code, so AGPL never conflicts with mobile app stores.
-- `api/openapi.json` and `design/tokens.json` carry their own Apache-2.0 notice, because the apps are built from them. `sdk/` has its own Apache-2.0 `LICENSE`. AGPL code must never enter any of the three.
+- Everything in acasa is AGPL-3.0-or-later: every repository, `sdk/`, `api/openapi.json` and `design/tokens.json`.
+- App stores add terms that the AGPL of somebody else doesn't allow. So code of others enters `acasa-android` and `acasa-apple` only with a licence that fits the stores, or with permission.
 
 ## How it works
 
@@ -37,7 +37,7 @@ Both projects solved many of the same problems, so ignoring them would waste yea
 
 ## Tests
 
-`make check-licenses` (`tools/check-licenses`) checks Go, `sdk/` Apache-2.0, and web dependency licenses on every run. Copied code is checked in review.
+`make check-licenses` (`tools/check-licenses`) checks the licences of Go and web dependencies, and that `sdk/` and the API say AGPL, on every run. Copied code is checked in review.
 
 ## Not yet
 

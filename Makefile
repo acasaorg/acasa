@@ -162,12 +162,11 @@ check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-licenses: $(WEB_READY)
 	@mkdir -p .dev/licenses
-	@lists=; for m in $(filter-out sdk,$(MODULES)); do \
+	@lists=; for m in $(MODULES); do \
 		list=.dev/licenses/$$(echo "$$m" | tr / -).json; lists=$$lists,$$list; \
 		(cd "$$m" && go list -deps -test -json ./...) > $$list || exit 1; \
 	done; \
-	(cd sdk && go list -deps -test -json ./...) > .dev/licenses/sdk.json && \
-	go run ./tools/check-licenses -root . -go-modules "$${lists#,}" -sdk-modules .dev/licenses/sdk.json
+	go run ./tools/check-licenses -root . -go-modules "$${lists#,}"
 check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
 check-go-lint:

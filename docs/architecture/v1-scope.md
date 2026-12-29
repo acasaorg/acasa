@@ -37,7 +37,7 @@ The decisions, taken on 23 December 2026:
 
 | Topic | Decision |
 | --- | --- |
-| Licence | Core AGPL-3.0-or-later. Plugin SDK, catalogue and mobile companion apps Apache-2.0 |
+| Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
 | Storage in v1 | Btrfs-first by design: single disks plus Btrfs pools. Existing mdadm and ZFS are shown read-only. ZFS pool creation is deferred until after 1.0. See [storage.md](storage.md) |
 | Apps | Our own curated, community-tested catalogue only |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
@@ -49,7 +49,7 @@ The decisions, taken on 23 December 2026:
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
 | Interface | Home screen with apps and widgets, plus a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
 | AI and operability | MCP server, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
-| Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS (Apache-2.0). Full server administration stays in the mobile-responsive web interface |
+| Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS. Full server administration stays in the mobile-responsive web interface |
 | Push alerts | No relay in v1: email, ntfy and webhook alerts, and an in-app alert inbox. Pushover later, and UnifiedPush with the Android app. A stateless push relay is an option after 1.0, only if iOS push becomes essential |
 | Photos | Immich from the app catalogue. We build no photo server of our own |
 | Future ISO | Read-only Debian image with whole-system rollback |

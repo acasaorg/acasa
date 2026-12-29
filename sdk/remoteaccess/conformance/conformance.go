@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package conformance holds the reusable contract tests for remote access
 // providers. A provider runs Run against a fresh Provider in its own tests.

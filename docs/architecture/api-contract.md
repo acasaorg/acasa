@@ -20,7 +20,7 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 - Errors shown to users say what happened, what it means for their data and what to do next.
 - Uploads take the raw file as the request body, with metadata in headers. Phone systems cannot send form uploads in the background.
 - Never log secrets, tokens or sign-in links.
-- `api/openapi.json` is Apache-2.0, because the phone apps are built from it. No AGPL code enters it.
+- `api/openapi.json` is AGPL-3.0-or-later, like everything else.
 
 ## How it works
 

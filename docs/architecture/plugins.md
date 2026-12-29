@@ -16,7 +16,7 @@ Working today: `internal/plugins` strictly parses `plugin.json` manifests (rejec
 - Once stable, contracts only grow. Removing or renaming anything means a new version, such as `remote_access.v2`. An `alpha` contract may change in any release.
 - Plugins bring no JavaScript of their own in v1.
 - Plugins are never installed through [MCP](mcp.md).
-- `sdk/` is Apache-2.0. AGPL code must never enter it.
+- `sdk/` is AGPL-3.0-or-later, like the rest of acasa, and so is every plugin that uses it.
 
 ## How it works
 
@@ -28,7 +28,7 @@ A plugin is a separate process with a `plugin.json` manifest. It serves gRPC on 
 
 **The SDK** stays in `sdk/` in this repository, as its own Go module, `github.com/acasaorg/acasa/sdk`, through v1.0. It moves to `acasa-plugin-sdk` only when external plugin authors depend on it. The signed list of plugins then goes into `acasa-plugins`. Each plugin gets a repository of its own, `acasa-plugin-<name>`, moved out of `providers/` once the remote access contract is stable.
 
-**Working today:** `proto/acasa/remote_access/v1alpha1/remote_access.proto` defines the contract and generates into `sdk/remoteaccess/v1alpha1`. `sdk/remoteaccess` has the provider interface, guarded gRPC adapter, Unix socket server and client, gateway token and header helpers, and local listener peer checks. `sdk/remoteaccess/conformance` runs the reusable contract tests. `sdk/LICENSE` is Apache-2.0 and a test in `sdk/sdk_test.go` forbids imports from `internal/`.
+**Working today:** `proto/acasa/remote_access/v1alpha1/remote_access.proto` defines the contract and generates into `sdk/remoteaccess/v1alpha1`. `sdk/remoteaccess` has the provider interface, guarded gRPC adapter, Unix socket server and client, gateway token and header helpers, and local listener peer checks. `sdk/remoteaccess/conformance` runs the reusable contract tests. A test in `sdk/sdk_test.go` forbids imports from `internal/`.
 
 ## When it fails
 
@@ -41,7 +41,7 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids AGPL imports under `sdk/`. `internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids imports of the rest of acasa under `sdk/`. `internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
 
 ## Not yet
 

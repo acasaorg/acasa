@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package remoteaccessv1alpha1 is the generated contract between acasad and a
 // remote access provider.

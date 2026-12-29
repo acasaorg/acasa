@@ -35,7 +35,7 @@ type healthOutput struct {
 func newAPI(mux *http.ServeMux) huma.API {
 	huma.DefaultArrayNullable = false // wireFormat never writes null for a list
 	config := huma.DefaultConfig(brand.Name+" API", "v1")
-	config.Info.License = &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}
+	config.Info.License = &huma.License{Name: "AGPL-3.0-or-later", Identifier: "AGPL-3.0-or-later"}
 	config.OpenAPIPath = ""  // Register serves Description instead
 	config.DocsPath = ""     // the built-in page loads scripts from the internet
 	config.SchemasPath = ""  // openapi.json already holds every schema

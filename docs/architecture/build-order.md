@@ -58,7 +58,7 @@ The remote access SDK, the deep Tailscale provider with Headscale, then WireGuar
 
 ### Step 6: Android companion app
 
-Daily access and drive companion (Apache-2.0): QR-code pairing with the certificate fingerprint, automatic switching between home network and remote address, optional UnifiedPush alerts, drive and folder browsing, search, media previews (`Range` and thumbnails), background `tus` uploads, Share Sheet ("Save to acasa"), Android `DocumentsProvider` integration, trash, offline pinned files, expiring share links, read-only server and disk health, alerts inbox, and app launcher. Administration stays in the mobile-responsive web interface.
+Daily access and drive companion: QR-code pairing with the certificate fingerprint, automatic switching between home network and remote address, optional UnifiedPush alerts, drive and folder browsing, search, media previews (`Range` and thumbnails), background `tus` uploads, Share Sheet ("Save to acasa"), Android `DocumentsProvider` integration, trash, offline pinned files, expiring share links, read-only server and disk health, alerts inbox, and app launcher. Administration stays in the mobile-responsive web interface.
 
 **Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away.
 

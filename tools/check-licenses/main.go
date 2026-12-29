@@ -1,11 +1,9 @@
 // Command check-licenses verifies that:
-//  1. Every actually-imported Go dependency in acasa's root and provider modules
-//     carries an OSI-approved license compatible with AGPL-3.0-or-later.
-//  2. Every Go dependency in sdk/ carries a strictly permissive Apache-2.0-
-//     compatible license (zero AGPL/GPL/LGPL/MPL/SSPL/BUSL).
-//  3. Apache-2.0 boundary paths (sdk/, api/openapi.json, design/tokens.json)
-//     contain zero copyleft/proprietary notices and sdk/LICENSE is Apache-2.0.
-//  4. Every installed web package (including Bun's .bun/ store, nested
+//  1. Every actually-imported Go dependency in acasa's modules carries an
+//     OSI-approved license compatible with AGPL-3.0-or-later.
+//  2. acasa's own parts with a notice of their own say AGPL-3.0: sdk/LICENSE,
+//     every SPDX header in sdk/ and proto/, and api/openapi.json.
+//  3. Every installed web package (including Bun's .bun/ store, nested
 //     node_modules, and workspace packages) carries an AGPL-3.0-compatible
 //     license without allowing file fallbacks to override explicit disallowed
 //     package.json declarations.
@@ -47,7 +45,6 @@ type goListItem struct {
 }
 
 var (
-	// Strictly permissive licenses allowed in Apache-2.0 sdk/ modules.
 	permissiveLicenses = map[string]bool{
 		"Apache-2.0":    true,
 		"MIT":           true,
@@ -67,10 +64,9 @@ var (
 		"UPL-1.0":       true,
 	}
 
-	// Additional licenses allowed in root AGPL-3.0-or-later and web packages
-	// (never in Apache-2.0 sdk/). Note LGPL-2.1-only is excluded because FSF
-	// treats it as incompatible with GPLv3/AGPLv3.
-	rootExtraAllowed = map[string]bool{
+	// Other licenses that fit into AGPL-3.0-or-later. Note LGPL-2.1-only is
+	// excluded because FSF treats it as incompatible with GPLv3/AGPLv3.
+	extraAllowed = map[string]bool{
 		"MPL-2.0":           true,
 		"CC-BY-4.0":         true,
 		"OFL-1.1":           true,
@@ -96,19 +92,15 @@ var (
 		"Swift-exception":         true,
 	}
 
-	copyleftBoundaryRe = regexp.MustCompile(
-		`(?i)(?:SPDX-License-Identifier\s*:\s*[^\n]*(?:AGPL|GPL|LGPL|SSPL|BUSL|Elastic|MPL)|` +
-			`GNU\s+(?:Affero\s+|Lesser\s+|Library\s+)?General\s+Public\s+License|` +
-			`Server\s+Side\s+Public\s+License|` +
-			`Business\s+Source\s+License)`,
-	)
-	commentPrefixRe = regexp.MustCompile(`(?m)^[ \t]*(?://|/\*|\*+|#)[ \t]*`)
+	spdxHeaderRe = regexp.MustCompile(`SPDX-License-Identifier:[ \t]*([^\r\n]+)`)
 )
+
+// ownLicense is the one of everything in acasa.
+const ownLicense = "AGPL-3.0-or-later"
 
 func main() {
 	root := flag.String("root", ".", "repository root directory")
-	rootModsFiles := flag.String("go-modules", "", "comma-separated paths to `go list -deps -test -json ./...` output for root/provider modules (or '-' for stdin)")
-	sdkModsFiles := flag.String("sdk-modules", "", "comma-separated paths to `go list -deps -test -json ./...` output for Apache-2.0 sdk modules")
+	rootModsFiles := flag.String("go-modules", "", "comma-separated paths to `go list -deps -test -json ./...` output for every module (or '-' for stdin)")
 	flag.Parse()
 
 	if strings.TrimSpace(*rootModsFiles) == "" {
@@ -116,7 +108,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	summary, err := run(*root, splitCSV(*rootModsFiles), splitCSV(*sdkModsFiles))
+	summary, err := run(*root, splitCSV(*rootModsFiles))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "check-licenses: %v\n", err)
 		os.Exit(1)
@@ -135,10 +127,9 @@ func splitCSV(s string) []string {
 	return out
 }
 
-func run(repoRoot string, rootModFiles, sdkModFiles []string) (string, error) {
+func run(repoRoot string, rootModFiles []string) (string, error) {
 	var errs []string
 	rootChecked := 0
-	sdkChecked := 0
 	webChecked := 0
 
 	for _, f := range rootModFiles {
@@ -147,26 +138,13 @@ func run(repoRoot string, rootModFiles, sdkModFiles []string) (string, error) {
 			errs = append(errs, fmt.Sprintf("read %s: %v", f, err))
 			continue
 		}
-		n, err := checkGoModulesJSON(raw, false)
+		n, err := checkGoModulesJSON(raw)
 		rootChecked += n
 		if err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
-	for _, f := range sdkModFiles {
-		raw, err := readInputFile(f)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("read %s: %v", f, err))
-			continue
-		}
-		n, err := checkGoModulesJSON(raw, true)
-		sdkChecked += n
-		if err != nil {
-			errs = append(errs, err.Error())
-		}
-	}
-
-	if err := checkApacheBoundary(repoRoot); err != nil {
+	if err := checkOwnLicense(repoRoot); err != nil {
 		errs = append(errs, err.Error())
 	}
 
@@ -184,7 +162,7 @@ func run(repoRoot string, rootModFiles, sdkModFiles []string) (string, error) {
 	if len(errs) > 0 {
 		return "", errors.New(strings.Join(errs, "\n"))
 	}
-	return fmt.Sprintf("go-root=%d go-sdk=%d web=%d", rootChecked, sdkChecked, webChecked), nil
+	return fmt.Sprintf("go=%d web=%d", rootChecked, webChecked), nil
 }
 
 func readInputFile(path string) ([]byte, error) {
@@ -203,7 +181,7 @@ func readInputFile(path string) ([]byte, error) {
 	return r.ReadFile(filepath.Base(resolved))
 }
 
-func checkGoModulesJSON(raw []byte, permissiveOnly bool) (int, error) {
+func checkGoModulesJSON(raw []byte) (int, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	seen := make(map[string]goModule)
 	decoded := 0
@@ -247,7 +225,7 @@ func checkGoModulesJSON(raw []byte, permissiveOnly bool) (int, error) {
 			continue
 		}
 		checked++
-		if err := verifyDirLicenses(m.Dir, permissiveOnly); err != nil {
+		if err := verifyDirLicenses(m.Dir); err != nil {
 			problems = append(problems, fmt.Sprintf("%s@%s: %v", m.Path, m.Version, err))
 		}
 	}
@@ -260,8 +238,8 @@ func checkGoModulesJSON(raw []byte, permissiveOnly bool) (int, error) {
 
 // verifyDirLicenses inspects every LICENSE*/LICENCE*/COPYING*/UNLICENSE* file
 // in dir individually (never concatenating unrelated files) and requires every
-// recognized license file to be allowed for the given scope.
-func verifyDirLicenses(dir string, permissiveOnly bool) error {
+// recognized license file to be allowed.
+func verifyDirLicenses(dir string) error {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("open dir: %w", err)
@@ -295,12 +273,8 @@ func verifyDirLicenses(dir string, permissiveOnly bool) error {
 		if lic == "Unknown" {
 			return fmt.Errorf("%s: could not classify license text", name)
 		}
-		if !isLicenseAllowed(lic, permissiveOnly) {
-			scope := "root"
-			if permissiveOnly {
-				scope = "sdk (Apache-2.0)"
-			}
-			return fmt.Errorf("%s: license %q is not allowed in %s", name, lic, scope)
+		if !isLicenseAllowed(lic) {
+			return fmt.Errorf("%s: license %q is not allowed", name, lic)
 		}
 	}
 	return nil
@@ -418,45 +392,30 @@ func classifyLicenseText(text string) string {
 	return "Unknown"
 }
 
-func isLicenseAllowed(lic string, permissiveOnly bool) bool {
+func isLicenseAllowed(lic string) bool {
 	// Normalize deprecated '+' suffix (e.g. "Apache-2.0+", "MIT+").
 	if strings.HasSuffix(lic, "+") {
 		base := strings.TrimSuffix(lic, "+")
-		if permissiveLicenses[base] {
-			return true
-		}
-		if !permissiveOnly {
-			if base == "GPL-3.0" || base == "AGPL-3.0" || base == "LGPL-2.1" || base == "LGPL-3.0" {
-				return true
-			}
-		}
-		return false
+		return permissiveLicenses[base] || base == "GPL-3.0" || base == "AGPL-3.0" || base == "LGPL-2.1" || base == "LGPL-3.0"
 	}
-	if permissiveLicenses[lic] {
-		return true
-	}
-	if !permissiveOnly && rootExtraAllowed[lic] {
-		return true
-	}
-	return false
+	return permissiveLicenses[lic] || extraAllowed[lic]
 }
 
 // ---- Recursive-Descent SPDX Expression Parser (WITH > AND > OR) ----
 
 type spdxParser struct {
-	tokens         []string
-	pos            int
-	permissiveOnly bool
+	tokens []string
+	pos    int
 }
 
 // isSPDXExpressionAllowed parses and evaluates an SPDX license expression with
 // proper operator precedence (WITH > AND > OR) and balanced parentheses.
-func isSPDXExpressionAllowed(expr string, permissiveOnly bool) bool {
+func isSPDXExpressionAllowed(expr string) bool {
 	toks := tokenizeSPDX(expr)
 	if len(toks) == 0 {
 		return false
 	}
-	p := &spdxParser{tokens: toks, permissiveOnly: permissiveOnly}
+	p := &spdxParser{tokens: toks}
 	val, ok := p.parseOr()
 	if !ok || p.pos != len(p.tokens) {
 		return false
@@ -542,7 +501,7 @@ func (p *spdxParser) parseAtom() (bool, bool) {
 		return val, true
 	}
 	p.pos++
-	allowed := isLicenseAllowed(tok, p.permissiveOnly)
+	allowed := isLicenseAllowed(tok)
 	if strings.EqualFold(p.peek(), "WITH") {
 		p.pos++
 		exc := p.peek()
@@ -555,9 +514,10 @@ func (p *spdxParser) parseAtom() (bool, bool) {
 	return allowed, true
 }
 
-// ---- Apache-2.0 Boundary Guard ----
+// ---- What acasa says about itself ----
 
-func checkApacheBoundary(repoRoot string) error {
+// checkOwnLicense makes sure that no part of acasa offers other terms.
+func checkOwnLicense(repoRoot string) error {
 	r, err := os.OpenRoot(repoRoot)
 	if err != nil {
 		return fmt.Errorf("open repo root: %w", err)
@@ -565,56 +525,47 @@ func checkApacheBoundary(repoRoot string) error {
 	defer func() { _ = r.Close() }()
 
 	var problems []string
-	// api/openapi.json and design/tokens.json MUST exist and be copyleft-free.
-	for _, reqFile := range []string{"api/openapi.json", "design/tokens.json"} {
-		if err := scanRootFileForCopyleft(r, reqFile); err != nil {
+	for _, name := range []string{"LICENSE", "sdk/LICENSE"} {
+		if text, err := r.ReadFile(name); err != nil {
 			problems = append(problems, err.Error())
+		} else if got := classifyLicenseText(string(text)); got != "AGPL-3.0" {
+			problems = append(problems, fmt.Sprintf("%s is %q, want AGPL-3.0", name, got))
 		}
 	}
-
-	// If sdk/ exists, sdk/LICENSE MUST be Apache-2.0 and all files under sdk/ copyleft-free.
-	if st, err := r.Stat("sdk"); err == nil && st.IsDir() {
-		licBytes, err := r.ReadFile("sdk/LICENSE")
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("sdk/LICENSE missing or unreadable: %v", err))
-		} else if got := classifyLicenseText(string(licBytes)); got != "Apache-2.0" {
-			problems = append(problems, fmt.Sprintf("sdk/LICENSE classified as %q, want Apache-2.0", got))
-		}
-		err = fs.WalkDir(r.FS(), "sdk", func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+	for _, folder := range []string{"sdk", "proto"} {
+		err := fs.WalkDir(r.FS(), folder, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
 			}
-			if d.IsDir() {
-				return nil
+			text, err := r.ReadFile(path)
+			if err != nil {
+				return err
 			}
-			if err := scanRootFileForCopyleft(r, path); err != nil {
-				problems = append(problems, err.Error())
+			for _, found := range spdxHeaderRe.FindAllSubmatch(text, -1) {
+				if string(found[1]) != ownLicense {
+					problems = append(problems, fmt.Sprintf("%s says %s, want %s", path, found[1], ownLicense))
+				}
 			}
 			return nil
 		})
 		if err != nil {
 			problems = append(problems, err.Error())
 		}
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		problems = append(problems, fmt.Sprintf("stat sdk: %v", err))
 	}
-
+	var api struct {
+		Info struct {
+			License struct{ Identifier string }
+		}
+	}
+	if text, err := r.ReadFile("api/openapi.json"); err != nil {
+		problems = append(problems, err.Error())
+	} else if err := json.Unmarshal(text, &api); err != nil {
+		problems = append(problems, err.Error())
+	} else if got := api.Info.License.Identifier; got != ownLicense {
+		problems = append(problems, fmt.Sprintf("api/openapi.json says %q, want %s", got, ownLicense))
+	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "\n"))
-	}
-	return nil
-}
-
-func scanRootFileForCopyleft(r *os.Root, rel string) error {
-	data, err := r.ReadFile(rel)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", rel, err)
-	}
-	// Strip line-comment prefixes and collapse single newlines so wrapped
-	// copyleft headers like "// GNU Affero\n// General Public License" match.
-	unwrapped := commentPrefixRe.ReplaceAllString(string(data), "")
-	if copyleftBoundaryRe.MatchString(unwrapped) {
-		return fmt.Errorf("Apache-2.0 boundary violation: copyleft/non-permissive notice found in %s", rel)
 	}
 	return nil
 }
@@ -763,18 +714,18 @@ func inspectNPMPackageDir(dir string, visited map[string]bool, checked *int, pro
 			_ = r.Close()
 			if err != nil {
 				*problems = append(*problems, fmt.Sprintf("web package %q: unreadable %s: %v", p.Name, origFile, err))
-			} else if lic := classifyLicenseText(string(data)); !isLicenseAllowed(lic, false) {
+			} else if lic := classifyLicenseText(string(data)); !isLicenseAllowed(lic) {
 				*problems = append(*problems, fmt.Sprintf("web package %q: %s classified as %q (disallowed)", p.Name, origFile, lic))
 			}
 		} else {
 			_ = r.Close()
-			if !isSPDXExpressionAllowed(licExpr, false) {
+			if !isSPDXExpressionAllowed(licExpr) {
 				*problems = append(*problems, fmt.Sprintf("web package %q: disallowed license %q", p.Name, licExpr))
 			}
 		}
 	} else {
 		_ = r.Close()
-		if err := verifyDirLicenses(realDir, false); err != nil {
+		if err := verifyDirLicenses(realDir); err != nil {
 			*problems = append(*problems, fmt.Sprintf("web package %q: missing license field and %v", p.Name, err))
 		}
 	}

@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package remoteaccess implements the remote_access.v1alpha1 plugin contract.
-// It is Apache-2.0 and must never import github.com/acasaorg/acasa/internal.
+// It must never import github.com/acasaorg/acasa/internal.
 package remoteaccess
 
 import (

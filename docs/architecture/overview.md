@@ -90,15 +90,15 @@ internal/
   platform/     the only place that knows distribution differences
   brand/        product name, domain, paths shown to users
 proto/          hostd contract
-sdk/            plugin SDK and remote access Protobufs (own Go module, Apache-2.0)
+sdk/            plugin SDK and remote access Protobufs (own Go module)
 providers/
   tailscale/    first-party remote access provider (also Headscale. WireGuard, Pangolin and NetBird follow)
 skills/
   acasa-troubleshooting/   AI troubleshooting skill, for users
 AGENTS.md                  rules for all coding agents
 .agents/skills/            skills for developing acasa, linked into .claude/skills/
-api/openapi.json           generated and committed (Apache-2.0)
-design/tokens.json         shared by web and phone apps (Apache-2.0)
+api/openapi.json           generated and committed
+design/tokens.json         shared by web and phone apps
 web/                       React app, folders match internal/
 db/                        migrations and SQL queries
 test/vm/                   Scenarios in virtual machines

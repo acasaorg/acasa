@@ -123,4 +123,4 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 
 ## Reused code
 
-Before copying anything from Silo or ReCasaOS, read [reused-code.md](docs/architecture/reused-code.md). AGPL code must never enter `sdk/`, `api/openapi.json`, `design/tokens.json` or the phone apps, which are Apache-2.0.
+Before copying anything from Silo or ReCasaOS, read [reused-code.md](docs/architecture/reused-code.md). All of acasa is AGPL-3.0-or-later.

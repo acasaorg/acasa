@@ -42,7 +42,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 
 The exact contract is in the [design note](../design/2026-12-24-remote-access-contract.md). What each provider can do, and what changes in the contract for it, is in [a second one](../design/2026-12-24-more-remote-access-providers.md).
 
-**Working today:** the contract lives in [`proto/acasa/remote_access/v1alpha1/remote_access.proto`](../../proto/acasa/remote_access/v1alpha1/remote_access.proto) and generates Go and gRPC code into `sdk/remoteaccess/v1alpha1`. The Apache-2.0 Go module `github.com/acasaorg/acasa/sdk` provides:
+**Working today:** the contract lives in [`proto/acasa/remote_access/v1alpha1/remote_access.proto`](../../proto/acasa/remote_access/v1alpha1/remote_access.proto) and generates Go and gRPC code into `sdk/remoteaccess/v1alpha1`. The Go module `github.com/acasaorg/acasa/sdk` provides:
 
 - `sdk/remoteaccess`: the `Provider` interface, guarded gRPC adapter, `Serve`/`ServeWithOptions`/`ListenUnix`, and `DialUnix` client.
 - `sdk/remoteaccess`: `GatewayToken` keeps the forwarding token in memory, compares it with `crypto/subtle`, replaces it on rotation, refuses forwarding before it is set, and strips `X-Forwarded-*`, `Forwarded`, `Remote-*`, `X-Acasa-*` and the headers in `VisitorAddressHeaders`, in which other proxies name the address of a visitor, also written with underscores, before adding its own token and opaque peer reference.

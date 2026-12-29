@@ -49,7 +49,7 @@ See [Root boundary](docs/architecture/root-boundary.md).
 - OpenAPI types stay backwards-compatible: no `enum` on extensible strings in responses, `int64` instead of `uint32` for mobile clients, and `omitzero`/pointer fields where `encoding/json/v2` would otherwise emit zeros.
 - Libraries match the versions in the lockfiles and current idioms — no outdated patterns or half-finished migrations.
 - Any new dependency has a one-line justification in the pull request, a release in the last year, and a compatible licence. Exceptions belong in [held-back.md](docs/held-back.md).
-- No AGPL code enters Apache-2.0 areas (`sdk/`, `api/openapi.json`, `design/tokens.json` or mobile apps). See [Reused code](docs/architecture/reused-code.md).
+- All of acasa is AGPL-3.0-or-later, and copied code has a licence that fits. See [Reused code](docs/architecture/reused-code.md).
 
 ## Web and performance
 

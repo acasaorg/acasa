@@ -71,4 +71,4 @@ Read the [contribution guide](https://github.com/acasaorg/.github/blob/main/CONT
 
 ## Licence
 
-[AGPL-3.0-or-later](LICENSE). The API description in [`api/`](api) is [Apache-2.0](api/LICENSE), so that other apps can be built from it.
+[AGPL-3.0-or-later](LICENSE), for everything here.
