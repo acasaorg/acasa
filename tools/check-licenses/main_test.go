@@ -34,6 +34,8 @@ func TestClassifyLicenseTextAndDenyList(t *testing.T) {
 		{"GPL-3.0", "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007", "GPL-3.0", true},
 		{"AGPL-3.0", "GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007", "AGPL-3.0", true},
 		{"MPL-2.0 root only", "Mozilla Public License Version 2.0", "MPL-2.0", true},
+		{"MPL-2.0 comma wording with secondary clause", "Mozilla Public License, version 2.0\nSecondary License means GNU General Public License, Version 2.0, GNU Affero General Public License, Version 3.0", "MPL-2.0", true},
+		{"BSD-3 commented lines", "// Redistribution and use in source and binary forms, with or without\n// modification, are permitted provided that the following conditions are\n// met:\n// Neither the name of Google Inc. nor the names of its contributors", "BSD-3-Clause", true},
 		{"SSPL DENIED", "SERVER SIDE PUBLIC LICENSE Version 1", "SSPL-1.0", false},
 		{"Unknown DENIED", "All rights reserved. Proprietary software.", "Unknown", false},
 	}

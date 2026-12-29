@@ -300,7 +300,11 @@ func isPrimaryLicenseFile(name string) bool {
 // explicitly denies non-OSI, proprietary, and AGPL-3.0-incompatible clauses
 // BEFORE checking any permissive templates.
 func classifyLicenseText(text string) string {
-	norm := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimPrefix(strings.TrimSpace(line), "//")
+	}
+	norm := strings.ToLower(strings.Join(strings.Fields(strings.Join(lines, " ")), " "))
 
 	// Explicit deny-list of non-OSI / incompatible clauses checked FIRST!
 	switch {
@@ -322,6 +326,13 @@ func classifyLicenseText(text string) string {
 		return "CC-BY-NC"
 	case strings.Contains(norm, "all advertising materials mentioning features or use of this software"):
 		return "BSD-4-Clause"
+	}
+
+	// MPL-2.0 must be checked before GNU licenses because its Section 1.12
+	// ("Secondary License") names the GPL, LGPL, and AGPL.
+	if strings.Contains(norm, "mozilla public license version 2.0") ||
+		strings.Contains(norm, "mozilla public license, version 2.0") {
+		return "MPL-2.0"
 	}
 
 	// Copyleft licenses matched by full version headers (never loose "version 3" anywhere!).
@@ -350,13 +361,10 @@ func classifyLicenseText(text string) string {
 		return "GPL-2.0-only"
 	}
 
-	// Permissive and weak-copyleft licenses matched by full standard clauses.
+	// Permissive licenses matched by full standard clauses.
 	if strings.Contains(norm, "apache license version 2.0, january 2004") ||
 		(strings.Contains(norm, "licensed under the apache license, version 2.0") && strings.Contains(norm, "http://www.apache.org/licenses/license-2.0")) {
 		return "Apache-2.0"
-	}
-	if strings.Contains(norm, "mozilla public license version 2.0") {
-		return "MPL-2.0"
 	}
 	if strings.Contains(norm, "permission is hereby granted, free of charge, to any person obtaining a copy") &&
 		strings.Contains(norm, "the above copyright notice and this permission notice shall be included") {
