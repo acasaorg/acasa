@@ -34,7 +34,7 @@ func TestFileData(t *testing.T) {
 			` + mounted + `; cd ` + top + `; chmod 755 .
 			btrfs subvolume create Family; chown root:family Family; chmod 2770 Family
 			install -d -m 700 -o maria -g maria maria; install -d -m 700 -o ion -g ion ion
-			sudo -u maria sh -c 'echo hers > maria/plan.txt; echo ours > Family/note.txt; mkdir Family/Mixed; echo m > Family/Mixed/m'
+			sudo -u maria sh -c 'umask 002; echo hers > maria/plan.txt; echo ours > Family/note.txt; mkdir Family/Mixed; echo m > Family/Mixed/m'
 			sudo -u ion sh -c 'mkdir -m 755 Family/Mixed/his; echo his > Family/Mixed/his/letter.txt'
 			sudo -u maria sh -c 'head -c 400M /dev/urandom > maria/film'; sync`)
 		maria, ion := startWorker(m, "maria", top), startWorker(m, "ion", top)
@@ -46,7 +46,8 @@ func TestFileData(t *testing.T) {
 		m.run("cd " + top + ` && for place in . Family; do for name in trash uploads; do
 			install -d -m 755 $place/.acasa-$name
 			install -d -m 700 -o maria -g maria $place/.acasa-$name/2001
-			install -d -m 700 -o ion -g ion $place/.acasa-$name/2002; done; done; sync`)
+			install -d -m 700 -o ion -g ion $place/.acasa-$name/2002
+			chmod g-s $place/.acasa-$name $place/.acasa-$name/200?; done; done; sync`)
 
 		// The same folder a second time: a search ends, and an upload can be moved there.
 		m.run("cd " + top + " && install -d -o ion -g ion ion/Again && mount --bind ion ion/Again && install -m 600 -o ion -g ion /dev/null ion/once")
@@ -119,7 +120,7 @@ func TestFileData(t *testing.T) {
 		maria = startWorker(m, "maria", top)
 		var film item
 		maria.asks(&film, "trash", `{"path":"Family/film"}`)
-		m.run("cd " + top + "/Family && sudo -u ion sh -c 'cat /dev/zero > fill' 2>/dev/null; sync; true")
+		m.run("cd " + top + "/Family && sudo -u ion sh -c 'cat /dev/zero > fill' 2>/dev/null || true; sync")
 		m.want("curl -sS --unix-socket "+maria.socket+" -H 'Tus-Resumable: 1.0.0' -H 'Upload-Length: 100000000' -H 'Upload-Metadata: path "+
 			"RmFtaWx5L25ldw==' -X POST http://worker/files/upload", `{"code":"disk_full"}`)
 		t.Logf("the trash on a full disk: %s", m.run("curl -sS -w ' %{http_code}' --unix-socket "+maria.socket+
