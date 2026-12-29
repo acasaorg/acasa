@@ -33,6 +33,7 @@ import (
 	"github.com/acasaorg/acasa/internal/mcp"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
@@ -95,6 +96,10 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(apps.Stop)
 	mcpSrv, err := mcp.NewWithDB(t.Context(), d)
 	ok(err)
+	serverCert, err := pairing.LoadOrCreateServerCert(filepath.Join(t.TempDir(), "pairing-certs"), "acasa", nil)
+	ok(err)
+	pairMgr, err := pairing.NewManagerWithDB(d, serverCert)
+	ok(err)
 	docCfg := doctor.Config{
 		DataDir:      filepath.Dir(dbPath),
 		ConfigDir:    t.TempDir(),
@@ -119,6 +124,7 @@ func newServer(t *testing.T) *server {
 		MCP:           mcpSrv,
 		Metrics:       numbers,
 		Notifications: alerts,
+		Pairing:       pairMgr,
 		Disks:         storage.Example,
 		Updates:       news,
 	}
@@ -392,10 +398,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
+		change-password:first-password claim-device-pairing:everybody claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
 		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
-		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins revoke-mcp-token:admins
-		saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins
+		saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

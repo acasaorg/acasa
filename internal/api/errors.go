@@ -13,6 +13,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
@@ -111,6 +112,7 @@ var statuses = map[string]int{
 func problem(err error) error {
 	var e *accounts.Error
 	var ne *notifications.Error
+	var pw *pairing.WaitError
 	switch {
 	case err == nil:
 		return nil
@@ -126,6 +128,26 @@ func problem(err error) error {
 			status = http.StatusUnprocessableEntity
 		}
 		return &Problem{status: status, Code: ne.Code}
+	case errors.As(err, &pw):
+		return &Problem{status: http.StatusTooManyRequests, Code: "too_many_attempts", RetryAfterSeconds: int(math.Ceil(pw.Wait.Seconds()))}
+	case errors.Is(err, pairing.ErrPairingNotFound):
+		return &Problem{status: http.StatusNotFound, Code: "pairing_not_found"}
+	case errors.Is(err, pairing.ErrPairingExpired):
+		return &Problem{status: http.StatusGone, Code: "pairing_expired"}
+	case errors.Is(err, pairing.ErrInvalidDevice):
+		return &Problem{status: http.StatusUnprocessableEntity, Code: "invalid_device_name"}
+	case errors.Is(err, pairing.ErrDeviceNotFound):
+		return &Problem{status: http.StatusNotFound, Code: "device_not_found"}
+	case errors.Is(err, pairing.ErrTooManyPairings):
+		return &Problem{status: http.StatusTooManyRequests, Code: "too_many_pairings"}
+	case errors.Is(err, pairing.ErrMaxDevices):
+		return &Problem{status: http.StatusConflict, Code: "max_devices_reached"}
+	case errors.Is(err, pairing.ErrInvalidURL):
+		return &Problem{status: http.StatusUnprocessableEntity, Code: "invalid_pairing_url"}
+	case errors.Is(err, pairing.ErrProofRequired):
+		return &Problem{status: http.StatusForbidden, Code: "wrong_name_or_password"}
+	case errors.Is(err, pairing.ErrCertUnavailable):
+		return &Problem{status: http.StatusServiceUnavailable, Code: "pairing_unavailable"}
 	case errors.Is(err, context.Canceled): // the app went away, and nobody reads this
 		return &Problem{status: http.StatusServiceUnavailable, Code: "canceled"}
 	}

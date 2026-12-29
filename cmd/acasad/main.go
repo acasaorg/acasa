@@ -35,6 +35,7 @@ import (
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/storage"
@@ -146,6 +147,7 @@ func run(ctx context.Context, o options) (err error) {
 	if o.fake {
 		features.Disks = storage.Example
 	}
+	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 	mcpSrv, err := mcp.NewWithDB(ctx, store)
 	if err != nil {
 		return err
@@ -161,8 +163,23 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 	features.MCP = mcpSrv
+	hostname, _ := os.Hostname()
+	serverCert, certErr := pairing.LoadOrCreateServerCert(filepath.Join(filepath.Dir(absDB), "pairing-certs"), hostname, nil)
+	if certErr != nil {
+		slog.Warn("device pairing certificate unavailable; starting without QR pairing", "error", certErr)
+		pairMgr, err := pairing.NewManagerWithoutCert(store)
+		if err != nil {
+			return err
+		}
+		features.Pairing = pairMgr
+	} else {
+		pairMgr, err := pairing.NewManagerWithDB(store, serverCert)
+		if err != nil {
+			return err
+		}
+		features.Pairing = pairMgr
+	}
 	news.UseJobs(features.Jobs)
-	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
 	ln, err := service.Inherited()
 	if ln == nil && err == nil {

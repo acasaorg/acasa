@@ -238,6 +238,41 @@
         ],
         "type": "object"
       },
+      "ClaimDevicePairingRequest": {
+        "properties": {
+          "code": {
+            "description": "Single-use pairing code from the QR code",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "device_name": {
+            "description": "Human-readable name for the paired device",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "device_name"
+        ],
+        "type": "object"
+      },
+      "ClaimedDevice": {
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PairedDevice"
+          },
+          "token": {
+            "description": "Per-device bearer token. Returned once and never stored in plain text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "token"
+        ],
+        "type": "object"
+      },
       "Create-mcp-tokenRequest": {
         "properties": {
           "label": {
@@ -1025,6 +1060,105 @@
         ],
         "type": "object"
       },
+      "PairedDevice": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at"
+        ],
+        "type": "object"
+      },
+      "PairingPollStatus": {
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PairedDevice"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "claimed",
+              "expired"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "PairingQR": {
+        "properties": {
+          "cert_sha256": {
+            "description": "SHA-256 DER fingerprint of the server certificate",
+            "type": "string"
+          },
+          "code": {
+            "description": "Single-use pairing code. Shown once and never logged",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "local_url": {
+            "description": "Server HTTPS address on the home network",
+            "type": "string"
+          },
+          "remote_url": {
+            "description": "Optional remote HTTPS address",
+            "type": "string"
+          },
+          "spki_sha256": {
+            "description": "SHA-256 SubjectPublicKeyInfo fingerprint of the server public key",
+            "type": "string"
+          },
+          "v": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "code",
+          "cert_sha256",
+          "local_url",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "PairingSession": {
+        "properties": {
+          "qr": {
+            "$ref": "#/components/schemas/PairingQR"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "qr"
+        ],
+        "type": "object"
+      },
       "PasswordInputBody": {
         "properties": {
           "new_password": {
@@ -1229,6 +1363,30 @@
         },
         "required": [
           "account"
+        ],
+        "type": "object"
+      },
+      "StartDevicePairingRequest": {
+        "properties": {
+          "local_url": {
+            "description": "Server HTTPS address on the home network",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "password": {
+            "description": "Caller's current password, verified before generating a QR code",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "remote_url": {
+            "description": "Optional remote HTTPS address",
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "local_url"
         ],
         "type": "object"
       },
@@ -2053,6 +2211,189 @@
         },
         "summary": "Let a member open an app",
         "x-audience": "admins"
+      }
+    },
+    "/api/v1/auth/device/claim": {
+      "post": {
+        "operationId": "claim-device-pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDevicePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimedDevice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Exchange a scanned single-use pairing code for a per-device bearer token",
+        "x-audience": "everybody"
+      }
+    },
+    "/api/v1/auth/device/poll/{id}": {
+      "get": {
+        "operationId": "poll-device-pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingPollStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check whether a QR pairing session is pending, claimed, or expired",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/auth/device/start": {
+      "post": {
+        "operationId": "start-device-pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartDevicePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingSession"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a short-lived QR pairing session after verifying the caller's password",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "operationId": "list-devices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PairedDevice"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the caller's paired companion devices",
+        "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "delete": {
+        "operationId": "revoke-device",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Immediately revoke one of the caller's paired companion devices",
+        "x-audience": "signed-in"
       }
     },
     "/api/v1/diag": {

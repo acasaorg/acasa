@@ -20,6 +20,7 @@ import (
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/storage"
 )
@@ -60,6 +61,7 @@ type Services struct {
 	Network       func(context.Context) (network.Status, error)
 	Disks         func(context.Context) ([]storage.Disk, error)
 	Notifications *notifications.Service
+	Pairing       *pairing.Manager
 	Updates       *selfupdate.Service
 }
 
@@ -87,6 +89,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addNetwork(r)
 	addDisks(r)
 	addNotifications(r)
+	addPairing(r)
 	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
