@@ -30,6 +30,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/mcp"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/selfupdate"
@@ -92,26 +93,40 @@ func newServer(t *testing.T) *server {
 	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
 	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
 	t.Cleanup(apps.Stop)
+	mcpSrv, err := mcp.NewWithDB(t.Context(), d)
+	ok(err)
+	docCfg := doctor.Config{
+		DataDir:      filepath.Dir(dbPath),
+		ConfigDir:    t.TempDir(),
+		DatabasePath: dbPath,
+		HostSocket:   socket,
+		SelfHealthy:  true,
+	}
+	ok(mcp.RegisterDiagnosticTools(mcpSrv, mcp.DiagnosticDeps{
+		Doctor:        docCfg,
+		Metrics:       numbers,
+		Activity:      timeline,
+		Disks:         storage.Example,
+		Notifications: alerts,
+	}))
 	services := Services{
-		Accounts: people,
-		Activity: timeline,
-		Apps:     apps,
-		Doctor: doctor.Config{
-			DataDir:      filepath.Dir(dbPath),
-			ConfigDir:    t.TempDir(),
-			DatabasePath: dbPath,
-			HostSocket:   socket,
-			SelfHealthy:  true,
-		},
+		Accounts:      people,
+		Activity:      timeline,
+		Apps:          apps,
+		Doctor:        docCfg,
 		Jobs:          work,
 		Live:          hub,
+		MCP:           mcpSrv,
 		Metrics:       numbers,
 		Notifications: alerts,
 		Disks:         storage.Example,
 		Updates:       news,
 	}
 	Register(mux, services)
-	return &server{t: t, handler: Protect(mux), routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
+	root := http.NewServeMux()
+	root.Handle("/mcp", mcpSrv)
+	root.Handle("/", Protect(mux))
+	return &server{t: t, handler: root, routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
 }
 
 // request is one call. What isn't set stays out of it.
@@ -377,10 +392,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-server:everybody create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
-		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins
-		saw-update-result:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		change-password:first-password claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
+		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-mcp:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in rename-account:admins reset-member:admins revoke-mcp-token:admins
+		saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

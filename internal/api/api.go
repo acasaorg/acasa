@@ -15,6 +15,7 @@ import (
 	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/mcp"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
@@ -52,6 +53,7 @@ type Services struct {
 	Doctor        doctor.Config
 	Jobs          *jobs.Service
 	Live          *live.Hub
+	MCP           *mcp.Server
 	Metrics       *metrics.Service
 	Network       func(context.Context) (network.Status, error)
 	Disks         func(context.Context) ([]storage.Disk, error)
@@ -77,6 +79,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addApps(r)
 	addDoctor(r)
 	addJobs(r)
+	addMCP(r)
 	addMetrics(r)
 	addNetwork(r)
 	addDisks(r)

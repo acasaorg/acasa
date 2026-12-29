@@ -4,7 +4,7 @@ Status: Partial · Step 5 · Risk: Red · Code: internal/mcp, skills/acasa-troub
 
 Lets an AI assistant look at the server and help run it, within limits that the admin sets.
 
-Working today: `internal/mcp` implements an off-by-default `/mcp` JSON-RPC 2.0 Streamable HTTP (`2025-03-26`) handler with `Origin` DNS-rebinding checks, `Content-Type` validation, SHA-256 hashed scoped tokens (`read`, `operate`, `admin`), constant-time verification, immediate revocation, structured audit events, panic recovery, safe `ToolError` filtering, and an immutable blocklist refusing forbidden actions; `skills/acasa-troubleshooting/SKILL.md` provides the companion troubleshooting workflow.
+Working today: `internal/mcp` implements an off-by-default `/mcp` JSON-RPC 2.0 Streamable HTTP (`2025-03-26`) handler wired into `cmd/acasad` at `/mcp` with SQLite persistence (`0008_mcp.sql`, `internal/mcp/store`), `Origin` DNS-rebinding checks, `Content-Type` validation, SHA-256 hashed scoped tokens (`read`, `operate`, `admin`), constant-time verification, immediate revocation, structured audit events, panic recovery, safe `ToolError` filtering, an immutable blocklist refusing forbidden actions, six live read-only diagnostic tools (`get_health`, `get_network`, `get_metrics`, `list_activity`, `list_disks`, `list_alerts`) calling the exact same service functions as the HTTP API, and admin Huma endpoints (`/api/v1/mcp` and `/api/v1/mcp/tokens`); `skills/acasa-troubleshooting/SKILL.md` provides the companion troubleshooting workflow.
 
 ## Rules
 
@@ -30,9 +30,10 @@ Most people who run a home server have no colleague to ask. An assistant that ca
 
 ## Tests
 
-- `internal/mcp` tests disabled-by-default 404, Origin and Content-Type enforcement, 401 on missing/wrong/revoked tokens, case-insensitive Bearer parsing, JSON-RPC 2.0 protocol edge cases (`initialize`, `ping`, notifications, `id: null`, oversized bodies, batch rejection, panic recovery, error redaction), scope enforcement (`read` vs `operate` vs `admin`), audit events, and hard rejection of forbidden actions and variants.
+- `internal/mcp` tests disabled-by-default 404, Origin and Content-Type enforcement, 401 on missing/wrong/revoked tokens, case-insensitive Bearer parsing, JSON-RPC 2.0 protocol edge cases (`initialize`, `ping`, notifications, `id: null`, oversized bodies, batch rejection, panic recovery, error redaction), scope enforcement (`read` vs `operate` vs `admin`), audit events, hard rejection of forbidden actions and variants, SQLite restart persistence without storing raw secrets, and live diagnostic tools including personal-alert exclusion.
+- `internal/api/mcp_test.go` tests admin-only `/api/v1/mcp` toggle, token creation/listing/revocation, member 403 rejection, and calling `/mcp` with a created token.
 - Step 5 is done when an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill.
 
 ## Not yet
 
-Adopting the official Go MCP SDK (see [stack.md](stack.md)), wiring `/mcp` into `cmd/acasad` with live `doctor`/`network`/`metrics`/`activity` tools, SQLite token persistence, and the admin UI for enabling MCP and managing tokens.
+Adopting the official Go MCP SDK (see [stack.md](stack.md)) and the admin web UI for enabling MCP and managing tokens.

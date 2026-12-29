@@ -31,6 +31,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
+	"github.com/acasaorg/acasa/internal/mcp"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
@@ -145,6 +146,21 @@ func run(ctx context.Context, o options) (err error) {
 	if o.fake {
 		features.Disks = storage.Example
 	}
+	mcpSrv, err := mcp.NewWithDB(ctx, store)
+	if err != nil {
+		return err
+	}
+	if err := mcp.RegisterDiagnosticTools(mcpSrv, mcp.DiagnosticDeps{
+		Doctor:        features.Doctor,
+		Network:       features.Network,
+		Metrics:       features.Metrics,
+		Activity:      features.Activity,
+		Disks:         features.Disks,
+		Notifications: features.Notifications,
+	}); err != nil {
+		return err
+	}
+	features.MCP = mcpSrv
 	news.UseJobs(features.Jobs)
 	defer func() { err = errors.Join(err, features.Metrics.Close()) }()
 
@@ -207,5 +223,12 @@ func routes(features api.Services) http.Handler {
 	mux := http.NewServeMux()
 	api.Register(mux, features)
 	mux.Handle("/", web.Handler())
-	return api.Protect(mux)
+	protected := api.Protect(mux)
+	if features.MCP == nil {
+		return protected
+	}
+	root := http.NewServeMux()
+	root.Handle("/mcp", features.MCP)
+	root.Handle("/", protected)
+	return root
 }

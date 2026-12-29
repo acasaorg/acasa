@@ -238,6 +238,27 @@
         ],
         "type": "object"
       },
+      "Create-mcp-tokenRequest": {
+        "properties": {
+          "label": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "operate",
+              "admin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "scope"
+        ],
+        "type": "object"
+      },
       "CreateChannelRequest": {
         "properties": {
           "config": {
@@ -632,6 +653,69 @@
         ],
         "type": "object"
       },
+      "MCPCreatedToken": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/MCPToken"
+          },
+          "token": {
+            "description": "Bearer token secret. Shown once and never stored in plain text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "record"
+        ],
+        "type": "object"
+      },
+      "MCPStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/MCPToken"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "MCPToken": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "operate",
+              "admin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scope",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "MemberInputBody": {
         "properties": {
           "name": {
@@ -1003,6 +1087,17 @@
           "current",
           "created_at",
           "last_used_at"
+        ],
+        "type": "object"
+      },
+      "Set-mcpRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -2085,6 +2180,143 @@
         },
         "summary": "List the newest jobs: all of them for an admin, their own for a member",
         "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/mcp": {
+      "get": {
+        "operationId": "get-mcp",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read MCP server status and active token metadata",
+        "x-audience": "admins"
+      },
+      "put": {
+        "operationId": "set-mcp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Set-mcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn the MCP server on or off",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/mcp/tokens": {
+      "post": {
+        "operationId": "create-mcp-token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create-mcp-tokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPCreatedToken"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a new scoped MCP Bearer token",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/mcp/tokens/{id}": {
+      "delete": {
+        "operationId": "revoke-mcp-token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Revoke an MCP Bearer token immediately",
+        "x-audience": "admins"
       }
     },
     "/api/v1/metrics": {
