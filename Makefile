@@ -68,12 +68,12 @@ release: build
 
 # What the website needs for a first installation: install.sh, and an archive for
 # each processor. Their checksums are in the script, so it fits only to them.
-#   make install-script SITE=https://example.com/releases
-SITE := $(TEST_SITE)
+# They belong at the top of this website.
+SITE := $(or $(TEST_SITE),$(if $(TEST_VERSION),,https://orga.casa))
 SITE_FOLDER := $(RELEASES)/site
 .PHONY: install-script
 install-script:
-	$(if $(SITE),,$(error install-script needs the address of the website, such as SITE=https://example.com/releases))
+	$(if $(SITE),,$(error a version for tests needs TEST_SITE, too))
 	GOARCH=arm64 $(MAKE) release
 	GOARCH=amd64 $(MAKE) release
 	version="$$(cat $(RELEASES)/version)"; mkdir -p "$(SITE_FOLDER)/$$version"; \

@@ -1,6 +1,6 @@
 # One line to install, on any distribution
 
-Status: built, but there is no website for it yet · 28 December 2026 · Red
+Status: built. The website is `https://orga.casa`, and it is empty until the first release · 28 December 2026 · Red
 
 The present is in [installer.md](../architecture/installer.md). This adds to the [installation](2026-12-24-installation.md), and replaces its rule that only a supported system may install.
 

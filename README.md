@@ -1,8 +1,18 @@
 # acasa
 
-acasa turns a Linux server into a home cloud: apps, files, backups and remote access behind one calm home screen.
+acasa is a community-driven open source project for home servers. It turns a Linux server into a home cloud: apps, files, backups and remote access behind one calm home screen.
 
 > **In early development, not ready for real data.** There is no release yet. The [installer](docs/architecture/installer.md) works only from an archive that you build yourself.
+
+## Install
+
+From the first release on, one line installs acasa on a Linux server with systemd:
+
+```bash
+curl -fsSL https://orga.casa/install.sh | sh
+```
+
+Debian 13 and Ubuntu 26.04 are supported. Other distributions are allowed, and [installer.md](docs/architecture/installer.md) says what they need. Until that release, the address doesn't answer.
 
 ## What works today
 

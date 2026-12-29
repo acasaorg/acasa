@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: internal/channel
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
 
-Working today: the format of the signed list, and servers that check it and download from it, all with a test key. There is no real key, no website and no release.
+Working today: the format of the signed list, and servers that check it and download from it, all with a test key. There is no real key and no release, and the website `https://orga.casa` is empty.
 
 ## Rules
 
