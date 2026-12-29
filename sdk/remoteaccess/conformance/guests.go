@@ -529,22 +529,11 @@ func ask(conn net.Conn, from *bufio.Reader, line string, limit time.Duration) (s
 	return from.ReadString('\n')
 }
 
-// knownFailures are the providers that are being repaired. An entry counts only
-// until the provider brings guests.
-var knownFailures = map[string]string{
-	"headscale": "it shows an app as ready before Connect",
-	"pangolin":  "it shows an app as ready before Connect",
-	"tailscale": "it shows an app as ready before Connect",
-}
-
 // testNotReady checks that no app looks reachable while the provider is off.
-func testNotReady(t *testing.T, provider remoteaccess.Provider, guests *Guests) {
+func testNotReady(t *testing.T, provider remoteaccess.Provider) {
 	t.Helper()
 	client := start(t, provider)
 	caps := capabilities(t, client)
-	if why := knownFailures[caps.GetProvider()]; why != "" && guests == nil {
-		t.Skip("KNOWN TO FAIL: " + why)
-	}
 	audience, protocol := supportedPair(t, caps)
 	req := &v1alpha1.PublishRequest{Id: rand.Text(), Name: "photos", Protocol: protocol, Target: "/tmp/gateway.sock", Audience: audience}
 	if _, err := client.Publish(t.Context(), req); err != nil {

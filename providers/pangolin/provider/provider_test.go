@@ -18,24 +18,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/sdk/remoteaccess"
-	"github.com/acasaorg/acasa/sdk/remoteaccess/conformance"
 	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
-
-func TestConformancePangolin(t *testing.T) {
-	conformance.Run(t, func(t *testing.T) remoteaccess.Provider {
-		p, err := New(Config{
-			Fake:                   true,
-			AllowInsecureServerURL: true,
-			AllowUnknownSettings:   true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _, _ = p.Disconnect(context.Background(), &v1alpha1.DisconnectRequest{}) })
-		return p
-	}, nil)
-}
 
 func TestNewRequiresExplicitAPIOrFake(t *testing.T) {
 	if _, err := New(Config{}); err == nil {

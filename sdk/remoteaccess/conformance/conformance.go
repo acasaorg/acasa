@@ -69,7 +69,7 @@ func Run(t *testing.T, newProvider func(t *testing.T) remoteaccess.Provider, gue
 		return newHome(t, newProvider(t), guests)
 	}
 	t.Run("nothing is ready without Connect", func(t *testing.T) {
-		testNotReady(t, newProvider(t), guests)
+		testNotReady(t, newProvider(t))
 	})
 	t.Run("permanent IDs", func(t *testing.T) { testPermanentID(t, home(t)) })
 	t.Run("a changed audience", func(t *testing.T) { testChangedAudience(t, home(t)) })

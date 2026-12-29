@@ -31,7 +31,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -153,26 +152,6 @@ type connectSettings struct {
 	NewtID     string `json:"newt_id"`
 	NewtSecret string `json:"newt_secret"`
 	APIToken   string `json:"api_token"`
-}
-
-type pubRunner struct {
-	ln     net.Listener
-	server *http.Server
-	once   sync.Once
-}
-
-func (r *pubRunner) close() {
-	if r == nil {
-		return
-	}
-	r.once.Do(func() {
-		if r.server != nil {
-			_ = r.server.Close()
-		}
-		if r.ln != nil {
-			_ = r.ln.Close()
-		}
-	})
 }
 
 type pubEntry struct {
@@ -366,18 +345,29 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	// prevent cross-realm/cross-org identity reuse (Dangers 1 & 9).
 	p.mu.Lock()
 	wasConnected := p.state == v1alpha1.State_STATE_READY
-	p.teardownLocked(v1alpha1.State_STATE_WORKING, "")
+	oldRunners := p.blockAllRunnersLocked(v1alpha1.State_STATE_WORKING, "")
 	p.mu.Unlock()
+	for _, r := range oldRunners {
+		r.block()
+	}
 	if wasConnected {
 		discCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		_ = p.api.Disconnect(discCtx)
+		discErr := p.api.Disconnect(discCtx)
 		cancel()
+		if discErr == nil {
+			for _, r := range oldRunners {
+				r.stop()
+			}
+			p.mu.Lock()
+			p.clearRunnersLocked(oldRunners)
+			p.mu.Unlock()
+		}
 	}
 
 	newtVer, err := p.api.Connect(ctx, srvURL, orgID, s.NewtID, s.NewtSecret, s.APIToken)
 	if err != nil {
 		p.mu.Lock()
-		p.teardownLocked(v1alpha1.State_STATE_FAILED, "connect_failed")
+		p.markFailedLocked("connect_failed")
 		p.mu.Unlock()
 		return nil, status.Error(codes.Unavailable, "pangolin connect failed")
 	}
@@ -386,12 +376,17 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		_ = p.api.Disconnect(discCtx)
 		cancel()
 		p.mu.Lock()
-		p.teardownLocked(v1alpha1.State_STATE_FAILED, "newt_too_old")
+		stopRunners := p.teardownLocked(v1alpha1.State_STATE_FAILED, "newt_too_old")
 		p.mu.Unlock()
+		for _, r := range stopRunners {
+			r.stop()
+		}
 		return nil, status.Errorf(codes.FailedPrecondition, "%v", err)
 	}
 
 	p.mu.Lock()
+	stopRunners := p.collectRunnersLocked()
+	p.pubs = make(map[string]*pubEntry)
 	p.serverURL = srvURL
 	p.orgID = orgID
 	p.realm = "pangolin:" + srvURL + ":" + orgID
@@ -400,22 +395,57 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 	p.peerRefs = make(map[string]*peerStore)
 	p.notifyLocked()
 	p.mu.Unlock()
+	for _, r := range stopRunners {
+		r.stop()
+	}
 	return &v1alpha1.ConnectResponse{}, nil
 }
 
-// Disconnect shuts down all local publication listeners, clears peer refs and
-// realm state, disconnects Newt, and moves status to STATE_OFF.
+// Disconnect blocks all local publication listeners immediately (closing open
+// WebSockets and TCP streams while holding the local ports until remote
+// teardown succeeds), disconnects Newt, and moves status to STATE_OFF. If
+// remote disconnect fails, the provider and its publications stay STATE_FAILED
+// and keep holding their loopback ports in reject-only mode.
 func (p *Provider) Disconnect(ctx context.Context, _ *v1alpha1.DisconnectRequest) (*v1alpha1.DisconnectResponse, error) {
 	p.lifecycleMu.Lock()
 	defer p.lifecycleMu.Unlock()
 
+	p.mu.Lock()
+	runners := p.collectRunnersLocked()
+	for _, pub := range p.pubs {
+		pub.gen++
+		pub.urls = nil
+	}
+	p.peerRefs = make(map[string]*peerStore)
+	p.mu.Unlock()
+	for _, r := range runners {
+		r.block()
+	}
+
 	discCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	_ = p.api.Disconnect(discCtx)
+	err := p.api.Disconnect(discCtx)
 	cancel()
+	if err != nil {
+		p.mu.Lock()
+		p.state = v1alpha1.State_STATE_FAILED
+		p.errorCode = "disconnect_failed"
+		p.realm = ""
+		p.peerRefs = make(map[string]*peerStore)
+		for _, pub := range p.pubs {
+			pub.state = v1alpha1.State_STATE_FAILED
+			pub.urls = nil
+		}
+		p.notifyLocked()
+		p.mu.Unlock()
+		return nil, status.Error(codes.Unavailable, "pangolin disconnect failed")
+	}
 
 	p.mu.Lock()
-	p.teardownLocked(v1alpha1.State_STATE_OFF, "")
+	stopRunners := p.teardownLocked(v1alpha1.State_STATE_OFF, "")
 	p.mu.Unlock()
+	for _, r := range stopRunners {
+		r.stop()
+	}
 	return &v1alpha1.DisconnectResponse{}, nil
 }
 
@@ -488,7 +518,12 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	// and tighten audience/protocol immediately if an update is in progress so
 	// even an in-flight or halfway-failed change can never widen identity trust.
 	var nextGen uint64 = 1
+	var runnerToStop *pubRunner
 	p.mu.Lock()
+	if p.state != v1alpha1.State_STATE_READY {
+		p.mu.Unlock()
+		return nil, status.Error(codes.FailedPrecondition, "provider is not connected")
+	}
 	if old, exists := p.pubs[pubID]; exists {
 		delete(p.peerRefs, pubID)
 		old.gen++
@@ -501,12 +536,15 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 			old.protocol = v1alpha1.Protocol_PROTOCOL_TCP
 		}
 		if changing {
-			old.runner.close()
+			runnerToStop = old.runner
 			old.runner = nil
 			old.localPort = 0
 		}
 	}
 	p.mu.Unlock()
+	if runnerToStop != nil {
+		runnerToStop.stop()
+	}
 
 	// Danger 2 & 4: Bind a dedicated random loopback port and wrap it with
 	// LocalPeerAuth BEFORE accepting or reading any bytes.
@@ -525,7 +563,39 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 
 	res, err := p.api.EnsureResource(ctx, pubID, name, proto, aud, localPort)
 	if err != nil {
-		_ = authLn.Close()
+		// Hold the newly bound loopback port in reject-only mode and record the
+		// publication as STATE_FAILED so that if the remote resource was created
+		// (e.g. a lost answer), no visitor reaches the gateway and a subsequent
+		// Unpublish cleans it up.
+		held := newBlockedRunner(authLn)
+		var prevRunner *pubRunner
+		p.mu.Lock()
+		if old, exists := p.pubs[pubID]; exists {
+			prevRunner = old.runner
+			old.runner = held
+			old.localPort = 0
+			old.urls = nil
+			old.state = v1alpha1.State_STATE_FAILED
+			old.gen = nextGen
+		} else {
+			p.pubs[pubID] = &pubEntry{
+				id:       pubID,
+				name:     name,
+				protocol: proto,
+				port:     req.GetPort(),
+				target:   req.GetTarget(),
+				audience: aud,
+				runner:   held,
+				state:    v1alpha1.State_STATE_FAILED,
+				gen:      nextGen,
+			}
+		}
+		delete(p.peerRefs, pubID)
+		p.notifyLocked()
+		p.mu.Unlock()
+		if prevRunner != nil {
+			prevRunner.stop()
+		}
 		return nil, status.Error(codes.Unavailable, "ensure pangolin resource failed")
 	}
 	resID := strings.TrimSpace(res.ResourceID)
@@ -540,9 +610,10 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	}
 	runner := p.startRunner(pubID, localPort, proto, req.GetTarget(), authLn)
 
+	var prevRunner *pubRunner
 	p.mu.Lock()
 	if old, exists := p.pubs[pubID]; exists {
-		old.runner.close()
+		prevRunner = old.runner
 	}
 	delete(p.peerRefs, pubID)
 	p.pubs[pubID] = &pubEntry{
@@ -561,86 +632,18 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	}
 	p.notifyLocked()
 	p.mu.Unlock()
+	if prevRunner != nil {
+		prevRunner.stop()
+	}
 	return &v1alpha1.PublishResponse{}, nil
 }
 
-func (p *Provider) startRunner(pubID string, localPort uint16, proto v1alpha1.Protocol, target string, authLn net.Listener) *pubRunner {
-	r := &pubRunner{ln: authLn}
-	if target == "" {
-		return r
-	}
-	switch proto {
-	case v1alpha1.Protocol_PROTOCOL_HTTP:
-		transport := &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, "unix", target)
-			},
-		}
-		proxy := &httputil.ReverseProxy{
-			Transport: transport,
-			Rewrite: func(pr *httputil.ProxyRequest) {
-				pr.SetURL(&url.URL{Scheme: "http", Host: "acasa.local"})
-				pr.Out.Host = pr.In.Host
-			},
-		}
-		r.server = &http.Server{
-			ReadHeaderTimeout: proxyReadHeaderDelay,
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				clientAddr := extractClientAddr(req.Header)
-				if _, err := p.RegisterForwardedRequest(pubID, localPort, clientAddr, req.Header); err != nil {
-					http.Error(w, "forbidden", http.StatusForbidden)
-					return
-				}
-				proxy.ServeHTTP(w, req)
-			}),
-		}
-		go func() { _ = r.server.Serve(authLn) }()
-	case v1alpha1.Protocol_PROTOCOL_TCP:
-		go func() {
-			for {
-				in, err := authLn.Accept()
-				if err != nil {
-					return
-				}
-				go func(src net.Conn) {
-					defer func() { _ = src.Close() }()
-					var d net.Dialer
-					dst, err := d.DialContext(context.Background(), "unix", target)
-					if err != nil {
-						return
-					}
-					defer func() { _ = dst.Close() }()
-					done := make(chan struct{}, 2)
-					go func() { _, _ = io.Copy(dst, src); done <- struct{}{} }()
-					go func() { _, _ = io.Copy(src, dst); done <- struct{}{} }()
-					<-done
-				}(in)
-			}
-		}()
-	}
-	return r
-}
-
-func extractClientAddr(h http.Header) netip.Addr {
-	for _, key := range []string{"X-Real-Ip", "X-Forwarded-For"} {
-		raw := strings.TrimSpace(h.Get(key))
-		if raw == "" {
-			continue
-		}
-		if idx := strings.IndexByte(raw, ','); idx >= 0 {
-			raw = strings.TrimSpace(raw[:idx])
-		}
-		if addr, err := netip.ParseAddr(raw); err == nil {
-			return addr.Unmap()
-		}
-	}
-	return netip.Addr{}
-}
-
-// Unpublish closes the local loopback listener, forgets all peer refs, and
-// deletes the remote Pangolin resource. If remote deletion fails, it reports an
-// error so acasad can retry cleanup while keeping the local port closed.
+// Unpublish immediately blocks the local loopback listener (closing all open
+// WebSocket/HTTP/TCP connections while keeping the port bound), forgets all
+// peer refs, and deletes the remote Pangolin resource. If remote deletion
+// fails, the publication stays STATE_FAILED with its port held in reject-only
+// mode so no visitor gets through and no other program can bind the port until
+// Unpublish succeeds.
 func (p *Provider) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest) (*v1alpha1.UnpublishResponse, error) {
 	p.lifecycleMu.Lock()
 	defer p.lifecycleMu.Unlock()
@@ -658,12 +661,15 @@ func (p *Provider) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest
 		return &v1alpha1.UnpublishResponse{}, nil
 	}
 	resID := old.resourceID
-	old.runner.close()
-	old.runner = nil
+	runner := old.runner
 	old.localPort = 0
 	old.gen++
 	delete(p.peerRefs, pubID)
 	p.mu.Unlock()
+
+	if runner != nil {
+		runner.block()
+	}
 
 	if err := p.api.DeleteResource(ctx, pubID, resID); err != nil {
 		p.mu.Lock()
@@ -677,19 +683,26 @@ func (p *Provider) Unpublish(ctx context.Context, req *v1alpha1.UnpublishRequest
 	}
 
 	p.mu.Lock()
-	delete(p.pubs, pubID)
+	var stopRunner *pubRunner
+	if cur, exists := p.pubs[pubID]; exists {
+		stopRunner = cur.runner
+		delete(p.pubs, pubID)
+	}
 	delete(p.peerRefs, pubID)
 	p.notifyLocked()
 	p.mu.Unlock()
+	if stopRunner != nil {
+		stopRunner.stop()
+	}
 	return &v1alpha1.UnpublishResponse{}, nil
 }
 
-// LocalPortOf returns the dedicated loopback port assigned to pubID.
+// LocalPortOf returns the dedicated loopback port assigned to pubID when ready.
 func (p *Provider) LocalPortOf(pubID string) (uint16, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pub, ok := p.pubs[pubID]
-	if !ok || pub.localPort == 0 {
+	if !ok || pub.state != v1alpha1.State_STATE_READY || pub.localPort == 0 {
 		return 0, false
 	}
 	return pub.localPort, true
@@ -922,9 +935,69 @@ func (p *Provider) SetDevices(context.Context, *v1alpha1.SetDevicesRequest) (*v1
 	return nil, status.Error(codes.Unimplemented, "provider does not manage devices")
 }
 
-func (p *Provider) teardownLocked(newState v1alpha1.State, errCode string) {
+func (p *Provider) collectRunnersLocked() []*pubRunner {
+	runners := make([]*pubRunner, 0, len(p.pubs))
 	for _, pub := range p.pubs {
-		pub.runner.close()
+		if pub.runner != nil {
+			runners = append(runners, pub.runner)
+		}
+	}
+	return runners
+}
+
+func (p *Provider) blockAllRunnersLocked(newState v1alpha1.State, errCode string) []*pubRunner {
+	runners := p.collectRunnersLocked()
+	for _, pub := range p.pubs {
+		pub.localPort = 0
+		pub.urls = nil
+		pub.state = v1alpha1.State_STATE_OFF
+		pub.gen++
+	}
+	p.state = newState
+	p.errorCode = errCode
+	p.serverURL = ""
+	p.orgID = ""
+	p.realm = ""
+	p.peerRefs = make(map[string]*peerStore)
+	p.notifyLocked()
+	return runners
+}
+
+func (p *Provider) clearRunnersLocked(stopped []*pubRunner) {
+	byPtr := make(map[*pubRunner]struct{}, len(stopped))
+	for _, r := range stopped {
+		byPtr[r] = struct{}{}
+	}
+	for _, pub := range p.pubs {
+		if _, ok := byPtr[pub.runner]; ok {
+			pub.runner = nil
+		}
+	}
+}
+
+func (p *Provider) markFailedLocked(errCode string) {
+	for _, pub := range p.pubs {
+		pub.localPort = 0
+		pub.urls = nil
+		if pub.runner != nil {
+			pub.state = v1alpha1.State_STATE_FAILED
+		} else {
+			pub.state = v1alpha1.State_STATE_OFF
+		}
+		pub.gen++
+	}
+	p.state = v1alpha1.State_STATE_FAILED
+	p.errorCode = errCode
+	p.serverURL = ""
+	p.orgID = ""
+	p.realm = ""
+	p.peerRefs = make(map[string]*peerStore)
+	p.notifyLocked()
+}
+
+func (p *Provider) teardownLocked(newState v1alpha1.State, errCode string) []*pubRunner {
+	runners := p.collectRunnersLocked()
+	for _, pub := range p.pubs {
 		pub.runner = nil
 		pub.localPort = 0
 		pub.urls = nil
@@ -938,6 +1011,7 @@ func (p *Provider) teardownLocked(newState v1alpha1.State, errCode string) {
 	p.realm = ""
 	p.peerRefs = make(map[string]*peerStore)
 	p.notifyLocked()
+	return runners
 }
 
 func (p *Provider) snapshotLocked() *v1alpha1.WatchStatusResponse {
