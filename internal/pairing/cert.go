@@ -49,17 +49,19 @@ var (
 	certCreateMu sync.Mutex
 )
 
-// ServerCert holds the loaded TLS certificate and its SHA-256 DER fingerprint
-// embedded in pairing QR codes. String/GoString/LogValue redact the private key.
+// ServerCert holds the loaded TLS certificate and its SHA-256 certificate and
+// SPKI public-key fingerprints embedded in pairing QR codes. String/GoString/
+// LogValue redact the private key.
 type ServerCert struct {
-	TLSCert           tls.Certificate
-	FingerprintSHA256 string // 64 lowercase hex chars
-	NotAfter          time.Time
+	TLSCert               tls.Certificate
+	FingerprintSHA256     string // 64 lowercase hex chars (leaf DER SHA-256)
+	SPKIFingerprintSHA256 string // 64 lowercase hex chars (SubjectPublicKeyInfo DER SHA-256)
+	NotAfter              time.Time
 }
 
 // String redacts the private key.
 func (c ServerCert) String() string {
-	return fmt.Sprintf("ServerCert{FingerprintSHA256:%s, NotAfter:%s}", c.FingerprintSHA256, c.NotAfter.Format(time.RFC3339))
+	return fmt.Sprintf("ServerCert{FingerprintSHA256:%s, SPKIFingerprintSHA256:%s, NotAfter:%s}", c.FingerprintSHA256, c.SPKIFingerprintSHA256, c.NotAfter.Format(time.RFC3339))
 }
 
 // GoString redacts the private key.
@@ -69,6 +71,7 @@ func (c ServerCert) GoString() string { return c.String() }
 func (c ServerCert) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("fingerprint_sha256", c.FingerprintSHA256),
+		slog.String("spki_fingerprint_sha256", c.SPKIFingerprintSHA256),
 		slog.Time("not_after", c.NotAfter),
 	)
 }
@@ -238,9 +241,10 @@ func parseServerCert(certPEM, keyPEM []byte, now time.Time) (ServerCert, error) 
 	}
 	tlsCert.Leaf = leaf
 	return ServerCert{
-		TLSCert:           tlsCert,
-		FingerprintSHA256: CertFingerprintSHA256(leaf.Raw),
-		NotAfter:          leaf.NotAfter.UTC(),
+		TLSCert:               tlsCert,
+		FingerprintSHA256:     CertFingerprintSHA256(leaf.Raw),
+		SPKIFingerprintSHA256: CertFingerprintSHA256(leaf.RawSubjectPublicKeyInfo),
+		NotAfter:              leaf.NotAfter.UTC(),
 	}, nil
 }
 

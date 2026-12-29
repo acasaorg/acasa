@@ -1,6 +1,12 @@
 -- name: EndSessions :exec
 DELETE FROM sessions;
 
+-- name: EndDevices :exec
+DELETE FROM devices;
+
+-- name: EndPairingSessions :exec
+DELETE FROM pairing_sessions;
+
 -- name: InterruptJobs :exec
 UPDATE jobs SET state = 'interrupted', finished_at = ? WHERE state = 'running';
 

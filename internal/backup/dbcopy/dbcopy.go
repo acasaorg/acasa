@@ -108,8 +108,15 @@ func prepare(ctx context.Context, before, after string) (accounts []Account, err
 		q := store.New(tx)
 		now := sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
 		// An old link to a remote access provider would open an admin's account
-		// without the password that acasa-hostd knows.
-		return errors.Join(q.EndSessions(ctx), q.InterruptJobs(ctx, now), q.UnlinkAdmins(ctx))
+		// without the password that acasa-hostd knows, and old paired devices
+		// could resurrect a phone that was revoked after the backup.
+		return errors.Join(
+			q.EndSessions(ctx),
+			q.EndDevices(ctx),
+			q.EndPairingSessions(ctx),
+			q.InterruptJobs(ctx, now),
+			q.UnlinkAdmins(ctx),
+		)
 	})
 	if err != nil {
 		return nil, err

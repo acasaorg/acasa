@@ -210,10 +210,17 @@ func wantMember(ctx context.Context, q *store.Queries, id string) error {
 	return nil
 }
 
-// setPassword saves a hash and ends all sessions of the account but one.
+// setPassword saves a hash and ends all sessions, paired devices, and pending
+// pairing sessions of the account (keeping only keepSession if non-empty).
 func setPassword(ctx context.Context, q *store.Queries, account, hash, keepSession string, now time.Time) error {
 	err := q.SetPasswordHash(ctx, store.SetPasswordHashParams{AccountID: account, Secret: hash, CreatedAt: now.UnixMilli()})
 	if err != nil {
+		return err
+	}
+	if err := q.DeleteAccountDevices(ctx, account); err != nil {
+		return err
+	}
+	if err := q.DeleteAccountPairingSessions(ctx, account); err != nil {
 		return err
 	}
 	return q.DeleteSessionsExcept(ctx, store.DeleteSessionsExceptParams{AccountID: account, Keep: keepSession})
@@ -365,6 +372,12 @@ func (s *Service) syncAdmin(ctx context.Context, q *store.Queries, id, hash, kee
 	}
 	if hash == "" {
 		if err := q.DeletePasswordHash(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteAccountDevices(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteAccountPairingSessions(ctx, id); err != nil {
 			return err
 		}
 		return q.DeleteSessionsExcept(ctx, store.DeleteSessionsExceptParams{AccountID: id})

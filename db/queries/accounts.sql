@@ -56,6 +56,12 @@ DELETE FROM sessions WHERE token_hash = ?;
 -- name: DeleteSessionsExcept :exec
 DELETE FROM sessions WHERE account_id = ? AND id <> sqlc.arg(keep);
 
+-- name: DeleteAccountDevices :exec
+DELETE FROM devices WHERE account_id = ?;
+
+-- name: DeleteAccountPairingSessions :exec
+DELETE FROM pairing_sessions WHERE account_id = ?;
+
 -- name: DeleteOldSessions :exec
 DELETE FROM sessions WHERE last_used_at <= sqlc.arg(used_before) OR created_at <= sqlc.arg(created_before);
 

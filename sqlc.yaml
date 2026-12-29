@@ -65,3 +65,11 @@ sql:
         package: store
         out: internal/mcp/store
         omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/pairing.sql
+    gen:
+      go:
+        package: store
+        out: internal/pairing/store
+        omit_unused_structs: true

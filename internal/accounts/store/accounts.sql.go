@@ -124,6 +124,24 @@ func (q *Queries) DeleteAccount(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteAccountDevices = `-- name: DeleteAccountDevices :exec
+DELETE FROM devices WHERE account_id = ?
+`
+
+func (q *Queries) DeleteAccountDevices(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountDevices, accountID)
+	return err
+}
+
+const deleteAccountPairingSessions = `-- name: DeleteAccountPairingSessions :exec
+DELETE FROM pairing_sessions WHERE account_id = ?
+`
+
+func (q *Queries) DeleteAccountPairingSessions(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountPairingSessions, accountID)
+	return err
+}
+
 const deleteIdentitySessions = `-- name: DeleteIdentitySessions :exec
 DELETE FROM sessions WHERE provider = ? AND subject = ?
 `

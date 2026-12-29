@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/pairing/store"
 )
 
 const (
@@ -39,6 +41,7 @@ var (
 	ErrDeviceNotFound   = errors.New("device not found")
 	ErrUnauthorized     = errors.New("invalid or revoked device token")
 	ErrTooManyPairings  = errors.New("too many pending pairing codes")
+	ErrMaxDevices       = errors.New("maximum number of paired devices reached")
 	ErrInvalidURL       = errors.New("invalid HTTPS server URL")
 	ErrInvalidCertPrint = errors.New("invalid certificate SHA-256 fingerprint")
 )
@@ -51,6 +54,7 @@ type QRPayload struct {
 	Version               int       `json:"v"`
 	Code                  string    `json:"code"`
 	CertFingerprintSHA256 string    `json:"cert_sha256"`
+	SPKIFingerprintSHA256 string    `json:"spki_sha256,omitempty"`
 	LocalURL              string    `json:"local_url"`
 	RemoteURL             string    `json:"remote_url,omitempty"`
 	ExpiresAt             time.Time `json:"expires_at"`
@@ -132,25 +136,32 @@ type storedDevice struct {
 // limiting (such as internal/accounts' login guard).
 type Manager struct {
 	certFingerprint string
+	spkiFingerprint string
 	now             func() time.Time
+	db              *database.DB
+	read            *store.Queries
+	guard           *claimGuard
 
 	mu       sync.RWMutex
 	sessions map[string]*pendingPairing // by sessionID
 	devices  map[string]storedDevice    // by deviceID
 }
 
-// NewManager creates a pairing Manager pinned to certFingerprintSHA256.
+// NewManager creates an in-memory pairing Manager pinned to certFingerprintSHA256.
+// Production servers should use NewManagerWithDB so paired devices survive restarts.
 func NewManager(certFingerprintSHA256 string) (*Manager, error) {
 	fp := strings.ToLower(strings.TrimSpace(certFingerprintSHA256))
 	if !hexSHA256Re.MatchString(fp) {
 		return nil, ErrInvalidCertPrint
 	}
-	return &Manager{
+	m := &Manager{
 		certFingerprint: fp,
 		now:             time.Now,
 		sessions:        map[string]*pendingPairing{},
 		devices:         map[string]storedDevice{},
-	}, nil
+	}
+	m.guard = newClaimGuard(func() time.Time { return m.now() })
+	return m, nil
 }
 
 // StartPairing creates a short-lived (2 min), single-use QR pairing session
@@ -253,7 +264,7 @@ func (m *Manager) ClaimPairing(code, deviceName string) (Device, string, error) 
 		}
 	}
 	if len(m.devices) >= maxDevicesGlobal || acctDevices >= maxDevicesPerAccount {
-		return Device{}, "", errors.New("maximum number of paired devices reached")
+		return Device{}, "", ErrMaxDevices
 	}
 
 	// 256-bit bearer token derived from internal/brand.Name.

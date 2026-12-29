@@ -10,6 +10,24 @@ import (
 	"database/sql"
 )
 
+const endDevices = `-- name: EndDevices :exec
+DELETE FROM devices
+`
+
+func (q *Queries) EndDevices(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, endDevices)
+	return err
+}
+
+const endPairingSessions = `-- name: EndPairingSessions :exec
+DELETE FROM pairing_sessions
+`
+
+func (q *Queries) EndPairingSessions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, endPairingSessions)
+	return err
+}
+
 const endSessions = `-- name: EndSessions :exec
 DELETE FROM sessions
 `

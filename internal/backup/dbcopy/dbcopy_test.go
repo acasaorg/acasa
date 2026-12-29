@@ -160,6 +160,8 @@ func TestSendNeverMakesADatabase(t *testing.T) {
 
 func TestPrepare(t *testing.T) {
 	path := make1(t, db.Migrations(), people, hashes, signed,
+		`INSERT INTO devices (id, account_id, name, token_hash, created_at, last_used_at) VALUES ('D1', 'M1', 'Phone', zeroblob(32), 1, 1)`,
+		`INSERT INTO pairing_sessions (id, account_id, code_hash, expires_at) VALUES ('P1', 'M1', zeroblob(32), 9999999999999)`,
 		`INSERT INTO identities (provider, subject, account_id, secret, kind, created_at) VALUES ('net', 'r user 1', 'A1', '', 'user', 1), ('net', 'r user 2', 'M1', '', 'user', 1)`,
 		`INSERT INTO jobs (id, kind, subject, input, state, created_at) VALUES ('J1', 'update', 'app', '{}', 'running', 1), ('J2', 'update', 'app', '{}', 'done', 1)`)
 	accounts, prepared, err := prepareFile(t, path)
@@ -169,6 +171,8 @@ func TestPrepare(t *testing.T) {
 	}
 	for query, want := range map[string][]string{
 		"SELECT id FROM sessions":                       nil,
+		"SELECT id FROM devices":                        nil,
+		"SELECT id FROM pairing_sessions":               nil,
 		"SELECT id || state FROM jobs ORDER BY id":      {"J1interrupted", "J2done"},
 		"SELECT subject FROM identities ORDER BY 1":     {"M1", "r user 2"},
 		"SELECT secret FROM identities WHERE secret>''": {"hash of ion"},

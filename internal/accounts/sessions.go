@@ -56,6 +56,42 @@ func (s *Service) SignIn(ctx context.Context, name, address, text, client string
 	return s.newSession(ctx, account, hash, client)
 }
 
+// VerifyPassword checks that text matches account's current password (and
+// refuses accounts that must change their first password) using the same
+// rate-limiting guard as SignIn. The returned confirm function re-verifies
+// inside the caller's SQLite write transaction that the password did not change
+// and must_change_password was not set while Argon2id was running.
+func (s *Service) VerifyPassword(ctx context.Context, account Account, address, text string) (func(context.Context, *sql.Tx) error, error) {
+	id, hash, err := s.checkPassword(ctx, account.Name, address, text)
+	if err != nil {
+		return nil, err
+	}
+	if id != account.ID {
+		return nil, ErrWrongPassword
+	}
+	a, err := s.read.GetAccount(ctx, account.ID)
+	if err != nil {
+		return nil, err
+	}
+	if a.MustChangePassword != 0 {
+		return nil, ErrWrongPassword
+	}
+	return func(txCtx context.Context, tx *sql.Tx) error {
+		q := store.New(tx)
+		cur, err := q.GetAccount(txCtx, account.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrWrongPassword
+		}
+		if err != nil {
+			return err
+		}
+		if cur.MustChangePassword != 0 {
+			return ErrWrongPassword
+		}
+		return wantPassword(txCtx, q, account.ID, hash)
+	}, nil
+}
+
 // checkPassword returns the account, and the hash that the password matched.
 func (s *Service) checkPassword(ctx context.Context, name, address, text string) (account, hash string, err error) {
 	_, key, err := cleanName(name)
