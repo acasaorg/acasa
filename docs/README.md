@@ -140,3 +140,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [MCP server wiring, persistence and live tools](design/2026-12-29-mcp-server-wiring.md) | SQLite token persistence (`0008_mcp.sql`), live read-only diagnostic tools, `/mcp` mounting and admin API/UI |
 | [Shares, Samba and discovery wiring](design/2026-12-29-shares-and-samba.md) | Typed `acasa-hostd` RPCs for managed Samba/Avahi config, password sync, reloads and share management UI |
 | [Remote access supervision, gateway wiring and network sign-in](design/2026-12-29-remote-access-wiring-and-sign-in.md) | `acasa-plugin@<id>` supervision, gateway `IdentifyPeer` + "Continue as …" wiring, declarative settings UI and live Pangolin/Newt |
+| [Feature map](design/2026-12-30-feature-map.md) | Feature comparison, clean-room licensing boundary, app GitHub changelogs, opt-in custom Compose and roadmap |

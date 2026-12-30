@@ -19,7 +19,6 @@ acasa is different in four ways. **If a feature supports none of these four, it 
 - ZFS or mdadm creation
 - Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
 - Support for other distributions than Debian and Ubuntu. acasa [installs there](../design/2026-12-28-install-on-any-distribution.md), untested
-- Custom Compose files
 - Importing CasaOS stores
 - Our own relay, for network or push
 - Managing several servers
@@ -39,7 +38,7 @@ The decisions, taken on 23 December 2026:
 | --- | --- |
 | Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
 | Storage in v1 | Btrfs-first by design: single disks plus Btrfs pools. Existing mdadm and ZFS are shown read-only. ZFS pool creation is deferred until after 1.0. See [storage.md](storage.md) |
-| Apps | Our own curated, community-tested catalogue only |
+| Apps | Curated, versioned, maintained Docker Compose catalogue by default (with upstream GitHub release changelogs in the UI and tested rollback), plus an opt-in admin Compose override for custom setups. See [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md) |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
@@ -47,7 +46,7 @@ The decisions, taken on 23 December 2026:
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
 | Single sign-on for apps | After the first release. The account model supports it from the first migration |
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
-| Interface | Home screen with apps and widgets, plus a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
+| Interface | Customizable home screen with curated defaults (storage, processor, memory, last backup, apps, server addresses, network) plus server-persisted settings, guided onboarding and a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
 | AI and operability | MCP server, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
 | Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS. Full server administration stays in the mobile-responsive web interface |
 | Push alerts | No relay in v1: email, ntfy and webhook alerts, and an in-app alert inbox. Pushover later, and UnifiedPush with the Android app. A stateless push relay is an option after 1.0, only if iOS push becomes essential |
