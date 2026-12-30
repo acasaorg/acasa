@@ -106,7 +106,7 @@ var (
 	semverRe = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
 
 	allowedCategories = map[string]bool{
-		"photos": true, "media": true, "files": true, "documents": true,
+		"ai": true, "photos": true, "media": true, "files": true, "documents": true,
 		"home": true, "network": true, "passwords": true, "monitoring": true, "tools": true,
 	}
 	allowedGPU = map[string]bool{
