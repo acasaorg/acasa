@@ -73,3 +73,11 @@ sql:
         package: store
         out: internal/pairing/store
         omit_unused_structs: true
+  - engine: sqlite
+    schema: db/migrations
+    queries: db/queries/settings.sql
+    gen:
+      go:
+        package: store
+        out: internal/settings/store
+        omit_unused_structs: true
