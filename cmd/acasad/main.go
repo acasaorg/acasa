@@ -22,6 +22,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/api"
+	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/backup/dbcopy"
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/channel"
@@ -128,6 +129,10 @@ func run(ctx context.Context, o options) (err error) {
 		Source: source, Installed: brand.Version(), Folder: filepath.Dir(o.database),
 	})
 	work := jobs.New(store, hub, news.Kind())
+	storeSvc, err := appstore.New(store)
+	if err != nil {
+		return err
+	}
 	features := api.Services{
 		Accounts: people,
 		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
@@ -144,6 +149,7 @@ func run(ctx context.Context, o options) (err error) {
 		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
 		Settings:      settings.New(store),
+		Store:         storeSvc,
 		Updates:       news,
 	}
 	if o.fake {

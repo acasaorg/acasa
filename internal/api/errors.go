@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
@@ -114,6 +115,7 @@ func problem(err error) error {
 	var e *accounts.Error
 	var ne *notifications.Error
 	var se *settings.Error
+	var ae *appstore.Error
 	var pw *pairing.WaitError
 	switch {
 	case err == nil:
@@ -132,6 +134,19 @@ func problem(err error) error {
 		return &Problem{status: status, Code: ne.Code}
 	case errors.As(err, &se):
 		return &Problem{status: http.StatusUnprocessableEntity, Code: se.Code}
+	case errors.As(err, &ae):
+		status := http.StatusUnprocessableEntity
+		switch ae.Code {
+		case appstore.ErrNotFound.Code:
+			status = http.StatusNotFound
+		case appstore.ErrAlreadyInstalled.Code, appstore.ErrNoRollback.Code:
+			status = http.StatusConflict
+		}
+		var details []string
+		if ae.Message != "" {
+			details = []string{ae.Message}
+		}
+		return &Problem{status: status, Code: ae.Code, Details: details}
 	case errors.As(err, &pw):
 		return &Problem{status: http.StatusTooManyRequests, Code: "too_many_attempts", RetryAfterSeconds: int(math.Ceil(pw.Wait.Seconds()))}
 	case errors.Is(err, pairing.ErrPairingNotFound):

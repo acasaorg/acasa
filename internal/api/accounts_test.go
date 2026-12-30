@@ -23,6 +23,7 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
+	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -101,6 +102,8 @@ func newServer(t *testing.T) *server {
 	ok(err)
 	pairMgr, err := pairing.NewManagerWithDB(d, serverCert)
 	ok(err)
+	storeSvc, err := appstore.New(d)
+	ok(err)
 	docCfg := doctor.Config{
 		DataDir:      filepath.Dir(dbPath),
 		ConfigDir:    t.TempDir(),
@@ -128,6 +131,7 @@ func newServer(t *testing.T) *server {
 		Pairing:       pairMgr,
 		Disks:         storage.Example,
 		Settings:      settings.New(d),
+		Store:         storeSvc,
 		Updates:       news,
 	}
 	Register(mux, services)
@@ -400,10 +404,10 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-device-pairing:everybody claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-backups-status:admins get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-my-preferences:signed-in get-past-metrics:admins get-remote-access-status:signed-in get-server-settings:signed-in get-setup:everybody get-updates:admins give-app:admins
-		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins
-		save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)
+		change-password:first-password claim-device-pairing:everybody claim-server:everybody create-custom-app:admins create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
+		end-session:signed-in export-app-configs:admins get-backups-status:admins get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-my-preferences:signed-in get-past-metrics:admins get-remote-access-status:signed-in get-server-settings:signed-in get-setup:everybody get-store-app:signed-in get-updates:admins give-app:admins import-app-configs:admins inspect-app-compose:admins install-store-app:admins
+		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in list-store-apps:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins rollback-app:admins
+		save-app-config:admins save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins uninstall-app:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

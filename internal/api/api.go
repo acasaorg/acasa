@@ -10,6 +10,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
+	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/brand"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -66,6 +67,7 @@ type Services struct {
 	Pairing            *pairing.Manager
 	RemoteAccessStatus func(context.Context) (RemoteAccessStatus, error)
 	Settings           *settings.Service
+	Store              *appstore.Service
 	Updates            *selfupdate.Service
 }
 
@@ -96,6 +98,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addNotifications(r)
 	addPairing(r)
 	addSettings(r)
+	addStore(r)
 	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
