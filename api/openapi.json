@@ -417,6 +417,57 @@
         ],
         "type": "object"
       },
+      "ConnectRemoteAccessRequest": {
+        "properties": {
+          "advertise_tags": {
+            "description": "For tailscale: optional ACL tags such as tag:acasa",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "auth_key": {
+            "description": "Optional transient Tailscale auth key or Headscale pre-auth key (never stored)",
+            "type": "string"
+          },
+          "base_domain": {
+            "description": "For headscale control_plane: MagicDNS base domain (default acasa.internal)",
+            "type": "string"
+          },
+          "control_url": {
+            "description": "For headscale: HTTPS URL of the Headscale control server",
+            "type": "string"
+          },
+          "headplane_enabled": {
+            "description": "For headscale control_plane: enable the bundled Headplane web admin UI",
+            "type": "boolean"
+          },
+          "headscale_role": {
+            "description": "For headscale: connect to existing server (client) or host control plane on this server",
+            "enum": [
+              "client",
+              "control_plane"
+            ],
+            "type": "string"
+          },
+          "hostname": {
+            "description": "Node hostname on the private network (default acasa)",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider ID: tailscale or headscale (netbird and pangolin reserved)",
+            "type": "string"
+          },
+          "use_services": {
+            "description": "For tailscale: opt-in Tailscale Services mode",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "type": "object"
+      },
       "Create-custom-appResponse": {
         "properties": {
           "capabilities": {
@@ -1654,6 +1705,131 @@
         ],
         "type": "object"
       },
+      "RemoteAccessConfigResponse": {
+        "properties": {
+          "action_url": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteAccessAddress"
+            },
+            "type": "array"
+          },
+          "advertise_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "base_domain": {
+            "type": "string"
+          },
+          "control_url": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "existing_tailscaled": {
+            "type": "boolean"
+          },
+          "headplane_enabled": {
+            "type": "boolean"
+          },
+          "headscale_role": {
+            "enum": [
+              "client",
+              "control_plane"
+            ],
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteAccessProviderOption"
+            },
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "not_configured",
+              "disconnected",
+              "connecting",
+              "needs_admin",
+              "connected",
+              "error"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "use_services": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "headscale_role",
+          "headplane_enabled",
+          "control_url",
+          "base_domain",
+          "hostname",
+          "use_services",
+          "advertise_tags",
+          "enabled",
+          "state",
+          "addresses",
+          "existing_tailscaled",
+          "providers"
+        ],
+        "type": "object"
+      },
+      "RemoteAccessProviderOption": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "planned"
+            ],
+            "type": "string"
+          },
+          "supports_control_plane": {
+            "type": "boolean"
+          },
+          "supports_https": {
+            "type": "boolean"
+          },
+          "supports_services": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "supports_https",
+          "supports_control_plane",
+          "supports_services"
+        ],
+        "type": "object"
+      },
       "RemoteAccessStatus": {
         "properties": {
           "addresses": {
@@ -1665,6 +1841,26 @@
           "configured": {
             "type": "boolean"
           },
+          "existing_tailscaled": {
+            "description": "True when an existing host tailscaled daemon was detected",
+            "type": "boolean"
+          },
+          "headplane_enabled": {
+            "description": "For headscale control_plane: whether Headplane web UI is enabled",
+            "type": "boolean"
+          },
+          "headscale_role": {
+            "description": "For headscale: client or control_plane",
+            "enum": [
+              "client",
+              "control_plane"
+            ],
+            "type": "string"
+          },
+          "hostname": {
+            "description": "Node hostname on the private network",
+            "type": "string"
+          },
           "provider": {
             "description": "Active provider ID, such as tailscale, headscale, wireguard, pangolin or netbird",
             "type": "string"
@@ -1674,6 +1870,7 @@
               "not_configured",
               "connected",
               "connecting",
+              "needs_admin",
               "disconnected",
               "error"
             ],
@@ -2318,6 +2515,54 @@
           "port",
           "protocol",
           "purpose"
+        ],
+        "type": "object"
+      },
+      "SystemSpecs": {
+        "properties": {
+          "acasa_version": {
+            "type": "string"
+          },
+          "architecture": {
+            "type": "string"
+          },
+          "cpu_cores": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cpu_model": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "kernel": {
+            "type": "string"
+          },
+          "memory_total_bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "os_name": {
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostname",
+          "cpu_model",
+          "cpu_cores",
+          "memory_total_bytes",
+          "os_name",
+          "kernel",
+          "architecture",
+          "uptime_seconds",
+          "acasa_version"
         ],
         "type": "object"
       },
@@ -4050,6 +4295,103 @@
         "x-audience": "first-password"
       }
     },
+    "/api/v1/remote-access/config": {
+      "get": {
+        "operationId": "get-remote-access-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessConfigResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read remote access provider configuration, available providers, and live state",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/remote-access/connect": {
+      "post": {
+        "operationId": "connect-remote-access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRemoteAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessConfigResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Configure and connect Tailscale or Headscale remote access",
+        "x-audience": "admins"
+      }
+    },
+    "/api/v1/remote-access/disconnect": {
+      "post": {
+        "operationId": "disconnect-remote-access",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessConfigResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Disconnect the active remote access provider",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/remote-access/status": {
       "get": {
         "operationId": "get-remote-access-status",
@@ -4807,6 +5149,35 @@
         },
         "summary": "Report the server's browser HTTPS posture and this request's transport security",
         "x-audience": "everybody"
+      }
+    },
+    "/api/v1/system/specs": {
+      "get": {
+        "operationId": "get-system-specs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSpecs"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read server hardware, OS, and uptime specifications",
+        "x-audience": "signed-in"
       }
     },
     "/api/v1/updates": {

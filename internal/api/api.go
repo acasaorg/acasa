@@ -22,6 +22,7 @@ import (
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
+	"github.com/acasaorg/acasa/internal/remoteaccess"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/settings"
 	"github.com/acasaorg/acasa/internal/storage"
@@ -65,8 +66,10 @@ type Services struct {
 	Disks              func(context.Context) ([]storage.Disk, error)
 	Notifications      *notifications.Service
 	Pairing            *pairing.Manager
+	RemoteAccess       *remoteaccess.Controller
 	RemoteAccessStatus func(context.Context) (RemoteAccessStatus, error)
 	Settings           *settings.Service
+	Specs              func() metrics.Specs
 	Store              *appstore.Service
 	Updates            *selfupdate.Service
 }
@@ -97,6 +100,7 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addHomeStatus(r)
 	addNotifications(r)
 	addPairing(r)
+	addRemoteAccessAndSpecs(r)
 	addSettings(r)
 	addStore(r)
 	addUpdates(r)

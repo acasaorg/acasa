@@ -26,10 +26,14 @@ type RemoteAccessAddress struct {
 
 // RemoteAccessStatus summarizes active remote access state and reachable URLs.
 type RemoteAccessStatus struct {
-	Configured bool                  `json:"configured"`
-	Provider   string                `json:"provider,omitempty" doc:"Active provider ID, such as tailscale, headscale, wireguard, pangolin or netbird"`
-	State      string                `json:"state" enum:"not_configured,connected,connecting,disconnected,error"`
-	Addresses  []RemoteAccessAddress `json:"addresses"`
+	Configured         bool                  `json:"configured"`
+	Provider           string                `json:"provider,omitempty" doc:"Active provider ID, such as tailscale, headscale, wireguard, pangolin or netbird"`
+	HeadscaleRole      string                `json:"headscale_role,omitempty" enum:"client,control_plane" doc:"For headscale: client or control_plane"`
+	HeadplaneEnabled   bool                  `json:"headplane_enabled,omitempty" doc:"For headscale control_plane: whether Headplane web UI is enabled"`
+	Hostname           string                `json:"hostname,omitempty" doc:"Node hostname on the private network"`
+	State              string                `json:"state" enum:"not_configured,connected,connecting,needs_admin,disconnected,error"`
+	Addresses          []RemoteAccessAddress `json:"addresses"`
+	ExistingTailscaled bool                  `json:"existing_tailscaled,omitempty" doc:"True when an existing host tailscaled daemon was detected"`
 }
 
 func addHomeStatus(r *routes) {
@@ -56,6 +60,16 @@ func addHomeStatus(r *routes) {
 	})
 
 	remote := r.RemoteAccessStatus
+	if remote == nil && r.RemoteAccess != nil {
+		ctrl := r.RemoteAccess
+		remote = func(ctx context.Context) (RemoteAccessStatus, error) {
+			snap, err := ctrl.Snapshot(ctx)
+			if err != nil {
+				return RemoteAccessStatus{}, err
+			}
+			return toRemoteAccessStatus(snap), nil
+		}
+	}
 	if remote == nil {
 		remote = func(context.Context) (RemoteAccessStatus, error) {
 			return RemoteAccessStatus{State: "not_configured", Addresses: []RemoteAccessAddress{}}, nil

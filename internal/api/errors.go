@@ -15,6 +15,7 @@ import (
 	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
+	"github.com/acasaorg/acasa/internal/remoteaccess"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/settings"
 )
@@ -116,6 +117,7 @@ func problem(err error) error {
 	var ne *notifications.Error
 	var se *settings.Error
 	var ae *appstore.Error
+	var re *remoteaccess.Error
 	var pw *pairing.WaitError
 	switch {
 	case err == nil:
@@ -134,6 +136,19 @@ func problem(err error) error {
 		return &Problem{status: status, Code: ne.Code}
 	case errors.As(err, &se):
 		return &Problem{status: http.StatusUnprocessableEntity, Code: se.Code}
+	case errors.As(err, &re):
+		status := http.StatusUnprocessableEntity
+		switch re.Code {
+		case remoteaccess.ErrProviderSocketMissing.Code:
+			status = http.StatusServiceUnavailable
+		case remoteaccess.ErrProviderPlanned.Code:
+			status = http.StatusNotImplemented
+		}
+		var details []string
+		if re.Message != "" {
+			details = []string{re.Message}
+		}
+		return &Problem{status: status, Code: re.Code, Details: details}
 	case errors.As(err, &ae):
 		status := http.StatusUnprocessableEntity
 		switch ae.Code {

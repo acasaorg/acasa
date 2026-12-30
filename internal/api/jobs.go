@@ -15,6 +15,7 @@ import (
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/notifications"
+	"github.com/acasaorg/acasa/internal/remoteaccess"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 )
 
@@ -172,6 +173,8 @@ func (r *routes) stream(ctx context.Context, hc huma.Context) {
 				out = Event{Type: "updates", Updates: &u}
 			case selfupdate.Updating:
 				out = Event{Type: "updating", UpdatingTo: &data.Version}
+			case remoteaccess.LiveUpdate:
+				out = Event{Type: "remote_access"}
 			default:
 				continue
 			}

@@ -37,6 +37,7 @@ import (
 	"github.com/acasaorg/acasa/internal/network"
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
+	"github.com/acasaorg/acasa/internal/remoteaccess"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
 	"github.com/acasaorg/acasa/internal/settings"
@@ -133,6 +134,43 @@ func run(ctx context.Context, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	var raConnector remoteaccess.Connector
+	if o.fake {
+		raConnector = remoteaccess.NewFakeConnector()
+	} else {
+		raConnector = remoteaccess.NewSocketConnector(filepath.Join(filepath.Dir(socket), "providers"))
+	}
+	raCtrl := remoteaccess.NewController(remoteaccess.ControllerOptions{
+		DB:        store,
+		Hub:       hub,
+		Connector: raConnector,
+		ProvisionControlPlane: func(ctx context.Context, serverURL, baseDomain string, headplaneEnabled bool) error {
+			hp := "false"
+			if headplaneEnabled {
+				hp = "true"
+			}
+			envText := fmt.Sprintf("HEADSCALE_SERVER_URL=%s\nHEADSCALE_BASE_DOMAIN=%s\nHEADPLANE_ENABLED=%s\nTZ=UTC\n", serverURL, baseDomain, hp)
+			_, installErr := storeSvc.InstallFromCatalogue(ctx, "headscale", appstore.InstallInput{
+				EnvText: envText,
+			})
+			if installErr == nil {
+				return nil
+			}
+			var ae *appstore.Error
+			if errors.As(installErr, &ae) && ae.Code == appstore.ErrAlreadyInstalled.Code {
+				_, _, saveErr := storeSvc.SaveConfig(ctx, "headscale", appstore.ConfigInput{
+					EnvText: envText,
+				})
+				return saveErr
+			}
+			return installErr
+		},
+	})
+	defer func() { err = errors.Join(err, raCtrl.Close()) }()
+	specsFn := metrics.ReadSpecs
+	if o.fake {
+		specsFn = metrics.FakeSpecs
+	}
 	features := api.Services{
 		Accounts: people,
 		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
@@ -148,7 +186,9 @@ func run(ctx context.Context, o options) (err error) {
 		Network:       network.Inspect,
 		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
+		RemoteAccess:  raCtrl,
 		Settings:      settings.New(store),
+		Specs:         specsFn,
 		Store:         storeSvc,
 		Updates:       news,
 	}
