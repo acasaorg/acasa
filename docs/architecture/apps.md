@@ -1,6 +1,6 @@
 # Apps
 
-Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/apps, internal/gateway, web/src/features/apps
+Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/apps, internal/appstore, internal/gateway, web/src/features/apps
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
 
