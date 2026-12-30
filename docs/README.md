@@ -141,3 +141,4 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Shares, Samba and discovery wiring](design/2026-12-29-shares-and-samba.md) | Typed `acasa-hostd` RPCs for managed Samba/Avahi config, password sync, reloads and share management UI |
 | [Remote access supervision, gateway wiring and network sign-in](design/2026-12-29-remote-access-wiring-and-sign-in.md) | `acasa-plugin@<id>` supervision, gateway `IdentifyPeer` + "Continue as …" wiring, declarative settings UI and live Pangolin/Newt |
 | [Feature map](design/2026-12-30-feature-map.md) | Feature comparison, clean-room licensing boundary, app GitHub changelogs, opt-in custom Compose and roadmap |
+| [App catalogue, multi-file Compose, `.env` and safe auto-updater](design/2026-12-30-app-catalogue-compose-and-updater.md) | Community `acasa-apps` catalogue, version changelog timeline, `curated`/`override`/`custom` Compose, admin-visible `.env`, OCI digest checker and backup integration |
