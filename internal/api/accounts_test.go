@@ -36,6 +36,7 @@ import (
 	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
+	"github.com/acasaorg/acasa/internal/settings"
 	"github.com/acasaorg/acasa/internal/storage"
 )
 
@@ -126,6 +127,7 @@ func newServer(t *testing.T) *server {
 		Notifications: alerts,
 		Pairing:       pairMgr,
 		Disks:         storage.Example,
+		Settings:      settings.New(d),
 		Updates:       news,
 	}
 	Register(mux, services)
@@ -399,9 +401,9 @@ func TestNoAnswerIsKept(t *testing.T) {
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
 		change-password:first-password claim-device-pairing:everybody claim-server:everybody create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins
-		end-session:signed-in get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-past-metrics:admins get-setup:everybody get-updates:admins give-app:admins
+		end-session:signed-in get-backups-status:admins get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-my-preferences:signed-in get-past-metrics:admins get-remote-access-status:signed-in get-server-settings:signed-in get-setup:everybody get-updates:admins give-app:admins
 		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins
-		saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins watch-events:signed-in`)
+		save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

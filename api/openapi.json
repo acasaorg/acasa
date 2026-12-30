@@ -33,6 +33,50 @@
         ],
         "type": "object"
       },
+      "AccountPreferences": {
+        "properties": {
+          "backdrop": {
+            "description": "Empty string inherits the server default backdrop",
+            "enum": [
+              "",
+              "mist",
+              "rose",
+              "slate",
+              "graphite"
+            ],
+            "type": "string"
+          },
+          "home_layout": {
+            "description": "Ordered widget list. Empty uses the curated default layout",
+            "items": {
+              "$ref": "#/components/schemas/WidgetPref"
+            },
+            "type": "array"
+          },
+          "onboarding_completed": {
+            "type": "boolean"
+          },
+          "theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme",
+          "backdrop",
+          "home_layout",
+          "onboarding_completed"
+        ],
+        "type": "object"
+      },
       "Activity": {
         "properties": {
           "damaged_lines": {
@@ -206,6 +250,44 @@
           "id",
           "port",
           "state"
+        ],
+        "type": "object"
+      },
+      "BackupStatus": {
+        "properties": {
+          "destination_kind": {
+            "description": "Where backups go, such as local, sftp or s3",
+            "type": "string"
+          },
+          "last_verified_at": {
+            "description": "When the last backup passed read-back verification",
+            "format": "date-time",
+            "type": "string"
+          },
+          "next_scheduled_at": {
+            "description": "When the next scheduled backup will run",
+            "format": "date-time",
+            "type": "string"
+          },
+          "snapshot_count": {
+            "description": "Number of verified backup snapshots",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "Overall backup status",
+            "enum": [
+              "not_configured",
+              "healthy",
+              "warning",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "snapshot_count"
         ],
         "type": "object"
       },
@@ -1222,6 +1304,65 @@
         ],
         "type": "object"
       },
+      "RemoteAccessAddress": {
+        "properties": {
+          "kind": {
+            "description": "Whether this address is reachable only on your private network or publicly",
+            "enum": [
+              "private",
+              "public"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Human-friendly label, such as Tailscale",
+            "type": "string"
+          },
+          "url": {
+            "description": "Full reachable URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "RemoteAccessStatus": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteAccessAddress"
+            },
+            "type": "array"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "provider": {
+            "description": "Active provider ID, such as tailscale, headscale, wireguard, pangolin or netbird",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_configured",
+              "connected",
+              "connecting",
+              "disconnected",
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "state",
+          "addresses"
+        ],
+        "type": "object"
+      },
       "RenameInputBody": {
         "properties": {
           "name": {
@@ -1231,6 +1372,44 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "SavePreferencesInput": {
+        "properties": {
+          "backdrop": {
+            "enum": [
+              "",
+              "mist",
+              "rose",
+              "slate",
+              "graphite"
+            ],
+            "type": "string"
+          },
+          "home_layout": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetPref"
+            },
+            "type": "array"
+          },
+          "onboarding_completed": {
+            "type": "boolean"
+          },
+          "theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme",
+          "backdrop",
+          "home_layout",
+          "onboarding_completed"
         ],
         "type": "object"
       },
@@ -1245,6 +1424,70 @@
         "required": [
           "number"
         ],
+        "type": "object"
+      },
+      "ServerSettings": {
+        "properties": {
+          "default_backdrop": {
+            "description": "Default Liquid Glass ambient backdrop preset",
+            "enum": [
+              "mist",
+              "rose",
+              "slate",
+              "graphite"
+            ],
+            "type": "string"
+          },
+          "default_theme": {
+            "description": "Default theme for accounts that follow the server default",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
+          "server_name": {
+            "description": "Optional display name for this server. Empty falls back to the product name",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When server settings were last saved",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_name",
+          "default_theme",
+          "default_backdrop"
+        ],
+        "type": "object"
+      },
+      "ServerSettingsPatch": {
+        "properties": {
+          "default_backdrop": {
+            "enum": [
+              "mist",
+              "rose",
+              "slate",
+              "graphite"
+            ],
+            "type": "string"
+          },
+          "default_theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
+          "server_name": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Session": {
@@ -1623,6 +1866,40 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "WidgetPref": {
+        "properties": {
+          "id": {
+            "enum": [
+              "apps",
+              "cpu",
+              "memory",
+              "storage",
+              "network",
+              "backups",
+              "addresses",
+              "activity",
+              "alerts"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "enum": [
+              "compact",
+              "wide"
+            ],
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "visible",
+          "size"
         ],
         "type": "object"
       }
@@ -2331,6 +2608,35 @@
         "x-audience": "signed-in"
       }
     },
+    "/api/v1/backups/status": {
+      "get": {
+        "operationId": "get-backups-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a summary of backup health and the latest verified snapshot",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "operationId": "list-devices",
@@ -2715,6 +3021,72 @@
         "x-audience": "admins"
       }
     },
+    "/api/v1/me/preferences": {
+      "get": {
+        "operationId": "get-my-preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreferences"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the signed-in account's UI and Home layout preferences",
+        "x-audience": "signed-in"
+      },
+      "put": {
+        "operationId": "save-my-preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePreferencesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreferences"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save the signed-in account's UI and Home layout preferences",
+        "x-audience": "signed-in"
+      }
+    },
     "/api/v1/metrics": {
       "get": {
         "description": "The present comes every two seconds from the event stream, as an event of the type metrics.",
@@ -3009,6 +3381,35 @@
         "x-audience": "first-password"
       }
     },
+    "/api/v1/remote-access/status": {
+      "get": {
+        "operationId": "get-remote-access-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read remote access connection state and reachable addresses",
+        "x-audience": "signed-in"
+      }
+    },
     "/api/v1/session": {
       "delete": {
         "operationId": "sign-out",
@@ -3172,6 +3573,72 @@
         },
         "summary": "Sign out one of my browsers or apps",
         "x-audience": "signed-in"
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "get-server-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read server-wide settings",
+        "x-audience": "signed-in"
+      },
+      "patch": {
+        "operationId": "update-server-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update server-wide settings",
+        "x-audience": "admins"
       }
     },
     "/api/v1/setup": {

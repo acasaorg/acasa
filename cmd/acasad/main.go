@@ -38,6 +38,7 @@ import (
 	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
 	"github.com/acasaorg/acasa/internal/service"
+	"github.com/acasaorg/acasa/internal/settings"
 	"github.com/acasaorg/acasa/internal/storage"
 	"github.com/acasaorg/acasa/web"
 )
@@ -142,6 +143,7 @@ func run(ctx context.Context, o options) (err error) {
 		Network:       network.Inspect,
 		Disks:         storage.List,
 		Notifications: notifications.New(store, hub),
+		Settings:      settings.New(store),
 		Updates:       news,
 	}
 	if o.fake {

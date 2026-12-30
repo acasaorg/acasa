@@ -22,6 +22,7 @@ import (
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
+	"github.com/acasaorg/acasa/internal/settings"
 	"github.com/acasaorg/acasa/internal/storage"
 )
 
@@ -49,20 +50,23 @@ func newAPI(mux *http.ServeMux) huma.API {
 
 // Services are the features behind the routes.
 type Services struct {
-	Accounts      *accounts.Service
-	Activity      *activity.Service
-	Apps          *gateway.Service
-	Doctor        doctor.Config
-	HTTPS         func(*http.Request) (https.Posture, https.RequestStatus)
-	Jobs          *jobs.Service
-	Live          *live.Hub
-	MCP           *mcp.Server
-	Metrics       *metrics.Service
-	Network       func(context.Context) (network.Status, error)
-	Disks         func(context.Context) ([]storage.Disk, error)
-	Notifications *notifications.Service
-	Pairing       *pairing.Manager
-	Updates       *selfupdate.Service
+	Accounts           *accounts.Service
+	Activity           *activity.Service
+	Apps               *gateway.Service
+	BackupsStatus      func(context.Context) (BackupStatus, error)
+	Doctor             doctor.Config
+	HTTPS              func(*http.Request) (https.Posture, https.RequestStatus)
+	Jobs               *jobs.Service
+	Live               *live.Hub
+	MCP                *mcp.Server
+	Metrics            *metrics.Service
+	Network            func(context.Context) (network.Status, error)
+	Disks              func(context.Context) ([]storage.Disk, error)
+	Notifications      *notifications.Service
+	Pairing            *pairing.Manager
+	RemoteAccessStatus func(context.Context) (RemoteAccessStatus, error)
+	Settings           *settings.Service
+	Updates            *selfupdate.Service
 }
 
 // Register adds every API route to mux and returns the description of them. For
@@ -88,8 +92,10 @@ func Register(mux *http.ServeMux, services Services) *huma.OpenAPI {
 	addMetrics(r)
 	addNetwork(r)
 	addDisks(r)
+	addHomeStatus(r)
 	addNotifications(r)
 	addPairing(r)
+	addSettings(r)
 	addUpdates(r)
 
 	r.handle(everybody, "GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {

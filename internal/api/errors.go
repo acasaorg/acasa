@@ -15,6 +15,7 @@ import (
 	"github.com/acasaorg/acasa/internal/notifications"
 	"github.com/acasaorg/acasa/internal/pairing"
 	"github.com/acasaorg/acasa/internal/selfupdate"
+	"github.com/acasaorg/acasa/internal/settings"
 )
 
 // Problem is the body of every answer that isn't a success. The apps turn the
@@ -112,6 +113,7 @@ var statuses = map[string]int{
 func problem(err error) error {
 	var e *accounts.Error
 	var ne *notifications.Error
+	var se *settings.Error
 	var pw *pairing.WaitError
 	switch {
 	case err == nil:
@@ -128,6 +130,8 @@ func problem(err error) error {
 			status = http.StatusUnprocessableEntity
 		}
 		return &Problem{status: status, Code: ne.Code}
+	case errors.As(err, &se):
+		return &Problem{status: http.StatusUnprocessableEntity, Code: se.Code}
 	case errors.As(err, &pw):
 		return &Problem{status: http.StatusTooManyRequests, Code: "too_many_attempts", RetryAfterSeconds: int(math.Ceil(pw.Wait.Seconds()))}
 	case errors.Is(err, pairing.ErrPairingNotFound):
