@@ -20,6 +20,8 @@ Finds out what is wrong with a server, and collects what somebody else needs to 
 
 **Host networking** is a read-only status view in `internal/network` (`GET /api/v1/network`, admins only): interfaces, link speed, IPv4 and IPv6, gateway, DNS and the mDNS hostname. Missing files or sensors leave their fields out instead of failing the rest.
 
+**System specs** (`internal/metrics/specs.go`, `GET /api/v1/system/specs`, signed-in) read host hardware and OS identity without root: CPU model and core count (`/proc/cpuinfo`, `runtime.NumCPU`), total memory (`/proc/meminfo`), OS name (`/etc/os-release`), kernel release (`uname`), architecture, hostname, live uptime (`/proc/uptime`), and `acasa` version. Static fields are cached once; `--fake` returns example hardware specs for local development.
+
 **Metrics** come from procfs and cgroup v2, and are stored in `metrics.db`. See [database.md](database.md). `acasad` measures every 2 seconds and sends the numbers to open pages of admins. The average of each minute is kept for 48 hours, and of each 15 minutes for 90 days. `GET /api/v1/metrics` returns the past in at most about 400 steps.
 
 Old lines are deleted only after the clock has run for an hour without a jump, or one wrong minute could delete everything. A clock that stays wrong for longer, for example with an empty battery and no internet, can still cost the past measurements. Nothing else depends on them.

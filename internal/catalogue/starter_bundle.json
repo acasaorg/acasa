@@ -74,6 +74,94 @@
     },
     {
       "app": {
+        "id": "headscale",
+        "name": "Headscale",
+        "developer": "Juan Font & Contributors",
+        "description": "Self-hosted Tailscale control server with the Headplane web admin UI.",
+        "about": "Headscale is an open-source, self-hosted implementation of the Tailscale control server. Paired with Headplane for a clean web admin interface, it lets you run your own private WireGuard mesh network without relying on an external coordination service.\n",
+        "category": "network",
+        "version": "0.29.9",
+        "source": "https://github.com/juanfont/headscale",
+        "maintainers": [
+          "vladsendrix"
+        ],
+        "envDefaults": [
+          {
+            "key": "HEADSCALE_SERVER_URL",
+            "default": "https://headscale.example.com",
+            "description": "Public HTTPS URL that phones and laptops outside your home use to reach this Headscale control plane.",
+            "required": true
+          },
+          {
+            "key": "HEADSCALE_BASE_DOMAIN",
+            "default": "acasa.internal",
+            "description": "MagicDNS base domain for nodes connected to your self-hosted tailnet."
+          },
+          {
+            "key": "HEADPLANE_ENABLED",
+            "default": "true",
+            "description": "Set to true to enable the bundled Headplane web admin interface."
+          },
+          {
+            "key": "TZ",
+            "default": "UTC",
+            "description": "Timezone for Headscale and Headplane logs."
+          }
+        ],
+        "web": {
+          "service": "headplane",
+          "port": 3000
+        },
+        "ports": [
+          {
+            "service": "headscale",
+            "port": 8080,
+            "protocol": "tcp",
+            "purpose": "Headscale coordination server API (put behind HTTPS reverse proxy)"
+          },
+          {
+            "service": "headscale",
+            "port": 3478,
+            "protocol": "udp",
+            "purpose": "Embedded DERP STUN relay for NAT traversal"
+          }
+        ],
+        "healthCheck": {
+          "path": "/admin"
+        },
+        "data": [
+          "config",
+          "data",
+          "headplane"
+        ],
+        "minimumMemoryMB": 256,
+        "gpu": "none",
+        "networkIdentity": false
+      },
+      "composeYaml": "services:\n  headscale:\n    image: ghcr.io/juanfont/headscale:v0.29.9@sha256:283bc78297214ae91da36c90ac0ee71c81a98afc2d47e0f4bd1eecde049ae1c8\n    restart: unless-stopped\n    command:\n      - serve\n    environment:\n      HEADSCALE_SERVER_URL: ${HEADSCALE_SERVER_URL}\n      HEADSCALE_DNS_BASE_DOMAIN: ${HEADSCALE_BASE_DOMAIN}\n      TZ: ${TZ}\n    volumes:\n      - ${APP_DATA}/config:/etc/headscale\n      - ${APP_DATA}/data:/var/lib/headscale\n\n  headplane:\n    image: ghcr.io/tale/headplane:0.8.4@sha256:689cd5f10ba5b89ee261060864e6eddf2ec7eafb4cc18933d976e6e89af86dff\n    restart: unless-stopped\n    depends_on:\n      - headscale\n    environment:\n      HEADPLANE_HEADSCALE_URL: http://headscale:8080\n      HEADPLANE_INTEGRATION_ENABLED: ${HEADPLANE_ENABLED}\n      TZ: ${TZ}\n    volumes:\n      - ${APP_DATA}/headplane:/var/lib/headplane\n      - ${APP_DATA}/config:/etc/headscale\n",
+      "changelog": [
+        {
+          "version": "0.29.9",
+          "date": "2026-12-28",
+          "githubReleaseTag": "v0.29.9",
+          "securityFix": true,
+          "breaking": false,
+          "maintainerNote": "Bundled with Headplane 0.8.4. Point a public HTTPS domain at port 8080 so devices outside your home can register and roam.",
+          "upstreamSummary": "Latest stable Headscale release with improved embedded DERP handling, ACL policy checks, and Tailscale client compatibility."
+        },
+        {
+          "version": "0.29.8",
+          "date": "2026-12-10",
+          "githubReleaseTag": "v0.29.8",
+          "securityFix": false,
+          "breaking": false,
+          "upstreamSummary": "Stability improvements for node registration, SQLite WAL maintenance, and MagicDNS updates."
+        }
+      ],
+      "iconSvg": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"2\" y=\"2\" width=\"28\" height=\"28\" rx=\"8\" fill=\"#26262A\"/>\n  <circle cx=\"10.5\" cy=\"10.5\" r=\"2.2\" fill=\"#F8B5CB\"/>\n  <circle cx=\"16\" cy=\"10.5\" r=\"2.2\" fill=\"#F8B5CB\"/>\n  <circle cx=\"21.5\" cy=\"10.5\" r=\"2.2\" fill=\"#F8B5CB\"/>\n  <circle cx=\"10.5\" cy=\"16\" r=\"2.2\" fill=\"#FFFFFF\"/>\n  <circle cx=\"16\" cy=\"16\" r=\"2.2\" fill=\"#FFFFFF\"/>\n  <circle cx=\"21.5\" cy=\"16\" r=\"2.2\" fill=\"#FFFFFF\"/>\n  <circle cx=\"16\" cy=\"21.5\" r=\"2.2\" fill=\"#A1A1AA\"/>\n</svg>\n"
+    },
+    {
+      "app": {
         "id": "jellyfin",
         "name": "Jellyfin",
         "developer": "Jellyfin Project",
