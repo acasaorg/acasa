@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -57,6 +59,32 @@ func (c *stubChannel) Send(_ context.Context, alert Alert) error {
 		}
 	}
 	return c.err
+}
+
+// Random IDs must not decide the order of channels made in the same millisecond.
+func TestChannelsStayInTheOrderInWhichTheyWereAdded(t *testing.T) {
+	svc, _ := openTestServiceWithClock(t, new(time.Unix(0, 0)))
+	var want, got []string
+	for i := range 8 {
+		ch, err := svc.CreateChannel(t.Context(), ChannelInput{
+			Kind: KindWebhook, Name: "Hook " + strconv.Itoa(i),
+			Config: ChannelConfig{Webhook: &WebhookConfig{URL: "https://hook.example"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, ch.Name)
+	}
+	listed, err := svc.ListChannels(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range listed {
+		got = append(got, ch.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("channels are listed as %q, want %q", got, want)
+	}
 }
 
 func TestAlertStaysInInboxWhenChannelFails(t *testing.T) {

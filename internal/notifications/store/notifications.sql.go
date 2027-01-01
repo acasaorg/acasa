@@ -334,7 +334,7 @@ func (q *Queries) ListAlertsOf(ctx context.Context, arg ListAlertsOfParams) ([]A
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, kind, name, enabled, min_severity, config, secret, last_error_code, last_sent_at, created_at, updated_at FROM notification_channels ORDER BY created_at, id
+SELECT id, kind, name, enabled, min_severity, config, secret, last_error_code, last_sent_at, created_at, updated_at FROM notification_channels ORDER BY created_at, rowid
 `
 
 func (q *Queries) ListChannels(ctx context.Context) ([]NotificationChannel, error) {
@@ -416,7 +416,7 @@ func (q *Queries) ListDeliveriesForAlert(ctx context.Context, alertID string) ([
 }
 
 const listEnabledChannels = `-- name: ListEnabledChannels :many
-SELECT id, kind, name, enabled, min_severity, config, secret, last_error_code, last_sent_at, created_at, updated_at FROM notification_channels WHERE enabled = 1 ORDER BY created_at, id
+SELECT id, kind, name, enabled, min_severity, config, secret, last_error_code, last_sent_at, created_at, updated_at FROM notification_channels WHERE enabled = 1 ORDER BY created_at, rowid
 `
 
 func (q *Queries) ListEnabledChannels(ctx context.Context) ([]NotificationChannel, error) {

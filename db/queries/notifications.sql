@@ -7,10 +7,10 @@ INSERT INTO notification_channels (
 SELECT * FROM notification_channels WHERE id = ?;
 
 -- name: ListChannels :many
-SELECT * FROM notification_channels ORDER BY created_at, id;
+SELECT * FROM notification_channels ORDER BY created_at, rowid;
 
 -- name: ListEnabledChannels :many
-SELECT * FROM notification_channels WHERE enabled = 1 ORDER BY created_at, id;
+SELECT * FROM notification_channels WHERE enabled = 1 ORDER BY created_at, rowid;
 
 -- name: UpdateChannel :execrows
 UPDATE notification_channels
