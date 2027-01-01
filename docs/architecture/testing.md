@@ -13,8 +13,13 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 - Disk-changing code runs only inside test VMs.
 - A storage change without a VM test for interruption is not finished.
 - Never weaken a safety check to make a test pass.
+- **Before adding a test, name the bug it would catch.** If you can't, or another check already catches it, don't add it.
 
 ## How it works
+
+**What gets a test:** rights and secrets, anything that can lose data, the API and plugin contracts, failures such as a power cut or a retry, and logic with real edge cases.
+
+**What doesn't:** layout and wording, code that only passes values on, and the behaviour of a library. Agents like to test the same thing in every layer. Test it once, where it is decided, and once more where the parts are joined.
 
 | Level | When | What |
 | --- | --- | --- |
