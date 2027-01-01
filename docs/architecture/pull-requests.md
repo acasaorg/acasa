@@ -32,7 +32,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 1. Work in a dedicated git worktree so concurrent agents do not touch the same files.
 2. Make small, focused commits with clear messages (no links to AI chats) and matching doc updates.
-3. Run `make check-changed` while working and `make check` once before the push. For Red or system-level changes, also run `../.github/tools/checks.sh` and get an independent review by a fresh AI run. For other Go, UI or VM changes, run the fitting `make race`, `make e2e` or `make vm-test`.
+3. Run `make check-changed` while working and `make check` once before the push. For Red changes, also run `../.github/tools/checks.sh` and get an independent review by a fresh AI run. For other Go, UI or system changes, run the fitting `make race`, `make e2e` or `make vm-test`.
 4. Run `git fetch origin && git rebase origin/main` and push directly to `origin/main`.
 
 ### External contributor pull requests

@@ -1,8 +1,8 @@
 # Verification guide
 
-Status: Shipped · Bootstrap · Risk: Green · Code: none, this is a verification guide
+Status: Partial · Bootstrap · Risk: Green · Code: none, this is a verification guide
 
-How to prove that a change works on real programs before calling it done. Automated tests catch regressions in parts; this guide lists the real scenarios to exercise with disposable data or inside a test VM when using the `finish-feature` skill.
+How to prove that a change works on real programs before calling it done. Automated tests catch regressions in parts; this guide lists the scenarios to exercise with disposable data or inside a test VM when using the `finish-feature` skill. Scenarios below apply as each area is wired into the running programs; [build-order.md](build-order.md) tracks what works on a server today.
 
 ## Rules
 

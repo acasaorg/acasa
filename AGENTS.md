@@ -31,7 +31,7 @@ This is the developer's own PC. Code in this project formats disks.
 - Find the risk level in [pull-requests.md](docs/architecture/pull-requests.md) before you start. A run that did not write a red change reviews it before the push.
 - Work in your own git worktree.
 - **Push small commits directly to `main`,** after `git fetch` and a rebase onto `origin/main`. Each does one thing. Keep refactoring separate from behaviour changes.
-- Run `make check-changed` while you work, and `make check` once before a push. Don't repeat passing tests. For Red or system-level changes, run `../.github/tools/checks.sh` (plus an independent review); for other Go, UI or VM changes, run the fitting `make race`, `make e2e` or `make vm-test`.
+- Run `make check-changed` while you work, and `make check` once before a push. Don't repeat passing tests. Run `../.github/tools/checks.sh` for Red changes, or the fitting `make race`, `make e2e` or `make vm-test` for other Go, UI or system changes.
 - **Never put a link to an AI chat into a commit message or pull request.** Keep each commit below 1,000 lines written by hand, or split it. Only the owner may allow a larger one. A hook checks both. Never push with `--no-verify`.
 - Pull requests are only for external contributors, through `../.github/tools/pull-request.sh`.
 - **Everything runs on the owner's own computer.** Never add a GitHub Actions workflow, and never rely on its minutes.
