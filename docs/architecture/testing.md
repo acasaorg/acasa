@@ -23,10 +23,13 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 
 | Level | When | What |
 | --- | --- | --- |
+| **While working** | As often as you like | `make check-changed`: only the checks that your changes can affect |
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
 | **Slower checks** | Every pull request | `make verify`: `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
 | **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 26.04 |
 | **Real hardware** | Before "Preview" is removed from pools | A mini PC with at least three disks. See [storage.md](storage.md) |
+
+**`make check-changed`** compares your files with the last common commit of your branch and `origin/main`, also those that aren't committed yet. For Go it takes the changed packages and every package that needs them. When it doesn't know a file, or the file decides how things are checked, it runs all of `make check`. It prints what it runs and what it skips. It never replaces `make check` before a push. The rules are in `tools/check-changed.py`.
 
 **Fake host.** `acasa-hostd --fake` behaves like a server with example disks and apps. It lets the interface and API be built without root or Docker. `acasad` reads the disks itself, so it has a `--fake` too, which shows example disks.
 

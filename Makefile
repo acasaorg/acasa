@@ -159,16 +159,22 @@ in-modules = for m in $(MODULES); do (cd "$$m" && GOWORK=off $(1)) || exit 1; do
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block check-push-hook check-licenses check-shell
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-push-hook check-changed-plan check-licenses check-shell
 
-.PHONY: check race $(CHECKS)
+.PHONY: check check-changed race $(CHECKS)
 check: $(WEB_READY)
 	$(MAKE) -j4 --output-sync=target $(CHECKS)
+
+# Only what your changes can affect, while you work. Before a push, run check.
+check-changed: $(WEB_READY) $(RESTIC)
+	tools/check-changed.py
 
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
 check-push-hook:
 	python3 tools/git-hooks/pre-push --test
+check-changed-plan:
+	python3 tools/check-changed.py --test
 check-licenses: $(WEB_READY)
 	@mkdir -p .dev/licenses
 	@lists=; for m in $(MODULES); do \
