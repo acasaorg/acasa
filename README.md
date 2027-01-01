@@ -16,13 +16,15 @@ Debian 13 and Ubuntu 26.04 are supported. Other distributions are allowed, and [
 
 ## What works today
 
-- The five programs build, start and stop cleanly. The three that keep running answer a health check. `acasa-hostd` keeps the admin passwords and an audit log.
+- The web interface: setting a server up, signing in, a home page with the state of the server, people, one's own account, settings, disks, alerts and activity. In English and Romanian.
 - `sudo acasa install` puts acasa on a server with systemd. Debian 13 and Ubuntu 26.04 are supported, and other distributions are allowed. `sudo acasa uninstall` takes acasa away again and keeps the data.
 - `sudo acasa update <archive>` replaces it with a newer version, and brings the old one back with its data if the new one doesn't work.
-- `acasad` serves the web interface: setting a server up, signing in, a home screen that shows how it is doing, and pages for people and one's own account.
-- The API holds setup, signing in, sessions, accounts, jobs, live events and metrics. The TypeScript client for it is generated from the Go code.
+- `acasa doctor` finds out what is wrong, and `acasa diag` collects what somebody else needs to help.
+- Alerts by email, ntfy and webhook.
+- An MCP server, through which an AI assistant can look at the server.
+- The store shows apps and keeps their setup. **It can't start an app yet,** and disks can only be looked at.
 
-Everything else is planned. The [build order](docs/architecture/build-order.md) lists the steps, and each doc says how much of it exists.
+Backups, files, shares and remote access have code, but no server uses it yet. The [build order](docs/architecture/build-order.md) lists the steps, and each doc says how much of it exists.
 
 ## How the programs fit together
 
@@ -45,7 +47,7 @@ Everything else is planned. The [build order](docs/architecture/build-order.md) 
 | `acasa-updater` | Replaces the other programs, and rolls back if that fails | root, for one update at a time |
 | `acasa` | The command line | Whoever runs it |
 
-`acasad` and `acasa-hostd` talk to each other already. `acasa-filed` can look into folders, send files, make folders and move, but nothing starts it yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
+`acasad` and `acasa-hostd` talk to each other already. `acasa-filed` can do most work with files, but nothing starts it yet. [Root boundary](docs/architecture/root-boundary.md) explains why they are separate.
 
 ## Build and run
 

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: internal/api, api/openapi.jso
 
 How the web, Android and iOS apps talk to `acasad`, and how one file keeps all of them correct.
 
-Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, activity, apps, jobs, live events, metrics, host networking, disks, notifications, doctor/diagnostics and updates of acasa.
+Working today: Huma writes `api/openapi.json` from the Go types, and `make generate` builds the web client from it. It holds setup, signing in, sessions, accounts, phones, settings and preferences, apps and the store, disks, the state of backups and HTTPS, host networking, remote access, alerts and channels, activity, jobs, live events, metrics, doctor and diagnostics, MCP, and updates of acasa.
 
 ## Rules
 
@@ -32,11 +32,11 @@ Working today: Huma writes `api/openapi.json` from the Go types, and `make gener
 | Android | `openapi-generator` |
 | iOS | `swift-openapi-generator` |
 
-**Outside Huma:** `tus` file uploads, `Range` file downloads, thumbnails, the terminal and app proxying are plain Go `net/http` handlers, because they are binary streams rather than JSON. They are still documented in the OpenAPI file where expressible.
+**Outside Huma:** the live events, `/mcp` and the apps behind the gateway. Later also `tus` file uploads, `Range` file downloads, thumbnails and the terminal. They are plain Go `net/http` handlers, because they are binary streams rather than JSON. They are still documented in the OpenAPI file where expressible.
 
-**Live data** arrives through server-sent events, all on one connection: `GET /api/v1/events`. [activity.md](activity.md) explains it. WebSocket is only for the terminal.
+**Live data** arrives through server-sent events, all on one connection: `GET /api/v1/events`. [activity.md](activity.md) explains it. WebSocket will only be for the terminal.
 
-**Guides for app and plugin developers** are `docs/<area>-api.md` files, one per API area. They are written with the feature, never in advance. They explain use, while `openapi.json` holds the exact shapes.
+**Guides for app and plugin developers** will be `docs/<area>-api.md` files, one per API area. They are written with the feature, never in advance. None exists yet. They explain use, while `openapi.json` holds the exact shapes.
 
 ## When it fails
 

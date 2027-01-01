@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd, internal/brand, internal/se
 
 Which programs acasa consists of, what each may do and how they talk to each other. Read this first.
 
-Working today: the five programs in `cmd/` start and stop, and the three servers answer a health check. `acasad` serves one empty page. `acasa-filed` answers its first requests, but nothing starts it yet. Nothing else on this page is built.
+Working today: `acasad` with the web interface, the API, accounts, the gateway, jobs and MCP. `acasa-hostd` with the proof of admins, the audit log and updates of acasa. `acasa-updater` and the command line. `acasa-filed` and the remote access providers are programs that work in tests, but nothing starts them yet. `acasa-hostd` does nothing with disks, Docker, shares and backups yet.
 
 ## Rules
 
@@ -15,7 +15,7 @@ Working today: the five programs in `cmd/` start and stop, and the three servers
 - There is no Postgres, Redis or Docker dependency in the core.
 - Every app request goes through the gateway in `acasad`, so sign-in and access rules always apply.
 - **Code that must change together lives together.** A service gets its own repository only when it has different contributors, a different licence, a different release schedule or a different toolchain.
-- One folder per feature on both sides. An agent working on backups reads `internal/backup` and `web/src/features/backup` and little else.
+- One folder per feature on both sides. An agent working on disks reads `internal/storage` and `web/src/features/storage` and little else.
 
 ## How it works
 
@@ -47,9 +47,9 @@ Working today: the five programs in `cmd/` start and stop, and the three servers
 
 **`acasa-hostd`** accepts a fixed list of typed gRPC requests.
 
-**`acasa-filed`** does all file manager, upload, streaming and thumbnail work. systemd socket activation (`acasa-filed@.socket` and `acasa-filed@.service`, `User=%i`, `SocketGroup=acasa`, `SocketMode=0660`) spawns it on demand with zero custom `setuid` code. It will exit after 15 minutes of inactivity. All path handling uses Go's `os.Root`.
+**`acasa-filed`** does all file manager, upload, streaming and thumbnail work. Planned: systemd socket activation (`acasa-filed@.socket` and `acasa-filed@.service`, `User=%i`, `SocketGroup=acasa`, `SocketMode=0660`) spawns it on demand with zero custom `setuid` code. The program already takes such a socket, and exits after 15 minutes of inactivity. All path handling uses Go's `os.Root`.
 
-**Group changes.** Linux reads a program's group memberships only when it starts. When someone's folder access changes, `acasa-hostd` stops their `acasa-filed`, so the change applies immediately and not up to 15 minutes later.
+**Group changes.** Linux reads a program's group memberships only when it starts. When someone's folder access changes, `acasa-hostd` will stop their `acasa-filed`, so the change applies immediately and not up to 15 minutes later.
 
 **Restarts without dropped connections.** systemd holds `acasad`'s network ports through `acasad.socket`. While `acasad` restarts, new connections wait a moment instead of failing. Only a [self-update](self-update.md) closes the port for some seconds. `acasad` also needs no special right to use ports 80 and 443.
 
@@ -73,37 +73,41 @@ Working today: the five programs in `cmd/` start and stop, and the three servers
 
 **Keeping repositories in step:** each acasa release opens a pull request in both phone repositories with the new `openapi.json`. The API only grows within a major version, so an older phone app keeps working with a newer server. `acasa-apps` states the oldest acasa version that each app needs.
 
-All ten repositories already exist, and most hold only rules and checks. The [organisation page](https://github.com/acasaorg/.github/blob/main/profile/README.md) says which ones have started.
+All ten repositories exist, and several hold only rules and checks. The [organisation page](https://github.com/acasaorg/.github/blob/main/profile/README.md) says which ones have started.
 
 ### Layout of this repository
-
-A folder appears with its first code, so most of these don't exist yet.
 
 ```
 cmd/            acasad, acasa-hostd, acasa-filed, acasa-updater,
                 acasa (command line, doctor and diag)
 internal/
-  accounts/ apps/ backup/ doctor/ files/ gateway/ jobs/ mcp/
-  metrics/ network/ notifications/ plugins/ shares/ storage/ updates/
+  accounts/ activity/ apps/ appstore/ backup/ catalogue/ doctor/ files/
+  gateway/ https/ jobs/ live/ mcp/ metrics/ network/ notifications/
+  pairing/ plugins/ remoteaccess/ settings/ shares/ storage/ thumbs/
+  hostd/        the requests of acasa-hostd
+  installer/ release/ channel/ selfupdate/ updates/   installing and updating
   api/          routes and API errors, the only place that imports Huma
+  database/     opening and copying the SQLite files
+  password/ texts/
   service/      starting, health check and stopping, shared by the programs
   platform/     the only place that knows distribution differences
   brand/        product name, domain, paths shown to users
-proto/          hostd contract
-sdk/            plugin SDK and remote access Protobufs (own Go module)
+proto/          contracts of hostd and of remote access
+sdk/            plugin SDK (own Go module)
 providers/
-  tailscale/    first-party remote access provider (also Headscale. WireGuard, Pangolin and NetBird follow)
+  tailscale/ wireguard/ pangolin/ netbird/   remote access, the first also for Headscale
 skills/
   acasa-troubleshooting/   AI troubleshooting skill, for users
 AGENTS.md                  rules for all coding agents
 .agents/skills/            skills for developing acasa, linked into .claude/skills/
 api/openapi.json           generated and committed
 design/tokens.json         shared by web and phone apps
-web/                       React app, folders match internal/
+web/                       React app, in src/features/ one folder for each feature
+tools/                     restic, and the check of licences
 db/                        migrations and SQL queries
 test/vm/                   Scenarios in virtual machines
 docs/                      listed in docs/README.md
-install/                   install.sh and systemd units (including acasa-filed@.socket)
+install/                   install.sh and systemd units
 ```
 
 ## When it fails
@@ -127,4 +131,7 @@ Confidence in socket-activated `acasa-filed` with `tus` uploads is high. It is t
 
 ## Not yet
 
-Everything except starting, the health check and the empty page.
+- The units of `acasa-filed`, and everything that starts it.
+- The units of the remote access providers.
+- Disks, Docker, shares and backups in `acasa-hostd`.
+- The pull requests in both phone repositories with a new `openapi.json`. There is no release yet.

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, cmd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates. Nothing about disks and apps is built.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates. It has no request for disks or apps yet, so every rule about them below is a rule for that code.
 
 ## Rules
 
@@ -58,7 +58,7 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 The Docker socket is equal to root, so whatever holds it must not face the network. The alternative, one root program that also serves the web, was rejected: a single bug in the web part would give away the whole server.
 
-Curated-only apps are what make this boundary strong. If custom Compose files are added later, they require the same step-up verification, because a Compose file can take over the host.
+Curated-only apps are what make this boundary strong. Compose files that an admin adds or changes require the same step-up verification, because a Compose file can take over the host. The store can save such files, but `acasa-hostd` runs none yet.
 
 Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a client without root tried 21 ways around it and none worked.
 

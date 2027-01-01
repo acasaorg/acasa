@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: internal/database
 
 How `acasad` stores its data: two SQLite files on the server, with nothing else to install.
 
-Working today: opening a file safely, updating its tables, and copying it. `acasad` keeps accounts, jobs and measurements in the two files.
+Working today: opening a file safely, updating its tables, and copying it. `acasad` keeps accounts, settings, alerts, apps, jobs and everything else in `acasa.db`, and measurements in `metrics.db`.
 
 ## Rules
 
@@ -55,4 +55,4 @@ The core must start on a broken system, without Docker or other services. That r
 
 ## Not yet
 
-- A test that cuts the power. It needs a VM.
+- A test that cuts the power while `acasad` writes. The tests of installing, updating and backups already do so in virtual machines.
