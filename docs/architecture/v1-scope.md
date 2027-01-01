@@ -59,6 +59,18 @@ The decisions, taken on 23 December 2026:
 - "Usage statistics" means CPU, memory, disk and network per app and for the server. It does not mean tracking users. acasa sends no telemetry.
 - The interface ships in English and Romanian from the start.
 
+### Settled reversals and removals
+
+Decisions changed deliberately since the first plan. Recorded here so an agent never mistakes an intentional change for drift or brings back a retired pattern.
+
+| Changed or removed | When | Why |
+| --- | --- | --- |
+| GitHub Actions workflows | 24 Dec 2026 | Private-repo minutes ran out in two days. All checks, VMs, reviews and builds run on the owner's own computer. See [pull-requests.md](pull-requests.md) |
+| Pull-request ceremony for solo owner and local agents | 25 Dec 2026 | Squashed PRs created multi-thousand-line commits and burned tokens. Owner and local agents rebase and push small commits directly to `main`; pull requests stay for external contributors |
+| Custom WebAuthn passkey verifier | 27 Dec 2026 | Replaced by `go-webauthn` per [2026-12-27-decisions-for-the-next-steps.md](../design/2026-12-27-decisions-for-the-next-steps.md), keeping the strict test cases |
+| First-visit 200 KB frontend download cap | 30 Dec 2026 | Deferred while building the core features and UI; runtime speed and idle limits remain enforced. See [performance.md](performance.md) |
+| Storage before the first running app | 1 Jan 2027 | One app end-to-end (Uptime Kuma on the system disk) joins the store, `acasa-hostd`, Docker, gateway, rollback and backup before disk pools start. See [build-order.md](build-order.md) and [ROADMAP.md](../../ROADMAP.md) |
+
 ## When it fails
 
 The open risks, and what to do about each:

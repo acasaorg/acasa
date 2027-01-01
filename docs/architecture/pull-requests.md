@@ -16,9 +16,9 @@ Working today: all of it, except the checks under [Not yet](#not-yet).
 
 | Level | Files | Before pushing / merging |
 | --- | --- | --- |
-| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | `make check`, relevant slow/VM checks (`../.github/tools/checks.sh`), and an independent AI review that takes extra care |
-| **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | `make check` and relevant tests; external PRs also require `../.github/tools/checks.sh` and one AI review |
-| **Green** | Web screens, interface texts, other docs, tests | `make check`; external PRs also require `../.github/tools/checks.sh` and one AI review |
+| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | `make check`, `../.github/tools/checks.sh` (includes `make verify` and VM tests when system files change), and an independent AI review that takes extra care |
+| **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | `make check` and the fitting slower check (`make race`, `make e2e` or `make vm-test`); external PRs also require `../.github/tools/checks.sh` and one AI review |
+| **Green** | Web screens, interface texts, other docs, tests | `make check` (plus `make e2e` for UI behaviour changes); external PRs also require `../.github/tools/checks.sh` and one AI review |
 
 Patch updates were green in the first plan. They are yellow now, because a script that looks only at file names can't tell a patch update from a new dependency.
 
@@ -32,7 +32,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 1. Work in a dedicated git worktree so concurrent agents do not touch the same files.
 2. Make small, focused commits with clear messages (no links to AI chats) and matching doc updates.
-3. Run `make check-changed` while working and `make check` once before the push, and run `../.github/tools/checks.sh` (plus an independent review by a fresh AI run) for Red changes or system-level changes.
+3. Run `make check-changed` while working and `make check` once before the push. For Red or system-level changes, also run `../.github/tools/checks.sh` and get an independent review by a fresh AI run. For other Go, UI or VM changes, run the fitting `make race`, `make e2e` or `make vm-test`.
 4. Run `git fetch origin && git rebase origin/main` and push directly to `origin/main`.
 
 ### External contributor pull requests

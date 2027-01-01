@@ -83,4 +83,3 @@ One line each. The owner decides when they come up.
 - NetBird's libraries have known security problems. Nothing starts that provider. Update them before it is used, because `checks.sh` fails until then.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
 - The store saves apps that ask for full rights, and some of its errors repeat what somebody typed. Both belong to task 2.
-- `AGENTS.md` and `pull-requests.md` disagree on when risky changes need the full `checks.sh`.

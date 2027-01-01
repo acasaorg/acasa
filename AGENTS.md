@@ -27,11 +27,11 @@ This is the developer's own PC. Code in this project formats disks.
 
 ## How to work
 
-- **Work only on the task under "Now" in [ROADMAP.md](ROADMAP.md),** unless the owner asks for something else. Note other problems there and go on. After two failed attempts, stop and ask. Use the skills in `.agents/skills/`: `plan-feature`, `review-change`, `finish-feature`.
+- **Work only on the task under "Now" in [ROADMAP.md](ROADMAP.md),** unless the owner asks for something else. Note other problems there and go on. After two failed attempts, stop and ask. Use the skills in `.agents/skills/`: `plan-feature`, `review-change`, `finish-feature`, `unslop`.
 - Find the risk level in [pull-requests.md](docs/architecture/pull-requests.md) before you start. A run that did not write a red change reviews it before the push.
 - Work in your own git worktree.
 - **Push small commits directly to `main`,** after `git fetch` and a rebase onto `origin/main`. Each does one thing. Keep refactoring separate from behaviour changes.
-- Run `make check-changed` while you work, and `make check` once before a push. Don't repeat passing tests. Also run `../.github/tools/checks.sh`, or the fitting `make race`, `make e2e` or `make vm-test`, for risky, system or UI code.
+- Run `make check-changed` while you work, and `make check` once before a push. Don't repeat passing tests. For Red or system-level changes, run `../.github/tools/checks.sh` (plus an independent review); for other Go, UI or VM changes, run the fitting `make race`, `make e2e` or `make vm-test`.
 - **Never put a link to an AI chat into a commit message or pull request.** Keep each commit below 1,000 lines written by hand, or split it. Only the owner may allow a larger one. A hook checks both. Never push with `--no-verify`.
 - Pull requests are only for external contributors, through `../.github/tools/pull-request.sh`.
 - **Everything runs on the owner's own computer.** Never add a GitHub Actions workflow, and never rely on its minutes.

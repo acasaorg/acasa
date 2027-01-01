@@ -1,6 +1,8 @@
 # Non-goals
 
-What acasa will never do, and why. Things that are only postponed are in [v1-scope.md](architecture/v1-scope.md).
+What acasa will never do, and why. These are settled product boundaries — not "later" and not open to workarounds through a plugin, an app override or a client setting. Do not write code for them, and say so plainly if asked.
+
+Things that are only postponed are in [v1-scope.md](architecture/v1-scope.md); the current build order is in [ROADMAP.md](../ROADMAP.md).
 
 | acasa will never | Because |
 | --- | --- |

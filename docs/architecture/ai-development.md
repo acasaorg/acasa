@@ -4,7 +4,7 @@ Status: Partial · Bootstrap · Risk: Yellow · Code: AGENTS.md, .claude, .agent
 
 How several AI tools build acasa together, quickly and without breaking the server, the code or the developer's PC.
 
-Working today: the shared rules file, three skills, and command blocks for all three tools. No feature has been built with the skills yet. The blocks for Antigravity and opencode were tested outside the tools only.
+Working today: the shared rules file, four skills, and command blocks for all three tools. No feature has been built with the skills yet. The blocks for Antigravity and opencode were tested outside the tools only.
 
 ## Rules
 
@@ -31,6 +31,13 @@ Don't write detailed docs for features that come much later. They go stale, and 
 - Dependencies follow the rules in [stack.md](stack.md).
 - Commits do one thing and stay small, traceable and human-readable. Refactoring and behaviour changes are separate.
 
+**Evidence and honesty**
+
+- Report real commands, real observations and what was **not** run or **not** tested. Fabricating checks, logs, APIs, captures or test results is forbidden.
+- Exercise affected behaviour against real programs (or a VM for root, disks and Docker) using [verification-guide.md](verification-guide.md). For visible UI changes, check light and dark themes at laptop and 320 px phone width and redact any private data from captures.
+- An independent review names its scope, method, findings, resolutions and what it did not check. "No problems found" alone is not a review.
+- Run the `unslop` skill on design notes, docs and review summaries so writing stays plain, concrete and free of filler.
+
 **The development PC.** An agent writing disk code can erase the machine it runs on.
 
 - Disk-changing code runs only inside test VMs.
@@ -49,6 +56,7 @@ Don't write detailed docs for features that come much later. They go stale, and 
 | `plan-feature` | Before the code: one page, checked by several agents with at least two models, agreed by the owner |
 | `review-change` | Before a red change is pushed: a run that didn't write it tries to break it |
 | `finish-feature` | After the code: proof that it works with the real programs, and the docs |
+| `unslop` | Before finishing docs, design notes, commit messages or reviews: cut AI filler while keeping facts exact |
 
 | Tool | Models | Block for disk commands |
 | --- | --- | --- |
