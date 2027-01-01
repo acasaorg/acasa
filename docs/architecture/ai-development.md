@@ -11,7 +11,7 @@ Working today: the shared rules file, three skills, and command blocks for all t
 **From idea to code**
 
 1. **One issue per feature,** on the feature form: the goal, what is out of scope, how it can fail and how we know it works. Work starts when the owner labels it `accepted`.
-2. **Read the architecture doc first.** It is the design. For a red area (storage, backup, accounts, updates, root programs), the full design is written and agreed before any code, as a dated note in `docs/design/`.
+2. **Design before code, for every feature.** Read the architecture doc, then write a dated note in `docs/design/`. Several agents check it, and the owner agrees to it. [ROADMAP.md](../../ROADMAP.md) lists the steps. Half a page is enough for a small feature.
 3. **Build in small, bite-sized commits directly on `main`,** rebasing onto `origin/main` before pushing, and change the architecture doc in the same commit. Reserve pull requests and PR auditing for external contributors (and keep even external PRs in small, readable commits).
 4. **A different AI run reviews red changes and external pull requests** than the one that wrote them.
 
@@ -46,7 +46,7 @@ Don't write detailed docs for features that come much later. They go stale, and 
 
 | Skill | When |
 | --- | --- |
-| `plan-feature` | Before the code: one page, attacked by a fresh run, agreed by the owner |
+| `plan-feature` | Before the code: one page, checked by several agents with at least two models, agreed by the owner |
 | `review-change` | Before a red change is pushed: a run that didn't write it tries to break it |
 | `finish-feature` | After the code: proof that it works with the real programs, and the docs |
 
@@ -63,7 +63,7 @@ All three block `sudo`, `mkfs`, `wipefs`, `sfdisk`, `parted`, `dd`, `mount`, `bt
 | Job | Tool | How |
 | --- | --- | --- |
 | Architecture and designs | Claude Code | As a doc or design note that the owner agrees to |
-| Building features | Any of the three | Dedicated git worktree, small traceable commits rebased onto and pushed directly to `main`. Never two agents in the same folder |
+| Building features | Antigravity. DeepSeek for small, clear tasks | Dedicated git worktree, small traceable commits rebased onto and pushed directly to `main`. Never two agents in the same folder |
 | Red-area review | A fresh run or another tool than the author | Locally before pushing changes that can lose data or cross the root boundary |
 | External pull request review | Any of the three, never the author | On the owner's computer via `../.github/tools/pull-request.sh` |
 | Sorting issues | Any of the three | When the owner asks, with labels and comments only |

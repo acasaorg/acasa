@@ -8,6 +8,7 @@ The steps that lead to the first public release and beyond, and how we know each
 
 ## Rules
 
+- **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into tasks, and may take a part of a later step first. This page says when a step is done.
 - **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
 - Each step ends in something the owner uses. Don't start the next one until its "done when" line is true.
 - Every open technical risk is tested in step 0, except Btrfs pools, which are tested in step 2.

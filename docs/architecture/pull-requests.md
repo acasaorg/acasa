@@ -32,7 +32,7 @@ Patch updates were green in the first plan. They are yellow now, because a scrip
 
 1. Work in a dedicated git worktree so concurrent agents do not touch the same files.
 2. Make small, focused commits with clear messages (no links to AI chats) and matching doc updates.
-3. Run `make check` before every commit, and run `../.github/tools/checks.sh` (plus an independent review by a fresh AI run) for Red changes or system-level changes.
+3. Run `make check-changed` while working and `make check` once before the push, and run `../.github/tools/checks.sh` (plus an independent review by a fresh AI run) for Red changes or system-level changes.
 4. Run `git fetch origin && git rebase origin/main` and push directly to `origin/main`.
 
 ### External contributor pull requests

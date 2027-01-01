@@ -12,7 +12,7 @@ For people and agents who change the code. Guides for people who *use* acasa wil
 
 - A doc lives in the repository that owns the behaviour. Other repositories link to it and never copy it.
 - Write each fact in one place and link to it from others.
-- Agents' task lists and working notes stay out of the repository.
+- Agents' task lists and working notes stay out of the repository. The one plan is [ROADMAP.md](../ROADMAP.md): what comes now, and why in that order.
 - Keep each file under about 1,500 words, and split it by topic when it grows. Silo's backup doc has 27,000 words, which fills much of an agent's memory before it starts working.
 - `AGENTS.md` holds rules and links, and explanations belong here. It has at most 1,200 words, which a test checks. Move something out before it grows further.
 

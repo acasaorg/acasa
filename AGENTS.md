@@ -9,9 +9,9 @@ acasa turns a Linux server into a home cloud: apps, files, backups, remote acces
 - **Before changing an area, read its architecture doc. Its rules count as much as the ones here.** Read [non-goals](docs/non-goals.md) and [v1 scope](docs/architecture/v1-scope.md) before proposing a feature.
 - Check the status line. `Planned` means the code does not exist yet.
 - **Docs first: they say what the code does.** Change the doc, then the code, in the same commit. When something ships, rewrite its doc to match the real code and set the status to `Shipped`. When something is replaced, remove what described it, also its design note.
-- For a new feature or a lasting decision, write a dated note in `docs/design/` first and get it agreed. Once built, its result moves into `docs/architecture/`.
+- **Every feature is designed before it is built:** a dated note in `docs/design/`, checked by several agents and agreed by the owner. Once built, its result moves into `docs/architecture/`.
 - If code and docs disagree, the code follows the doc, unless the owner decides otherwise. Tell the owner. Never change a rule in a doc only because the code breaks it.
-- Write each fact once and link to it. Keep plans and working notes out of the repo. Guides for users belong in `acasa-website`.
+- Write each fact once and link to it. Plans stay out of the repo, except `ROADMAP.md`. Guides for users belong in `acasa-website`.
 
 ## Safety on this machine
 
@@ -27,11 +27,11 @@ This is the developer's own PC. Code in this project formats disks.
 
 ## How to work
 
-- One feature at a time, through every layer. See [build-order.md](docs/architecture/build-order.md). Use the skills `plan-feature`, `review-change` and `finish-feature` in `.agents/skills/`.
-- Find the risk level in [pull-requests.md](docs/architecture/pull-requests.md) before you start. For a new red feature, the design is agreed before you write code. A run that did not write a red change reviews it before the push.
-- Work in your own git worktree, so that parallel agents do not collide.
-- **Push small commits directly to `main`,** after `git fetch` and a rebase onto `origin/main`. Each does one thing that a human can follow. Keep refactoring separate from behaviour changes.
-- Run `make check` before every commit. Also run `../.github/tools/checks.sh`, or the fitting `make race`, `make e2e` or `make vm-test`, for risky, system or UI code.
+- **Work only on the task under "Now" in [ROADMAP.md](ROADMAP.md),** unless the owner asks for something else. Note other problems there and go on. After two failed attempts, stop and ask. Use the skills in `.agents/skills/`: `plan-feature`, `review-change`, `finish-feature`.
+- Find the risk level in [pull-requests.md](docs/architecture/pull-requests.md) before you start. A run that did not write a red change reviews it before the push.
+- Work in your own git worktree.
+- **Push small commits directly to `main`,** after `git fetch` and a rebase onto `origin/main`. Each does one thing. Keep refactoring separate from behaviour changes.
+- Run `make check-changed` while you work, and `make check` once before a push. Don't repeat passing tests. Also run `../.github/tools/checks.sh`, or the fitting `make race`, `make e2e` or `make vm-test`, for risky, system or UI code.
 - **Never put a link to an AI chat into a commit message or pull request.** Keep each commit below 1,000 lines written by hand, or split it. Only the owner may allow a larger one. A hook checks both. Never push with `--no-verify`.
 - Pull requests are only for external contributors, through `../.github/tools/pull-request.sh`.
 - **Everything runs on the owner's own computer.** Never add a GitHub Actions workflow, and never rely on its minutes.
@@ -78,11 +78,11 @@ Reasons are in [root-boundary.md](docs/architecture/root-boundary.md).
 ## Commands
 
 - `make dev`: everything in fake mode, with live reload
-- `make check-changed`: while you work, only the checks that your changes can affect
-- `make check`: format, lint, unit tests, generated files, docs links. Must pass before you say a task is done
+- `make check-changed`: only the checks that your changes can affect
+- `make check`: all fast checks. Must pass before you say a task is done
 - `make verify`: `make check` and all slower checks. Must pass for external pull requests and risky or system changes
 - `make race`, `make e2e`: the race detector, and the web interface in a browser, against the real programs in fake mode
 - `make vm-test T=<name> VM=<system>`: one scenario in a VM
-- `make generate`, `make texts`: generated files, and the texts from your local `acasa-translations`
-- `make build`, `make release`: all programs, and an archive for the installer
+- `make generate`, `make texts`: generated files, and texts from `acasa-translations`
+- `make build`, `make release`: the programs, and an installer archive
 - `make hooks`: sets up the hook for a clone
