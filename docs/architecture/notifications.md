@@ -4,7 +4,7 @@ Status: Partial · Step 5 · Risk: Yellow · Code: internal/notifications, inter
 
 Tells the user when something needs attention, also when the browser is closed.
 
-Working today: the alert inbox, delivery tracking, live `alert` server-sent events, three built-in channels (email, ntfy, webhook) with admin channel management, per-channel language (`en`/`ro`, stored in channel config with English default), shared localized alert texts from `acasa-translations` (via `internal/texts`) with header/HTML/link sanitization, test sends, web screens for the inbox (`/alerts`), header unread badge, and admin channel management (`/alerts/channels`), and background `acasa doctor` health alerts (`internal/notifications/monitor.go`).
+Working today: the alert inbox, delivery tracking, live `alert` server-sent events, three built-in channels (email, ntfy, webhook) with admin channel management, per-channel language (`en`/`ro`, stored in channel config with English default), shared localized alert texts from `acasa-translations` (via `internal/texts`) with header/HTML/link sanitization, test sends, pages for the inbox (`/alerts`) and for admins the channels (`/settings/notifications`), the number of unread alerts on the bell, and background `acasa doctor` health alerts (`internal/notifications/monitor.go`).
 
 ## Rules
 
@@ -56,4 +56,4 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 ## Not yet
 
-- UnifiedPush, Pushover, and wiring further features (backups, storage SMART, updates) to raise alerts automatically.
+- UnifiedPush, Pushover, and letting further features (backups, SMART, updates) raise alerts.

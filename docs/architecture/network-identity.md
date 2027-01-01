@@ -84,4 +84,4 @@ Spike 3 verifies that a caller behind a subnet router gets no identity. It also 
 
 ## Not yet
 
-The rules for accounts work and are tested in `internal/accounts/network_test.go`, but nothing uses them yet. Missing are the list of people from each provider, the gateway, the providers, the API, the screens, and the end of live connections together with the session.
+The rules for accounts work and are tested in `internal/accounts/network_test.go`, but nothing uses them yet. Everything on this page about what people see is planned. Missing are the list of people from each provider, the gateway, the providers, the API, the screens, and the end of live connections together with the session.

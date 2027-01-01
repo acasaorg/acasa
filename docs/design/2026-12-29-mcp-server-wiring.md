@@ -1,6 +1,6 @@
 # MCP server wiring, persistence and live tools
 
-Status: agreed · 29 December 2026 · Red
+Status: built, except the page in the settings, see [mcp.md](../architecture/mcp.md) · 29 December 2026 · Red
 
 ## Problem
 

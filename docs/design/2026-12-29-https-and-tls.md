@@ -1,6 +1,6 @@
 # HTTPS and TLS listeners in `acasad`
 
-Status: agreed · 29 December 2026 · Yellow
+Status: agreed, only the explanation at the setup is built, see [https.md](../architecture/https.md) · 29 December 2026 · Yellow
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Authenticator codes (TOTP) and scoped API tokens
 
-Status: proposed · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
+Status: the package is built, and nothing uses it · 24 December 2026 · Risk: Red · Architecture: [accounts.md](../architecture/accounts.md)
 
 ## Problem
 

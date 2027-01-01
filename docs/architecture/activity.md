@@ -22,7 +22,7 @@ The first kind of job is `update-acasa`, see [self-update.md](self-update.md). I
 
 **Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. The newest numbers of the server follow at once, without waiting for the next measurement. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. `updating` says that acasa is about to be replaced, and everybody hears it. The stream ends at most 15 seconds after the person is signed out.
 
-**The timeline** combines the audit log with system events: app updates, snapshots, test restores of backups, scrubs and device pairings. The page "Activity" and `GET /api/v1/activity` show it to admins. `internal/activity` reads both sources whenever somebody asks, and keeps no copy.
+**The timeline** combines the audit log with the jobs. App updates, snapshots, test restores of backups, scrubs and device pairings join with their features. The page "Activity" and `GET /api/v1/activity` show it to admins. `internal/activity` reads both sources whenever somebody asks, and keeps no copy.
 
 - **An entry of the timeline is one thing that happened.** The audit log has two entries for a change, its start and its end. Here they have one ID, and the newest counts.
 - **A page begins where the one before ended,** in each source by itself. So nothing is missing or shown twice when entries arrive meanwhile, or when the clock of the server jumps. The numbers in the audit log decide what is new, not the time.
@@ -31,7 +31,7 @@ The first kind of job is `update-acasa`, see [self-update.md](self-update.md). I
 - **Text in an entry is never trusted.** The page leaves out characters that nobody sees or that turn the text around, and cuts what is too long. An action or result that it doesn't know appears by its technical name, below a general text.
 - **A member doesn't see the timeline.** Their own jobs are in `GET /api/v1/jobs`. A page for them comes with the first job that a member can start.
 - An [alert](notifications.md) asks a person to do something, and can be read and deleted. It isn't in the timeline.
-- The page isn't in the navigation, which is full on a phone of 320 px. The home page links to it, and the search finds it.
+- The page is in the sidebar. A phone has it in the settings, because the bar there has room for four.
 
 A rollback of acasa itself is a new entry in the audit log, because that log is never restored. So an older version must accept entries that a newer one wrote. See [root-boundary.md](root-boundary.md) and [self-update.md](self-update.md).
 

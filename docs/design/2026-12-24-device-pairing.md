@@ -1,6 +1,6 @@
 # Device pairing and server certificate
 
-Status: draft · 24 December 2026 · Step 6 · Risk: Red
+Status: the server's side is built, except the listener for phones, see [device-pairing.md](../architecture/device-pairing.md) · 24 December 2026 · Step 6 · Risk: Red
 
 ## Problem
 

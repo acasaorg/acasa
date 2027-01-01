@@ -15,7 +15,7 @@ Working today: `internal/mcp` implements an off-by-default `/mcp` JSON-RPC 2.0 S
 
 ## How it works
 
-`acasad` serves MCP at `/mcp` (target: official Go MCP SDK when wired into `cmd/acasad`; `internal/mcp` currently implements the core Streamable HTTP JSON-RPC 2.0 layer with zero extra dependencies). The admin turns it on and creates a token.
+`acasad` serves MCP at `/mcp`. `internal/mcp` has its own layer for Streamable HTTP and JSON-RPC 2.0, without a dependency. An admin turns it on and creates a token through the API.
 
 **Troubleshooting skill.** acasa ships `skills/acasa-troubleshooting/`, so users can point Claude Code, Codex or other MCP clients at their server to diagnose issues safely. Its structure follows Silo's troubleshooting skill. It uses the checks from [diagnostics.md](diagnostics.md).
 
@@ -36,4 +36,4 @@ Most people who run a home server have no colleague to ask. An assistant that ca
 
 ## Not yet
 
-Adopting the official Go MCP SDK (see [stack.md](stack.md)) and the admin web UI for enabling MCP and managing tokens.
+The official Go SDK, which [stack.md](stack.md) chose. A page to turn MCP on and manage tokens. Tools that change something: the scopes `operate` and `admin` exist, and no tool uses them.

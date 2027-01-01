@@ -36,7 +36,7 @@ Only real disks and network cards count. Where acasa finds none, as in some cont
 
 ## Why this way
 
-One set of checks serves the command line, the interface and AI assistants, so all three give the same answer. Editing the network is not in v1. No reason was recorded, but a mistake there can lock the user out.
+One set of checks serves the command line, the API and AI assistants, so all three give the same answer. Editing the network is not in v1. No reason was recorded, but a mistake there can lock the user out.
 
 ## Tests
 
@@ -50,4 +50,4 @@ Step 1 is done when `acasa doctor` reports green on fresh Debian and Ubuntu VMs.
 
 ## Not yet
 
-Checks for parts that don't exist yet (disk SMART, Docker, remote reachability), and metrics per app, which come with the first app.
+A page for these checks in the interface. Checks for parts that don't exist yet (disk SMART, Docker, remote reachability), and metrics per app, which come with the first app.

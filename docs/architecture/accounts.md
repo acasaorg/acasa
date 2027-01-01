@@ -6,7 +6,7 @@ Who can sign in to acasa, how they prove who they are, and what they may see.
 
 ## Rules
 
-- Passwords are hashed with Argon2id. Authenticator codes are optional. Passkeys work where HTTPS is valid.
+- Passwords are hashed with Argon2id. Planned: optional authenticator codes, and passkeys where HTTPS is valid.
 - Sessions are random tokens stored as hashes. No JWTs. A session ends after 30 days without use, and after a year in any case.
 - A new session is saved only if the password is still the one that was checked.
 - After 5 wrong passwords, an address waits for that name. Nobody can lock out somebody else.
@@ -20,17 +20,19 @@ Who can sign in to acasa, how they prove who they are, and what they may see.
 
 The decisions and their reasons are in the [design note](../design/2026-12-24-accounts-and-sign-in.md).
 
-**Tables:** `accounts`, `identities (provider, subject)` and `sessions`, later also `devices` and `api_tokens`. Password, passkey, network identity and later OpenID Connect are all rows in `identities`. That is how the account model supports single sign-on for apps from the first migration. The `devices` table arrives in step 6, with [device pairing](device-pairing.md).
+**Tables:** `accounts`, `identities (provider, subject)`, `sessions`, and `devices` for [paired phones](device-pairing.md). Later also `api_tokens`. Password, passkey, network identity and later OpenID Connect are all rows in `identities`. That is how the account model supports single sign-on for apps from the first migration.
 
-**Linux users.** An account with file access gets a Linux user with no login shell, and `acasa-hostd` enables `acasa-filed@<user>.socket`. Only `internal/hostd/linuxusers.go` chooses the IDs, and it never gives one twice. The rules are in [root-boundary.md](root-boundary.md), and [files.md](files.md) explains the worker.
+**Linux users (planned).** An account with file access will get a Linux user with no login shell, and `acasa-hostd` will enable `acasa-filed@<user>.socket`. `internal/hostd/linuxusers.go` already chooses the IDs, and never gives one twice. Nothing makes the users yet. The rules are in [root-boundary.md](root-boundary.md), and [files.md](files.md) explains the worker.
 
-**First sign-in.** The installer prints a one-time setup code, so nobody else on the network can claim a fresh server.
+**First sign-in.** The installer prints a one-time setup code, so nobody else on the network can claim a fresh server. Claiming it is the first of [three steps](../design/2026-12-30-onboarding-flow.md).
 
 **Browsers and apps.** A browser gets a cookie that scripts can't read. An app asks for the token itself with `want_token` and sends it as `Authorization: Bearer`. `internal/api/routes.go` checks who asks before it reads the rest of a request.
 
+**The pages.** Everybody has `/settings/account`: the devices where they are signed in, each with a button to sign it out, and their password. Admins have `/people` for members. `web/src/features/accounts/door.tsx` is what a stranger sees.
+
 **Admin credential changes** go to `acasa-hostd` first, with proof of an existing credential. `acasad` updates its own copy only after `acasa-hostd` confirms.
 
-**Passkeys belong to one address.** A passkey made on the Tailscale address does not work on the home network address, so the interface says where each one works.
+**Passkeys belong to one address (planned).** A passkey made on the Tailscale address does not work on the home network address, so the interface will say where each one works.
 
 Sign-in through a remote access provider is in [network-identity.md](network-identity.md).
 
@@ -40,7 +42,7 @@ Sign-in through a remote access provider is in [network-identity.md](network-ide
 | --- | --- |
 | A crash separates the two copies of an admin credential | `acasa-hostd` is right, and `acasad` repairs itself on start |
 | The admin password is lost | It is reset only with `sudo acasa admin reset` on the server |
-| A passkey doesn't work on this address | The interface says where it works. The password still does |
+| A passkey doesn't work on this address (planned) | The interface says where it works. The password still does |
 
 ## Why this way
 
@@ -58,5 +60,10 @@ One `identities` table for every way to sign in means that a new way is a new ro
 
 ## Not yet
 
-- The screens. The requests work, and `api/openapi.json` lists them.
-- Passkey WebAuthn registration/CBOR attestation & HTTP/gRPC wiring into `acasad`/`acasa-hostd` (the core assertion & plan-signing verifier is in `internal/accounts/passkey`), SQLite/API wiring for `internal/accounts/mfa` (TOTP & API tokens), and saving and enforcing the folder rights of `internal/accounts/access`, and making the Linux users. Access to single apps is in [apps.md](apps.md).
+Three packages are written and tested, and no program uses them:
+
+- `internal/accounts/passkey` checks passkeys. Registering one, and the way through `acasad` and `acasa-hostd`, are missing.
+- `internal/accounts/mfa` has authenticator codes and API tokens. Tables, API and pages are missing.
+- `internal/accounts/access` has the rights to folders. Saving and enforcing them is missing, and so are the Linux users.
+
+Who may open an app is in [apps.md](apps.md).

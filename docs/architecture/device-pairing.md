@@ -14,17 +14,17 @@ Working today: `internal/pairing` generates and persists the pinned ECDSA P-256 
 
 ## How it works
 
-1. The web interface displays a short-lived QR code (`POST /api/v1/auth/device/start` and `/poll`).
+1. The web interface will display a short-lived QR code (`POST /api/v1/auth/device/start` and `/poll`).
 2. Scanning it pairs the phone as a named entry in `devices`.
 3. It configures both the server's home network address (mDNS or local IP) and its remote address automatically.
 
 Because the app knows the certificate, phone traffic on the home network is encrypted from the first minute, without a domain or a warning. The server creates that certificate. See [https.md](https.md).
 
-This and the `devices` table arrive in step 6, with the first app that uses them.
+The companion app that uses this arrives in step 6.
 
 ## When it fails
 
-- **A phone is lost:** revoke it in the web interface. Only that phone loses access.
+- **A phone is lost:** revoke it (`DELETE /api/v1/devices/{id}`). Only that phone loses access.
 - **The code expired:** show a new one.
 - **The server certificate expired or was rotated:** `LoadOrCreateServerCert` refuses expired or partial cert/key files; rotating the certificate invalidates existing pins and requires re-pairing phones.
 

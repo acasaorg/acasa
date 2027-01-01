@@ -10,12 +10,12 @@ Working today: `internal/https` evaluates the server's browser HTTPS posture (`p
 
 - Plain HTTP works on the home network on day one.
 - Never show a certificate warning. Explain the situation on the setup screen instead.
-- The setup screen recommends adding real HTTPS, and says plainly that passwords on plain HTTP can be read by others on the same network.
+- The setup recommends adding real HTTPS, and says plainly that passwords on plain HTTP can be read by others on the same network.
 - All tabs share one live-update connection.
 
 ## How it works
 
-Passkeys, and installing the web app as a PWA on a phone, need valid HTTPS. `http://acasa.local` cannot provide it. Three things can add it: Tailscale, a future remote provider, or the user's own domain. CertMagic gets the certificates.
+Passkeys, and installing the web app as a PWA on a phone, need valid HTTPS. `http://acasa.local` cannot provide it. Three things will add it: Tailscale, another remote access provider, or the user's own domain. CertMagic will get the certificates.
 
 The server also creates a certificate of its own, together with [pairing](device-pairing.md). The companion app trusts it through the QR code. Browsers can't do that.
 
@@ -37,4 +37,4 @@ A server at home has no public name, so it can't get a certificate that browsers
 
 ## Not yet
 
-CertMagic automatic certificate acquisition and HTTP/HTTPS listener wiring in `acasad`, and the setup-screen HTTPS guidance UI. `acasad` currently speaks plain HTTP.
+CertMagic, and a listener for HTTPS. **`acasad` speaks only plain HTTP today,** so `GET /api/v1/system/https` always answers `plain_http`. The setup and the sign-in page say so, and name the three ways above although none can be turned on yet.
