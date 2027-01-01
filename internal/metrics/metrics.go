@@ -80,7 +80,7 @@ func (s *Service) Run(ctx context.Context) {
 		now := time.Now()
 		clock.see(now.Round(0), now.Sub(begun)) // Round takes out the clock that Sub uses
 		sample := s.source.read(now)
-		s.hub.Publish(live.Event{Key: "metrics", Data: sample})
+		s.hub.Publish(live.Event{Key: "metrics", Data: sample, Keep: true})
 		if start := now.Truncate(short * time.Second); !start.Equal(sum.start) {
 			s.remember(ctx, sum.sample(), clock.isSteady())
 			sum = average{start: start}

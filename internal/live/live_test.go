@@ -94,3 +94,14 @@ func TestStopping(t *testing.T) {
 	wg.Wait()
 	want(t, next(t, h.Read("ana", true)), ErrClosed.Error())
 }
+
+func TestWhoComesLaterGetsTheNewest(t *testing.T) {
+	var h Hub
+	h.Publish(Event{Key: "numbers", Data: 1, Keep: true})
+	h.Publish(Event{Key: "numbers", Data: 2, Keep: true})
+	h.Publish(Event{Key: "gone", Data: 1})
+	ana, ion := h.Read("ana", true), h.Read("ion", false)
+	want(t, next(t, ana), "numbers=2 ")
+	want(t, next(t, ana), "nothing")
+	want(t, next(t, ion), "nothing") // only admins may see it
+}

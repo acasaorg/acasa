@@ -27,6 +27,9 @@ type Event struct {
 	Private bool
 	// Everybody may see it.
 	Everybody bool
+	// Keep gives the newest event with this key to everybody who starts reading
+	// later, so that they don't wait for the next one.
+	Keep bool
 }
 
 // Hub passes events on. The zero value is ready to use.
@@ -34,6 +37,7 @@ type Hub struct {
 	mu      sync.Mutex
 	closed  bool
 	readers map[*Reader]struct{}
+	kept    map[string]Event
 }
 
 // Reader is one open browser or app.
@@ -53,16 +57,22 @@ type Reader struct {
 func (h *Hub) Publish(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for r := range h.readers {
-		if e.Private {
-			if e.Account == "" || e.Account != r.account {
-				continue
-			}
-		} else if !r.admin && !e.Everybody && (e.Account == "" || e.Account != r.account) {
-			continue
+	if e.Keep {
+		if h.kept == nil {
+			h.kept = map[string]Event{}
 		}
-		r.add(e)
+		h.kept[e.Key] = e
 	}
+	for r := range h.readers {
+		if r.maySee(e) {
+			r.add(e)
+		}
+	}
+}
+
+func (r *Reader) maySee(e Event) bool {
+	own := e.Account != "" && e.Account == r.account
+	return own || !e.Private && (r.admin || e.Everybody)
 }
 
 func (r *Reader) add(e Event) {
@@ -99,6 +109,11 @@ func (h *Hub) Read(account string, admin bool) *Reader {
 		h.readers = map[*Reader]struct{}{}
 	}
 	h.readers[r] = struct{}{}
+	for _, e := range h.kept {
+		if r.maySee(e) {
+			r.add(e)
+		}
+	}
 	return r
 }
 

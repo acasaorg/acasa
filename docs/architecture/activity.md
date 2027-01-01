@@ -20,7 +20,7 @@ One calm timeline that shows what the server did and how it is doing.
 
 The first kind of job is `update-acasa`, see [self-update.md](self-update.md). It runs again after a restart, because the restart is a part of it.
 
-**Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. `updating` says that acasa is about to be replaced, and everybody hears it. The stream ends at most 15 seconds after the person is signed out.
+**Live events.** `GET /api/v1/events` stays open. Its first event is `ready`, and then the app asks for everything on screen. The newest numbers of the server follow at once, without waiting for the next measurement. After that, each change arrives, at most five times a second. When the connection breaks, or more than 500 changes wait for a slow reader, the app gets `ready` again and asks again. So a missed event can't leave something wrong on the screen. `updating` says that acasa is about to be replaced, and everybody hears it. The stream ends at most 15 seconds after the person is signed out.
 
 **The timeline** combines the audit log with system events: app updates, snapshots, test restores of backups, scrubs and device pairings. The page "Activity" and `GET /api/v1/activity` show it to admins. `internal/activity` reads both sources whenever somebody asks, and keeps no copy.
 
