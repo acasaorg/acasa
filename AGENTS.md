@@ -109,6 +109,7 @@ Every disk change is `Plan`, then user confirmation, then `Apply(planID)`. `Appl
 
 ## How to work
 
+- One feature at a time, through every layer. See [build-order.md](docs/architecture/build-order.md). Use the skills `plan-feature`, `review-change` and `finish-feature` in `.agents/skills/`.
 - Work in your own git worktree so parallel agents do not collide. Fetch and rebase onto `origin/main` before pushing directly to `main`.
 - Keep every commit small, bite-sized, single-purpose, traceable and human-readable — both on `main` and in external pull requests. Keep refactoring separate from behaviour changes.
 - Find the risk level in [pull-requests.md](docs/architecture/pull-requests.md) before you start. For a new red feature, the design is agreed before you write code, and a run that did not write the change reviews it before pushing.

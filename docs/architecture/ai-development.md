@@ -4,7 +4,7 @@ Status: Partial · Bootstrap · Risk: Yellow · Code: AGENTS.md, .claude, .agent
 
 How several AI tools build acasa together, quickly and without breaking the server, the code or the developer's PC.
 
-Working today: the shared rules file, and command blocks for all three tools. The blocks for Antigravity and opencode were tested outside the tools only.
+Working today: the shared rules file, three skills, and command blocks for all three tools. No feature has been built with the skills yet. The blocks for Antigravity and opencode were tested outside the tools only.
 
 ## Rules
 
@@ -43,6 +43,12 @@ Don't write detailed docs for features that come much later. They go stale, and 
 **One set of rules.** `AGENTS.md` at the root is the only rules file, and every tool reads it. Never add a `CLAUDE.md`, `CLAUDE.local.md` or `GEMINI.md`. Claude Code reads `AGENTS.md` from version 2.1.277, but only while no `CLAUDE.md` or `CLAUDE.local.md` exists.
 
 **One set of skills.** They live in `.agents/skills/<name>/`, where Antigravity and opencode find them. Link each one into `.claude/skills/<name>` for Claude Code.
+
+| Skill | When |
+| --- | --- |
+| `plan-feature` | Before the code: one page, attacked by a fresh run, agreed by the owner |
+| `review-change` | Before a red change is pushed: a run that didn't write it tries to break it |
+| `finish-feature` | After the code: proof that it works with the real programs, and the docs |
 
 | Tool | Models | Block for disk commands |
 | --- | --- | --- |
@@ -90,6 +96,5 @@ Silo works in the same way: short designs before the code, and lasting decisions
 
 ## Not yet
 
-- Skills for developing acasa.
 - The review starts by hand. Nothing starts it when a pull request opens.
 - Wiring `internal/hostd.AllowDestructive` into destructive disk RPCs (arrives with storage in step 2) and baking `/etc/acasa-test-vm` into the test VM images.
