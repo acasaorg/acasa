@@ -1,6 +1,6 @@
 # Names and cookies of apps
 
-Status: goes ahead as recommended, see the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 26 December 2026 · Red · Not built
+Status: goes ahead as recommended, see the [decisions of 27 December](2026-12-27-decisions-for-the-next-steps.md) · 26 December 2026 · Red · Built in `internal/gateway`, see [apps.md](../architecture/apps.md). The lists in `app.yaml` are missing
 
 ## Recommendation
 

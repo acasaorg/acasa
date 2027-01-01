@@ -1,6 +1,6 @@
 # App Catalogue, Multi-File Compose, `.env` Management, Safe Auto-Updater and Backup
 
-Status: Agreed · 30 December 2026 · Risk: Red · Architecture: [apps.md](../architecture/apps.md), [app-updates.md](../architecture/app-updates.md), [backups.md](../architecture/backups.md)
+Status: agreed, only the store and its saved setups are built · 30 December 2026 · Risk: Red · Architecture: [apps.md](../architecture/apps.md), [app-updates.md](../architecture/app-updates.md), [backups.md](../architecture/backups.md)
 
 Defines the full lifecycle of apps on an `acasa` server: community-maintained templates in `acasa-apps`, versioned changelog timelines, multi-file Docker Compose editing, admin-visible `.env` management, built-in safe container updates, and unified backup/restore.
 

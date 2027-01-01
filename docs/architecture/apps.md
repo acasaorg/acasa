@@ -4,7 +4,11 @@ Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/app
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
 
-Working today: `internal/gateway` proxies apps on dedicated ports with per-app access checks, header/cookie isolation, AES-256-GCM per-app/per-account sealed cookies (with `Domain` stripping and plain-cookie collision dropping), browser storage clearing on account switches, cross-app `Origin` rejection (including `Origin: null`), unknown-`Host` `421` refusal pages, and maintenance drain (`acasad` serves `GET /api/v1/apps` and access routes); `internal/apps` checks a Compose file against a strict allow-list and writes the resolved file that may run (`Check` and `CheckFolders`); and `internal/catalogue` implements domain-separated Ed25519 catalogue index signature verification, manifest/Compose SHA-256 verification, settings validation, secret generation, rollout bucketing, and bad-version blocklists. Nothing wires them together to install an app yet.
+Working today, in three parts that **don't work together yet, so no app runs on a server**:
+
+- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It shows the apps of a small catalogue inside the program, and saves the setup of an app in `acasa.db`: its `.env`, Compose files, version and rule for updates. "Install", "Save", "Go back" and "Uninstall" change only this setup. Nothing pulls an image or starts a container.
+- **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it.
+- **The check of a Compose file,** `Check` and `CheckFolders` in `internal/apps`, and the signed catalogue in `internal/catalogue`. No program calls them.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -60,36 +64,22 @@ The gateway takes out `Forwarded`, `X-Real-IP`, any other `X-Forwarded-*`, and t
 
 ### Cookies
 
-Browsers keep cookies by host name and path, never by port, also with HTTPS. All apps on `acasa.local` therefore share one set of cookies with each other and with acasa. The gateway protects only acasa's session.
+Browsers keep cookies by host name and path, never by port, also with HTTPS. All apps on `acasa.local` would therefore share one set of cookies with each other and with acasa.
 
-| What an app could try | acasa's session | Cookies of another app |
-| --- | --- | --- |
-| Receive it in a request | **Protected.** The gateway takes it out | **Not protected.** The app receives all of them, also `HttpOnly` ones, when the path fits |
-| Replace it with `Set-Cookie` | **Protected.** The gateway takes out acasa's names and cookies without a name | **Not protected,** also for `HttpOnly` ones |
-| Read it in a script | **Protected.** It is `HttpOnly` | Only `HttpOnly` ones are protected |
-| Replace it in a script | **Protected** while it is there: browsers keep scripts away from `HttpOnly` cookies. A script can push it out with many others | Only `HttpOnly` ones are protected, in the same way |
-| Add another one with the same name, for a longer path or a whole domain | acasa never guesses between two people, see the known limit below | **Not protected.** Most apps take the first one |
+The [note](../design/2026-12-25-app-names-and-cookies.md) explains what an app could do with that. So the gateway keeps them apart:
 
-- **So a bad app can take over what its visitors do in other apps.** It receives their sessions there. To use one, somebody also needs acasa's permission for that other app, because the gateway asks for acasa's session first. A member who has it could work there as the visitor. Until this is solved, the review for the catalogue is the only protection between apps.
-- **`Domain` passes unchanged.** On `acasa.home.example`, an app can set cookies for all of `home.example`, also for servers that aren't acasa.
-- Two apps that use the same cookie name, such as `session`, sign people out of each other, also without bad intent.
-- **The person before stays signed in inside an app.** Ana signs out of acasa, and Ion signs in with the same browser. When Ion opens an app that Ana used, the app still receives her session.
-- **A page of one app can send requests to another** in the visitor's name. acasa itself refuses them, but many apps don't.
+1. **Sealed cookies** (`cookies.go`): each cookie of an app is encrypted with AES-256-GCM for this app, this account and this name, with the key in `gateway-seal.key` (`0600`). An app never receives acasa's session or the cookies of another app, and can't set them. `Domain` is taken out of every cookie, and a plain cookie with the name of a sealed one is dropped.
+2. **Another person in the same browser** (`switch.go`): before the next person's first page of an app, the browser clears what the app stored. Over HTTPS `Clear-Site-Data` does it, otherwise a page in between. Requests in the background get `409 account_switched` until then.
+3. **Requests from one app to another** (`origin.go`): refused by `Origin`, also `null`, for everything that changes something and for WebSockets.
+4. **Unknown `Host` names** (`hosts.go`): refused with `421`, with a page that explains it, or `unknown_host` for programs. An address of a remote access provider counts only for requests that come through it.
 
-**All four gateway prerequisites are now built in `internal/gateway`** ([2026-12-25-app-names-and-cookies.md](../design/2026-12-25-app-names-and-cookies.md), [2026-12-25-app-address.md](../design/2026-12-25-app-address.md)):
-
-1. Sealed cookies (`internal/gateway/cookies.go`), encrypted with AES-256-GCM per `(app, account, name)` using `gateway-seal.key` (`0600`), stripping `Domain` on all cookies and dropping forged plain cookies colliding with sealed names.
-2. Browser storage clearing on account switch (`internal/gateway/switch.go`), using a per-app sealed `acasa_app_<app>__acct` marker cookie, `Clear-Site-Data: "cache", "storage"` on HTTPS, a clearing handoff page on document navigation, and `409 account_switched` for background requests until cleared.
-3. Cross-app `Origin` rejection (`internal/gateway/origin.go`) on state-changing HTTP methods and WebSockets, including `Origin: null`, with per-app `AllowedOrigins` exceptions.
-4. Unknown-`Host` refusal (`internal/gateway/hosts.go`) returning `421 Misdirected Request` (link-free HTML explanation page for browsers, JSON `unknown_host` for non-browsers), scoping provider URLs strictly to traffic arriving through that provider (`ThroughProvider`).
-
-Some limits remain even with these four: apps still share cookies that scripts may read (`ReadableCookies`), and a tab that the previous person left open in memory isn't stopped by the clearing page.
+Some limits remain: an app's cookies that its own scripts must read (`ReadableCookies`) stay unsealed, so other apps see them, and a tab that the previous person left open in memory isn't stopped by the clearing page.
 
 **What a remote access provider must do** when it publishes several apps:
 
-- Give each app a host name or address of its own, never acasa's, and never different ports of one name. They share the cookies as above.
+- Give each app a host name or address of its own, never acasa's, and never different ports of one name. Browsers would share their cookies.
 - Never publish apps as paths of one name. They would share everything, not only cookies.
-- Names below one parent, such as `photos.example.org` and `notes.example.org`, keep apps from receiving each other's cookies, as long as those have no `Domain`. An app can still set cookies for the whole parent.
+- Names below one parent, such as `photos.example.org` and `notes.example.org`, keep apps from receiving each other's cookies. The gateway takes out `Domain`, but a script in an app can still set cookies for the whole parent.
 
 Nothing checks this yet: `Through` doesn't know the published name.
 
@@ -126,11 +116,11 @@ What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files
 - **Another program holds an app's port:** `GET /api/v1/apps` reports `no_port`, `acasad` retries every 30s, and sign-in does not redirect to it.
 - **`acasad` restarts:** in-flight app connections have 5 seconds to finish before closing.
 
-**Known limits:** browsers treat ports of one host as one site; over plain HTTP a bad app can still sign users out or place them in another account if the real session is gone (see [accounts and sign-in](../design/2026-12-24-accounts-and-sign-in.md)); the gateway does not yet filter unknown `Host` headers; and phone/TV apps, public pages and webhooks without an acasa session are refused until [apps without a browser](../design/2026-12-25-apps-without-a-browser.md) is decided.
+**Known limits:** browsers treat ports of one host as one site; over plain HTTP a bad app can still sign users out or place them in another account if the real session is gone (see [accounts and sign-in](../design/2026-12-24-accounts-and-sign-in.md)); and phone/TV apps, public pages and webhooks without an acasa session are refused until [apps without a browser](../design/2026-12-25-apps-without-a-browser.md) is built.
 
 ## Why this way
 
-Curated apps are what make the root boundary strong, because a Compose file can take over the host. If custom files are added later, they require step-up verification.
+Curated apps are what make the root boundary strong, because a Compose file can take over the host. So a Compose file that an admin adds or changes requires step-up verification.
 
 Moby, `compose-go` and the Compose binary keep processes apart and add few dependencies. DDEV and Portainer use them too. The alternative, the Compose v5 Go SDK, was rejected: it nearly triples the number of modules and would run Compose inside the root program.
 
@@ -147,4 +137,10 @@ Nothing has been tried with Docker except in spike 1.
 
 ## Not yet
 
-Wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`, making app folders, installing via the Compose binary and Moby client, gateway maintenance pages, and the web app store screens. What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
+- **Running an app:** `internal/catalogue` and `internal/apps` in `acasa-hostd`, the folders of apps, the Compose binary and the Moby client. Then also starting, stopping and restarting an app, and the progress of an installation.
+- The signed catalogue. The store has a few apps inside the program (`internal/catalogue/starter_bundle.json`), without a signature.
+- **Proof by an admin before a changed Compose file counts.** Today the store asks only for a confirmation in the page. That is harmless as long as nothing runs the file, and has to change before something does.
+- Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
+- The page that the gateway shows during an update.
+
+What the ten apps still need is in [issue 57](https://github.com/acasaorg/acasa/issues/57). `tools/check.ts` in the catalogue doesn't use the shared list yet, and is less strict.
