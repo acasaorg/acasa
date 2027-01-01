@@ -1,0 +1,43 @@
+/* Written by "make generate" from design/tokens.json. */
+@theme {
+  --color-*: initial;
+  --color-primary: light-dark(#8c4a60, #ffb1c8);
+  --color-on-primary: light-dark(#ffffff, #541d32);
+  --color-primary-container: light-dark(#ffd9e2, #703349);
+  --color-on-primary-container: light-dark(#3a071d, #ffd9e2);
+  --color-surface: light-dark(#fdfcfd, #131213);
+  --color-surface-container-low: light-dark(#f7f5f6, #1b1a1b);
+  --color-surface-container: light-dark(#f2f0f1, #201f20);
+  --color-surface-container-high: light-dark(#eae7e9, #2a292a);
+  --color-surface-container-highest: light-dark(#dedadc, #353335);
+  --color-on-surface: light-dark(#1e1c1d, #e7e3e5);
+  --color-on-surface-variant: light-dark(#4b4749, #cbc6c8);
+  --color-outline: light-dark(#837377, #9e8c90);
+  --color-outline-variant: light-dark(#cdc8ca, #494648);
+  --color-glass: light-dark(#fdfcfdb8, #131213b8);
+  --color-warn: light-dark(#b32424, #8c1d1d);
+  --color-on-warn: light-dark(#ffffff, #ffffff);
+  --color-problem: light-dark(#b32424, #ff7b72);
+  --color-good: light-dark(#1b7f4b, #6fd99a);
+  --color-tint-rose: light-dark(#fbd3dd, #5c2b3c);
+  --color-tint-sand: light-dark(#f6dfb4, #54401c);
+  --color-tint-leaf: light-dark(#cfe8cd, #2b4a30);
+  --color-tint-sky: light-dark(#cae3f3, #22445a);
+  --color-tint-plum: light-dark(#e2d6f5, #44345f);
+  --color-scrim: light-dark(#00000052, #00000080);
+  --radius-row: 6px;
+  --radius-field: 12px;
+  --radius-tile: 20px;
+  --radius-card: 24px;
+  --radius-panel: 28px;
+}
+
+:root {
+  --motion-touch: 140ms;
+  --motion-page: 220ms;
+  --motion-dialog: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --motion-ease-touch: cubic-bezier(0.2, 1.4, 0.4, 1);
+  --motion-press: 0.96;
+  --motion-rise: 14px;
+}

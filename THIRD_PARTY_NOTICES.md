@@ -61,3 +61,11 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Material Symbols
+
+`web/src/ui/symbols.ts` holds the shapes of the icons that the web interface uses, made by `web/icons.ts` from [Material Symbols](https://github.com/google/material-design-icons) by Google. The shapes are unchanged. They have the Apache License 2.0, which is in `design/LICENSE-material-symbols.txt`.
+
+## Google Sans
+
+The web interface is set in [Google Sans](https://fonts.google.com/specimen/Google+Sans), from the package `@fontsource-variable/google-sans`. It has the SIL Open Font License 1.1, which is in `design/LICENSE-google-sans.txt`.

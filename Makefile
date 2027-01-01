@@ -115,6 +115,7 @@ generate: $(WEB_READY)
 	go run ./internal/api/openapi > api/openapi.json
 	$(WEB) generate
 	cd web && bun tokens.ts src/tokens.css
+	cd web && bun icons.ts src/ui/symbols.ts
 
 # Loads the texts from a local copy of the translations.
 TEXTS := ../acasa-translations
@@ -197,10 +198,12 @@ check-generated:
 	go run ./internal/api/openapi > .dev/generated/openapi.json
 	CLIENT_OUT=../../.dev/generated/client $(WEB) generate > /dev/null
 	cd web && bun tokens.ts ../.dev/generated/tokens.css
+	cd web && bun icons.ts ../.dev/generated/symbols.ts
 	bun web/texts.ts --check
 	buf generate --output .dev/generated/proto
 	diff -u api/openapi.json .dev/generated/openapi.json && diff -ru web/src/api .dev/generated/client \
 		&& diff -u web/src/tokens.css .dev/generated/tokens.css \
+		&& diff -u web/src/ui/symbols.ts .dev/generated/symbols.ts \
 		&& diff -ru -x redact.go -x redact_test.go internal/hostd/hostdv1 .dev/generated/proto/internal/hostd/hostdv1 \
 		&& diff -ru -x redact.go -x redact_test.go sdk/remoteaccess/v1alpha1 .dev/generated/proto/sdk/remoteaccess/v1alpha1 \
 		|| { echo 'Generated files are out of date. Run "make generate" and commit the result.'; exit 1; }

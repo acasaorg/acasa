@@ -12,7 +12,7 @@ import (
 
 // ServerSettings describes homelab-wide appearance and identity settings.
 type ServerSettings struct {
-	ServerName      string     `json:"server_name" doc:"Optional display name for this server. Empty falls back to the product name"`
+	ServerName      string     `json:"server_name" doc:"Name that an admin typed in with an earlier version. Every page shows the hostname instead"`
 	DefaultTheme    string     `json:"default_theme" enum:"system,light,dark" doc:"Default theme for accounts that follow the server default"`
 	DefaultBackdrop string     `json:"default_backdrop" enum:"mist,rose,slate,graphite" doc:"Default Liquid Glass ambient backdrop preset"`
 	UpdatedAt       *time.Time `json:"updated_at,omitempty" doc:"When server settings were last saved"`

@@ -91,6 +91,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 
 | Doc | What it covers |
 | --- | --- |
+| [Design system](architecture/design-system.md) | The idea behind every screen, and the rules that follow from it |
 | [Performance](architecture/performance.md) | Speed limits and how to stay inside them |
 | [Texts and languages](architecture/i18n.md) | How `acasa` uses the shared translations |
 
@@ -140,5 +141,6 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [MCP server wiring, persistence and live tools](design/2026-12-29-mcp-server-wiring.md) | SQLite token persistence (`0008_mcp.sql`), live read-only diagnostic tools, `/mcp` mounting and admin API/UI |
 | [Shares, Samba and discovery wiring](design/2026-12-29-shares-and-samba.md) | Typed `acasa-hostd` RPCs for managed Samba/Avahi config, password sync, reloads and share management UI |
 | [Remote access supervision, gateway wiring and network sign-in](design/2026-12-29-remote-access-wiring-and-sign-in.md) | `acasa-plugin@<id>` supervision, gateway `IdentifyPeer` + "Continue as …" wiring, declarative settings UI and live Pangolin/Newt |
-| [Feature map](design/2026-12-30-feature-map.md) | Feature comparison, clean-room licensing boundary, app GitHub changelogs, opt-in custom Compose and roadmap |
+| [Feature map](design/2026-12-30-feature-map.md) | What acasa builds, what waits and what stays out, compared with other systems, and the rules for changelogs and Compose files of one's own |
+| [Guided onboarding and sign-in experience](design/2026-12-30-onboarding-flow.md) | Three steps: claim the server, what HTTPS means here, and the addresses of the server with next steps. Also signing in |
 | [App catalogue, multi-file Compose, `.env` and safe auto-updater](design/2026-12-30-app-catalogue-compose-and-updater.md) | Community `acasa-apps` catalogue, version changelog timeline, `curated`/`override`/`custom` Compose, admin-visible `.env`, OCI digest checker and backup integration |

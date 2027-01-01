@@ -760,6 +760,160 @@
       "v": "acasa se actualizează. Încearcă din nou peste un minut."
     }
   ],
+  "serverVersionUnknown": [
+    {
+      "t": "text",
+      "v": "Necunoscută"
+    }
+  ],
+  "appNotRunning": [
+    {
+      "t": "text",
+      "v": "Nu rulează"
+    }
+  ],
+  "appReady": [
+    {
+      "t": "text",
+      "v": "Gata de deschis"
+    }
+  ],
+  "appMore": [
+    {
+      "t": "text",
+      "v": "Mai multe acțiuni"
+    }
+  ],
+  "appRemoveTitle": [
+    {
+      "t": "text",
+      "v": "Dezinstalezi "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "?"
+    }
+  ],
+  "appRemoveText": [
+    {
+      "t": "text",
+      "v": "acasa uită configurarea acestei aplicații, inclusiv valorile introduse de tine. O poți instala din nou, dar trebuie să le introduci din nou."
+    }
+  ],
+  "appWhoTitle": [
+    {
+      "t": "text",
+      "v": "Cine o poate deschide"
+    }
+  ],
+  "appWhoText": [
+    {
+      "t": "text",
+      "v": "Administratorii pot deschide orice aplicație."
+    }
+  ],
+  "undo": [
+    {
+      "t": "text",
+      "v": "Anulează"
+    }
+  ],
+  "homeResetDone": [
+    {
+      "t": "text",
+      "v": "Ecranul principal este ca la început."
+    }
+  ],
+  "appInstalled": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " este instalată."
+    }
+  ],
+  "appRemoved": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " este dezinstalată."
+    }
+  ],
+  "appRolledBack": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " are din nou versiunea anterioară."
+    }
+  ],
+  "somethingDeleted": [
+    {
+      "t": "text",
+      "v": "„"
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": "” a fost șters."
+    }
+  ],
+  "appDetails": [
+    {
+      "t": "text",
+      "v": "Detalii"
+    }
+  ],
+  "appInstalling": [
+    {
+      "t": "text",
+      "v": "Se instalează…"
+    }
+  ],
+  "storeDiscover": [
+    {
+      "t": "text",
+      "v": "Descoperă"
+    }
+  ],
+  "storeNoneInstalled": [
+    {
+      "t": "text",
+      "v": "Nicio aplicație nu este instalată încă."
+    }
+  ],
+  "storeShowAll": [
+    {
+      "t": "text",
+      "v": "Arată toate aplicațiile"
+    }
+  ],
+  "serverOnline": [
+    {
+      "t": "text",
+      "v": "Server online"
+    }
+  ],
+  "serverOffline": [
+    {
+      "t": "text",
+      "v": "Server offline"
+    }
+  ],
   "navStorage": [
     {
       "t": "text",
@@ -2634,6 +2788,1886 @@
     {
       "t": "text",
       "v": "În 24 de ore se înregistrează cel mult 100 de refuzuri. Acesta a fost ultimul, așa că pot lipsi altele."
+    }
+  ],
+  "navSettings": [
+    {
+      "t": "text",
+      "v": "Settings"
+    }
+  ],
+  "settingsTitle": [
+    {
+      "t": "text",
+      "v": "Server settings"
+    }
+  ],
+  "settingsIntro": [
+    {
+      "t": "text",
+      "v": "Configure how this server looks and behaves across all your devices."
+    }
+  ],
+  "settingsServerNameLabel": [
+    {
+      "t": "text",
+      "v": "Server name"
+    }
+  ],
+  "settingsServerNameHelp": [
+    {
+      "t": "text",
+      "v": "Shown in the sidebar and welcome screen. Leave empty to use the default name."
+    }
+  ],
+  "settingsDefaultThemeLabel": [
+    {
+      "t": "text",
+      "v": "Default theme"
+    }
+  ],
+  "settingsDefaultBackdropLabel": [
+    {
+      "t": "text",
+      "v": "Default glass backdrop"
+    }
+  ],
+  "settingsSave": [
+    {
+      "t": "text",
+      "v": "Save settings"
+    }
+  ],
+  "settingsSaved": [
+    {
+      "t": "text",
+      "v": "Server settings saved."
+    }
+  ],
+  "backdropLabel": [
+    {
+      "t": "text",
+      "v": "Glass backdrop"
+    }
+  ],
+  "backdropInherit": [
+    {
+      "t": "text",
+      "v": "Server default"
+    }
+  ],
+  "backdropMist": [
+    {
+      "t": "text",
+      "v": "Porcelain Mist"
+    }
+  ],
+  "backdropRose": [
+    {
+      "t": "text",
+      "v": "Rose Quartz"
+    }
+  ],
+  "backdropSlate": [
+    {
+      "t": "text",
+      "v": "Cool Slate"
+    }
+  ],
+  "backdropGraphite": [
+    {
+      "t": "text",
+      "v": "Obsidian Bloom"
+    }
+  ],
+  "onboardingStep": [
+    {
+      "t": "text",
+      "v": "Step "
+    },
+    {
+      "t": "arg",
+      "n": "current"
+    },
+    {
+      "t": "text",
+      "v": " of "
+    },
+    {
+      "t": "arg",
+      "n": "total"
+    }
+  ],
+  "onboardingSecurityTitle": [
+    {
+      "t": "text",
+      "v": "How you are connected"
+    }
+  ],
+  "onboardingSecurityIntro": [
+    {
+      "t": "text",
+      "v": "Before you start, check how your browser reaches this server."
+    }
+  ],
+  "onboardingHttpsSecureTitle": [
+    {
+      "t": "text",
+      "v": "Encrypted with HTTPS"
+    }
+  ],
+  "onboardingHttpsSecureText": [
+    {
+      "t": "text",
+      "v": "Your connection is encrypted. Passkeys and app installation are ready to use."
+    }
+  ],
+  "onboardingHttpsPlainTitle": [
+    {
+      "t": "text",
+      "v": "Connected over local HTTP"
+    }
+  ],
+  "onboardingHttpsPlainText": [
+    {
+      "t": "text",
+      "v": "Fine for setting up at home, though passwords sent over plain HTTP can be read on your local network. Passkeys and app installation unlock once HTTPS is enabled."
+    }
+  ],
+  "onboardingHttpsOptionsTitle": [
+    {
+      "t": "text",
+      "v": "Ways to enable HTTPS later"
+    }
+  ],
+  "onboardingHttpsOptionTailscale": [
+    {
+      "t": "text",
+      "v": "Tailscale — automatic private HTTPS with no open ports"
+    }
+  ],
+  "onboardingHttpsOptionProvider": [
+    {
+      "t": "text",
+      "v": "Remote access provider — Headscale, Pangolin, NetBird or WireGuard"
+    }
+  ],
+  "onboardingHttpsOptionDomain": [
+    {
+      "t": "text",
+      "v": "Custom domain — automatic Let's Encrypt certificates"
+    }
+  ],
+  "onboardingReadyTitle": [
+    {
+      "t": "text",
+      "v": "Your server is ready"
+    }
+  ],
+  "onboardingReadyIntro": [
+    {
+      "t": "text",
+      "v": "Bookmark one of these addresses so you can always find your home cloud."
+    }
+  ],
+  "onboardingNextStepsTitle": [
+    {
+      "t": "text",
+      "v": "Suggested next steps"
+    }
+  ],
+  "onboardingNextStorage": [
+    {
+      "t": "text",
+      "v": "Check disks and storage"
+    }
+  ],
+  "onboardingNextSettings": [
+    {
+      "t": "text",
+      "v": "Personalize server settings"
+    }
+  ],
+  "onboardingNextAlerts": [
+    {
+      "t": "text",
+      "v": "Set up alert channels"
+    }
+  ],
+  "onboardingContinue": [
+    {
+      "t": "text",
+      "v": "Continue"
+    }
+  ],
+  "onboardingFinish": [
+    {
+      "t": "text",
+      "v": "Open Home"
+    }
+  ],
+  "onboardingSkip": [
+    {
+      "t": "text",
+      "v": "Skip for now"
+    }
+  ],
+  "homeCustomize": [
+    {
+      "t": "text",
+      "v": "Customize"
+    }
+  ],
+  "homeCustomizeTitle": [
+    {
+      "t": "text",
+      "v": "Customize Home"
+    }
+  ],
+  "homeCustomizeIntro": [
+    {
+      "t": "text",
+      "v": "Choose which widgets appear, their order and size. Changes follow you on every device."
+    }
+  ],
+  "homeCustomizeReset": [
+    {
+      "t": "text",
+      "v": "Reset to default"
+    }
+  ],
+  "homeCustomizeBackdrop": [
+    {
+      "t": "text",
+      "v": "Ambient backdrop"
+    }
+  ],
+  "homeCustomizeWidgets": [
+    {
+      "t": "text",
+      "v": "Widgets"
+    }
+  ],
+  "homeWidgetMoveUp": [
+    {
+      "t": "text",
+      "v": "Move "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " up"
+    }
+  ],
+  "homeWidgetMoveDown": [
+    {
+      "t": "text",
+      "v": "Move "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " down"
+    }
+  ],
+  "homeWidgetSizeCompact": [
+    {
+      "t": "text",
+      "v": "Compact"
+    }
+  ],
+  "homeWidgetSizeWide": [
+    {
+      "t": "text",
+      "v": "Wide"
+    }
+  ],
+  "homeWidgetApps": [
+    {
+      "t": "text",
+      "v": "Apps"
+    }
+  ],
+  "homeWidgetCpu": [
+    {
+      "t": "text",
+      "v": "CPU"
+    }
+  ],
+  "homeWidgetMemory": [
+    {
+      "t": "text",
+      "v": "Memory"
+    }
+  ],
+  "homeWidgetStorage": [
+    {
+      "t": "text",
+      "v": "Storage"
+    }
+  ],
+  "homeWidgetNetwork": [
+    {
+      "t": "text",
+      "v": "Network"
+    }
+  ],
+  "homeWidgetBackups": [
+    {
+      "t": "text",
+      "v": "Backups"
+    }
+  ],
+  "homeWidgetAddresses": [
+    {
+      "t": "text",
+      "v": "Server addresses"
+    }
+  ],
+  "homeWidgetActivity": [
+    {
+      "t": "text",
+      "v": "Recent activity"
+    }
+  ],
+  "homeWidgetAlerts": [
+    {
+      "t": "text",
+      "v": "Alerts"
+    }
+  ],
+  "widgetNetworkDown": [
+    {
+      "t": "text",
+      "v": "Download"
+    }
+  ],
+  "widgetNetworkUp": [
+    {
+      "t": "text",
+      "v": "Upload"
+    }
+  ],
+  "widgetNetworkInterfaces": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " active interface"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " active interfaces"
+          }
+        ]
+      }
+    }
+  ],
+  "widgetNetworkNoLink": [
+    {
+      "t": "text",
+      "v": "No active link"
+    }
+  ],
+  "widgetStorageDrives": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disk detected"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " disks detected"
+          }
+        ]
+      }
+    }
+  ],
+  "widgetStorageManage": [
+    {
+      "t": "text",
+      "v": "Open storage"
+    }
+  ],
+  "widgetBackupsNotConfigured": [
+    {
+      "t": "text",
+      "v": "Not configured"
+    }
+  ],
+  "widgetBackupsNotConfiguredText": [
+    {
+      "t": "text",
+      "v": "Set up encrypted backups with verified restore checks before storing irreplaceable files."
+    }
+  ],
+  "widgetBackupsHealthy": [
+    {
+      "t": "text",
+      "v": "Verified"
+    }
+  ],
+  "widgetBackupsWarning": [
+    {
+      "t": "text",
+      "v": "Needs attention"
+    }
+  ],
+  "widgetBackupsFailed": [
+    {
+      "t": "text",
+      "v": "Backup failed"
+    }
+  ],
+  "widgetBackupsSnapshots": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " verified snapshot"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " verified snapshots"
+          }
+        ]
+      }
+    }
+  ],
+  "widgetBackupsLastVerified": [
+    {
+      "t": "text",
+      "v": "Last verified "
+    },
+    {
+      "t": "arg",
+      "n": "ago"
+    }
+  ],
+  "widgetAddressesLocal": [
+    {
+      "t": "text",
+      "v": "Local network"
+    }
+  ],
+  "widgetAddressesMdns": [
+    {
+      "t": "text",
+      "v": "Local name"
+    }
+  ],
+  "widgetAddressesHttps": [
+    {
+      "t": "text",
+      "v": "HTTPS domain"
+    }
+  ],
+  "widgetAddressesRemote": [
+    {
+      "t": "text",
+      "v": "Remote access"
+    }
+  ],
+  "widgetAddressesCurrent": [
+    {
+      "t": "text",
+      "v": "Current address"
+    }
+  ],
+  "widgetAddressesRemoteOff": [
+    {
+      "t": "text",
+      "v": "Remote access is not connected yet."
+    }
+  ],
+  "widgetAddressesHttpsBadge": [
+    {
+      "t": "text",
+      "v": "HTTPS"
+    }
+  ],
+  "widgetAddressesHttpBadge": [
+    {
+      "t": "text",
+      "v": "HTTP (LAN)"
+    }
+  ],
+  "widgetAppsOpen": [
+    {
+      "t": "text",
+      "v": "Open"
+    }
+  ],
+  "widgetAppsClosed": [
+    {
+      "t": "text",
+      "v": "Updating"
+    }
+  ],
+  "widgetAppsNoPort": [
+    {
+      "t": "text",
+      "v": "Port busy"
+    }
+  ],
+  "widgetAppsExploreHint": [
+    {
+      "t": "text",
+      "v": "Curated apps with tested updates and rollback will appear here once installed."
+    }
+  ],
+  "widgetActivityEmpty": [
+    {
+      "t": "text",
+      "v": "No recent server activity yet."
+    }
+  ],
+  "widgetAlertsAllClear": [
+    {
+      "t": "text",
+      "v": "No unread alerts."
+    }
+  ],
+  "widgetAlertsUnread": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " unread alert"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " unread alerts"
+          }
+        ]
+      }
+    }
+  ],
+  "copyAddress": [
+    {
+      "t": "text",
+      "v": "Copy"
+    }
+  ],
+  "copiedAddress": [
+    {
+      "t": "text",
+      "v": "Copied"
+    }
+  ],
+  "closeLabel": [
+    {
+      "t": "text",
+      "v": "Close"
+    }
+  ],
+  "errorInvalidServerName": [
+    {
+      "t": "text",
+      "v": "The server name must be at most 64 characters without control characters."
+    }
+  ],
+  "errorInvalidSettings": [
+    {
+      "t": "text",
+      "v": "Check the settings values and try again."
+    }
+  ],
+  "navApps": [
+    {
+      "t": "text",
+      "v": "Apps"
+    }
+  ],
+  "storeTitle": [
+    {
+      "t": "text",
+      "v": "App Store"
+    }
+  ],
+  "storeIntro": [
+    {
+      "t": "text",
+      "v": "Install community-maintained apps with tested updates and rollback, or run your own Docker Compose stacks."
+    }
+  ],
+  "storeSearchPlaceholder": [
+    {
+      "t": "text",
+      "v": "Search apps…"
+    }
+  ],
+  "storeCategoryAll": [
+    {
+      "t": "text",
+      "v": "All"
+    }
+  ],
+  "storeCategoryInstalled": [
+    {
+      "t": "text",
+      "v": "Installed"
+    }
+  ],
+  "storeCategoryAi": [
+    {
+      "t": "text",
+      "v": "AI"
+    }
+  ],
+  "storeCategoryMedia": [
+    {
+      "t": "text",
+      "v": "Media"
+    }
+  ],
+  "storeCategoryFiles": [
+    {
+      "t": "text",
+      "v": "Files"
+    }
+  ],
+  "storeCategoryNetwork": [
+    {
+      "t": "text",
+      "v": "Network"
+    }
+  ],
+  "storeCategoryPasswords": [
+    {
+      "t": "text",
+      "v": "Passwords"
+    }
+  ],
+  "storeCategoryMonitoring": [
+    {
+      "t": "text",
+      "v": "Monitoring"
+    }
+  ],
+  "storeCategoryPhotos": [
+    {
+      "t": "text",
+      "v": "Photos"
+    }
+  ],
+  "storeCategoryDocuments": [
+    {
+      "t": "text",
+      "v": "Documents"
+    }
+  ],
+  "storeCategoryHome": [
+    {
+      "t": "text",
+      "v": "Home"
+    }
+  ],
+  "storeCategoryTools": [
+    {
+      "t": "text",
+      "v": "Tools"
+    }
+  ],
+  "storeCustomButton": [
+    {
+      "t": "text",
+      "v": "Custom app"
+    }
+  ],
+  "storeExportButton": [
+    {
+      "t": "text",
+      "v": "Export configs"
+    }
+  ],
+  "storeImportButton": [
+    {
+      "t": "text",
+      "v": "Import configs"
+    }
+  ],
+  "storeEmpty": [
+    {
+      "t": "text",
+      "v": "No apps match your filter."
+    }
+  ],
+  "storeInstalledBadge": [
+    {
+      "t": "text",
+      "v": "Installed"
+    }
+  ],
+  "storeUpdateBadge": [
+    {
+      "t": "text",
+      "v": "Update"
+    }
+  ],
+  "storeModeCurated": [
+    {
+      "t": "text",
+      "v": "Curated"
+    }
+  ],
+  "storeModeOverride": [
+    {
+      "t": "text",
+      "v": "Override"
+    }
+  ],
+  "storeModeCustom": [
+    {
+      "t": "text",
+      "v": "Custom"
+    }
+  ],
+  "storeBackToStore": [
+    {
+      "t": "text",
+      "v": "Back to App Store"
+    }
+  ],
+  "storeMetaVersion": [
+    {
+      "t": "text",
+      "v": "Version"
+    }
+  ],
+  "storeMetaCategory": [
+    {
+      "t": "text",
+      "v": "Category"
+    }
+  ],
+  "storeMetaSource": [
+    {
+      "t": "text",
+      "v": "Source code"
+    }
+  ],
+  "storeMetaDeveloper": [
+    {
+      "t": "text",
+      "v": "Developed by"
+    }
+  ],
+  "storeMetaMaintainers": [
+    {
+      "t": "text",
+      "v": "Maintained by"
+    }
+  ],
+  "storeMetaCompatible": [
+    {
+      "t": "text",
+      "v": "Compatible with"
+    }
+  ],
+  "storeMetaPublic": [
+    {
+      "t": "text",
+      "v": "Public"
+    }
+  ],
+  "storeAboutTitle": [
+    {
+      "t": "text",
+      "v": "About "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    }
+  ],
+  "storeWhatsNewTitle": [
+    {
+      "t": "text",
+      "v": "What's new"
+    }
+  ],
+  "storeReleaseVersion": [
+    {
+      "t": "text",
+      "v": "Version "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "storeBreakingBadge": [
+    {
+      "t": "text",
+      "v": "Action required"
+    }
+  ],
+  "storeSecurityBadge": [
+    {
+      "t": "text",
+      "v": "Security fix"
+    }
+  ],
+  "storeViewGithubRelease": [
+    {
+      "t": "text",
+      "v": "View on GitHub"
+    }
+  ],
+  "storeNoChangelog": [
+    {
+      "t": "text",
+      "v": "No version changelog recorded yet."
+    }
+  ],
+  "storePermissionsTitle": [
+    {
+      "t": "text",
+      "v": "Permissions & storage"
+    }
+  ],
+  "storeDataFoldersLabel": [
+    {
+      "t": "text",
+      "v": "App data folders"
+    }
+  ],
+  "storeExtraPortsLabel": [
+    {
+      "t": "text",
+      "v": "Network ports"
+    }
+  ],
+  "storeMemoryLabel": [
+    {
+      "t": "text",
+      "v": "Minimum memory"
+    }
+  ],
+  "storeGpuLabel": [
+    {
+      "t": "text",
+      "v": "GPU support"
+    }
+  ],
+  "storeInstallButton": [
+    {
+      "t": "text",
+      "v": "Install"
+    }
+  ],
+  "storeUninstallButton": [
+    {
+      "t": "text",
+      "v": "Uninstall"
+    }
+  ],
+  "storeRollbackButton": [
+    {
+      "t": "text",
+      "v": "Roll back to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "storeResetCuratedButton": [
+    {
+      "t": "text",
+      "v": "Reset to curated"
+    }
+  ],
+  "storeTabOverview": [
+    {
+      "t": "text",
+      "v": "Overview"
+    }
+  ],
+  "storeTabEnv": [
+    {
+      "t": "text",
+      "v": "Environment (.env)"
+    }
+  ],
+  "storeTabCompose": [
+    {
+      "t": "text",
+      "v": "Docker Compose"
+    }
+  ],
+  "storeEnvIntro": [
+    {
+      "t": "text",
+      "v": "All environment variables are visible and editable by admins. Saved values are included automatically in encrypted server backups."
+    }
+  ],
+  "storeEnvGuided": [
+    {
+      "t": "text",
+      "v": "Guided"
+    }
+  ],
+  "storeEnvRaw": [
+    {
+      "t": "text",
+      "v": "Raw .env"
+    }
+  ],
+  "storeEnvSave": [
+    {
+      "t": "text",
+      "v": "Save & apply"
+    }
+  ],
+  "storeEnvSaved": [
+    {
+      "t": "text",
+      "v": "Configuration saved. Previous state kept for rollback."
+    }
+  ],
+  "storeComposeIntro": [
+    {
+      "t": "text",
+      "v": "Layer compose.override.yaml to customize without losing curated updates, or edit compose.yaml directly."
+    }
+  ],
+  "storeComposeAddOverride": [
+    {
+      "t": "text",
+      "v": "Add override file"
+    }
+  ],
+  "storeComposeRemoveFile": [
+    {
+      "t": "text",
+      "v": "Remove file"
+    }
+  ],
+  "storeComposeInspect": [
+    {
+      "t": "text",
+      "v": "Check capabilities"
+    }
+  ],
+  "storeComposeNoWarnings": [
+    {
+      "t": "text",
+      "v": "No elevated host capabilities detected."
+    }
+  ],
+  "storeComposeWarningsTitle": [
+    {
+      "t": "text",
+      "v": "Capabilities requested by this stack"
+    }
+  ],
+  "storeComposeConfirmCheck": [
+    {
+      "t": "text",
+      "v": "I reviewed these host capabilities and want to apply this stack"
+    }
+  ],
+  "storeAutoUpdateLabel": [
+    {
+      "t": "text",
+      "v": "Update policy"
+    }
+  ],
+  "storeAutoUpdateSafe": [
+    {
+      "t": "text",
+      "v": "Auto (safe)"
+    }
+  ],
+  "storeAutoUpdateSecurity": [
+    {
+      "t": "text",
+      "v": "Security only"
+    }
+  ],
+  "storeAutoUpdateManual": [
+    {
+      "t": "text",
+      "v": "Manual"
+    }
+  ],
+  "storeCustomTitle": [
+    {
+      "t": "text",
+      "v": "Install a custom app"
+    }
+  ],
+  "storeCustomPrCallout": [
+    {
+      "t": "text",
+      "v": "Running an app others would love? Open a pull request in acasaorg/acasa-apps so everyone gets 1-click install, changelogs, and tested updates."
+    }
+  ],
+  "storeCustomPrLink": [
+    {
+      "t": "text",
+      "v": "Contribute to acasa-apps"
+    }
+  ],
+  "storeCustomIdLabel": [
+    {
+      "t": "text",
+      "v": "App ID"
+    }
+  ],
+  "storeCustomIdHelp": [
+    {
+      "t": "text",
+      "v": "Lowercase letters, numbers, and hyphens, such as my-app."
+    }
+  ],
+  "storeCustomNameLabel": [
+    {
+      "t": "text",
+      "v": "Display name"
+    }
+  ],
+  "storeCustomRepoLabel": [
+    {
+      "t": "text",
+      "v": "GitHub repository (optional)"
+    }
+  ],
+  "storeCustomCreate": [
+    {
+      "t": "text",
+      "v": "Create app"
+    }
+  ],
+  "storeImportTitle": [
+    {
+      "t": "text",
+      "v": "Import app configs"
+    }
+  ],
+  "storeImportIntro": [
+    {
+      "t": "text",
+      "v": "Paste a previously exported acasa app configs JSON bundle to restore your .env and Compose stacks."
+    }
+  ],
+  "storeImportAction": [
+    {
+      "t": "text",
+      "v": "Import bundle"
+    }
+  ],
+  "storeImportDone": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "Imported "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " app configuration."
+          }
+        ],
+        "other": [
+          {
+            "t": "text",
+            "v": "Imported "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " app configurations."
+          }
+        ]
+      }
+    }
+  ],
+  "storeExportCopied": [
+    {
+      "t": "text",
+      "v": "Config bundle downloaded."
+    }
+  ],
+  "errorAppNotFound": [
+    {
+      "t": "text",
+      "v": "That app could not be found."
+    }
+  ],
+  "errorAppAlreadyInstalled": [
+    {
+      "t": "text",
+      "v": "That app is already installed."
+    }
+  ],
+  "errorInvalidAppId": [
+    {
+      "t": "text",
+      "v": "App ID must use lowercase letters, numbers, and hyphens only."
+    }
+  ],
+  "errorInvalidEnv": [
+    {
+      "t": "text",
+      "v": "Check the .env syntax. Reserved system variables cannot be overwritten."
+    }
+  ],
+  "errorInvalidCompose": [
+    {
+      "t": "text",
+      "v": "Check the Docker Compose YAML syntax and try again."
+    }
+  ],
+  "errorCapabilitiesRequired": [
+    {
+      "t": "text",
+      "v": "Review and confirm the elevated host capabilities before applying."
+    }
+  ],
+  "errorNoRollback": [
+    {
+      "t": "text",
+      "v": "No previous configuration snapshot is available for rollback."
+    }
+  ],
+  "errorInvalidBundle": [
+    {
+      "t": "text",
+      "v": "That JSON file is not a valid acasa app configs bundle."
+    }
+  ],
+  "specsCpu": [
+    {
+      "t": "text",
+      "v": "Processor"
+    }
+  ],
+  "specsMemory": [
+    {
+      "t": "text",
+      "v": "Memory"
+    }
+  ],
+  "specsOs": [
+    {
+      "t": "text",
+      "v": "System"
+    }
+  ],
+  "specsUptime": [
+    {
+      "t": "text",
+      "v": "Uptime"
+    }
+  ],
+  "specsVersion": [
+    {
+      "t": "text",
+      "v": "acasa OS"
+    }
+  ],
+  "specsCores": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " core"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " cores"
+          }
+        ]
+      }
+    }
+  ],
+  "remoteConnected": [
+    {
+      "t": "arg",
+      "n": "provider"
+    },
+    {
+      "t": "text",
+      "v": " connected"
+    }
+  ],
+  "remoteNeedsSignIn": [
+    {
+      "t": "arg",
+      "n": "provider"
+    },
+    {
+      "t": "text",
+      "v": " sign-in needed"
+    }
+  ],
+  "remoteConnecting": [
+    {
+      "t": "text",
+      "v": "Connecting "
+    },
+    {
+      "t": "arg",
+      "n": "provider"
+    },
+    {
+      "t": "text",
+      "v": "…"
+    }
+  ],
+  "remoteDisconnected": [
+    {
+      "t": "arg",
+      "n": "provider"
+    },
+    {
+      "t": "text",
+      "v": " disconnected"
+    }
+  ],
+  "remoteError": [
+    {
+      "t": "arg",
+      "n": "provider"
+    },
+    {
+      "t": "text",
+      "v": " error"
+    }
+  ],
+  "remoteOff": [
+    {
+      "t": "text",
+      "v": "Remote access off"
+    }
+  ],
+  "settingsSectionGeneral": [
+    {
+      "t": "text",
+      "v": "General"
+    }
+  ],
+  "settingsSectionAppearance": [
+    {
+      "t": "text",
+      "v": "Appearance"
+    }
+  ],
+  "settingsSectionRemote": [
+    {
+      "t": "text",
+      "v": "Remote Access"
+    }
+  ],
+  "settingsSectionUsers": [
+    {
+      "t": "text",
+      "v": "Users & Access"
+    }
+  ],
+  "settingsSectionStorage": [
+    {
+      "t": "text",
+      "v": "Storage"
+    }
+  ],
+  "settingsSectionNotifications": [
+    {
+      "t": "text",
+      "v": "Notifications"
+    }
+  ],
+  "settingsSectionUpdates": [
+    {
+      "t": "text",
+      "v": "Updates & Activity"
+    }
+  ],
+  "settingsAboutTitle": [
+    {
+      "t": "text",
+      "v": "About this server"
+    }
+  ],
+  "settingsOpenPage": [
+    {
+      "t": "text",
+      "v": "Open full view"
+    }
+  ],
+  "settingsSearch": [
+    {
+      "t": "text",
+      "v": "Caută în setări"
+    }
+  ],
+  "settingsSearchNothing": [
+    {
+      "t": "text",
+      "v": "Nicio setare nu are acest nume."
+    }
+  ],
+  "settingsBack": [
+    {
+      "t": "text",
+      "v": "Toate setările"
+    }
+  ],
+  "settingsRemoteTitle": [
+    {
+      "t": "text",
+      "v": "Remote Access"
+    }
+  ],
+  "settingsRemoteIntro": [
+    {
+      "t": "text",
+      "v": "Reach your home server securely from anywhere using a private mesh network. Tailscale and Headscale run on the same encrypted tsnet engine with zero telemetry."
+    }
+  ],
+  "settingsRemoteChooseProvider": [
+    {
+      "t": "text",
+      "v": "Choose a provider"
+    }
+  ],
+  "settingsRemoteComingSoon": [
+    {
+      "t": "text",
+      "v": "Coming soon"
+    }
+  ],
+  "settingsRemoteTailscaleDesc": [
+    {
+      "t": "text",
+      "v": "Connect acasa as a node on your Tailscale tailnet with automatic HTTPS and optional Services."
+    }
+  ],
+  "settingsRemoteHeadscaleDesc": [
+    {
+      "t": "text",
+      "v": "Use the same shared client engine to join an existing Headscale server or host your own Control Plane with Headplane."
+    }
+  ],
+  "settingsRemoteNetbirdDesc": [
+    {
+      "t": "text",
+      "v": "Self-hosted or cloud WireGuard mesh with granular peer policies on the same plugin contract."
+    }
+  ],
+  "settingsRemotePangolinDesc": [
+    {
+      "t": "text",
+      "v": "Self-hosted reverse tunnel for private and public apps with identity forwarding."
+    }
+  ],
+  "settingsRemoteHeadscaleRoleLabel": [
+    {
+      "t": "text",
+      "v": "Headscale mode"
+    }
+  ],
+  "settingsRemoteHeadscaleClient": [
+    {
+      "t": "text",
+      "v": "Connect as client"
+    }
+  ],
+  "settingsRemoteHeadscaleControlPlane": [
+    {
+      "t": "text",
+      "v": "Host Control Plane"
+    }
+  ],
+  "settingsRemoteControlUrlLabel": [
+    {
+      "t": "text",
+      "v": "Control server URL (HTTPS)"
+    }
+  ],
+  "settingsRemoteBaseDomainLabel": [
+    {
+      "t": "text",
+      "v": "Tailnet base domain"
+    }
+  ],
+  "settingsRemoteHeadplaneLabel": [
+    {
+      "t": "text",
+      "v": "Include Headplane web admin UI"
+    }
+  ],
+  "settingsRemoteHeadplaneHelp": [
+    {
+      "t": "text",
+      "v": "Installs Headscale and Headplane as a managed stack in your App Store with automatic backup and changelogs."
+    }
+  ],
+  "settingsRemoteControlPlaneNotice": [
+    {
+      "t": "text",
+      "v": "Hosting a Headscale control plane requires a public HTTPS domain pointing to this server so phones and laptops outside your home can connect."
+    }
+  ],
+  "settingsRemoteHostnameLabel": [
+    {
+      "t": "text",
+      "v": "Node hostname"
+    }
+  ],
+  "settingsRemoteAuthKeyLabel": [
+    {
+      "t": "text",
+      "v": "Auth key (optional)"
+    }
+  ],
+  "settingsRemoteAuthKeyHelp": [
+    {
+      "t": "text",
+      "v": "Used once to connect and never saved to disk. Leave blank to sign in through a browser link."
+    }
+  ],
+  "settingsRemoteServicesLabel": [
+    {
+      "t": "text",
+      "v": "Enable Tailscale Services"
+    }
+  ],
+  "settingsRemoteServicesHelp": [
+    {
+      "t": "text",
+      "v": "Give household apps separate Tailscale hostnames using a tagged node."
+    }
+  ],
+  "settingsRemoteTagsLabel": [
+    {
+      "t": "text",
+      "v": "ACL tags (comma-separated)"
+    }
+  ],
+  "settingsRemoteConnect": [
+    {
+      "t": "text",
+      "v": "Connect"
+    }
+  ],
+  "settingsRemoteDisconnect": [
+    {
+      "t": "text",
+      "v": "Disconnect"
+    }
+  ],
+  "settingsRemoteOpenSignIn": [
+    {
+      "t": "text",
+      "v": "Open sign-in link"
+    }
+  ],
+  "settingsRemoteSignInHint": [
+    {
+      "t": "text",
+      "v": "Finish signing in with your provider to bring this server online."
+    }
+  ],
+  "settingsRemoteExistingTailscaled": [
+    {
+      "t": "text",
+      "v": "An existing tailscaled daemon is running on this host. acasa runs an isolated node beside it and never modifies your host daemon."
+    }
+  ],
+  "settingsRemoteReachableAt": [
+    {
+      "t": "text",
+      "v": "Reachable addresses"
+    }
+  ],
+  "errorInvalidRemoteProvider": [
+    {
+      "t": "text",
+      "v": "Choose a supported remote access provider."
+    }
+  ],
+  "errorRemoteProviderComingSoon": [
+    {
+      "t": "text",
+      "v": "That remote access provider is planned and not enabled yet."
+    }
+  ],
+  "errorInvalidControlUrl": [
+    {
+      "t": "text",
+      "v": "Enter a valid HTTPS URL for your Headscale control server."
+    }
+  ],
+  "errorInvalidRemoteHostname": [
+    {
+      "t": "text",
+      "v": "Node hostname must use lowercase letters, numbers, and hyphens only."
+    }
+  ],
+  "errorInvalidRemoteTags": [
+    {
+      "t": "text",
+      "v": "ACL tags must look like tag:acasa."
+    }
+  ],
+  "errorInvalidHeadscaleRole": [
+    {
+      "t": "text",
+      "v": "Choose either Client or Host Control Plane for Headscale."
+    }
+  ],
+  "errorRemoteProviderUnavailable": [
+    {
+      "t": "text",
+      "v": "The remote access provider service is not running on this server yet."
+    }
+  ],
+  "homeUp": [
+    {
+      "t": "text",
+      "v": "Funcționează de "
+    },
+    {
+      "t": "arg",
+      "n": "time"
+    },
+    {
+      "t": "text",
+      "v": "."
+    }
+  ],
+  "uptimeDays": [
+    {
+      "t": "plural",
+      "n": "days",
+      "opts": {
+        "one": [
+          {
+            "t": "text",
+            "v": "o zi"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " zile"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de zile"
+          }
+        ]
+      }
+    }
+  ],
+  "uptimeHours": [
+    {
+      "t": "plural",
+      "n": "hours",
+      "opts": {
+        "=0": [
+          {
+            "t": "text",
+            "v": "mai puțin de o oră"
+          }
+        ],
+        "one": [
+          {
+            "t": "text",
+            "v": "o oră"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " ore"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de ore"
+          }
+        ]
+      }
+    }
+  ],
+  "homeAppsAdd": [
+    {
+      "t": "text",
+      "v": "Adaugă o aplicație"
+    }
+  ],
+  "homeLastBackup": [
+    {
+      "t": "text",
+      "v": "Ultimul backup"
+    }
+  ],
+  "themeSwitch": [
+    {
+      "t": "text",
+      "v": "Schimbă între deschis și închis"
+    }
+  ],
+  "settingsGroupAccount": [
+    {
+      "t": "text",
+      "v": "Cont"
+    }
+  ],
+  "settingsGroupSystem": [
+    {
+      "t": "text",
+      "v": "Sistem"
+    }
+  ],
+  "settingsGroupHelp": [
+    {
+      "t": "text",
+      "v": "Ajutor"
+    }
+  ],
+  "settingsGroups": [
+    {
+      "t": "text",
+      "v": "Arată doar"
+    }
+  ],
+  "settingsAccount": [
+    {
+      "t": "text",
+      "v": "Contul tău"
+    }
+  ],
+  "settingsAccountText": [
+    {
+      "t": "text",
+      "v": "Parola ta și unde ești conectat"
+    }
+  ],
+  "settingsPeopleText": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "one": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " persoană folosește acest server"
+          }
+        ],
+        "few": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " persoane folosesc acest server"
+          }
+        ],
+        "other": [
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de persoane folosesc acest server"
+          }
+        ]
+      }
+    }
+  ],
+  "settingsDisks": [
+    {
+      "t": "text",
+      "v": "Discuri"
+    }
+  ],
+  "settingsChannelsCount": [
+    {
+      "t": "plural",
+      "n": "count",
+      "opts": {
+        "=0": [
+          {
+            "t": "text",
+            "v": "Alertele apar doar în acasa"
+          }
+        ],
+        "one": [
+          {
+            "t": "text",
+            "v": "Alertele ajung și pe "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " canal"
+          }
+        ],
+        "few": [
+          {
+            "t": "text",
+            "v": "Alertele ajung și pe "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " canale"
+          }
+        ],
+        "other": [
+          {
+            "t": "text",
+            "v": "Alertele ajung și pe "
+          },
+          {
+            "t": "pound"
+          },
+          {
+            "t": "text",
+            "v": " de canale"
+          }
+        ]
+      }
+    }
+  ],
+  "settingsRunning": [
+    {
+      "t": "text",
+      "v": "Rulează"
+    }
+  ],
+  "settingsLocalAddress": [
+    {
+      "t": "text",
+      "v": "Adresă locală"
+    }
+  ],
+  "settingsUpFor": [
+    {
+      "t": "text",
+      "v": "Funcționează de"
+    }
+  ],
+  "settingsNameHelp": [
+    {
+      "t": "text",
+      "v": "Acesta este numele de gazdă al dispozitivului."
+    }
+  ],
+  "settingsThemeHelp": [
+    {
+      "t": "text",
+      "v": "Doar pentru tine, pe fiecare dispozitiv."
+    }
+  ],
+  "settingsDefaultThemeHelp": [
+    {
+      "t": "text",
+      "v": "Pentru toți cei care nu au ales culori."
+    }
+  ],
+  "settingsLanguageHelp": [
+    {
+      "t": "text",
+      "v": "Doar în acest browser."
     }
   ]
 }

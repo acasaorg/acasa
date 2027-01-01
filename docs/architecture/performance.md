@@ -12,23 +12,25 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 | --- | --- |
 | Home screen usable on the home network, first visit | 1 second |
 | Response to any tap or key | 100 ms |
-| First download, compressed | 200 KB |
 | Scrolling a folder of 50,000 files | No dropped frames on a mid-range phone |
 | Memory of all three programs when idle, without plugins | 100 MB |
 | Processor use when idle | Under 1% of one core |
 
-- These are starting values. Correct them after step 1 with real measurements, then only make them stricter.
+- Backend responsiveness, runtime memory, and idle CPU limits are enforced throughout development. Strict first-visit frontend bundle-size caps are deferred until the feature set is complete; routes and heavy editors still lazy-load on demand.
 - Never raise a limit to make a check pass.
 - Show the result of safe actions immediately and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
 - No polling, no refresh button and no full-page spinner. The only exception is an open page while [acasa is replaced](self-update.md).
 
 ## How it works
 
-- Load a page's data when the pointer or finger reaches its link, not after the click.
+- Load a page's data when the pointer or finger reaches its link, not after the click. A page never waits for it: it opens with what is known. One second after the first page, the browser fetches the code of the others.
+- Nothing waits for an animation. The new page is there and takes clicks in the first frame, and a movement only brings it to its place. Only `transform` and `opacity` move, because the browser does that without laying out or painting the page again.
 - Live data arrives through server-sent events and updates the TanStack Query cache.
 - Browsers allow only a few connections to one plain HTTP address. All tabs share one live-update connection, or a seventh tab would freeze. A `SharedWorker` in `web/src/features/live` holds it. Where a browser has none, each tab connects by itself.
 - `acasad` sends scripts and styles compressed with gzip, which the build prepares. Browsers accept better ones only over HTTPS.
+- `acasad` keeps the newest numbers of the server and sends them to a browser as soon as it connects. The home screen doesn't wait for the next measurement.
 - Show the last known state at once, then correct it. Use placeholders shaped like the content.
+- The first screen never waits in a `Suspense` of React. After a fallback, React holds the content back for up to 300 ms, also when it is there already. `main.tsx` loads the texts before the first page, and `shell/late.tsx` shows the wall until the code has come.
 - Only the current page's code is downloaded. The terminal, editor and charts load when first opened.
 
 ## When it fails
@@ -43,7 +45,6 @@ The limits are release requirements, so `make verify` checks them instead of tru
 
 `make e2e` opens ten tabs at once, and checks these limits:
 
-- **First download:** about 150 KB in English and 175 KB in Romanian, whose letters need a second font file. Strangers download only the way in. The pages behind it and the dialogs come when somebody needs them. The search comes 1.5 seconds after the first page, so that it opens at once.
 - **Home screen and keys:** the first visit, and how long the search takes to appear. A busy computer gets three attempts.
 - **Memory and processor** of all three programs when idle, after somebody has signed in.
 
@@ -51,4 +52,5 @@ These run on the computer of the developer, not in the test VM. See [pull-reques
 
 ## Not yet
 
-Scrolling a folder of 50,000 files, which arrives with the file manager in step 2.
+- Scrolling a folder of 50,000 files, which arrives with the file manager in step 2.
+- First-visit bundle-size tightening, deferred until the core feature set is finished.

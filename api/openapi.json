@@ -2016,7 +2016,7 @@
             "type": "string"
           },
           "server_name": {
-            "description": "Optional display name for this server. Empty falls back to the product name",
+            "description": "Name that an admin typed in with an earlier version. Every page shows the hostname instead",
             "type": "string"
           },
           "updated_at": {

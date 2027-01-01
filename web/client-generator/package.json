@@ -1,0 +1,14 @@
+{
+  "name": "acasa-client-generator",
+  "private": true,
+  "description": "Generates web/src/api. A package of its own, because the generator needs TypeScript 6. See docs/held-back.md",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "6.0.3"
+  }
+}
