@@ -4,7 +4,7 @@ Status: Partial · Bootstrap · Risk: Green · Code: none, this is a plan
 
 The steps that lead to the first public release and beyond, and how we know each one is finished.
 
-**Where we are:** the spikes ran, except trying the screens with two people and a real Tailscale network. Step 1 is mostly built. Steps 2 to 5 have parts that are written and tested but that no server uses yet. No step has been declared done, and nothing of step 6 exists except the server's side of [pairing](device-pairing.md).
+**Where we are:** the spikes ran, except trying the screens with two people and a real Tailscale network. Step 1 is mostly built. Next comes the [first app](#first-app-one-app-from-start-to-end). Steps 2 to 5 have parts that are written and tested, but a server uses only few of them yet. No step has been declared done, and nothing of step 6 exists except the server's side of [pairing](device-pairing.md).
 
 ## Rules
 
@@ -20,9 +20,9 @@ A part counts in the last column only after somebody did it on a server or in a 
 | --- | --- | --- | --- | --- |
 | Alerts | Yes | Yes | Yes | Not tried there yet |
 | Updating acasa | Yes | Yes | Yes | Only with the test key |
-| Installing an app | Only saves the setup | Only saves the setup | All but starting containers and copying their data | No |
+| Installing an app | Only saves the setup | Only saves the setup | Only parts: the saved setup, the check of the Compose file, the gateway, and the order of an update. `acasa-hostd` has nothing for apps yet | No |
 | Remote access | Yes | Yes | Yes | No |
-| Backups | Only the state | Only the state | Yes | No |
+| Backups | Only the state | Only the state | Only acasa's own data | Only acasa's own data, started by a test |
 | Disks | Only looks | Only looks | Only looks | Only looks |
 | Files | No | No | Yes | Only `acasa-filed` alone, started by a test |
 | Pairing a phone | No | Yes | Yes | No |
