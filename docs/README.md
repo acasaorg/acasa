@@ -102,6 +102,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Building with AI](architecture/ai-development.md) | From idea to code with Claude Code, Antigravity and opencode |
 | [Pull requests](architecture/pull-requests.md) | Risk levels, checks and who reviews what |
 | [Testing](architecture/testing.md) | Test levels, and what acasa must survive |
+| [Verification guide](architecture/verification-guide.md) | Per-area scenarios to prove a change works on real programs |
 | [Releases](architecture/releases.md) | Channels, signing keys and trust |
 | [Reused code](architecture/reused-code.md) | What we learn from Silo and ReCasaOS, and under which licence |
 
