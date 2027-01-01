@@ -11,7 +11,7 @@ The steps that lead to the first public release and beyond, and how we know each
 - **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into tasks, and may take a part of a later step first. This page says when a step is done.
 - **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
 - Each step ends in something the owner uses. Don't start the next one until its "done when" line is true.
-- Every open technical risk is tested in step 0, except Btrfs pools, which are tested in step 2.
+- Every open technical risk is tested in step 0, except multi-disk storage pools, which move to v1.1 on real 3-disk hardware.
 
 ## What works on a server
 
@@ -55,19 +55,19 @@ Three programs and the updater, `acasa-translations` with English and Romanian, 
 
 ### First app: one app from start to end
 
-This comes after step 1 and before step 2. It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and proof by an admin for a changed one.
+This comes after step 1 and before step 2. It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and admin proof where required.
 
 **Done when:** on a server that stays on, one person installs the app from the store, opens it, updates it, and gets the old version with its data back after a deliberately broken update. Then a wiped server gets acasa and the app with its data back from a backup, using only the recovery key. Removing the app leaves nothing behind that the docs don't name.
 
 ### Step 2: storage, files and shares
 
-Disk list and SMART health, format and mount, Btrfs pools as Preview, socket-activated `acasa-filed` with `tus` uploads, `Range` streaming, thumbnails, file manager, SMB.
+Per-person Linux users and folder rights, socket-activated `acasa-filed` with `tus` uploads, `Range` streaming, thumbnails, file manager, SMART disk health, single-disk ext4/Btrfs format and mount, and SMB shares. Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` wait for step 7 (v1.1) on real 3-disk test hardware.
 
-**Done when:** every storage scenario in [storage.md](storage.md) passes in VMs, and a Mac, a Windows PC and a phone can open an SMB share and stream a video from the web file manager.
+**Done when:** every single-disk storage scenario in [storage.md](storage.md) passes in VMs, and a Mac, a Windows PC and a phone can open an SMB share and stream a video from the web file manager.
 
 ### Step 3: apps
 
-The catalogue repository (`acasa-apps`) and its checks, app store, install, quiesced update, rollback, 10 apps.
+The catalogue repository (`acasa-apps`) and its checks, curated-only app store (unwired custom Compose editing hidden in v1.0), install, quiesced update, rollback, and ~10 tested multi-container apps (including Vaultwarden, Jellyfin, Immich and Headscale/Headplane).
 
 **Done when:** a bad version of each app rolls back automatically with zero data lost.
 
@@ -75,23 +75,23 @@ The catalogue repository (`acasa-apps`) and its checks, app store, install, quie
 
 **Done when:** a wiped VM returns to its previous state from a restic backup, using only the recovery key. After this step you can put your own data on it.
 
-### Step 5: remote access, alerts and AI operability
+### Step 5: remote access, security, alerts and AI operability
 
-The remote access SDK, the deep Tailscale provider with Headscale, then WireGuard, Pangolin and NetBird, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), MCP server, `skills/acasa-troubleshooting`.
+The remote access SDK, the shared Tailscale and Headscale provider (plus the curated Headscale/Headplane control-plane stack) wired right after the first spare-PC install for daily dogfooding, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), HTTPS (CertMagic ACME and mobile-TLS pairing listener), TOTP 2FA, Passkeys (`go-webauthn`), MCP server admin UI, and `skills/acasa-troubleshooting`.
 
-**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password, cannot reach anything else, and an AI assistant can diagnose a simulated fault through MCP and the troubleshooting skill. **First public release.** It doesn't wait for WireGuard, Pangolin and NetBird.
+**Done when:** someone outside your home opens one shared app over Tailscale or Headscale, signs in without a password, cannot reach anything else; HTTPS, TOTP and passkeys work for multi-person accounts; and an AI assistant diagnoses a simulated fault through MCP and the troubleshooting skill.
 
-### Step 6: Android companion app
+### Step 6: Android companion app (public v1.0 release gate)
 
 Daily access and drive companion: QR-code pairing with the certificate fingerprint, automatic switching between home network and remote address, optional UnifiedPush alerts, drive and folder browsing, search, media previews (`Range` and thumbnails), background `tus` uploads, Share Sheet ("Save to acasa"), Android `DocumentsProvider` integration, trash, offline pinned files, expiring share links, read-only server and disk health, alerts inbox, and app launcher. Administration stays in the mobile-responsive web interface.
 
-**Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away.
+**Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away. **First public release (v1.0).**
 
-### Step 7: stable remote access contract, single sign-on for apps, and the iOS companion app
+### Step 7: v1.1 and beyond — storage pools, custom Compose, more remote providers, SSO and iOS
 
-Release the contract as stable `remote_access.v1`, once Pangolin runs on it. Then acasa as an OIDC sign-in provider for catalogue apps, and the native iOS companion app (with an iOS File Provider Extension).
+Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` on real 3-disk test hardware; opt-in admin custom Compose and `.env` overrides; WireGuard, Pangolin and NetBird providers and stable `remote_access.v1` once Pangolin runs on it; acasa as an OIDC sign-in provider for catalogue apps; and the native iOS companion app (with an iOS File Provider Extension).
 
-**Done when:** a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
+**Done when:** multi-disk pools pass real-hardware power-cut tests, a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
 
 ## When it fails
 
@@ -102,6 +102,8 @@ If a "done when" line can't be reached, the step stays open and the doc it depen
 No plan can be 100% right before anything has run. So the open technical risks are tested first, with throwaway code. No alternative was recorded.
 
 **One app comes before storage,** decided by the owner on 1 January 2027. The first plan had disks, files and shares first. But many parts were written and tested without ever meeting each other, and one app joins most of them: the store, `acasa-hostd`, Docker, the gateway, rollback and backup. It needs no pool.
+
+**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, single-disk storage with Samba, HTTPS/TOTP/Passkeys/MCP and the Android app; multi-disk pools (`btrfs`, `mergerfs`, `SnapRAID`), custom Compose overrides and extra remote providers move to v1.1.
 
 ## Tests
 

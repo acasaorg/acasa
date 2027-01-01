@@ -45,36 +45,52 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## The order, and why
 
-The rule behind it: **first what everything else depends on, then what could lose data, then comfort.** Many parts of acasa are written but have never met. Each task joins some of them, and the next one relies on that.
+The rule behind it: **first what everything else depends on, then what could lose data, then daily use, then comfort.** Many parts of acasa are written but have never met. Each task joins some of them, and the next one relies on that.
+
+### Phase 1: Core app vertical slice (private alpha)
 
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
-| 1 | `acasa-hostd` starts and stops one app | Apps are why people install acasa, and none runs today | The store, gateway, updates and backups of apps all need a running app. It is also the largest unknown |
-| 2 | "Install" in the store does it | Today the button only saves a setup | Needs 1. The signed list, the check of the app and the admin's proof must work before anybody can press it |
-| 3 | Open the app through acasa, and remove it | An app that only runs is of no use. What is left behind fills the disk | Needs 2. The gateway is written, and meets its first real app here |
-| 4 | Update the app, and go back | Tested updates are acasa's first promise | Needs an app with data. Before backups, because both save the app's data, and going back is the smaller case |
-| 5 | Back up, and restore on an empty machine | Without it, nobody should put their own data on acasa | Needs 4. Before real use, because afterwards the data is real |
-| 6 | Real signing key, first private release, a spare PC that stays on | Only daily use shows what tests miss | Needs 1 to 5, otherwise there is nothing to use. Before new features, so that each later one is tried for real |
-| 7 | Files for one person | The second reason to install acasa | The file worker is written, but nothing starts it. After backups, because it holds the data people would miss most |
-| 8 | Disks: health first, then one disk, then pools | More space, and a warning before a disk dies | The most dangerous part. It needs working backups and a spare PC. One disk is enough until then |
-| 9 | Remote access with Tailscale, then the first public release | Using acasa away from home | It opens the server to the outside, so what it opens must be solid first |
-| 10 | Android app | Files and alerts on the phone | It needs files, remote access and an API that no longer changes much. An installed app can't be corrected as fast as a web page |
+| 1 | `acasa-hostd` starts and stops one app (Uptime Kuma) | Apps are why people install acasa, and none runs today | The store, gateway, updates and backups of apps all need a running app. It is also the largest unknown |
+| 2 | "Install" in the store runs it (curated-only; hide unwired custom Compose) | Today the button only saves a setup, and unwired Compose editing breaks "show only what exists" | Needs 1. The signed list, the Compose safety check and admin proof must work before anybody can press Install |
+| 3 | Open the app through the gateway, and remove it cleanly | An app that only runs is of no use. What is left behind fills the disk | Needs 2. The gateway is written, and meets its first real app with sealed cookies and Host checks |
+| 4 | Quiesced app update and automatic rollback | Tested updates with code and data rollback are acasa's first promise | Needs a running app with data. Before backups, because both save app data and rollback is the smaller case |
+| 5 | Backup and restore acasa and app data on an empty machine | Without proven recovery from the recovery key alone, nobody should put real data on acasa | Needs 4. Before real daily use, because afterwards the data is real |
 
-Shares for Windows and Mac follow task 8, and more apps are added from task 6 on, one at a time.
+### Phase 2: Owner daily driver (0.1 private release)
+
+| # | Task | Why we need it | Why at this place |
+| --- | --- | --- | --- |
+| 6 | Real signing key, first private release, and a spare PC that stays on | Only daily use on real hardware shows what VMs and `--fake` miss | Needs 1 to 5, otherwise there is nothing real to use |
+| 7 | Live remote access with Tailscale and Headscale | Daily dogfooding needs access away from home, using the shared `providers/tailscale` client and curated Headscale/Headplane stack | Right after 6 so the spare PC is reachable away from home during daily use |
+| 8 | Multi-container curated apps (~10 tested apps: Vaultwarden, Jellyfin, Immich, Headscale, etc.) | Single-container Uptime Kuma does not prove databases, generated secrets or shared folders | Needs 1 to 7 proven first; validates the store for real home-server stacks |
+
+### Phase 3: Data, multi-person security and HTTPS (beta)
+
+| # | Task | Why we need it | Why at this place |
+| --- | --- | --- | --- |
+| 9 | Per-person Linux users, folder rights, and Web Files (`acasa-filed`) | The second core reason to install acasa: private and shared files in the browser | After backups (5) and multi-container apps (8), because personal files are irreplaceable |
+| 10 | Single-disk storage (SMART health, ext4/Btrfs format and mount) and Samba shares | Adds usable extra disks safely and opens folders to Mac, Windows and phones over LAN | After backups (5) and Linux users/files (9). Pools, mergerfs and SnapRAID wait for v1.1 hardware |
+| 11 | HTTPS (CertMagic ACME and mobile-TLS pairing), TOTP 2FA, Passkeys (`go-webauthn`), and live MCP admin UI | Safe multi-person servers, browser passkeys, phone pairing and AI-assisted diagnostics | Needs running apps, files and disks so MCP diagnoses real faults and HTTPS protects real users |
+
+### Phase 4: Public v1.0 release
+
+| # | Task | Why we need it | Why at this place |
+| --- | --- | --- | --- |
+| 12 | Android companion app (QR pairing, auto home/remote switch, files, uploads, health, alerts, app launcher) | Daily phone access and drive companion; **public v1.0 release** after two weeks of daily use | Needs files (9), remote access (7), mobile-TLS pairing (11) and an API that no longer changes much |
 
 ## Not now, and why
 
+Frozen until public v1.0 ships. Code that exists for these stays, but nobody extends it. Only security problems in something that runs are fixed.
+
 | What | Why it waits |
 | --- | --- |
-| NetBird, Pangolin, WireGuard, Headscale | One way in has to work first. Each one more must be tested and kept safe |
-| Pairing a phone | There is no phone app to pair |
-| New tools for AI assistants | They can only report on what acasa does, and that is still little |
-| Passkeys, authenticator codes, rights to single folders | Written in part. Signing in works, and only the owner uses acasa. They come before other people do |
-| iOS app | After Android has been used daily. Two apps at once double every mistake |
-| Changing an app's Compose file | The normal way has to be safe first |
-| A new look | The interface is good enough to use, and real use will show what to change |
-
-Code that exists for these stays, but nobody extends it. Only security problems in something that runs are fixed.
+| Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` | High data-loss risk. Wait for v1.1 on real 3-disk test hardware after single-disk storage and backups are proven |
+| Opt-in admin custom Compose and `.env` overrides | Curated-only through v1.0 keeps updates and rollback predictable; re-enable with step-up proof in v1.1 |
+| WireGuard, Pangolin and NetBird providers | Tailscale and Headscale prove the contract first; additional providers and stable `remote_access.v1` follow in v1.1 |
+| OIDC single sign-on for catalogue apps | After v1.0. The account schema already supports it |
+| Native iOS companion app | After Android has been used daily. Two native apps at once double every mistake |
+| UI redesigns (floating dock, extra glass, theme rewrites) | The current Material 3 grey-and-pink sidebar and top-bar UI in [design-system.md](docs/architecture/design-system.md) is locked as acasa's official design |
 
 ## Found on the way
 
