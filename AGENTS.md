@@ -8,9 +8,9 @@ acasa turns a Linux server into a home cloud: apps, files, backups, remote acces
 
 - Before changing an area, read its architecture doc. Read [non-goals](docs/non-goals.md) and [v1 scope](docs/architecture/v1-scope.md) before proposing a feature.
 - Check the status line. `Planned` means the code does not exist yet.
-- Change the doc in the same commit as the behaviour. When something ships, rewrite its doc to match the real code and set the status to `Shipped`.
+- **Docs first: they say what the code does, not the other way around.** Change the doc, then the code, in the same commit, so that the docs always match the code. When something ships, rewrite its doc to match the real code and set the status to `Shipped`. When something is replaced, remove what described it, also its design note.
 - For a new feature or a lasting decision, write a dated note in `docs/design/` first and get it agreed. Once built, its result moves into `docs/architecture/`.
-- If code and docs disagree, stop and ask. Don't guess which one is right.
+- If code and docs disagree, the doc leads and the code follows, unless the owner decides otherwise. Tell the owner about it. Never change a rule in a doc only because the code breaks it.
 - Write each fact once and link to it. Keep plans and working notes out of the repo.
 - Guides for users belong in `acasa-website`.
 

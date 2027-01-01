@@ -6,8 +6,8 @@ For people and agents who change the code. Guides for people who *use* acasa wil
 
 | Place | What it holds |
 | --- | --- |
-| `architecture/` | **The truth about the present.** How each part works now, one file per subsystem. Rewritten when behaviour changes. It never tells the history |
-| `design/` | **Thinking before building.** Dated proposals and test results, such as `2026-12-28-app-rollback.md`. A note states the problem, the options and the decision. When it ships, its result moves into `architecture/`, and the note gets a line saying where. Afterwards it is not edited. Appears with the first note |
+| `architecture/` | **The truth about the present.** How each part works now, one file per subsystem. Changed first, together with the code. It never tells the history |
+| `design/` | **Thinking before building.** Dated proposals and test results, such as `2026-12-28-app-rollback.md`. A note states the problem, the options and the decision. When it ships, its result moves into `architecture/`, and the note gets a line saying where. Afterwards it is not edited. When something else replaces what it describes, the note is removed. Appears with the first note |
 | `<area>-api.md` | One file per API area, for app and plugin developers. Written with the feature, never in advance |
 
 - A doc lives in the repository that owns the behaviour. Other repositories link to it and never copy it.
