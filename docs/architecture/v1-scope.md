@@ -1,6 +1,6 @@
 # Version 1 scope
 
-Status: Partial · Steps 0 to 5 · Risk: Green · Code: none, this is a decision record
+Status: Partial · Steps 0 to 6 · Risk: Green · Code: none, this is a decision record
 
 What acasa is for, what the first version contains and what waits. Read it before proposing a feature. The order of work is in [build-order.md](build-order.md). Things that are closed for good are in [non-goals.md](../non-goals.md).
 
@@ -45,7 +45,7 @@ The decisions, taken on 23 December 2026:
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
-| Remote access | Provider-agnostic contract. Deep Tailscale and Headscale integration (shared client plus curated Headscale/Headplane stack) ships in v1.0 ahead of files and storage. WireGuard, Pangolin and NetBird follow in v1.1. We run no relay |
+| Remote access | Provider-agnostic contract. Deep Tailscale and Headscale integration ships in v1.0: shared `providers/tailscale` client access moves ahead of files and storage (Task 7), and the curated Headscale/Headplane control-plane stack follows once public HTTPS lands (Task 11). WireGuard, Pangolin and NetBird follow in v1.1. We run no relay |
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
 | Single sign-on for apps | After the first release. The account model supports it from the first migration |
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
@@ -88,7 +88,7 @@ The open risks, and what to do about each:
 | Community testing needs a community | Until there are testers, the owner is the tester. That limits the number of apps |
 | Other home-server systems already have more features | Compete on tested updates, built-in remote access, modern operability and running on any server, not on feature count |
 | Always using the latest versions brings new bugs and hijacked packages sooner | Three-day wait before automatic merges, VM tests before every merge, exact pins, no beta versions. Rolling back a dependency is one revert |
-| Storage is tested only in VMs | Buy test hardware before the first public release |
+| Storage is tested only in VMs | Test single-disk storage on the spare PC in v1.0; buy 3-disk test hardware before multi-disk pools leave Preview in v1.1 |
 
 ## Why this way
 

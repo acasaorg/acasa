@@ -106,7 +106,7 @@ The Moby client reads state, events and logs. The Compose binary does `pull`, `u
 
 What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files that the catalogue's check can use too. Why is in the [design note](../design/2026-12-25-app-safety-check.md).
 
-**Launch with 10 apps, not 30:** Immich, Jellyfin, Silo, Vaultwarden, Nextcloud, Home Assistant, Paperless-ngx, AdGuard Home, Syncthing and Uptime Kuma. Add more only when each has a maintainer.
+**Launch with 10 apps, not 30:** Immich, Jellyfin, Silo, Vaultwarden, Nextcloud, Home Assistant, Paperless-ngx, AdGuard Home, Syncthing and Uptime Kuma (plus the curated Headscale/Headplane stack once public HTTPS lands in Task 11). Add more only when each has a maintainer.
 
 ## When it fails
 
@@ -139,7 +139,7 @@ Nothing has been tried with Docker except in spike 1.
 
 - **Running an app:** `internal/catalogue` and `internal/apps` in `acasa-hostd`, the folders of apps, the Compose binary and the Moby client. Then also starting, stopping and restarting an app, and the progress of an installation.
 - The signed catalogue. The store has a few apps inside the program (`internal/catalogue/starter_bundle.json`), without a signature.
-- **Proof by an admin before a changed Compose file counts.** Today the store asks only for a confirmation in the page. That is harmless as long as nothing runs the file, and has to change before something does.
+- **Custom Compose overrides and step-up proof (v1.1).** Unwired custom Compose editing is hidden in the UI in Task 2 so v1.0 stays curated-only; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.
 - Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
 - The page that the gateway shows during an update.
 

@@ -8,9 +8,9 @@ The steps that lead to the first public release and beyond, and how we know each
 
 ## Rules
 
-- **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into tasks, and may take a part of a later step first. This page says when a step is done.
+- **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into four phases and 12 tasks, and may take part of a later step before an earlier one. This page defines what each step covers and when it is done.
 - **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
-- Each step ends in something the owner uses. Don't start the next one until its "done when" line is true.
+- Each phase ends in something the owner uses. Don't advance past a task in [ROADMAP.md](../../ROADMAP.md) until its "done when" line is true.
 - Every open technical risk is tested in step 0, except multi-disk storage pools, which move to v1.1 on real 3-disk hardware.
 
 ## What works on a server
@@ -55,7 +55,7 @@ Three programs and the updater, `acasa-translations` with English and Romanian, 
 
 ### First app: one app from start to end
 
-This comes after step 1 and before step 2. It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and admin proof where required.
+This comes after step 1 and starts Phase 1 of [ROADMAP.md](../../ROADMAP.md). It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and admin proof where required.
 
 **Done when:** on a server that stays on, one person installs the app from the store, opens it, updates it, and gets the old version with its data back after a deliberately broken update. Then a wiped server gets acasa and the app with its data back from a backup, using only the recovery key. Removing the app leaves nothing behind that the docs don't name.
 
@@ -67,7 +67,7 @@ Per-person Linux users and folder rights, socket-activated `acasa-filed` with `t
 
 ### Step 3: apps
 
-The catalogue repository (`acasa-apps`) and its checks, curated-only app store (unwired custom Compose editing hidden in v1.0), install, quiesced update, rollback, and ~10 tested multi-container apps (including Vaultwarden, Jellyfin, Immich and Headscale/Headplane).
+The catalogue repository (`acasa-apps`) and its checks, curated-only app store (unwired custom Compose editing hidden in v1.0), install, quiesced update, rollback, and ~10 tested multi-container apps (including Vaultwarden, Jellyfin and Immich; Headscale/Headplane joins once public HTTPS lands in Task 11).
 
 **Done when:** a bad version of each app rolls back automatically with zero data lost.
 
@@ -77,9 +77,9 @@ The catalogue repository (`acasa-apps`) and its checks, curated-only app store (
 
 ### Step 5: remote access, security, alerts and AI operability
 
-The remote access SDK, the shared Tailscale and Headscale provider (plus the curated Headscale/Headplane control-plane stack) wired right after the first spare-PC install for daily dogfooding, network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), HTTPS (CertMagic ACME and mobile-TLS pairing listener), TOTP 2FA, Passkeys (`go-webauthn`), MCP server admin UI, and `skills/acasa-troubleshooting`.
+The remote access SDK, the shared Tailscale and Headscale client (`providers/tailscale`) wired right after the first spare-PC install for daily dogfooding (Task 7), network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), HTTPS (CertMagic ACME and mobile-TLS pairing listener), the curated Headscale/Headplane control-plane stack once public HTTPS works (Task 11), TOTP 2FA, Passkeys (`go-webauthn`), MCP server admin UI, and `skills/acasa-troubleshooting`.
 
-**Done when:** someone outside your home opens one shared app over Tailscale or Headscale, signs in without a password, cannot reach anything else; HTTPS, TOTP and passkeys work for multi-person accounts; and an AI assistant diagnoses a simulated fault through MCP and the troubleshooting skill.
+**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password and cannot reach anything else; a Headscale client reaches acasa over a private tailnet (and self-hosted Headscale/Headplane works over public HTTPS); TOTP and passkeys work for multi-person accounts; and an AI assistant diagnoses a simulated fault through MCP and the troubleshooting skill.
 
 ### Step 6: Android companion app (public v1.0 release gate)
 
@@ -95,7 +95,7 @@ Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` on real 3-disk test hardware; 
 
 ## When it fails
 
-If a "done when" line can't be reached, the step stays open and the doc it depends on is corrected first. The next step doesn't start.
+If a "done when" line can't be reached, the current task in [ROADMAP.md](../../ROADMAP.md) stays open and the doc it depends on is corrected first. The next task doesn't start.
 
 ## Why this way
 
@@ -103,7 +103,7 @@ No plan can be 100% right before anything has run. So the open technical risks a
 
 **One app comes before storage,** decided by the owner on 1 January 2027. The first plan had disks, files and shares first. But many parts were written and tested without ever meeting each other, and one app joins most of them: the store, `acasa-hostd`, Docker, the gateway, rollback and backup. It needs no pool.
 
-**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, single-disk storage with Samba, HTTPS/TOTP/Passkeys/MCP and the Android app; multi-disk pools (`btrfs`, `mergerfs`, `SnapRAID`), custom Compose overrides and extra remote providers move to v1.1.
+**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale client access move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, single-disk storage with Samba, HTTPS/TOTP/Passkeys/MCP (plus self-hosted Headscale/Headplane over HTTPS) and the Android app; multi-disk pools (Btrfs, `mergerfs`, `SnapRAID`), custom Compose overrides and extra remote providers move to v1.1.
 
 ## Tests
 

@@ -62,19 +62,19 @@ The adapter refuses unspecified or unsupported protocols and audiences, validate
 
 A provider is a [plugin](plugins.md): a systemd unit of its own, so it stays connected while `acasad` restarts. Its identity is used for [signing in](network-identity.md).
 
-**Planned for v1, as a deep integration:**
+**Planned for v1.0, as a deep integration:**
 
-| Provider | How | Per-app sharing | Identity | Root |
-| --- | --- | --- | --- | --- |
-| **Tailscale** | `tsnet` library, and an existing `tailscaled` on the host is detected | One Tailscale node per shared app, so sharing Immich does not share the server | Yes, permanent user ID through WhoIs | No |
+| Provider | How | Per-app sharing | HTTPS | Identity | Root |
+| --- | --- | --- | --- | --- | --- |
+| **Tailscale** | `tsnet` library; an existing `tailscaled` on the host is detected | One Tailscale node per outside-shared app, or Services for household apps | Yes | Permanent user ID through WhoIs | No |
+| **Headscale** | The same `providers/tailscale` binary (`--mode=headscale`), pointing at your own control server (self-hosted Headscale/Headplane stack arrives once public HTTPS lands in Task 11) | Private tailnet access to acasa (`shares_single_apps=false`, no Services; per-app household nodes wait for an owner decision) | No | Permanent user ID, valid on that server only | No |
 
-Each shared app runs its own Tailscale node, which costs memory. The household uses a single acasa node, with a Service for each app if the admin wants that.
+Each outside-shared Tailscale app runs its own node, which costs memory. The household uses a single acasa node, with a Service for each app if the admin wants that.
 
-**Also in step 5, on the same contract.** The first release doesn't wait for them:
+**Deferred to v1.1, on the same contract:**
 
 | Provider | Planned integration | Per-app sharing | HTTPS | Identity |
 | --- | --- | --- | --- | --- |
-| **Headscale** | The Tailscale program, with the address of your own control server | One node per app. No Services, and no sharing with another network | No | Permanent user ID, valid on that server only |
 | **WireGuard** | `wireguard-go` inside the plugin, without root. A QR code per device, and an open router port, tested from outside before enabling | One address in the tunnel per app | No | The device, linked to a person |
 | **Pangolin** | Newt plus the Pangolin API | One resource per app, private or public | Yes, on your domain | Permanent user ID on private resources, under conditions. Only a name on public ones |
 | **NetBird** | `client/embed` library | One peer per app | Only for public apps | Permanent user ID with an API token that may only read, under conditions. Otherwise the device |
@@ -106,7 +106,7 @@ Confidence in the contract is medium: one provider can't prove a shared contract
 - Measured memory with `tsnet` nodes connected to `testcontrol` + local DERP/STUN on Linux amd64 (`TestTSNetMemory1_5_10Nodes`, `-tags ts_omit_logtail`): baseline `0` nodes = `1.4 MiB` HeapAlloc / `2.5 MiB` HeapInuse / `44.6 MiB` VmRSS; `1` node = `8.0 MiB` HeapAlloc / `10.9 MiB` HeapInuse / `65.2 MiB` VmRSS; `5` nodes = `34.3 MiB` HeapAlloc / `43.2 MiB` HeapInuse / `113.9 MiB` VmRSS; `10` nodes = `63.6 MiB` HeapAlloc / `79.6 MiB` HeapInuse / `170.7 MiB` VmRSS (~6.2 MiB HeapAlloc / ~11.7 MiB VmRSS per extra node; under `-race`, `10` nodes = `66.1 MiB` HeapAlloc / `607.0 MiB` VmRSS).
 - `providers/pangolin/provider` passes `sdk/remoteaccess/conformance` with `conformance.Guests` (exercising both `AUDIENCE_PRIVATE_NETWORK` and `AUDIENCE_INTERNET`, open HTTP/WebSocket and TCP connection teardown, and failed-stop port holding) and tests Newt `< 1.19.0` rejection, distinct per-publication loopback ports, public-resource downgrade to `NAME_ONLY`, IdP `sub`/`oid` vs mutable-email downgrade, shared-port refusal, and live uncached API re-verification on `IdentifyPeer`.
 - `providers/netbird/provider` passes `sdk/remoteaccess/conformance` with `conformance.Guests` both with a read-only API token (against a local `httptest.Server` exercising `/api/peers`, `/api/routes`, `/api/networks/routers`, and `/api/users`) and without an API token (`DEVICE_KEY` mode), and tests Danger 1 realm/management-URL pinning, per-app peer isolation and `Expose` internet URLs, Danger 3 self-hosted confirmation and NFKC `@`/email/name checks, Danger 8 routing-peer exclusion across both `/api/routes` and `/api/networks/routers`, Danger 9 exact-IP/FQDN/expired-token non-fallback and TOCTOU races, secret redaction, `0700`/`0600` state permissions, and gateway header stripping.
-- Step 5 is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else.
+- Step 5 remote access is done when someone outside the home opens one shared app over Tailscale, signs in without a password and cannot reach anything else, and a Headscale client reaches acasa over a private tailnet.
 
 ## Not yet
 

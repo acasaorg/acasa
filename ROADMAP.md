@@ -52,7 +52,7 @@ The rule behind it: **first what everything else depends on, then what could los
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
 | 1 | `acasa-hostd` starts and stops one app (Uptime Kuma) | Apps are why people install acasa, and none runs today | The store, gateway, updates and backups of apps all need a running app. It is also the largest unknown |
-| 2 | "Install" in the store runs it (curated-only; hide unwired custom Compose) | Today the button only saves a setup, and unwired Compose editing breaks "show only what exists" | Needs 1. The signed list, the Compose safety check and admin proof must work before anybody can press Install |
+| 2 | "Install" in the store runs it (curated-only; hide unwired custom Compose) | Today the button only saves a setup, and unwired Compose editing breaks "show only what exists" | Needs 1. The signed list and Compose safety check must work before anybody can press Install |
 | 3 | Open the app through the gateway, and remove it cleanly | An app that only runs is of no use. What is left behind fills the disk | Needs 2. The gateway is written, and meets its first real app with sealed cookies and Host checks |
 | 4 | Quiesced app update and automatic rollback | Tested updates with code and data rollback are acasa's first promise | Needs a running app with data. Before backups, because both save app data and rollback is the smaller case |
 | 5 | Backup and restore acasa and app data on an empty machine | Without proven recovery from the recovery key alone, nobody should put real data on acasa | Needs 4. Before real daily use, because afterwards the data is real |
@@ -62,8 +62,8 @@ The rule behind it: **first what everything else depends on, then what could los
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
 | 6 | Real signing key, first private release, and a spare PC that stays on | Only daily use on real hardware shows what VMs and `--fake` miss | Needs 1 to 5, otherwise there is nothing real to use |
-| 7 | Live remote access with Tailscale and Headscale | Daily dogfooding needs access away from home, using the shared `providers/tailscale` client and curated Headscale/Headplane stack | Right after 6 so the spare PC is reachable away from home during daily use |
-| 8 | Multi-container curated apps (~10 tested apps: Vaultwarden, Jellyfin, Immich, Headscale, etc.) | Single-container Uptime Kuma does not prove databases, generated secrets or shared folders | Needs 1 to 7 proven first; validates the store for real home-server stacks |
+| 7 | Live remote access with Tailscale and Headscale client | Daily dogfooding needs access away from home, using the shared `providers/tailscale` binary (Tailscale or an existing Headscale server) | Right after 6 so the spare PC is reachable away from home during daily use |
+| 8 | Multi-container curated apps (~10 tested apps: Vaultwarden, Jellyfin, Immich, etc.) | Single-container Uptime Kuma does not prove databases, generated secrets or shared folders | Needs 1 to 7 proven first; validates the store for real home-server stacks |
 
 ### Phase 3: Data, multi-person security and HTTPS (beta)
 
@@ -71,7 +71,7 @@ The rule behind it: **first what everything else depends on, then what could los
 | --- | --- | --- | --- |
 | 9 | Per-person Linux users, folder rights, and Web Files (`acasa-filed`) | The second core reason to install acasa: private and shared files in the browser | After backups (5) and multi-container apps (8), because personal files are irreplaceable |
 | 10 | Single-disk storage (SMART health, ext4/Btrfs format and mount) and Samba shares | Adds usable extra disks safely and opens folders to Mac, Windows and phones over LAN | After backups (5) and Linux users/files (9). Pools, mergerfs and SnapRAID wait for v1.1 hardware |
-| 11 | HTTPS (CertMagic ACME and mobile-TLS pairing), TOTP 2FA, Passkeys (`go-webauthn`), and live MCP admin UI | Safe multi-person servers, browser passkeys, phone pairing and AI-assisted diagnostics | Needs running apps, files and disks so MCP diagnoses real faults and HTTPS protects real users |
+| 11 | HTTPS (CertMagic ACME and mobile-TLS pairing), self-hosted Headscale/Headplane stack, TOTP 2FA, Passkeys (`go-webauthn`), and live MCP admin UI | Safe multi-person servers, public HTTPS for self-hosted Headscale, browser passkeys, phone pairing and AI-assisted diagnostics | Needs running apps, files and disks so MCP diagnoses real faults and HTTPS unlocks self-hosted Headscale and passkeys |
 
 ### Phase 4: Public v1.0 release
 

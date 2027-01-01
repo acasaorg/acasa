@@ -15,8 +15,8 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 - Each step is written and `fsync`ed to a journal before it runs.
 - Only `internal/storage` calls disk tools: `lsblk --json`, `btrfs-progs`, `smartctl --json`, `wipefs`, `sfdisk`, udev events and systemd mount units. Call them with argument lists, using `--` before positional device and path arguments, never through a shell.
 - Btrfs RAID 5/6 is refused, because its developers advise against production use.
-- Existing mdadm and ZFS pools are shown read-only.
-- Pools stay labelled "Preview" until the hardware test below has passed.
+- Existing mdadm, ZFS and Btrfs pools are shown read-only in v1.0.
+- In v1.1, newly created pools stay labelled "Preview" until the 3-disk hardware test below has passed.
 - Say clearly in the interface that a mirror is not a backup.
 - A storage change without a VM test for interruption is not finished.
 
@@ -77,14 +77,18 @@ Confidence in Btrfs pools is medium. Change the decision if the fault tests lose
 
 Storage scenarios that must pass in VMs before anything changes a disk:
 
-- Disk removed while writing, and during a pool change
-- Power cut at every journal step
-- Disk replaced by another of the same size between plan and apply
-- Device names swapped after reboot
-- Full pool, read errors and slow disks, using device-mapper fault targets
-- Mirror running with one disk, then repaired
+- **v1.0 (single-disk ext4 and Btrfs):**
+  - Disk removed while writing or formatting
+  - Power cut at every journal step
+  - Disk replaced by another of the same size between plan and apply
+  - Device names swapped after reboot
+  - Full disk, read errors and slow disks, using device-mapper fault targets
+- **v1.1 (multi-disk pools):**
+  - Disk removed during a pool change
+  - Full pool
+  - Mirror running with one disk, then repaired
 
-**Real hardware, before "Preview" is removed:** a mini PC with at least three disks, one on USB. Pull cables, cut power and run for 30 days. VMs cannot imitate bad cables, USB adapters or faulty drive firmware.
+**Real hardware (v1.1, before "Preview" is removed from pools):** a mini PC with at least three disks, one on USB. Pull cables, cut power and run for 30 days. VMs cannot imitate bad cables, USB adapters or faulty drive firmware.
 
 ## Not yet
 

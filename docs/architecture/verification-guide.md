@@ -71,5 +71,5 @@ Unit tests often mock the boundaries where real bugs live: permissions, sockets,
 
 ## Not yet
 
-- Real-hardware storage verification checklist (arrives before "Preview" leaves Btrfs pools in [storage.md](storage.md)).
+- Real-hardware 3-disk pool verification checklist (arrives in v1.1 before "Preview" leaves multi-disk Btrfs pools in [storage.md](storage.md)).
 - Native Android and iOS companion verification cases (arrive with steps 6 and 7).
