@@ -17,6 +17,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 
@@ -77,6 +78,10 @@ func freeUDPPort(t *testing.T) int {
 	return port
 }
 
+// realHeadscale is a headscale server on this computer. Its config spares the
+// tests three waits that prove nothing: "ipv6: none", because nodes otherwise
+// look for the relay on an address it doesn't have, and two short times to
+// collect changes before headscale sends them to the nodes.
 type realHeadscale struct {
 	t          *testing.T
 	bin        string
@@ -139,6 +144,7 @@ derp:
     private_key_path: %s
     automatically_add_embedded_derp_region: true
     ipv4: 127.0.0.1
+    ipv6: none
   urls: []
   paths: []
   auto_update_enabled: false
@@ -160,6 +166,9 @@ policy:
 log:
   level: warn
   format: text
+tuning:
+  batch_change_delay: 20ms
+  node_store_batch_timeout: 20ms
 unix_socket: %s
 unix_socket_permission: "0700"
 `, serverURL, httpPort, grpcPort, noiseKey, stunPort, derpKey, dbPath, policyPath, sockPath)
@@ -355,6 +364,11 @@ func (hs *realHeadscale) nodeIP(hostname string) string {
 }
 
 func TestHeadscaleRealServerAndRebuild(t *testing.T) {
+	// The relay of this headscale speaks plain HTTP, and nodes expect TLS. Without
+	// this the relay never answered, and the first contact between two nodes waited
+	// 10 seconds for a later try of their handshake. It counts for the whole
+	// process, so this test may not run at the same time as another one.
+	envknob.SetenvForTest(t, "TS_DEBUG_USE_DERP_HTTP", "true")
 	bin := findHeadscaleBin(t)
 	port := freeTCPPort(t)
 	hsDir := filepath.Join(t.TempDir(), "hs1")
