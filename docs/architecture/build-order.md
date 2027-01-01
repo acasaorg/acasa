@@ -8,8 +8,24 @@ The steps that lead to the first public release and beyond, and how we know each
 
 ## Rules
 
+- **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
 - Each step ends in something the owner uses. Don't start the next one until its "done when" line is true.
 - Every open technical risk is tested in step 0, except Btrfs pools, which are tested in step 2.
+
+## What works on a server
+
+A part counts in the last column only after somebody did it on a server or in a virtual machine, with the real programs.
+
+| Feature | Screen | API | Tested code | Works on a server |
+| --- | --- | --- | --- | --- |
+| Alerts | Yes | Yes | Yes | Not tried there yet |
+| Updating acasa | Yes | Yes | Yes | Only with the test key |
+| Installing an app | Only saves the setup | Only saves the setup | All but starting containers and copying their data | No |
+| Remote access | Yes | Yes | Yes | No |
+| Backups | Only the state | Only the state | Yes | No |
+| Disks | Only looks | Only looks | Only looks | Only looks |
+| Files | No | No | Yes | Only `acasa-filed` alone, started by a test |
+| Pairing a phone | No | Yes | Yes | No |
 
 ## How it works
 
@@ -35,6 +51,12 @@ Also confirm that Claude Code, Antigravity and opencode all load the rules and t
 Three programs and the updater, `acasa-translations` with English and Romanian, accounts, setup code, home screen, command palette, Activity & Health timeline, live metrics, read-only host network view, `acasa doctor` and `acasa diag`, jobs, events, installer, atomic self-update (`VACUUM INTO` plus database rollback), test VMs, checks on our own computer.
 
 **Done when:** one command installs acasa on Debian and Ubuntu VMs, `acasa doctor` reports green, a deliberately broken update with a schema migration rolls back cleanly by itself, even when the new `acasa-hostd` can't start, and `make verify` enforces the limits in [performance.md](performance.md).
+
+### First app: one app from start to end
+
+This comes after step 1 and before step 2. It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and proof by an admin for a changed one.
+
+**Done when:** on a server that stays on, one person installs the app from the store, opens it, updates it, and gets the old version with its data back after a deliberately broken update. Then a wiped server gets acasa and the app with its data back from a backup, using only the recovery key. Removing the app leaves nothing behind that the docs don't name.
 
 ### Step 2: storage, files and shares
 
@@ -77,6 +99,8 @@ If a "done when" line can't be reached, the step stays open and the doc it depen
 ## Why this way
 
 No plan can be 100% right before anything has run. So the open technical risks are tested first, with throwaway code. No alternative was recorded.
+
+**One app comes before storage,** decided by the owner on 1 January 2027. The first plan had disks, files and shares first. But many parts were written and tested without ever meeting each other, and one app joins most of them: the store, `acasa-hostd`, Docker, the gateway, rollback and backup. It needs no pool.
 
 ## Tests
 
