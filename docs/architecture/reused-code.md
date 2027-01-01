@@ -2,7 +2,7 @@
 
 Status: Partial · Steps 0 to 5 · Risk: Yellow · Code: THIRD_PARTY_NOTICES.md
 
-What we learn from Silo and ReCasaOS, and under which conditions their code may enter acasa. So far, only a list of common passwords was copied, from SecLists.
+What we learn from Silo and ReCasaOS, and under which conditions their code may enter acasa. So far, a list of common passwords from SecLists, the shapes of the icons and the font are part of acasa. `THIRD_PARTY_NOTICES.md` names them.
 
 ## Rules
 
@@ -25,6 +25,8 @@ What we learn from Silo and ReCasaOS, and under which conditions their code may 
 | `CasaOS-LocalStorage` | Apache-2.0 | Disk edge cases |
 | `CasaOS-Install` | Apache-2.0 | Distribution quirks in `install.sh`, `docs/gpu.md` |
 | `SecLists` | MIT | Common passwords that acasa refuses |
+| Material Symbols | Apache-2.0 | The icons of the interface |
+| Google Sans | OFL-1.1 | The font of the interface |
 | `ReCasaOS-MCP` | Apache-2.0 | Which tools are useful to an assistant |
 
 ## When it fails
@@ -41,4 +43,4 @@ Both projects solved many of the same problems, so ignoring them would waste yea
 
 ## Not yet
 
-No code has been copied.
+No code from Silo or ReCasaOS has been copied.

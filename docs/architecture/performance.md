@@ -24,14 +24,14 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 ## How it works
 
 - Load a page's data when the pointer or finger reaches its link, not after the click. A page never waits for it: it opens with what is known. One second after the first page, the browser fetches the code of the others.
-- Nothing waits for an animation. The new page is there and takes clicks in the first frame, and a movement only brings it to its place. Only `transform` and `opacity` move, because the browser does that without laying out or painting the page again.
+- Nothing waits for an animation. Only `transform` and `opacity` move, because the browser does that without laying out or painting the page again. The rules are in [design-system.md](design-system.md).
 - Live data arrives through server-sent events and updates the TanStack Query cache.
 - Browsers allow only a few connections to one plain HTTP address. All tabs share one live-update connection, or a seventh tab would freeze. A `SharedWorker` in `web/src/features/live` holds it. Where a browser has none, each tab connects by itself.
 - `acasad` sends scripts and styles compressed with gzip, which the build prepares. Browsers accept better ones only over HTTPS.
 - `acasad` keeps the newest numbers of the server and sends them to a browser as soon as it connects. The home screen doesn't wait for the next measurement.
 - Show the last known state at once, then correct it. Use placeholders shaped like the content.
-- The first screen never waits in a `Suspense` of React. After a fallback, React holds the content back for up to 300 ms, also when it is there already. `main.tsx` loads the texts before the first page, and `shell/late.tsx` shows the wall until the code has come.
-- Only the current page's code is downloaded. The terminal, editor and charts load when first opened.
+- The first screen never waits in a `Suspense` of React. After a fallback, React holds the content back for up to 300 ms, also when it is there already. `main.tsx` loads the texts before the first page, and `shell/late.tsx` shows an empty page until the code has come.
+- Only the current page's code is downloaded. The terminal, editor and charts will load when first opened.
 
 ## When it fails
 

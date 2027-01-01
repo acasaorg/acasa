@@ -4,7 +4,9 @@ Status: Partial · Step 0 · Risk: Yellow · Code: go.mod, web/package.json, mis
 
 What acasa is built with, why, how sure we are of each choice, and how everything stays current.
 
-In use today: Go, Huma, gRPC, React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, TanStack Query and Router, Base UI, Tailwind CSS, react-intl, Playwright, Bun, golangci-lint and mise. The exact versions are in the lockfiles. Everything else is planned.
+In use today: Go, Huma, gRPC, SQLite, sqlc, `compose-go` (only to check files), procfs, go-systemd, restic (only in tests), React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, TanStack Query and Router, Tailwind CSS, react-intl, Playwright, Bun, golangci-lint, mise and QEMU. The exact versions are in the lockfiles.
+
+**Planned, and not in the code yet:** the Moby client, the Compose binary, CertMagic, go-webauthn, the MCP SDK, the libraries for HEIC and WebP, FFmpeg, TanStack Virtual, uPlot, xterm.js, CodeMirror and GoReleaser.
 
 ## Rules
 
@@ -50,9 +52,10 @@ This applies to what we build with. On users' servers, OS packages and Docker ar
 | --- | --- |
 | Framework | React 19.3 with React Compiler, TypeScript 7.1, Vite 8.4 |
 | Routing and data | TanStack Router 1.172, TanStack Query 5.108 |
-| Components | shadcn/ui on Base UI 1.10, Tailwind CSS 4.3 |
+| Components | Our own, in `web/src/ui`, on the elements of the browser. Tailwind CSS 4.3 |
+| Font and icons | Google Sans and Material Symbols, both part of acasa |
 | Long lists | TanStack Virtual 3.15 |
-| Motion | View Transitions and CSS first, Motion 15 only for gestures and springs |
+| Motion | CSS and the animations of the browser. No library, see [design-system.md](design-system.md) |
 | API client | `@hey-api/openapi-ts` 0.99, generated from the committed OpenAPI file |
 | Charts | uPlot 1.6 |
 | Terminal and editor | xterm.js 6, CodeMirror 6 |
@@ -104,4 +107,5 @@ Every open technical risk is tested in step 0, except Btrfs pools, which are tes
 
 ## Not yet
 
-- The Renovate app may not be installed yet, and it can't merge by itself while the repositories are private on the free plan.
+- Everything in the list of planned parts above.
+- The Renovate app may not be installed yet.

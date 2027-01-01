@@ -1,6 +1,6 @@
 # Version 1 scope
 
-Status: Planned · Steps 0 to 5 · Risk: Green · Code: none, this is a decision record
+Status: Partial · Steps 0 to 5 · Risk: Green · Code: none, this is a decision record
 
 What acasa is for, what the first version contains and what waits. Read it before proposing a feature. The order of work is in [build-order.md](build-order.md). Things that are closed for good are in [non-goals.md](../non-goals.md).
 
@@ -82,4 +82,4 @@ None. The "done when" line of each step in [build-order.md](build-order.md) says
 
 ## Not yet
 
-Everything above. The programs only start, answer a health check and stop.
+This page says what version 1 will be, not what exists. The status line of each doc says what works, and the [README](../../README.md) has a summary. There is no release.
