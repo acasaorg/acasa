@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Stops a push with a huge commit, or with a link to an AI chat in a message.
+
+git starts this before a push and lists on stdin what would be pushed. Only
+commits that the remote doesn't have yet are looked at. `make hooks` puts a copy
+where git finds it, for all worktrees of this clone. The reasons are in
+docs/architecture/pull-requests.md.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# How this file starts tells it from another hook.
+START = '#!/usr/bin/env python3\n"""Stops a push with a huge commit, or with a link to an AI chat in a message.\n'
+LIMIT = 1000
+
+# What a program writes, or what only lists versions.
+GENERATED = re.compile(
+    r"""api/openapi\.json
+    | web/src/api/.+
+    | web/src/tokens\.css
+    | web/src/ui/symbols\.ts
+    | web/src/texts/(en|ro|source)\.json
+    | internal/texts/data/.+\.json
+    | internal/([^/]+/)+store/(db|models|[^/]+\.sql)\.go
+    | (internal|sdk)/.+\.pb\.go
+    | (.+/)?(go\.sum|go\.work\.sum|bun\.lock|mise\.lock)""",
+    re.VERBOSE,
+)
+CHAT = re.compile(
+    r"""^\W*claude-session\s*:.*
+    | \bclaude\.(ai|com)/(code|chat|share|project|public|artifact|design|cowork)/[^\s)>\]]+
+    | \b(chatgpt\.com|chat\.openai\.com)/(c|g|s|share|codex)/[^\s)>\]]+
+    | \bjules\.google\.com/(task|session)/[^\s)>\]]+
+    | \bgemini\.google\.com/(u/\d+/)?(app|share|gem)/[^\s)>\]]+
+    | \baistudio\.google\.com/app/prompts/[^\s)>\]]+
+    | \bg\.co/gemini/[^\s)>\]]+
+    | \b(opencode\.ai|opncd\.ai)/(s|share)/[^\s)>\]]*""",
+    re.VERBOSE | re.IGNORECASE | re.MULTILINE,
+)
+REASON = re.compile(r"^Large-commit: *\S", re.MULTILINE)
+
+
+def git(*args: str) -> str:
+    done = subprocess.run(["git", *args], capture_output=True, check=True)
+    return done.stdout.decode(errors="replace")
+
+
+def new_commits(lines: list[str]) -> list[str]:
+    found: dict[str, None] = {}
+    for line in lines:
+        _, local, _, there = line.rsplit(" ", 3)  # the first can hold spaces
+        if not local.strip("0"):
+            continue  # a deleted branch
+        if git("cat-file", "-t", f"{local}^{{}}").strip() != "commit":
+            continue  # a tag on a file
+        without = ["--remotes"]  # what any remote has can't be taken back
+        if there.strip("0") and subprocess.run(["git", "cat-file", "-e", there], capture_output=True).returncode == 0:
+            without.append(there)
+        for commit in git("rev-list", "--reverse", local, "--not", *without).split():
+            found[commit] = None
+    return list(found)
+
+
+def added(commit: str) -> dict[str, int]:
+    """How many lines each file gained, without generated files. A file that only
+    moved gained none. A merge counts with what differs from git's own merge."""
+    parts = git(
+        "-c", "log.showRoot=true", "show", "--format=", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--no-show-signature",
+        "-M", "-l0", "--remerge-diff", commit,
+    ).split("\0")
+    lines: dict[str, int] = {}
+    while parts:
+        fields = parts.pop(0).strip("\n").split("\t", 2)
+        if len(fields) != 3:
+            continue
+        plus, _, path = fields
+        if not path:  # renamed: the old and the new name follow
+            path = parts[1]
+            del parts[:2]
+        if plus.isdigit() and int(plus) and not GENERATED.fullmatch(path):
+            lines[path] = int(plus)
+    return lines
+
+
+def problems(commit: str) -> list[str]:
+    message = git("show", "-s", "--no-show-signature", "--format=%B", commit)
+    found = []
+    if link := CHAT.search(message):
+        found.append(f"""its message has a link to an AI chat: {link[0].strip()[:100]}
+  Remove that line: git commit --amend for the newest commit, git rebase for an older one.""")
+    lines = added(commit)
+    if sum(lines.values()) > LIMIT and not REASON.search(message):
+        largest = sorted(lines.items(), key=lambda item: -item[1])[:5]
+        found.append(f"""it adds {sum(lines.values())} lines by hand, and {LIMIT} is the limit. The most are in
+{chr(10).join(f"    {n:6} {path}" for path, n in largest)}
+  Split it into commits that each do one thing and pass the checks. For the newest commit:
+    git reset HEAD^   keeps your files, then git add and git commit one part after the other
+  For an older one, stop at it with git rebase and do the same. Don't do this to a merge.
+  Generated files, lockfiles, moves and deletions don't count.
+  Only the owner may allow an exception. Ask before you write this into the message:
+    Large-commit: <reason>""")
+    return found
+
+
+def check(lines: list[str]) -> int:
+    refused = False
+    for commit in new_commits(lines):
+        for problem in problems(commit):
+            refused = True
+            title = git("show", "-s", "--no-show-signature", "--format=%h %s", commit).strip()
+            print(f"Not pushed. Commit {title}\n  {problem}\n", file=sys.stderr)
+    return 1 if refused else 0
+
+
+def install() -> None:
+    """Copies this file, because a worktree with an old branch doesn't have it."""
+    if subprocess.run(["git", "config", "core.hooksPath"], capture_output=True).returncode == 0:
+        sys.exit("git uses a hook folder of your own (core.hooksPath). Nothing was changed. Start this file from your own pre-push.")
+    target = Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push").strip())
+    if target.is_symlink() or target.exists() and not target.read_text(errors="replace").startswith(START):
+        sys.exit(f"{target} is another hook. Nothing was changed. Start this file from there.")
+    target.parent.mkdir(exist_ok=True)
+    handle, new = tempfile.mkstemp(dir=target.parent)
+    os.close(handle)
+    shutil.copyfile(__file__, new)
+    os.chmod(new, 0o755)
+    os.replace(new, target)
+    print(f"{target} now checks every push of this clone and its worktrees.")
+
+
+def test() -> None:
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        del os.environ[name]
+    os.environ |= {
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+    }  # fmt: skip
+    me = Path(__file__).resolve()
+    cases = 0
+
+    def expect(right: bool, what: str) -> None:
+        nonlocal cases
+        cases += 1
+        if not right:
+            sys.exit(f"wrong: {what}")
+
+    with tempfile.TemporaryDirectory() as folder:
+        os.chdir(folder)
+        git("init", "-q", "--bare", "there.git")
+        git("init", "-q", "-b", "main", "here")
+        os.chdir("here")
+        git("remote", "add", "origin", "../there.git")
+
+        def run_install() -> subprocess.CompletedProcess[str]:
+            return subprocess.run([sys.executable, me, "--install"], capture_output=True, text=True)
+
+        hook = Path(".git/hooks/pre-push")
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\n# Stops a push with a huge commit, and more\n")
+        expect(run_install().returncode != 0 and hook.read_text().endswith("and more\n"), "another hook stays")
+        hook.unlink()
+        git("config", "core.hooksPath", "/nowhere")
+        expect(run_install().returncode != 0 and not hook.exists(), "core.hooksPath stays")
+        git("config", "--unset", "core.hooksPath")
+        expect(run_install().returncode == 0 and run_install().returncode == 0, "installs, also twice")
+
+        def commit(message: str, **files: int | str) -> None:
+            for name, text in files.items():
+                path = Path(name.replace("__", "/").replace("_dot_", "."))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text if isinstance(text, str) else "".join(f"{name} {i}\n" for i in range(text)))
+            git("add", "-A")
+            git("commit", "-q", "--allow-empty", "-m", message)
+
+        def push(what: str, *refs: str, refuses: str = "") -> None:
+            done = subprocess.run(["git", "push", "origin", *refs], capture_output=True, text=True, errors="replace")
+            right = done.returncode != 0 and refuses in done.stderr if refuses else done.returncode == 0
+            expect(right, f"{what}: {done.stderr}")
+
+        def undo(commits: int = 1) -> None:
+            git("reset", "-q", "--hard", f"HEAD~{commits}")
+
+        commit("first", a=1)
+        push("the first push", "main")
+        commit("at the limit", b=LIMIT)
+        push("as many lines as allowed", "main")
+        push("nothing new", "main")
+        commit("one line too many", c=LIMIT + 1)
+        push("a big commit", "main", refuses=f"adds {LIMIT + 1} lines")
+        push("a big commit on a new branch", "main:new", refuses="one line too many")
+        undo()
+        commit("big and small", d=LIMIT - 1, e=2)
+        push("many files together", "main", refuses=f"adds {LIMIT + 1} lines")
+        undo()
+        commit("big\n\nLarge-commit: recorded answers of a disk", c=LIMIT + 1)
+        push("an exception", "main")
+        commit("big\n\nLarge-commit:", f=LIMIT + 1)
+        push("an exception without a reason", "main", refuses="adds")
+        undo()
+        commit("generated", api__openapi_dot_json=5000, web__bun_dot_lock=5000, internal__x__store__x_dot_sql_dot_go=5000,
+               sdk__x_dot_pb_dot_go=5000, web__src__texts__en_dot_json=5000)  # fmt: skip
+        push("only generated files", "main")
+        commit("looks generated", internal__store__mine_dot_go=LIMIT + 1)
+        push("my own file in a folder called store", "main", refuses="mine.go")
+        undo()
+        git("mv", "c", "moved")
+        commit("move and change", b="b\n")
+        push("a move and a deletion", "main")
+
+        for link in (
+            "Claude-Session: https://example.com/1", "see https://claude.ai/code/session_1", "(claude.ai/chat/1)",
+            "https://chatgpt.com/share/1", "https://chatgpt.com/c/1", "https://gemini.google.com/app/1",
+        ):  # fmt: skip
+            commit(f"fix\n\n{link}\n")
+            push(link, "main", refuses="link to an AI chat")
+            undo()
+        commit("docs: how claude-session works\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nhttps://claude.com/claude-code\n"
+               "for gemini.google.com and https://claude.ai/code")
+        push("only the name of a tool", "main")
+
+        commit("a tab", **{"tab\tname": LIMIT + 1})
+        push("a name with a tab", "main", refuses="adds")
+        undo()
+        git("remote", "add", "mirror", "../mirror.git")
+        git("init", "-q", "--bare", "../mirror.git")
+        push("a source with spaces", "HEAD@{0 seconds ago}:refs/heads/spaces")
+        push("a name that isn't UTF-8", os.fsdecode(b"main:refs/heads/\xff"))
+
+        commit("fine", g=1)
+        commit("bad\n\nhttps://claude.ai/code/1", h=1)
+        commit("fine again", i=1)
+        push("the middle one of three", "main", refuses=" bad")
+        push("two branches, one of them bad", "HEAD~2:refs/heads/good", "main", refuses=" bad")
+        # It is on the remote already, so nobody has to rewrite it.
+        subprocess.run(["git", "push", "-q", "--no-verify", "origin", "main"], check=True, capture_output=True)
+        commit("after a bad one", j=1)
+        push("an old mistake", "main")
+        push("an old mistake on a new branch", "main:refs/heads/other")
+        done = subprocess.run(["git", "push", "mirror", "main"], capture_output=True, text=True)
+        expect(done.returncode == 0, f"a second remote: {done.stderr}")
+        push("a deleted branch", "--delete", "other")
+
+        git("switch", "-q", "-c", "side", "HEAD~1")
+        commit("on the side", k=900)
+        git("switch", "-q", "main")
+        commit("on main", l=900)
+        git("merge", "-q", "--no-edit", "side")
+        push("a merge of small commits", "main")
+        git("switch", "-q", "--orphan", "fresh")
+        commit("a big first commit", m=LIMIT + 1)
+        push("a history of its own", "fresh", refuses="a big first commit")
+        git("tag", "-a", "v1", "-m", "v1", "main")
+        push("a tag", "v1")
+        git("switch", "-q", "main")
+        git("worktree", "add", "-q", "../tree", "-b", "tree")
+        os.chdir("../tree")
+        commit("big in a worktree", n=LIMIT + 1)
+        push("a worktree", "tree", refuses="big in a worktree")
+    print(f"push hook: {cases} cases ok")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--test"]:
+        test()
+    elif sys.argv[1:] == ["--install"]:
+        install()
+    else:
+        sys.exit(check(os.fsdecode(sys.stdin.buffer.read()).splitlines()))

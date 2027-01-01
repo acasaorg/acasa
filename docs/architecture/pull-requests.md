@@ -52,10 +52,22 @@ The script is in the `.github` repository, next to this one, and is run from its
 
 **Commit messages** never contain a link to a chat with an AI, whether pushed directly to `main` or merged from a pull request.
 
+### The stop before a push
+
+`tools/git-hooks/pre-push` looks at the commits that no remote has yet, as far as the last `git fetch` knows, and refuses the push when one of them
+
+- has a link to an AI chat in its message, or
+- adds more than 1,000 lines by hand. Generated files, lockfiles, moves and deletions don't count.
+
+`make hooks` sets it up once for a clone and all its worktrees, and again after the hook changed. It replaces no other hook. It works for every tool, because git itself starts it.
+
+**Only the owner may allow a larger commit,** for example for recorded test data. The message then says why in a line of its own: `Large-commit: <reason>`. An agent never adds this line, and never pushes with `--no-verify`, without being told to.
+
 ## When it fails
 
 - **A check fails, or a review asks for changes:** the script refuses to merge.
 - **Another pull request was merged first:** the checks run again. So `main` always works, without a merge queue.
+- **The stop before a push refuses a commit:** it names the commit, the reason and how to split it. Nothing was pushed.
 - **The owner's computer is off:** nothing is checked or merged. Nothing is lost.
 
 ## Why this way
@@ -66,9 +78,12 @@ The second plan routed every solo-owner and agent change through pull requests a
 
 ## Tests
 
+`make check` runs `tools/git-hooks/pre-push --test`, which pushes between real temporary repositories.
+
 `docs/feature_docs_test.go` checks in `make check` that every doc is listed in `docs/README.md`, every architecture doc has a valid status line, and every folder in `internal/` and `web/src/features/` is covered by an architecture doc.
 
 ## Not yet
 
+- The stop before a push works only in a clone where `make hooks` ran. It doesn't see a commit that GitHub makes itself, the message of a tag, or changes that somebody hides in a merge of more than two branches.
 - A way to test code from forks in a virtual machine.
 - Renovate doesn't merge by itself.

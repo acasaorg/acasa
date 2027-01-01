@@ -106,6 +106,12 @@ dev-host:
 dev-web:
 	$(WEB) dev
 
+# Stops a push with a huge commit or a link to an AI chat, in every worktree of
+# this clone. Run it again when the hook changes.
+.PHONY: hooks
+hooks:
+	python3 tools/git-hooks/pre-push --install
+
 # ---- Generated files ----
 
 .PHONY: generate
@@ -153,7 +159,7 @@ in-modules = for m in $(MODULES); do (cd "$$m" && GOWORK=off $(1)) || exit 1; do
 
 CHECKS := check-go-format check-go-lint check-go-test check-go-modules check-proto \
 	check-web-format check-web-lint check-web-types check-web-test check-web-build \
-	check-generated check-queries check-links check-merged check-secrets check-agent-block check-licenses check-shell
+	check-generated check-queries check-links check-merged check-secrets check-agent-block check-push-hook check-licenses check-shell
 
 .PHONY: check race $(CHECKS)
 check: $(WEB_READY)
@@ -161,6 +167,8 @@ check: $(WEB_READY)
 
 check-agent-block:
 	python3 .agents/block-disk-commands.py --test
+check-push-hook:
+	python3 tools/git-hooks/pre-push --test
 check-licenses: $(WEB_READY)
 	@mkdir -p .dev/licenses
 	@lists=; for m in $(MODULES); do \
