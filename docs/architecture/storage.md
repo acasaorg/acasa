@@ -48,7 +48,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 3. `Apply` takes `plan_id` and the proof. `acasa-hostd` verifies the proof itself, re-reads the disks, and refuses if anything changed.
 4. Each step goes into the journal before it runs, so a power cut leads to a clear "resume or undo" screen.
 
-**Pool types in v1:** single, RAID 1, RAID 1 with three copies (`raid1c3`), RAID 10.
+**Storage in v1.0 vs v1.1:** v1.0 covers SMART health and single-disk ext4 and Btrfs format and mount. Multi-disk Btrfs pools (`raid1`, `raid1c3`, `raid10`), `mergerfs` and `SnapRAID` move to v1.1 once verified on real 3-disk hardware. Existing mdadm, ZFS and Btrfs pools remain visible read-only.
 
 **Always on (planned):** monthly scrub, SMART checks, and alerts for disk errors, a missing disk or a full pool.
 

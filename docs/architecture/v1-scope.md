@@ -9,22 +9,25 @@ What acasa is for, what the first version contains and what waits. Read it befor
 acasa is different in four ways. **If a feature supports none of these four, it waits.**
 
 1. **Every app update is tested before users get it**, and rolls back cleanly (code and data together) if it still goes wrong.
-2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale integration in v1. Headscale, WireGuard, Pangolin and NetBird follow on the same contract.
+2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale and Headscale integration in v1. WireGuard, Pangolin and NetBird follow on the same contract in v1.1.
 3. **It installs on a server you already have**: Debian 13 and Ubuntu 26.04 are supported and tested, other distributions with systemd are allowed, amd64 or arm64, and it still boots when Docker or a data disk is down.
 4. **Built for modern operability and extension**: AI-assisted diagnostics (MCP and a troubleshooting skill), clean versioned contracts, and a fast daily companion app.
 
 ### Not in v1
 
 - Virtual machines
+- Multi-disk Btrfs pool creation, `mergerfs` and `SnapRAID` (deferred to v1.1 on real 3-disk test hardware)
 - ZFS or mdadm creation
 - Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
+- Opt-in admin custom Compose and `.env` overrides (curated-only through v1.0; re-enabled in v1.1)
+- WireGuard, Pangolin and NetBird remote access providers (deferred to v1.1)
 - Support for other distributions than Debian and Ubuntu. acasa [installs there](../design/2026-12-28-install-on-any-distribution.md), untested
 - Importing CasaOS stores
 - Our own relay, for network or push
 - Managing several servers
 - Editing the host's static IP or firewall
 - JavaScript micro-frontend plugins
-- Native mobile admin screens
+- Native mobile admin screens and iOS companion app (Android ships in v1.0; iOS follows in v1.1)
 - Photos
 - An ISO
 - acasa as a sign-in provider for apps
@@ -37,18 +40,18 @@ The decisions, taken on 23 December 2026:
 | Topic | Decision |
 | --- | --- |
 | Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
-| Storage in v1 | Btrfs-first by design: single disks plus Btrfs pools. Existing mdadm and ZFS are shown read-only. ZFS pool creation is deferred until after 1.0. See [storage.md](storage.md) |
-| Apps | Curated, versioned, maintained Docker Compose catalogue by default (with upstream GitHub release changelogs in the UI and tested rollback), plus an opt-in admin Compose override for custom setups. See [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md) |
+| Storage in v1 | SMART health plus single-disk ext4 and Btrfs. Existing mdadm, ZFS and Btrfs pools are shown read-only. Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` move to v1.1 on real 3-disk test hardware; ZFS pool creation stays post-1.0. See [storage.md](storage.md) |
+| Apps | Curated, signed, versioned Docker Compose catalogue only through v1.0 (with upstream GitHub release changelogs in the UI and tested rollback). Opt-in admin Compose overrides move to v1.1. See [apps.md](apps.md) |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
-| Remote access | Provider-agnostic contract. Deep Tailscale integration ships in v1. Headscale, WireGuard, Pangolin and NetBird are built in the same step, and the release doesn't wait for them. We run no relay |
+| Remote access | Provider-agnostic contract. Deep Tailscale and Headscale integration (shared client plus curated Headscale/Headplane stack) ships in v1.0 ahead of files and storage. WireGuard, Pangolin and NetBird follow in v1.1. We run no relay |
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
 | Single sign-on for apps | After the first release. The account model supports it from the first migration |
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
-| Interface | Customizable home screen with curated defaults (storage, processor, memory, last backup, apps, server addresses, network) plus server-persisted settings, guided onboarding and a unified Activity & Health timeline. Not a desktop with windows. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
-| AI and operability | MCP server, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
-| Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android first, then iOS. Full server administration stays in the mobile-responsive web interface |
+| Interface | Locked to the Material 3 grey-and-pink sidebar and top-bar design in [design-system.md](design-system.md): calm home screen with curated defaults, server-persisted settings, guided onboarding and a unified Activity & Health timeline. Not a desktop with windows and no floating dock. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
+| AI and operability | MCP server with admin UI, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
+| Mobile | Daily companion app (like Synology DS File or the Zima client) for drive and file access, uploads, server and disk health, alerts and app launching. Native Android ships as the final gate of Public v1.0; iOS follows in v1.1. Full server administration stays in the mobile-responsive web interface |
 | Push alerts | No relay in v1: email, ntfy and webhook alerts, and an in-app alert inbox. Pushover later, and UnifiedPush with the Android app. A stateless push relay is an option after 1.0, only if iOS push becomes essential |
 | Photos | Immich from the app catalogue. We build no photo server of our own |
 | Future ISO | Read-only Debian image with whole-system rollback |
@@ -70,6 +73,9 @@ Decisions changed deliberately since the first plan. Recorded here so an agent n
 | Custom WebAuthn passkey verifier | 27 Dec 2026 | Design reversed in favour of `go-webauthn` per [2026-12-27-decisions-for-the-next-steps.md](../design/2026-12-27-decisions-for-the-next-steps.md), keeping the strict test cases. Not migrated in `internal/accounts/passkey` yet; see [stack.md](stack.md) |
 | First-visit 200 KB frontend download cap | 1 Jan 2027 | Deferred while building the core features and UI; runtime speed and idle limits remain enforced. See [performance.md](performance.md) |
 | Storage before the first running app | 1 Jan 2027 | One app end-to-end (Uptime Kuma on the system disk) joins the store, `acasa-hostd`, Docker, gateway, rollback and backup before disk pools start. See [build-order.md](build-order.md) and [ROADMAP.md](../../ROADMAP.md) |
+| Floating dock and heavy glass UI experiments | 2 Jan 2027 | Official UI locked permanently to the Material 3 grey-and-pink sidebar and top-bar design in [design-system.md](design-system.md) |
+| Custom Compose overrides in v1.0 | 2 Jan 2027 | Curated-only apps through v1.0 so updates and rollback stay predictable; unwired custom Compose UI hidden in Task 2 and re-enabled in v1.1. See [apps.md](apps.md) |
+| Multi-disk pools in v1.0 and late Tailscale/Headscale | 2 Jan 2027 | Tailscale and Headscale moved up to Phase 2 (Task 7) for daily dogfooding; v1.0 ships SMART plus single-disk ext4/Btrfs and Samba; Btrfs pools, `mergerfs` and `SnapRAID` move to v1.1 on real 3-disk hardware |
 
 ## When it fails
 
