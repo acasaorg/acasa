@@ -13,11 +13,13 @@ Working today: `internal/shares` validates shares, renders acasa's managed Samba
 
 ## How it works
 
+Nothing calls this package yet. The plan:
+
 - **SMB** runs through Samba, configured by that one generated file (`/etc/samba/acasa.conf`, referenced via a single `include =` line in `/etc/samba/smb.conf`). Every share sets `guest ok = no`, `hide unreadable = yes`, `access based share enum = yes`, and explicit `valid users`.
 - **Time Machine** is supported, so a Mac can back up to the server.
 - **Discovery** runs through Avahi (`/etc/avahi/services/acasa-smb.service`) and wsdd, so the server appears by itself on Macs and on Windows PCs.
 
-`acasa-hostd` manages shares, because that needs root.
+`acasa-hostd` will manage shares, because that needs root.
 
 ## When it fails
 

@@ -1,6 +1,6 @@
 # Shares, Samba and discovery wiring
 
-Status: agreed · 29 December 2026 · Yellow
+Status: agreed, not built · 29 December 2026 · Yellow
 
 ## Problem
 

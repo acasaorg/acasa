@@ -2,7 +2,7 @@
 
 Status: Partial · Step 2 · Risk: Red · Code: internal/storage, web/src/features/storage
 
-Lists disks, formats and mounts them, builds Btrfs pools and watches their health, for the admin of the server. This part can destroy data, so every change is a plan that a person confirms.
+Lists disks. Later it also formats and mounts them, builds Btrfs pools and watches their health. For the admin of the server. This part can destroy data, so every change is a plan that a person confirms.
 
 Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk and what it is used for. **It only looks.** No code changes a disk yet, and everything about plans below is still planned.
 
@@ -50,7 +50,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 
 **Pool types in v1:** single, RAID 1, RAID 1 with three copies (`raid1c3`), RAID 10.
 
-**Always on:** monthly scrub, SMART checks, and alerts for disk errors, a missing disk or a full pool.
+**Always on (planned):** monthly scrub, SMART checks, and alerts for disk errors, a missing disk or a full pool.
 
 ## When it fails
 
@@ -60,7 +60,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 | No connection to the server | The page keeps the last known disks and says how old they are |
 | A disk changed between plan and apply | `Apply` refuses, and nothing is written |
 | Power cut during a change | The journal leads to a "resume or undo" screen |
-| Disk errors, a missing disk or a full pool | An alert |
+| Disk errors, a missing disk or a full pool | An alert. Today only for the disk with acasa's data, and for Btrfs that is mounted, see [notifications.md](notifications.md) |
 
 ## Why this way
 
@@ -88,6 +88,6 @@ Storage scenarios that must pass in VMs before anything changes a disk:
 
 ## Not yet
 
-- Everything that changes a disk, SMART, and alerts. The [proposal](../design/2026-12-25-disk-health-and-formatting.md) covers SMART and formatting one disk.
+- Everything that changes a disk, SMART, and alerts about single disks. The [proposal](../design/2026-12-25-disk-health-and-formatting.md) covers SMART and formatting one disk.
 - The page doesn't notice by itself when a disk is plugged in. It asks again when it is opened or looked at.
 - Btrfs with a missing disk shows as `data`, because nothing says that it had more.

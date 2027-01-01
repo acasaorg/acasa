@@ -1,6 +1,6 @@
 # Remote access supervision, gateway wiring and network sign-in
 
-Status: agreed · 29 December 2026 · Red
+Status: agreed, not built except a page for Tailscale and Headscale, see [remote-access.md](../architecture/remote-access.md) · 29 December 2026 · Red
 
 ## Problem
 

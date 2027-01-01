@@ -4,7 +4,7 @@ Status: Partial · Step 4 · Risk: Red · Code: internal/backup, internal/platfo
 
 Encrypted copies of apps, files and acasa itself, and a way back to a working server from nothing but the recovery key.
 
-**Working today, for acasa's own data only, and only as a Go package:** make a backup in a local folder, test it, check the whole folder, and read a backup into a new file. No command, timer or screen starts it, and restic isn't in a release yet. That comes together with a restore into the running server. The [agreed design](../design/2026-12-25-backup-and-restore.md) has the whole plan and the reasons.
+**Working today, for acasa's own data only, and only as a Go package:** make a backup in a local folder, test it, check the whole folder, and read a backup into a new file. No command or timer starts it, and restic isn't in a release yet. `GET /api/v1/backups/status`, the home page and `/settings/backups` always say that backups aren't set up. That comes together with a restore into the running server. The [agreed design](../design/2026-12-25-backup-and-restore.md) has the whole plan and the reasons.
 
 ## Rules
 

@@ -41,8 +41,8 @@ A sandbox for a program that manages the network would promise more than it can 
 
 ## Tests
 
-The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids imports of the rest of acasa under `sdk/`. `internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. The planned `Contracts` check fails when `proto/` loses or renames something without a new version.
+The SDK conformance suite and unit tests cover the `remote_access.v1alpha1` contract and its guardrails. A test forbids imports of the rest of acasa under `sdk/`. `internal/plugins` tests signed vs. unsigned manifest verification, tampered signature refusal, unknown JS-bundle rejection, symlink binary escape refusal, and systemd unit injection protection. `make check-contracts` fails when `proto/` loses or renames something without a new version.
 
 ## Not yet
 
-Live systemd unit installation/supervision, gRPC client wiring in `acasad`, signed lists, and settings screens.
+Installing and starting the systemd units, signed lists, and settings forms from JSON Schema. `acasad` has the client (`internal/remoteaccess`), and the page for Tailscale and Headscale is written by hand.

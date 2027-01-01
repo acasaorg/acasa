@@ -41,13 +41,13 @@ Working today: `acasa-filed` lists folders, searches subtrees without following 
 
 ## How it works
 
-The file manager offers browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links.
+The file manager will offer browse, search, preview, resumable `tus` uploads, trash with 30 days' retention, and expiring share links. The requests for most of it exist in `acasa-filed`.
 
 **The worker.** `acasa-filed` accepts a systemd-activated Unix socket (`service.Inherited()`) or `--socket`, notifies readiness via `sd_notify`, and stops cleanly after 15 minutes of inactivity (`--idle-timeout`, never cutting off an in-flight upload or download). [overview.md](overview.md) explains the socket activation, and why a change of folder access takes effect at once.
 
 **Requests.** `internal/files/files.go` does the work, and `internal/files/serve.go` answers `acasad` over the socket. The [design note](../design/2026-12-24-file-worker.md) lists the requests and their reasons. After a refusal, such as `name_taken`, nothing has changed.
 
-**Upload.** `acasad` authenticates the session and reverse-proxies `/api/v1/files/upload/*` directly to the user's `acasa-filed`. `acasa-filed` speaks `tus` itself (`uploads.go`). It writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
+**Upload.** `acasad` will check the session and pass `/api/v1/files/upload/*` on to the user's `acasa-filed`. `acasa-filed` speaks `tus` itself (`uploads.go`). It writes chunks to the person's hidden staging folder in the same subvolume as the destination, then moves the file into place. That means zero double writes and zero root `chown` hops. The client sends the raw file as the request body, with `creation-with-upload` enabled.
 
 **Fast reading on phones.** Downloads support HTTP `Range` (`206 Partial Content` through `http.ServeContent`), so jumping around in a video or song is instant.
 
