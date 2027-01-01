@@ -204,3 +204,15 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// Every agent reads AGENTS.md before each task. The limit is in docs/README.md.
+func TestRulesForAgentsStayShort(t *testing.T) {
+	const limit = 1200
+	text, err := os.ReadFile("../AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if words := len(strings.Fields(string(text))); words > limit {
+		t.Errorf("AGENTS.md has %d words, and %d is the limit: move explanations into docs/architecture", words, limit)
+	}
+}

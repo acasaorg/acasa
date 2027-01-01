@@ -13,6 +13,7 @@ The one idea behind every screen, and the rules that follow from it. For everyon
 - Light and dark themes, both designed.
 - Full keyboard use and WCAG AA contrast.
 - Check each screen at phone width.
+- Every screen handles loading, empty, error and offline.
 - **Motion only as an answer.** The section below says what may move.
 - **Glass only on what floats over the page,** and never one inside another.
 - **After an action, one short message** (`tell` in `web/src/ui/message.tsx`): at the bottom, gone after a few seconds, and it stays while somebody points at it. It has Undo only if everything can be taken back. What can't be taken back asks first.

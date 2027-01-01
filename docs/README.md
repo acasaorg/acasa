@@ -14,7 +14,7 @@ For people and agents who change the code. Guides for people who *use* acasa wil
 - Write each fact in one place and link to it from others.
 - Agents' task lists and working notes stay out of the repository.
 - Keep each file under about 1,500 words, and split it by topic when it grows. Silo's backup doc has 27,000 words, which fills much of an agent's memory before it starts working.
-- `AGENTS.md` holds rules and links, and explanations belong here. When it grows past about 1,200 words, move something out.
+- `AGENTS.md` holds rules and links, and explanations belong here. It has at most 1,200 words, which a test checks. Move something out before it grows further.
 
 Every architecture doc starts with a status line, such as `Status: Planned · Step 3 · Risk: Red · Code: internal/apps`, because many describe things that don't exist yet:
 

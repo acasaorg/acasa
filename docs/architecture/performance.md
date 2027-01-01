@@ -18,7 +18,8 @@ How fast acasa has to be, and how it stays that way. The limits are release requ
 
 - Backend responsiveness, runtime memory, and idle CPU limits are enforced throughout development. Strict first-visit frontend bundle-size caps are deferred until the feature set is complete; routes and heavy editors still lazy-load on demand.
 - Never raise a limit to make a check pass.
-- Show the result of safe actions immediately and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
+- Show a result immediately only for safe, reversible actions, and undo it if the server refuses. Never do this for deleting, disks, updates or restores.
+- Server data lives in the cache of TanStack Query. Don't copy it into other state.
 - No polling, no refresh button and no full-page spinner. The only exception is an open page while [acasa is replaced](self-update.md).
 
 ## How it works

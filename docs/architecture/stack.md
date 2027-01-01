@@ -15,7 +15,7 @@ The versions below are where we started on 23 December 2026, not where we stay.
 1. **Latest stable release of everything.** No alpha, beta or release candidate in anything we ship. When something is added, take the latest version of that day.
 2. **Exact versions in lockfiles.** Pins make builds repeatable. Renovate moves them, so pinned never means old.
 3. **Minor and patch updates merge by themselves** once they are three days old and all checks pass, including the VM tests. The wait protects against hijacked packages. Security fixes skip it.
-4. **Major updates get their own pull request within two weeks.** Do the migration completely. Never keep the old and new way side by side.
+4. **Major updates get their own pull request within two weeks.** Do the migration completely. Never keep the old and new way side by side. Use current patterns only.
 5. **Exceptions are written down** in [held-back.md](../held-back.md) with the reason and what ends them. `make check` fails when an entry has not been reviewed for 60 days.
 6. **A package with no release for a year** needs a decision: replace it, or record why it is finished and not abandoned.
 7. **Browsers:** the last two versions of Chrome, Edge, Safari and Firefox. Use modern CSS and browser features directly, with no polyfills.
