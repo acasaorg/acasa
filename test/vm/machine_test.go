@@ -124,7 +124,7 @@ func bootWithMemory(t *testing.T, system string, memMB int, disks ...int64) *mac
 	t.Cleanup(func() {
 		if t.Failed() {
 			if m.client != nil {
-				log, _ := m.within(20*time.Second, "journalctl --boot --no-pager --lines 150 --output short-precise --unit 'acasa*' --unit init.scope; systemctl list-units --all --no-pager --no-legend 'acasa*'", nil)
+				log, _ := m.within(20*time.Second, "journalctl --boot --no-pager --lines 150 --output short-precise --unit 'acasa*' --unit init.scope; journalctl --boot --no-pager --lines 60 --output short-precise --unit docker --unit containerd; docker ps --all --no-trunc; systemctl list-units --all --no-pager --no-legend 'acasa*'", nil)
 				t.Logf("The end of the journal:\n%s", log)
 			}
 			t.Logf("QEMU: %s\nThe end of the console, all of it is in %s:\n%s", problems.String(), console, tail(console, 40))
