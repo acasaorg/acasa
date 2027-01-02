@@ -34,6 +34,19 @@ func main() {
 		os.Exit(2)
 	}
 
+	var approval *provider.Approval
+	if *approvalFile != "" || *socket == "systemd" {
+		var err error
+		if approval, err = provider.ReadApproval(*approvalFile); err != nil {
+			fmt.Fprintf(os.Stderr, "acasa-provider-tailscale: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	approvalID := ""
+	if approval != nil {
+		approvalID = approval.ID
+	}
+
 	m := provider.Mode(*mode)
 	var backend provider.Backend
 	if *fake {
@@ -51,6 +64,7 @@ func main() {
 		backend, err = provider.NewTSNetBackend(provider.TSNetConfig{
 			Mode:     m,
 			StateDir: *stateDir,
+			Approval: approvalID,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "acasa-provider-tailscale: %v\n", err)
@@ -58,14 +72,6 @@ func main() {
 		}
 	}
 
-	var approval *provider.Approval
-	if *approvalFile != "" || *socket == "systemd" {
-		var err error
-		if approval, err = provider.ReadApproval(*approvalFile); err != nil {
-			fmt.Fprintf(os.Stderr, "acasa-provider-tailscale: %v\n", err)
-			os.Exit(1)
-		}
-	}
 	p, err := provider.New(provider.Config{
 		Approval: approval,
 		Mode:     m,

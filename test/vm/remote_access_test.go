@@ -113,16 +113,43 @@ type remote struct {
 // turnsOn waits until acasa has an address in the network.
 func (m *machine) turnsOn() (address string) {
 	m.t.Helper()
-	var now remote
+	if now := m.remoteIs("connected"); len(now.Addresses) > 0 {
+		return now.Addresses[0].URL
+	}
+	m.t.Fatal("it is connected without an address")
+	return ""
+}
+
+// remoteIs waits until the page for remote access shows this state.
+func (m *machine) remoteIs(state string) (now remote) {
+	m.t.Helper()
 	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
 		_, text := m.api("cookies", "GET", "remote-access/config")
 		now = remote{}
-		if json.Unmarshal([]byte(text), &now) == nil && now.State == "connected" && len(now.Addresses) > 0 {
-			return now.Addresses[0].URL
+		if json.Unmarshal([]byte(text), &now) == nil && now.State == state {
+			return now
 		}
 	}
-	m.t.Fatalf("remote access doesn't come: %+v\n%s", now, m.run("journalctl --boot --no-pager --lines 80 --unit 'acasa*' --unit headscale"))
-	return ""
+	m.t.Fatalf("remote access never is %s: %+v\n%s", state, now, m.run("journalctl --boot --no-pager --lines 80 --unit 'acasa*' --unit headscale"))
+	return now
+}
+
+// expires ends the key of a device in the network.
+func (m *machine) expires(name string) {
+	m.t.Helper()
+	var nodes []struct {
+		ID   json.RawMessage
+		Name string `json:"given_name"`
+	}
+	text := m.run("headscale nodes list -o json")
+	must(m.t, json.Unmarshal([]byte(text), &nodes))
+	for _, n := range nodes {
+		if n.Name == name {
+			m.run("headscale nodes expire --force --identifier " + strings.Trim(string(n.ID), `"`))
+			return
+		}
+	}
+	m.t.Fatalf("no device has the name %s: %s", name, text)
 }
 
 // from asks as a device in the network, and returns the code and the start of the answer.
@@ -245,6 +272,15 @@ func TestRemoteAccess(t *testing.T) {
 		m.restart()
 		m.serve()
 		everything("a restart of the server")
+
+		// The network puts the server out, and the page says so. An admin turns it on
+		// again, and it is the same device with the same name.
+		m.expires("acasa")
+		m.remoteIs("needs_admin")
+		if code, text := connect(phrase); code != "200" {
+			t.Fatalf("turning it on again: %s %s", code, text)
+		}
+		everything("another sign-in")
 
 		// The app comes and goes with its door.
 		m.press(kumaID, "stop")

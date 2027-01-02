@@ -74,6 +74,8 @@ The network encrypts everything between the two devices.
 | A power cut while it is turned on | The loop compares with what the admin chose |
 | Two admins change it at once | One after the other. The second sees what the first did |
 | acasa is updated from outside | The connection ends for a moment and comes back. After a rollback, the old program runs again, if it was on |
+| An update or a restore is tried out | Nobody comes in from outside until it has worked |
+| An admin turns it on with another key or account | The server forgets the old one and joins anew. Turning it off and on again also needs a new sign-in |
 | A server comes back from a backup | It isn't connected. The identity of the node isn't in the backup, so that two servers never have the same one, and the choice "on" is taken out of the restored data. The admin signs in again |
 | Somebody signs out, or loses their account | Their open connections end at once. Today this takes up to a minute |
 | The server is removed from the network, or its key ends | The page says so, and how to sign in again |

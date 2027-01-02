@@ -3,6 +3,7 @@ package hostd
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -15,12 +16,14 @@ func remote(provider, server, name, key string) *hostdv1.MakePlanRequest {
 	}}
 }
 
+var approvalID = regexp.MustCompile(`^{"id":"[A-Z2-7]{26}",`)
+
 func (h *host) remoteFiles(t *testing.T) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	for _, p := range remoteProviders {
 		if text, err := os.ReadFile(filepath.Join(h.dir, remoteDir, p)); err == nil {
-			files[p] = strings.TrimSpace(string(text))
+			files[p] = approvalID.ReplaceAllString(strings.TrimSpace(string(text)), `{"id":"new",`)
 		}
 	}
 	return files
@@ -35,7 +38,7 @@ func TestRemoteAccessNeedsAPassword(t *testing.T) {
 
 	h.want("", h.confirm(h.plan(remote("tailscale", "", "acasa", "tskey-secret")), withPassword(ana, anaPassword)))
 	got := h.remoteFiles(t)
-	if len(got) != 1 || !strings.Contains(got["tailscale"], `"server":"https://controlplane.tailscale.com","name":"acasa","key_sha256":"`) {
+	if len(got) != 1 || !strings.Contains(got["tailscale"], `{"id":"new","server":"https://controlplane.tailscale.com","name":"acasa","key_sha256":"`) {
 		t.Errorf("got %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(h.dir, remoteAsk)); err != nil {
@@ -47,7 +50,7 @@ func TestRemoteAccessNeedsAPassword(t *testing.T) {
 
 	// Another provider takes its place.
 	h.want("", h.confirm(h.plan(remote("headscale", "https://Net.Example.org:443/", "home", "")), withPassword(ana, anaPassword)))
-	if got := h.remoteFiles(t); len(got) != 1 || got["headscale"] != `{"server":"https://net.example.org","name":"home"}` {
+	if got := h.remoteFiles(t); len(got) != 1 || got["headscale"] != `{"id":"new","server":"https://net.example.org","name":"home"}` {
 		t.Errorf("got %v", got)
 	}
 

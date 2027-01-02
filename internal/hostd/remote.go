@@ -1,6 +1,7 @@
 package hostd
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,6 +44,9 @@ var (
 // remoteApproval is what an admin has proven. systemd hands it to the program of the
 // provider, which connects to nothing else, whatever acasad says.
 type remoteApproval struct {
+	// ID is another one each time. So the program never goes on with the account of an
+	// earlier approval.
+	ID     string `json:"id"`
 	Server string `json:"server"`
 	Name   string `json:"name"`
 	// KeySum is the SHA-256 of the key, or empty when a person signs in on a page.
@@ -106,6 +110,7 @@ func (s *Server) setRemote(provider string, wanted remoteApproval) error {
 		}
 	}
 	if provider != "" {
+		wanted.ID = rand.Text()
 		text, err := json.Marshal(wanted)
 		if err != nil {
 			return internal(err)

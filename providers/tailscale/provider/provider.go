@@ -152,6 +152,14 @@ type AsyncConnector interface {
 	ConnectMainAsync(ctx context.Context, controlURL, hostname, authKey string, onStatus func(NodeStatus)) (NodeStatus, error)
 }
 
+// Rejoiner is optionally implemented by backends whose network can put the main node
+// out, because its key ends or somebody removes it.
+type Rejoiner interface {
+	// RejoinMain returns when the node is in again after it was out. Until then,
+	// onStatus says what an admin has to do.
+	RejoinMain(ctx context.Context, onStatus func(NodeStatus)) (NodeStatus, error)
+}
+
 // TaggedConnector is optionally implemented by backends that support ACL tags
 // on the main node (required by Tailscale Services).
 type TaggedConnector interface {
@@ -517,6 +525,13 @@ type fakeStubBackend struct {
 	mode       Mode
 	mu         sync.Mutex
 	controlURL string
+}
+
+// Joined says whether it has connected once.
+func (b *fakeStubBackend) Joined() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.controlURL != ""
 }
 
 func (b *fakeStubBackend) ConnectMain(_ context.Context, controlURL, hostname, _ string) (NodeStatus, error) {

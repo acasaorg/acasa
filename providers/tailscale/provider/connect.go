@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -75,7 +76,8 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		return nil, status.Error(codes.InvalidArgument, "invalid hostname")
 	}
 
-	if err := p.approval.allows(controlURL, hostname, authKey); err != nil {
+	node, ok := p.backend.(interface{ Joined() bool })
+	if err := p.approval.allows(controlURL, hostname, authKey, ok && node.Joined()); err != nil {
 		return nil, err
 	}
 
@@ -162,6 +164,50 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 		return
 	}
 
+	if !p.nodeIsIn(ctx, gen, controlURL, detectedHost, st) {
+		return
+	}
+	node, ok := p.backend.(Rejoiner)
+	for ok {
+		st, err := node.RejoinMain(ctx, onStatus)
+		if err != nil { // also when ctx ends
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(rejoinAgain):
+			}
+			continue
+		}
+		p.closePublications() // the node may have another name and address now
+		if !p.nodeIsIn(ctx, gen, controlURL, detectedHost, st) {
+			return
+		}
+	}
+}
+
+// rejoinAgain is the time after which the provider watches the node again.
+const rejoinAgain = 5 * time.Second
+
+func (p *Provider) closePublications() {
+	var runners []*pubRunner
+	p.mu.Lock()
+	for _, pub := range p.pubs {
+		if pub.runner != nil {
+			runners = append(runners, pub.runner)
+			pub.runner = nil
+		}
+		pub.state = v1alpha1.State_STATE_WORKING
+		pub.urls = nil
+	}
+	p.mu.Unlock()
+	for _, r := range runners {
+		r.stop()
+	}
+}
+
+// nodeIsIn opens the publications after the network has let the main node in. It is
+// false when the connection is over.
+func (p *Provider) nodeIsIn(ctx context.Context, gen uint64, controlURL string, detectedHost bool, st NodeStatus) bool {
 	// Danger 6: verify the control server actually used by tsnet matches expected controlURL.
 	actualCtrl, ctrlErr := canonicalControlURL(st.ControlURL, p.allowLoopbackForMode())
 	if ctrlErr != nil || actualCtrl != controlURL {
@@ -172,7 +218,7 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 			p.resetConnectionLocked(v1alpha1.State_STATE_FAILED, "control_server_mismatch")
 		}
 		p.mu.Unlock()
-		return
+		return false
 	}
 
 	realm := computeRealm(p.mode, actualCtrl, st.ServerPubKey, st.NodeID)
@@ -184,14 +230,14 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 			p.resetConnectionLocked(v1alpha1.State_STATE_FAILED, "missing_realm")
 		}
 		p.mu.Unlock()
-		return
+		return false
 	}
 
 	actionVal := st.ActionURL
 	p.mu.Lock()
 	if p.connectGen != gen {
 		p.mu.Unlock()
-		return
+		return false
 	}
 	p.existingTailscaled = detectedHost
 	p.controlURL = actualCtrl
@@ -223,10 +269,11 @@ func (p *Provider) runConnect(ctx context.Context, done chan struct{}, gen uint6
 	// Start publications that were requested before Connect finished.
 	for _, pub := range pendingPubs {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		_ = p.activatePublication(ctx, pub.id, pub.gen)
 	}
+	return true
 }
 
 func (p *Provider) handleConnectProgress(gen uint64, expectedCtrl string, detectedHost bool, st NodeStatus) {

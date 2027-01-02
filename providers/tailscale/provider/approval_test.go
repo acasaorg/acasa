@@ -14,7 +14,7 @@ import (
 func TestConnectsOnlyAsApproved(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "approval")
 	// The sum of "key".
-	text := `{"server":"https://net.example.org","name":"home","key_sha256":"2c70e12b7a0646f92279f427c7b38e7334d8e5389cff167a1dc30e73f826b683"}`
+	text := `{"id":"1","server":"https://net.example.org","name":"home","key_sha256":"2c70e12b7a0646f92279f427c7b38e7334d8e5389cff167a1dc30e73f826b683"}`
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,22 +27,30 @@ func TestConnectsOnlyAsApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = p.Close() }()
-	for settings, want := range map[string]codes.Code{
-		`{"control_url":"https://net.example.org","hostname":"home","auth_key":"key"}`:   codes.OK,
-		`{"control_url":"https://net.example.org:443/","hostname":"home"}`:               codes.OK, // it has joined already
-		`{"control_url":"https://net.example.org","hostname":"home","auth_key":"other"}`: codes.PermissionDenied,
-		`{"control_url":"https://evil.example.org","hostname":"home","auth_key":"key"}`:  codes.PermissionDenied,
-		`{"control_url":"https://net.example.org","hostname":"evil"}`:                    codes.PermissionDenied,
+	for _, c := range []struct {
+		settings string
+		want     codes.Code
+	}{
+		// Otherwise it would show a page on which anybody can sign in.
+		{`{"control_url":"https://net.example.org","hostname":"home"}`, codes.PermissionDenied},
+		{`{"control_url":"https://net.example.org","hostname":"home","auth_key":"key"}`, codes.OK},
+		{`{"control_url":"https://net.example.org:443/","hostname":"home"}`, codes.OK}, // it has joined already
+		{`{"control_url":"https://net.example.org","hostname":"home","auth_key":"other"}`, codes.PermissionDenied},
+		{`{"control_url":"https://evil.example.org","hostname":"home","auth_key":"key"}`, codes.PermissionDenied},
+		{`{"control_url":"https://net.example.org","hostname":"evil"}`, codes.PermissionDenied},
 	} {
-		if _, err := p.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: settings}); status.Code(err) != want {
-			t.Errorf("%s: %v, want %s", settings, err, want)
+		if _, err := p.Connect(t.Context(), &v1alpha1.ConnectRequest{Settings: c.settings}); status.Code(err) != c.want {
+			t.Errorf("%s: %v, want %s", c.settings, err, c.want)
+		}
+		if c.want == codes.OK {
+			waitStatusState(t, p, v1alpha1.State_STATE_READY)
 		}
 	}
 }
 
 func TestNoApprovalIsNoPermission(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "approval")
-	for _, text := range []string{"", "{}", `{"server":"https://net.example.org"}`} {
+	for _, text := range []string{"", "{}", `{"id":"1","server":"https://net.example.org"}`, `{"server":"https://net.example.org","name":"home"}`} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}

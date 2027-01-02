@@ -35,8 +35,11 @@ const (
 
 // TSNetConfig configures a live tsnet-backed Backend.
 type TSNetConfig struct {
-	Mode                  Mode
-	StateDir              string
+	Mode     Mode
+	StateDir string
+	// Approval is the ID of what an admin has approved. With another one, the node
+	// starts without its old identity. Empty keeps the identity, which is only for tests.
+	Approval              string
 	AllowLoopbackHTTP     bool
 	AllowInsecureTestHTTP bool
 	HTTPClient            *http.Client
@@ -48,6 +51,7 @@ type TSNetConfig struct {
 type TSNetBackend struct {
 	mode                  Mode
 	stateDir              string
+	approval              string
 	allowLoopbackHTTP     bool
 	allowInsecureTestHTTP bool
 	httpClient            *http.Client
@@ -96,6 +100,7 @@ func NewTSNetBackend(cfg TSNetConfig) (*TSNetBackend, error) {
 	return &TSNetBackend{
 		mode:                  cfg.Mode,
 		stateDir:              cfg.StateDir,
+		approval:              cfg.Approval,
 		allowLoopbackHTTP:     cfg.AllowLoopbackHTTP,
 		allowInsecureTestHTTP: cfg.AllowInsecureTestHTTP,
 		httpClient:            hc,
@@ -142,6 +147,9 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 	if old != nil {
 		_ = old.Close()
 	}
+	if err := b.forgetOther(); err != nil {
+		return NodeStatus{}, fmt.Errorf("forget the old network: %w", err)
+	}
 
 	srv := &tsnet.Server{
 		Dir:           dir,
@@ -178,7 +186,44 @@ func (b *TSNetBackend) ConnectMainWithTags(ctx context.Context, controlURL, host
 	if err != nil {
 		return NodeStatus{}, err
 	}
-	return st, nil
+	return st, b.hasJoined()
+}
+
+// RejoinMain implements Rejoiner.
+func (b *TSNetBackend) RejoinMain(ctx context.Context, onStatus func(NodeStatus)) (NodeStatus, error) {
+	b.mu.Lock()
+	lc, controlURL, serverPubKey := b.mainLC, b.controlURL, b.serverPubKey
+	b.mu.Unlock()
+	if lc == nil {
+		return NodeStatus{}, errors.New("main node is not connected")
+	}
+	if err := waitNodeOut(ctx, lc); err != nil {
+		return NodeStatus{}, err
+	}
+	onStatus(NodeStatus{ControlURL: controlURL, ServerPubKey: serverPubKey, NeedsAdmin: true})
+	return b.waitNodeReady(ctx, lc, controlURL, serverPubKey, onStatus)
+}
+
+// waitNodeOut returns when the network doesn't let the node in any more, and has asked
+// for a page to sign in again.
+func waitNodeOut(ctx context.Context, lc *local.Client) error {
+	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = watcher.Close() }()
+	for {
+		n, err := watcher.Next()
+		switch {
+		case err != nil:
+			return err
+		case n.State == nil:
+		case *n.State == ipn.NeedsLogin:
+			return lc.StartLoginInteractive(ctx)
+		case *n.State == ipn.NeedsMachineAuth:
+			return nil
+		}
+	}
 }
 
 // DisconnectMain closes every app node and acasa's main node.

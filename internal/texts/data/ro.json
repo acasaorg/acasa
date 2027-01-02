@@ -4077,7 +4077,7 @@
   "settingsRemoteDisconnectText": [
     {
       "t": "text",
-      "v": "Nimeni nu mai poate deschide acasa sau aplicațiile din afara casei, până când un administrator se conectează din nou. Acasă, totul rămâne la fel."
+      "v": "Din afara casei, nimeni nu mai poate deschide acasa sau aplicațiile ei, până când un administrator pornește din nou accesul de la distanță. Acasă, totul rămâne la fel."
     }
   ],
   "settingsRemoteOpenSignIn": [
@@ -4090,6 +4090,12 @@
     {
       "t": "text",
       "v": "Finish signing in with your provider to bring this server online."
+    }
+  ],
+  "settingsRemoteApproveHint": [
+    {
+      "t": "text",
+      "v": "Rețeaua trebuie să aprobe mai întâi acest server. Aprobă-l din setările rețelei, iar acasa se conectează automat."
     }
   ],
   "settingsRemoteExistingTailscaled": [
@@ -4149,7 +4155,7 @@
   "errorRemoteNotApproved": [
     {
       "t": "text",
-      "v": "Serverul vrea să se conecteze cu alte date decât cele confirmate de un administrator. Introdu parola și conectează din nou."
+      "v": "Serverul vrea să se conecteze cu alte date decât cele confirmate de un administrator. Introdu parola și conectează serverul din nou."
     }
   ],
   "errorRemoteConnectFailed": [

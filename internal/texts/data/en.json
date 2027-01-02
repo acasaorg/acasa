@@ -4000,6 +4000,12 @@
       "v": "Finish signing in with your provider to bring this server online."
     }
   ],
+  "settingsRemoteApproveHint": [
+    {
+      "t": "text",
+      "v": "Your network has to approve this server first. Do that in the settings of the network, and acasa connects by itself."
+    }
+  ],
   "settingsRemoteExistingTailscaled": [
     {
       "t": "text",

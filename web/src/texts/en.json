@@ -543,6 +543,7 @@
   "settingsRemoteDisconnectText": "Nobody can open acasa or its apps from outside any more, until an admin connects again. At home, everything stays as it is.",
   "settingsRemoteOpenSignIn": "Open sign-in link",
   "settingsRemoteSignInHint": "Finish signing in with your provider to bring this server online.",
+  "settingsRemoteApproveHint": "Your network has to approve this server first. Do that in the settings of the network, and acasa connects by itself.",
   "settingsRemoteExistingTailscaled": "An existing tailscaled daemon is running on this host. acasa runs an isolated node beside it and never modifies your host daemon.",
   "settingsRemoteReachableAt": "Reachable addresses",
   "errorInvalidRemoteProvider": "Choose a supported remote access provider.",

@@ -22,18 +22,20 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 **Tailscale and Headscale are a part of acasa's release.** `acasa-provider-tailscale` runs as `acasa-tailscale.service` or `acasa-headscale.service`, and only after an admin has turned it on:
 
 - `acasa-hostd` writes `/var/lib/acasa/hostd/remote/<provider>` after a [plan with the password](root-boundary.md#rules), and removes the file of the other one. Without that file, systemd skips the units, also when the server or an update starts all of them.
-- It then changes `change-remote`, and `acasa-remote.path` stops all these units and starts the one that is wanted.
-- The file says which server, which name and which key an admin has approved. systemd hands it to the program, which refuses to connect anywhere else. Without a key, a person signs in on a page of the network, and nobody checks here whose account that is.
+- It then creates `change-remote`, and `acasa-remote.path` starts a service that removes this file, stops all these units and starts the one that is wanted. A change that comes meanwhile creates the file again, so the service runs again and nothing is lost.
+- The file says which server, which name and which key an admin has approved. systemd hands it to the program, which refuses to connect anywhere else. Without a key, a person signs in on a page of the network, and nobody checks here whose account that is. A request without the approved key gets no such page before the server has joined.
+- **Each time an admin turns it on, the server joins anew.** The file has an ID, and with another one the program forgets its account, also for the same network. Otherwise Tailscale would ignore a new key and go back into the old network. Only the key of the machine stays, so that the network knows the server again and gives it the same name. An old network lists the server as offline until somebody removes it there.
+- While an update or a restore is tried out, systemd skips these units. Otherwise somebody could change something from outside that is lost when acasa goes back.
 - systemd opens `/run/acasa-<provider>.sock` for `acasad` alone and hands it to the program. So nobody else can talk to the program, and it needs no folder that others can enter.
 - The program runs as a user that systemd makes for it, without rights, and not in the group `acasa`. Whoever is in that group reaches `acasa-hostd`.
 - Its identity in the network is in `/var/lib/private/acasa-<provider>`, outside `/var/lib/acasa`, because that is where systemd keeps the folder of such a user. No backup has it, so two servers never share one.
 
-**`acasad` keeps the connection** (`internal/remoteaccess/keeper.go`). One loop compares what the admin chose with what the provider says, and brings it there: after a start of either of them, a change of an app, and every 15 seconds. So nothing has to be repeated by hand, and `acasad` never saves a key.
+**`acasad` keeps the connection** (`internal/remoteaccess/keeper.go`). One loop compares what the admin chose with what the provider says, and brings it there: after a start of either of them, when the provider says something new, and every 15 seconds. So a new app is there after 15 seconds at most, and nobody reaches one that is gone. Nothing has to be repeated by hand, and `acasad` never saves a key.
 
 - acasa and each installed app have a socket of their own in `/run/acasad`, and the provider sends the visitors there. Every program on the server may connect to these sockets, so a request counts only with the token that `acasad` gave to the provider (`front.go`).
 - The name in the request must be the one that the network gave to acasa or the app. Otherwise the answer is `421`.
 - Before anything else, `acasad` asks the provider who the visitor is. Devices that belong to nobody, such as those with a tag or from another network, get `403`, also on the sign-in page. A connection that stays open is asked about again every minute.
-- The limit for wrong passwords counts for the device that the provider names, so one visitor can't lock out the others.
+- The limit for wrong passwords counts for each device that the provider names, so one visitor can't lock out the others, not even on another device of the same account.
 - Whoever opens an app without being signed in comes to the sign-in page on the same name.
 - Whoever is signed out, or loses the account or an app, is out at once, also from a WebSocket that is open.
 - A stop of `acasad` leaves the node connected. Only turning remote access off disconnects it, and that also needs the password.
@@ -104,7 +106,9 @@ Without HTTPS, passkeys and installing the web app don't work, but the tunnel st
 - **`acasad` restarts:** the provider stays connected. Nobody comes in until `acasad` is back, and then everything is as before.
 - **The provider restarts:** it starts without apps, and `acasad` connects and publishes again.
 - **The provider wants to connect with other details than an admin approved:** the page says so and asks for the password again (`remote_not_approved`).
-- **The provider can't start:** `acasa doctor` names the unit that failed.
+- **The key of the server ends, or somebody removes it from the network:** the page says so and has the link to sign in again. Whoever opens the link first decides the account.
+- **An admin turns it off or changes it from outside:** it works, but the connection ends, so the page can't show it.
+- **The provider can't start or stops:** the page says that it isn't there, and `acasa doctor` names the unit that failed.
 - **acasa comes back from a backup:** remote access is off, and an admin turns it on again.
 - **Turning it off fails:** the page doesn't say that it is off until it is.
 - **An app or the provider couldn't be stopped:** the status shows it as failed until it has worked. After a restart, `acasad` no longer knows about it, because it doesn't save this yet.

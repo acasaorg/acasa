@@ -161,6 +161,12 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
           </div>
         )}
 
+        {cfg.state === "needs_admin" && !cfg.action_url && (
+          <p className="rounded-field bg-surface-container-high p-3.5 text-sm text-on-surface">
+            <FormattedMessage id="settingsRemoteApproveHint" />
+          </p>
+        )}
+
         {cfg.addresses.length > 0 && (
           <div className="grid gap-2 pt-1">
             <p className="text-sm font-semibold text-on-surface-variant">
