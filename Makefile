@@ -58,22 +58,28 @@ compose:
 	fi; \
 	cp "$$cached" "$(BIN)/acasa-compose"
 
-# restic for backups, from its source. It isn't in a release yet: that comes with
-# the commands that make a backup and restore it.
-RESTIC := bin/acasa-restic
+# restic for backups, from its source. Like Compose, one for each processor.
 .PHONY: restic
-restic: $(RESTIC)
+restic:
+	@cached="$(CURDIR)/.dev/restic/acasa-restic-$$(go env GOARCH)"; \
+	mkdir -p .dev/restic $(BIN); \
+	if [ ! -f "$$cached" ] || [ tools/restic/go.mod -nt "$$cached" ] || [ tools/restic/go.sum -nt "$$cached" ] || [ mise.toml -nt "$$cached" ]; then \
+		(cd tools/restic && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' \
+			-o "$$cached" github.com/restic/restic/cmd/restic); \
+	fi; \
+	cp "$$cached" "$(BIN)/acasa-restic"
+
+# The same for the tests.
+RESTIC := bin/acasa-restic
 $(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
-	mkdir -p $(dir $@)
-	cd tools/restic && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o $(CURDIR)/$@ github.com/restic/restic/cmd/restic
-	touch $@
+	GOARCH= $(MAKE) restic BIN=bin
 
 # An archive for the installer, for this processor or with GOARCH=arm64. One
 # for tests goes to another folder, so nobody installs it by mistake. A real one
 # must not have the test key, wherever it came from.
 RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 .PHONY: release
-release: build compose
+release: build compose restic
 	$(if $(FOR_TESTS),,key="$$(GOARCH= go run ./internal/channel/testsite)"; \
 		catkey="$$(GOARCH= go run ./internal/catalogue/testkey)"; \
 		[ "$$(grep -LF -- "$$key" $(addprefix $(BIN)/,$(PROGRAMS)) | wc -l)" = $(words $(PROGRAMS)) ] || \
@@ -83,7 +89,7 @@ release: build compose
 	mkdir -p $(RELEASES)
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
-		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
+		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose acasa-restic) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
 # What the website needs for a first installation: install.sh, and an archive for
 # each processor. Their checksums are in the script, so it fits only to them.
