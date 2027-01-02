@@ -372,6 +372,14 @@ func (m *Manager) Status() StatusSnapshot {
 	return m.statusLocked()
 }
 
+// now returns the status and the number of the connection that it belongs to. Each
+// start of the plugin has another number, and begins without publications.
+func (m *Manager) now() (StatusSnapshot, uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.statusLocked(), m.connGen
+}
+
 func (m *Manager) statusLocked() StatusSnapshot {
 	out := cloneSnapshot(m.status)
 	if m.stillOn {
