@@ -187,6 +187,8 @@ VM := debian-13
 SUPPORTED := debian-13 ubuntu-26.04
 OTHERS := debian-12 ubuntu-24.04 fedora-44 almalinux-9 almalinux-10 opensuse-16 arch
 T := .
+# Only for the tests of remote access.
+HEADSCALE := v0.29.9
 .PHONY: vm-test
 vm-test:
 	$(MAKE) release TEST_VERSION=v99.1.0 TEST_SITE=http://127.0.0.1:9000
@@ -196,6 +198,8 @@ vm-test:
 	$(MAKE) restic
 	CGO_ENABLED=0 go build -trimpath -o .dev/backup-test ./test/vm/backup
 	CGO_ENABLED=0 go build -trimpath -o .dev/appctl-test ./test/vm/appctl
+	cd providers/tailscale && CGO_ENABLED=0 go build -trimpath -tags ts_omit_logtail -o "$(CURDIR)/.dev/vm-tools/" ./cmd/visitor
+	GOBIN="$(CURDIR)/.dev/vm-tools" CGO_ENABLED=0 go install github.com/juanfont/headscale/cmd/headscale@$(HEADSCALE)
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:
