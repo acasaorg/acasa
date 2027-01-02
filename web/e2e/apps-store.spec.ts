@@ -63,6 +63,23 @@ withApps(
     expect((await page.request.get(address)).status()).toBe(502);
     expect((await fetch(address)).status).toBe(401);
 
+    // If the container stops outside acasa while its gateway door stays open,
+    // the detail screen offers Start instead of a broken Open link.
+    await page.route("**/api/v1/store/apps/uptime-kuma", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, state: "stopped" } });
+    });
+    await page.reload();
+    await expect(state).toHaveText(texts.appStateStopped);
+    await expect(open).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: texts.appStartButton, exact: true }),
+    ).toBeVisible();
+    await page.unroute("**/api/v1/store/apps/uptime-kuma");
+    await page.reload();
+    await expect(state).toHaveText(texts.appRunning);
+
     const more = page.getByRole("button", { name: texts.appMore });
     await more.click();
     await page.getByRole("menuitem", { name: texts.appStopButton }).click();

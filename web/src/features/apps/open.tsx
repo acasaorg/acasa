@@ -54,11 +54,13 @@ export function AppActions({
   id,
   more,
   isBusy = false,
+  canOpen = true,
   children,
 }: {
   id: string;
   more: MenuItem[];
   isBusy?: boolean;
+  canOpen?: boolean;
   children?: ReactNode;
 }) {
   const intl = useIntl();
@@ -75,7 +77,7 @@ export function AppActions({
   return (
     <>
       <div className="connected w-full empty:hidden wide:max-w-90">
-        {app && !stateText(app) ? (
+        {canOpen && app && !stateText(app) ? (
           <a href={addressOf(app)} className={buttonClass("main", wide)}>
             {label}
           </a>

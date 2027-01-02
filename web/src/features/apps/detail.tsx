@@ -399,7 +399,7 @@ export function AppDetail() {
           )
         }
       >
-        <AppActions id={app.id} more={more} isBusy={isWorking}>
+        <AppActions id={app.id} more={more} isBusy={isWorking} canOpen={app.state === "running"}>
           {isAdmin && <MainAction app={app} isWorking={isWorking} act={act} />}
         </AppActions>
         {isAdmin && !isWorking && problem && <Problem>{say(problem)}</Problem>}
