@@ -32,7 +32,7 @@ func PackFolder(ctx context.Context, from, to string) (err error) {
 	}()
 	// In the order of their names, so that restic finds the same pieces again.
 	cmd := exec.CommandContext(ctx, "tar", "--create", "--file=-", "--directory="+from, "--format=pax", "--pax-option=delete=atime,delete=ctime", "--sort=name", //nolint:gosec // never a shell, and our own path
-		"--numeric-owner", "--acls", "--xattrs", "--sparse", "--one-file-system", "--warning=no-file-ignored", ".")
+		"--numeric-owner", "--acls", "--xattrs", "--sparse", "--warning=no-file-ignored", ".")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	cmd.WaitDelay = waitForChildren

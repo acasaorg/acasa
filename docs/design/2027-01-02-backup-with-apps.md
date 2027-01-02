@@ -43,7 +43,7 @@ Before it stops anything, it checks the folder as before an update: setuid files
 The command unpacks with `tar` of the system, started by `internal/platform` in a unit of its own like restic: no network, no devices, no setuid, and only one new, empty folder to write to. Whoever has the recovery key can prepare a backup, so nothing in it is trusted:
 
 - The command reads the list of names with `archive/tar` first. No `..`, nothing absolute, no name twice, and only folders, files, symbolic links, pipes, and second names for files that are inside. Sizes may not add up to more than `set.json` says.
-- `acasa-hostd` then takes over only what it knows: the data folders that the signed manifest names, none of them a link, and from `.acasa` only `app.json` and the signed files. These must be real files. **Everything else in `.acasa` is deleted,** above all `resolved.yaml`, which no signature covers and Compose would believe. It makes a new one from the signed Compose file.
+- `acasa-hostd` then takes over only what it knows: the data folders that the signed manifest names, none of them a link, folders that a version before has left, and from `.acasa` only `app.json` and the signed files. These must be real files. **Everything else in `.acasa` is deleted,** above all `resolved.yaml`, which no signature covers and Compose would believe. It makes a new one from the signed Compose file.
 - The ID, the version and the shape of the secrets are checked like input from outside, and the signature like at every start.
 
 ### 4. Restoring
@@ -54,7 +54,7 @@ The command unpacks with `tar` of the system, started by `internal/platform` in 
 2. It unpacks each app into `apps/.acasa-restore-<id>` and checks it. The sweep leaves these folders alone while the record of the next step is there.
 3. `ExpectApp`, only for root, makes `acasa-hostd` write `hostd/app-restores/<id>.json`. From now on, `ListApps` says `RESTORING`. `acasad` keeps the members of such an app, and its door stays closed. Every other request for it is refused with `APP_RESTORING`.
 4. acasa's own data is restored, as agreed.
-5. `acasa-hostd` sees by itself how that ended: the record has the ID of the restore, and the updater writes down the result of each. It looks as soon as the command has let go of its lock. If the restore worked, it gives the folder its name and registers the app with its old port on `127.0.0.1`, or another one when that is taken. It loads the images by the digests that are signed, and starts the app if it ran. Then the record goes. If the restore didn't happen or went back, it deletes the folder and the record.
+5. `acasa-hostd` sees by itself how that ended: the record has the ID of the restore, and the updater writes down the result of the last one, in a file that no update replaces. It looks as soon as the command has let go of its lock. If the restore worked, it gives the folder its name and registers the app with its old port on `127.0.0.1`, or another one when that is taken. It loads the images by the digests that are signed, and starts the app if it ran. Then the record goes. If the restore didn't happen or went back, it deletes the folder and the record.
 
 There is no request for step 5. The first version of this note had one, `AdoptApp`. But the power can go between 4 and 5, and then nobody would send it.
 
@@ -64,7 +64,7 @@ There is no request for step 5. The first version of this note had one, `AdoptAp
 
 **An app that is missing in the backup** isn't forgotten silently: the command names it, and its members are gone with it.
 
-A new `acasa restore` is refused as long as `acasa-hostd` hasn't seen how the last one ended, which takes seconds. Later, apps that still wait for Docker are treated like apps that are here already. The nightly backup fails while a record is there, so a half restored server never becomes the newest backup.
+A new `acasa restore` is refused as long as `acasa-hostd` hasn't seen how the last one ended, which takes seconds. Later, apps that still wait for Docker are treated like apps that are here already. An app with a record counts as missing in the nightly backup. The first version of this note stopped the whole backup, but an app that waits for days must not leave everything else without one.
 
 `--undo` brings back acasa's own data. **The apps that came with the restore stay,** and an admin can delete them in the store. The first version of this note moved them aside and deleted them after 30 days. But by then, somebody may have worked in them, and undoing something else must not delete that.
 

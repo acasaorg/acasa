@@ -725,12 +725,36 @@ func (s *Server) checkRelease(cfg AppConfig, action, appID, version string, file
 	return manifest, appDigests{ManifestSHA256: rel.ManifestSHA256, ComposeSHA256: rel.ComposeSHA256}, files[2], nil
 }
 
+// startAnew helps after a power cut. Docker can then hold the port of a container that
+// it never finished, and lets go only when the network of the app is gone. The data is
+// in folders, so new containers lose nothing.
+func (s *Server) startAnew(ctx context.Context, cfg AppConfig, appID string) error {
+	down := func(ctx context.Context, dir, project, file string) error {
+		return cfg.Runtime.Down(ctx, dir, project, file, false)
+	}
+	if err := s.composeApp(ctx, cfg, appID, down); err != nil {
+		return err
+	}
+	return s.composeApp(ctx, cfg, appID, func(ctx context.Context, dir, project, file string) error {
+		return cfg.Runtime.Up(ctx, dir, project, file, true)
+	})
+}
+
 // startReady starts the containers and waits until the app answers. It loads nothing.
 func (s *Server) startReady(ctx context.Context, cfg AppConfig, app readyApp) error {
 	folder := filepath.Join(app.dir, appMetaDirName)
-	upCtx, cancel := context.WithTimeout(ctx, cfg.OpTimeout)
-	defer cancel()
-	if err := cfg.Runtime.Up(upCtx, folder, apps.Project(app.meta.App), filepath.Join(folder, appResolvedName), true); err != nil {
+	up := func() error {
+		ctx, cancel := context.WithTimeout(ctx, cfg.OpTimeout)
+		defer cancel()
+		return cfg.Runtime.Up(ctx, folder, apps.Project(app.meta.App), filepath.Join(folder, appResolvedName), true)
+	}
+	err := up()
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("an app doesn't start, so its containers are made again", "app", app.meta.App, "error", err)
+		err = s.startAnew(ctx, cfg, app.meta.App)
+	}
+	if err != nil {
+		slog.Error("an app doesn't start", "app", app.meta.App, "error", err)
 		return refuse(codes.FailedPrecondition, "CONTAINER_START_FAILED", "failed to start app containers")
 	}
 	healthCtx, cancel := context.WithTimeout(ctx, cfg.HealthTimeout)

@@ -61,7 +61,7 @@ func TestRestore(t *testing.T) {
 		m.want("grep -c restore-acasa "+home+"/hostd/audit.jsonl", "1")
 		clean := func() {
 			t.Helper()
-			m.want("ls -A "+home+"/updater | grep -v '^result.json$'", "acasa-updater")
+			m.want("ls -A "+home+"/updater | grep -v 'result.json$'", "acasa-updater")
 			m.want("ls -A "+home+"/core | grep -E 'old|before|prepare' || true", "")
 			m.want("ls -A /run/systemd/system/acasad.socket.d 2>/dev/null || true", "")
 			m.want("readlink "+home+"/releases/current; ls "+home+"/releases", version+"\ncurrent\n"+version)

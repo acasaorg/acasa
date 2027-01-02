@@ -26,6 +26,12 @@ type Compose struct {
 	Args    []string // subcommand and flags (e.g. "pull", "up", "-d", "--pull", "never")
 }
 
+// knownProblems are what Docker says when a container can't start, for the log.
+var knownProblems = []string{
+	"port is already allocated", "address already in use", "no such image", "no such container", "network not found", "already in use by container",
+	"input/output error", "cannot connect to the docker daemon", "oci runtime create failed", "failed to mount", "layer does not exist", "is unhealthy",
+}
+
 // Run executes Compose and returns a sanitized error without raw Compose output
 // (which could repeat part of a Compose file or a secret).
 func (c Compose) Run(ctx context.Context) error {
@@ -67,6 +73,12 @@ func (c Compose) Run(ctx context.Context) error {
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
+		// What Compose says can hold a secret of an app, so only words of ours get out.
+		for _, known := range knownProblems {
+			if strings.Contains(lower, known) {
+				return fmt.Errorf("compose %s exited with status %d: %s", c.Args[0], exitErr.ExitCode(), known)
+			}
+		}
 		return fmt.Errorf("compose %s exited with status %d", c.Args[0], exitErr.ExitCode())
 	}
 	return fmt.Errorf("compose %s: %w", c.Args[0], err)

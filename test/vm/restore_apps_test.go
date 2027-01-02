@@ -147,13 +147,13 @@ head -c 100M /dev/urandom > much; sync`)
 		m.run("systemctl is-system-running --wait >/dev/null || true; " + plugIn)
 		m.serve()
 		waits()
-		if out, err := m.try("acasa backup run"); err == nil || !strings.Contains(out, "still coming back") {
-			t.Errorf("a backup of half a server: %v %s", err, out)
+		if out, err := m.try("acasa backup run"); err == nil || !strings.Contains(out, kumaID+" (APP_RESTORING)") {
+			t.Errorf("a backup without the app: %v %s", err, out)
 		}
 		m.run("systemctl unmask docker.socket docker.service; systemctl start docker")
 		m.runs(kumaOld) // on the same port, and Ion can open it
 		same()
-		m.run("acasa backup run")
+		m.run("sleep 2; acasa backup run") // the newest one has the app again
 		m.runs(kumaOld)
 
 		// Another restore leaves the app as it is now, and so does the undo.
@@ -207,7 +207,7 @@ head -c 100M /dev/urandom > much; sync`)
 		m.run("cat > /root/prepare.py <<'E'\n" + prepare + "E")
 		for what, refused := range map[string]string{
 			"up": "leads somewhere else", "link": "has no folder", "device": "is no normal file", "setuid": "has special rights",
-			"twice": "comes twice", "beside": "APP_DATA_DAMAGED", "compose": "DIGEST_MISMATCH", "resolved": "",
+			"twice": "comes twice", "beside": "", "compose": "DIGEST_MISMATCH", "resolved": "",
 		} {
 			lose()
 			m.run(fmt.Sprintf("python3 /root/prepare.py %s '%s'", what, folder))
