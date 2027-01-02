@@ -130,7 +130,8 @@ These can't be changed later without moving all files. So they count from the fi
 7. **A missing storage can't fill the system disk.** Its folder is then empty, locked (`chattr +i`), and refuses writes.
 8. **Docker never starts an app by itself.** Catalogue apps say `restart: unless-stopped`, so today Docker starts them before anybody has looked at the disks. `acasa-hostd` changes that line in the file it writes, and starts each app once its storage is open. It also has to restart one that crashed.
 9. **The list of disks is kept twice:** on the system disk and in the storage itself. It says which disks belong to it, and whether it was written to without one. It is never rolled back with an update of acasa or restored from a backup. When the two lists differ, the storage opens only for reading.
-10. **Room is kept free on each disk,** because changing the mode or adding a disk needs unused space on two disks at once.
+10. **Room is kept free on each disk, where files can't reach it.** The file system is made smaller than its partition, and grows into the rest only while acasa changes the storage. An alert at 90% isn't enough: on a disk filled to the last byte, [nothing else helped](#what-the-test-showed). A large disk works in pieces of 1 GB, so the room must hold several of them. How many is still to be tested with large virtual disks.
+11. **The programs for Btrfs are there.** The Debian 13 cloud image has none, so the installer adds `btrfs-progs`.
 
 ## Who does the work
 
@@ -144,7 +145,7 @@ Every change uses the plan, the proof and the journal from [storage.md](../archi
 | --- | --- | --- |
 | Protect one disk with a second | Add the empty disk, then at once write everything anew in two copies, first the metadata | Until the end either disk can take the storage with it, and the page says so. A power cut only pauses it, and it goes on before apps start |
 | Add a disk to a protected storage | Add it, then spread the files | As above |
-| Replace a disk that still works | `btrfs replace` to the new one, then use its full size, then check everything | `replace` skips files it can't read and still says it is done. So acasa reads the error counters, names the files, and keeps the old disk until the check is clean |
+| Replace a disk that still works | `btrfs replace` to the new one, then use its full size, then check everything | `replace` skips files it can't read and still says it is done. Its own counter stays at 0 too. So acasa checks all data afterwards, names the files, and keeps the old disk until the check is clean |
 | Replace a dead disk | `btrfs replace` by its number, then make a second copy of whatever was written in between | Forgetting the last part leaves files with one copy, so the job isn't done before it. For a smaller new disk: add it, then remove the dead one |
 | From full capacity to protected, or back | Check the room first, then write everything anew in the other mode | While it runs, the old promise counts: "not protected" until the last block, and after the first block on the way back |
 | Combine two storages | See [above](#combining-storages) | Power cuts at any step, a file that changed meanwhile, and B erased too early. The worst risk of this note |
@@ -155,7 +156,7 @@ Every change uses the plan, the proof and the journal from [storage.md](../archi
 - **While the server runs,** it goes on, and a critical alert is sent.
 - **When the server starts,** it waits for slow disks, then opens the storage only for reading, and says which disk is missing. Files can be read. One button, "Keep working without this disk", starts the apps again. Before the first write, both lists of disks say so.
 - **The missing disk comes back,** and nothing was written without it: acasa checks everything. If something was written, acasa doesn't trust the old disk. It asks to erase it and builds it up again like a new one, because a check can't repair every kind of old data.
-- **A disk that was left behind never opens alone,** and never together with the other one before acasa has compared them. Otherwise there are two different versions of the files, and Btrfs can't join them.
+- **A disk that was left behind never opens alone,** and never together with the other one before acasa has compared them. Otherwise there are two different versions of the files, and Btrfs can't join them. Its own count of changes doesn't tell which disk is right, because the one that was left behind can have the higher number. Only acasa's list does.
 
 ## Always on, without a setting
 
@@ -196,6 +197,23 @@ On the same screen under "Advanced". Each has a safe default, and nobody needs t
 5. **Media library.**
 
 **Before 2, a throwaway test of 3** in a virtual machine: make one disk as described here, add a second, cut the power in the middle, take one out, start, and bring it back. Also fill both disks to the last byte and add a third. It costs little, and shows whether the layout of task 10 is right while no real disk has it.
+
+### What the test showed
+
+Debian 13 with Linux 6.12 and btrfs-progs 6.14, on virtual disks of 3 to 8 GB, on 2 January 2027:
+
+| What was tried | What happened |
+| --- | --- |
+| A second disk for one that is full to the last byte | Two copies can't be made: "No space left on device". Moving some files to the new disk first fails the same way. No file was damaged |
+| The same, with 900 MB that the file system didn't know about | Works |
+| One of two disks is pulled while files are written | Writing goes on, and every file that was reported as saved is there |
+| The pulled disk comes back, and the system opens both | They are joined without a warning. Files with checksums are right. A file without them gives old and new data in turns, also after a full check |
+| Start with one disk missing | The system's own mount waits for it. Opening it only for reading works, and all checksums are right |
+| Each disk is written to without the other, then both are opened | It opens, and the older disk has the higher count of changes. After trying to repair it, no file could be read any more |
+| Writing with one disk missing | The new files have one copy, so the last step of a repair is needed |
+| A replacement 40 MB smaller | Refused |
+| Replacing a disk with a damaged file | Reports success and 0 errors, but the file can't be read |
+| Writing to the locked folder of a missing storage | Refused, also for root |
 
 ## Done when
 
