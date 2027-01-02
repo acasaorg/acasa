@@ -81,6 +81,9 @@ func (s *Server) ConfigureApps(cfg AppConfig) {
 		cfg.HealthTimeout = defaultHealthTimeout
 	}
 	s.appCfg = cfg
+	if cfg.AppsDir != "" {
+		sweepAllAppLeftovers(cfg.AppsDir)
+	}
 }
 
 func checkAppID(id string) error {
@@ -179,12 +182,15 @@ func (s *Server) recordAppRefusal(action string, about details) {
 	s.recordRefusal(badCatalogue, action, about)
 }
 
-func (s *Server) ensureHostPort(appID string) (uint16, []uint16, error) {
+// selectHostPort returns this app's existing loopback port or picks a free
+// candidate without writing apps.json yet (so refused installs never touch
+// disk or leak ports).
+func (s *Server) selectHostPort(appID string) (uint16, []uint16, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.loadHostAppsLocked()
 	if err != nil {
-		return 0, nil, internal(err)
+		return 0, nil, false, internal(err)
 	}
 	assigned := make(map[uint16]bool, len(st.Apps))
 	otherPorts := make([]uint16, 0, len(st.Apps))
@@ -197,7 +203,7 @@ func (s *Server) ensureHostPort(appID string) (uint16, []uint16, error) {
 		}
 	}
 	if rec, ok := st.Apps[appID]; ok && rec.HostPort >= firstAppHostPort && rec.HostPort <= lastAppHostPort {
-		return rec.HostPort, otherPorts, nil
+		return rec.HostPort, otherPorts, true, nil
 	}
 	listenFn := s.appCfg.Listening
 	if listenFn == nil {
@@ -205,15 +211,63 @@ func (s *Server) ensureHostPort(appID string) (uint16, []uint16, error) {
 	}
 	port, ok := pickAppHostPort(assigned, listenFn())
 	if !ok {
-		return 0, nil, refuse(codes.ResourceExhausted, "NO_APP_PORTS", "no free loopback port is available for the app")
+		return 0, nil, false, refuse(codes.ResourceExhausted, "NO_APP_PORTS", "no free loopback port is available for the app")
+	}
+	return port, otherPorts, false, nil
+}
+
+// reserveHostPort persists hostPort into apps.json (re-checking for collisions
+// under s.mu in case another app reserved the same candidate port concurrently).
+func (s *Server) reserveHostPort(appID string, candidate uint16) (uint16, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.loadHostAppsLocked()
+	if err != nil {
+		return 0, internal(err)
+	}
+	if rec, ok := st.Apps[appID]; ok && rec.HostPort >= firstAppHostPort && rec.HostPort <= lastAppHostPort {
+		return rec.HostPort, nil
+	}
+	assigned := make(map[uint16]bool, len(st.Apps))
+	for _, rec := range st.Apps {
+		if rec.HostPort > 0 {
+			assigned[rec.HostPort] = true
+		}
+	}
+	port := candidate
+	if port < firstAppHostPort || port > lastAppHostPort || assigned[port] {
+		listenFn := s.appCfg.Listening
+		if listenFn == nil {
+			listenFn = defaultListeningPorts
+		}
+		var ok bool
+		port, ok = pickAppHostPort(assigned, listenFn())
+		if !ok {
+			return 0, refuse(codes.ResourceExhausted, "NO_APP_PORTS", "no free loopback port is available for the app")
+		}
 	}
 	rec := st.Apps[appID]
 	rec.HostPort = port
 	st.Apps[appID] = rec
 	if err := s.saveHostAppsLocked(st); err != nil {
-		return 0, nil, mapDiskErr(err)
+		return 0, mapDiskErr(err)
 	}
-	return port, otherPorts, nil
+	return port, nil
+}
+
+func (s *Server) ensureHostPort(appID string) (uint16, []uint16, error) {
+	port, otherPorts, existing, err := s.selectHostPort(appID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if existing {
+		return port, otherPorts, nil
+	}
+	reserved, err := s.reserveHostPort(appID, port)
+	if err != nil {
+		return 0, nil, err
+	}
+	return reserved, otherPorts, nil
 }
 
 func (s *Server) setDesiredAppState(appID string, port uint16, desired string) error {
@@ -256,6 +310,9 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if len(cfg.CatalogueKeys) == 0 {
 		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
 	}
+	if len(version) == 0 || len(version) > 64 {
+		return nil, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
+	}
 	if len(req.GetCatalogueEnvelope()) == 0 || len(req.GetCatalogueEnvelope()) > maxEnvelopeReqSize ||
 		len(req.GetManifestJson()) == 0 || len(req.GetManifestJson()) > maxManifestReqSize ||
 		len(req.GetComposeYaml()) == 0 || len(req.GetComposeYaml()) > maxComposeReqSize {
@@ -281,26 +338,43 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 		return nil, refuse(code, reason, "the app catalogue failed verification")
 	}
 
-	// Persist monotonic sequence and any newly learned blocked versions right away.
+	// Under s.mu, re-check monotonic sequence (preventing concurrent rollback
+	// TOCTOU), persist newer sequence/blocklist, and check persisted blocklist.
 	s.mu.Lock()
 	seen, err = s.loadCatalogueSeenLocked()
+	var rolledBack, blockedBySeen bool
 	if err == nil {
-		changed := false
-		if idx.Sequence() > seen.MinSequence {
-			seen.MinSequence = idx.Sequence()
-			changed = true
-		}
-		if bm := idx.BlockedMap(); len(bm) > 0 {
-			seen.Blocked = catalogue.MergeBlocked(seen.Blocked, bm)
-			changed = true
-		}
-		if changed {
-			err = s.saveCatalogueSeenLocked(seen)
+		if idx.Sequence() < seen.MinSequence {
+			rolledBack = true
+		} else {
+			changed := false
+			if idx.Sequence() > seen.MinSequence {
+				seen.MinSequence = idx.Sequence()
+				changed = true
+			}
+			if bm := idx.BlockedMap(); len(bm) > 0 {
+				seen.Blocked = catalogue.MergeBlocked(seen.Blocked, bm)
+				changed = true
+			}
+			if changed {
+				err = s.saveCatalogueSeenLocked(seen)
+			}
+			if seen.Blocked[appID] != nil {
+				_, blockedBySeen = seen.Blocked[appID][catalogue.CanonicalVersion(version)]
+			}
 		}
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, mapDiskErr(err)
+	}
+	if rolledBack {
+		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": "CATALOGUE_ROLLBACK"})
+		return nil, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
+	}
+	if blockedBySeen {
+		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": "VERSION_BLOCKED"})
+		return nil, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
 	}
 
 	manifest, rel, err := idx.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
@@ -337,12 +411,14 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 		return nil, err
 	}
 
-	hostPort, otherPorts, err := s.ensureHostPort(appID)
+	// Select a candidate port without mutating apps.json yet so refused installs
+	// never touch disk or leak ports.
+	hostPort, otherPorts, hadPort, err := s.selectHostPort(appID)
 	if err != nil {
 		return nil, err
 	}
 
-	appSpec := s.buildAppSpec(manifest, appDir, hostPort, otherPorts)
+	appSpec := s.buildAppSpec(manifest, appDir, hostPort, otherPorts, false)
 	resolvedYAML, err := apps.Check(ctx, req.GetComposeYaml(), appSpec)
 	if err != nil {
 		return nil, s.handleCheckRefusal("install-app", appID, version, err)
@@ -352,6 +428,25 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	startedAs, err := s.auditAppStart("install-app", about)
 	if err != nil {
 		return nil, err
+	}
+
+	// Persist host_port only after apps.Check and audit start succeed; if another
+	// app grabbed our candidate concurrently, re-run apps.Check with the final port.
+	if !hadPort {
+		reserved, err := s.reserveHostPort(appID, hostPort)
+		if err != nil {
+			s.auditAppEnd("install-app", startedAs, false, about)
+			return nil, err
+		}
+		if reserved != hostPort {
+			hostPort = reserved
+			appSpec = s.buildAppSpec(manifest, appDir, hostPort, otherPorts, false)
+			resolvedYAML, err = apps.Check(ctx, req.GetComposeYaml(), appSpec)
+			if err != nil {
+				s.auditAppEnd("install-app", startedAs, false, about)
+				return nil, s.handleCheckRefusal("install-app", appID, version, err)
+			}
+		}
 	}
 
 	// If retrying an unfinished first install, stop any leftover containers and
@@ -532,7 +627,15 @@ func (s *Server) StartApp(ctx context.Context, req *hostdv1.StartAppRequest) (*h
 		return nil, err
 	}
 
-	appSpec := s.buildAppSpec(manifest, appDir, hostPort, otherPorts)
+	existingContainers, _ := cfg.Runtime.Containers(ctx, appID)
+	alreadyRunning := false
+	for _, c := range existingContainers {
+		if c.State == "running" {
+			alreadyRunning = true
+			break
+		}
+	}
+	appSpec := s.buildAppSpec(manifest, appDir, hostPort, otherPorts, alreadyRunning)
 	resolvedYAML, err := apps.Check(ctx, composeRaw, appSpec)
 	if err != nil {
 		return nil, s.handleCheckRefusal("start-app", appID, meta.Version, err)
@@ -626,6 +729,12 @@ func (s *Server) StopApp(ctx context.Context, req *hostdv1.StopAppRequest) (*hos
 			s.auditAppEnd("stop-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "CONTAINER_STOP_FAILED", "failed to stop app containers")
 		}
+	} else {
+		cs, cErr := cfg.Runtime.Containers(ctx, appID)
+		if cErr != nil || len(cs) > 0 {
+			s.auditAppEnd("stop-app", startedAs, false, about)
+			return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "cannot stop running containers because resolved.yaml is missing")
+		}
 	}
 
 	if err := s.setDesiredAppState(appID, 0, "stopped"); err != nil {
@@ -684,6 +793,12 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 		if err != nil {
 			s.auditAppEnd("remove-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "CONTAINER_REMOVE_FAILED", "failed to remove app containers")
+		}
+	} else {
+		cs, cErr := cfg.Runtime.Containers(ctx, appID)
+		if cErr != nil || len(cs) > 0 {
+			s.auditAppEnd("remove-app", startedAs, false, about)
+			return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "cannot remove running containers because resolved.yaml is missing")
 		}
 	}
 
@@ -786,7 +901,7 @@ func (s *Server) GetApp(ctx context.Context, req *hostdv1.GetAppRequest) (*hostd
 	return resp, nil
 }
 
-func (s *Server) buildAppSpec(m catalogue.AppManifest, appDir string, hostPort uint16, otherAppPorts []uint16) apps.App {
+func (s *Server) buildAppSpec(m catalogue.AppManifest, appDir string, hostPort uint16, otherAppPorts []uint16, excludeExtraPorts bool) apps.App {
 	extraPorts := make([]apps.Port, 0, len(m.Ports))
 	exclude := make([]uint16, 0, 1+len(m.Ports))
 	exclude = append(exclude, hostPort)
@@ -797,7 +912,9 @@ func (s *Server) buildAppSpec(m catalogue.AppManifest, appDir string, hostPort u
 				Number:   uint16(p.Port),
 				Protocol: p.Protocol,
 			})
-			exclude = append(exclude, uint16(p.Port))
+			if excludeExtraPorts {
+				exclude = append(exclude, uint16(p.Port))
+			}
 		}
 	}
 	return apps.App{
@@ -844,7 +961,7 @@ func (s *Server) handleCheckRefusal(action, appID, version string, err error) er
 		}
 		return refuse(codes.InvalidArgument, reason, "the app compose file failed safety checks")
 	}
-	return internal(err)
+	return refuse(codes.Internal, "COMPOSE_CHECK_FAILED", "failed to validate the app compose file")
 }
 
 func classifyCatalogueErr(err error) (string, codes.Code) {

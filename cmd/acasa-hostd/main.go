@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -141,6 +142,11 @@ func configureApps(host *hostd.Server, o options) {
 			compose = filepath.Join(filepath.Dir(self), "acasa-compose")
 		}
 	}
+	// StateDirectory=acasa/apps creates /var/lib/acasa/apps with Group=acasa;
+	// normalize ownership to root:root 0700 so CheckFolders always passes.
+	if err := ensureAppsDirRoot(appsDir); err != nil {
+		slog.Error("failed to normalize apps directory ownership", "dir", appsDir, "error", err)
+	}
 	host.ConfigureApps(hostd.AppConfig{
 		AppsDir:       appsDir,
 		Runtime:       apps.NewDockerRuntime(compose, apps.DefaultDockerSocket),
@@ -191,6 +197,21 @@ func (f *fakeRuntime) Down(_ context.Context, _, project, _ string) error {
 	return nil
 }
 func (f *fakeRuntime) HealthCheck(context.Context, uint16, string) error { return nil }
+
+// ensureAppsDirRoot normalizes an existing apps directory to root:root 0700
+// by opening it directly (avoiding mkdir on the read-only ProtectSystem=strict
+// parent /var/lib/acasa, which returns EROFS before EEXIST), falling back to
+// release.MakeFolder only when the directory does not exist yet.
+func ensureAppsDirRoot(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0) //nolint:gosec // root-owned apps dir
+	if errors.Is(err, fs.ErrNotExist) {
+		return release.MakeFolder(path, 0o700, 0, 0)
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Chown(0, 0), f.Chmod(0o700), f.Close())
+}
 
 // printSetupCode is for the installer, which has made the folder.
 func printSetupCode(w io.Writer, dir string) error {

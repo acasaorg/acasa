@@ -19,11 +19,14 @@ RuntimeDirectory=acasa
 RuntimeDirectoryMode=0750
 UMask=0077
 
-# Root rights are added per feature. Apps need /var/lib/acasa/apps, chown to
-# root:root despite Group=acasa, cleanup of container-owned files, and loopback
-# access for Docker socket and app health checks (no LAN or internet egress).
+# Root rights are added per feature. Apps need /var/lib/acasa/apps (created by
+# StateDirectory even on upgrades from older updaters), chown to root:root
+# despite Group=acasa, cleanup of container-owned files, and loopback access for
+# Docker socket and app health checks (no LAN or internet egress).
 ProtectSystem=strict
-ReadWritePaths=/var/lib/acasa/hostd /var/lib/acasa/apps
+ReadWritePaths=/var/lib/acasa/hostd
+StateDirectory=acasa/apps
+StateDirectoryMode=0700
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

@@ -88,9 +88,12 @@ func readProcNetPorts(path string, onlyListen bool, seen map[uint16]bool) {
 	}
 }
 
-// buildServerPorts returns all reserved server ports for apps.Check, excluding
-// excludePorts (the current app's own loopback port and declared extra ports).
-func (s *Server) buildServerPorts(otherAppPorts, excludePorts []uint16) []uint16 {
+// buildServerPorts returns all reserved server ports for apps.Check.
+// Core server ports (22, 51820, acasa's port) and other apps' assigned ports
+// are NEVER excluded; excludeListening only skips live /proc/net listeners
+// already owned by this app (its own loopback hostPort, and its declared extra
+// ports only when restarting an already-running app).
+func (s *Server) buildServerPorts(otherAppPorts, excludeListening []uint16) []uint16 {
 	acasaPortFn := s.appCfg.AcasaPort
 	if acasaPortFn == nil {
 		acasaPortFn = defaultAcasaPort
@@ -99,32 +102,28 @@ func (s *Server) buildServerPorts(otherAppPorts, excludePorts []uint16) []uint16
 	if listenFn == nil {
 		listenFn = defaultListeningPorts
 	}
-	excluded := make(map[uint16]bool, len(excludePorts))
-	for _, p := range excludePorts {
+	excluded := make(map[uint16]bool, len(excludeListening))
+	for _, p := range excludeListening {
 		excluded[p] = true
 	}
 
-	seen := map[uint16]bool{
-		22:            true,
-		51820:         true,
-		acasaPortFn(): true,
-	}
-	for _, p := range otherAppPorts {
-		if p > 0 {
-			seen[p] = true
-		}
-	}
+	seen := map[uint16]bool{}
 	for _, p := range listenFn() {
 		if p > 0 && !excluded[p] {
 			seen[p] = true
 		}
 	}
-	for p := range excluded {
-		delete(seen, p)
+	// Core server ports and other apps' ports are added unconditionally after
+	// filtering /proc/net so an app manifest can never strip them.
+	seen[22] = true
+	seen[51820] = true
+	if ap := acasaPortFn(); ap > 0 {
+		seen[ap] = true
 	}
-	// Guarantee ServerPorts is non-empty (apps.Check refuses an empty list).
-	if len(seen) == 0 {
-		seen[acasaPortFn()] = true
+	for _, p := range otherAppPorts {
+		if p > 0 {
+			seen[p] = true
+		}
 	}
 	out := make([]uint16, 0, len(seen))
 	for p := range seen {

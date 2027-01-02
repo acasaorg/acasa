@@ -48,7 +48,7 @@ All requests travel over `/run/acasa/hostd.sock` (`0660 root:acasa`). Only `acas
 
 **Why `RemoveApp(delete_data)` instead of `MakePlan(DeleteAppData)` in Task 1:** `ConfirmPlan` in `internal/hostd/hostd.go` holds `Server.mu` across `p.run`, passes no `context.Context`, wraps errors into `codes.Internal`, and fires `WatchAdmins`. Putting Docker teardown and recursive deletion inside `ConfirmPlan` would block `GetStatus` and freeze a Task 3 uninstall UX contract prematurely under `buf breaking`. Task 3 will design uninstall confirmation UX cleanly.
 
-`MaxRecvMsgSize` in `hostd.ServerOptions()` rises from 64 KiB to 1 MiB to fit signed catalogue envelopes (updating the 64 KiB note in `2026-12-24-admin-proof.md`), with strict per-field caps inside `InstallApp` (`envelope <= 512 KiB`, `manifest <= 64 KiB`, `compose <= 32 KiB`).
+`MaxRecvMsgSize` in `hostd.ServerOptions()` rises from 64 KiB to 1 MiB to fit signed catalogue envelopes, with strict per-field caps inside `InstallApp` (`envelope <= 512 KiB`, `manifest <= 64 KiB`, `compose <= 32 KiB`).
 
 ### 4. Concurrency, locking, and audit limits
 
@@ -82,7 +82,7 @@ Server-local state (directly in `/var/lib/acasa/hostd/`, **outside** `hostd/stat
 **Authority and crash recovery between files:**
 
 - `/var/lib/acasa/apps/<id>/.acasa/app.json` is the single source of truth for whether an app exists on disk and whether `ever_finished` is true.
-- `InstallApp` allocates and flushes `host_port` in `apps.json` *before* placing `/var/lib/acasa/apps/<id>`. If a crash happens before `<id>` exists, retry reuses the port. If `apps.json` ever loses an entry while `app.json` exists, `GetApp`/`StartApp` reads `app.json` and lazily re-allocates a `host_port` — finished data is never orphaned.
+- `InstallApp` allocates and flushes `host_port` in `apps.json` only *after* `apps.Check` and audit start succeed, immediately before placing `/var/lib/acasa/apps/<id>`. If a crash happens before `<id>` exists, retry reuses the port. If `apps.json` ever loses an entry while `app.json` exists, `StartApp` and `InstallApp` read `app.json` and lazily re-allocate a `host_port` — finished data is never orphaned (read-only `GetApp` never mutates `apps.json`).
 - `ever_finished` is monotonic (`false -> true`, never cleared back to `false`). It flips to `true` and is flushed (file + parent dir via `release.WriteFile`) immediately after the first health check passes and before `InstallApp` returns (before any gateway door ever opens in Task 3).
 - Reinstall over retained `ever_finished: true` data (`RemoveApp(delete_data=false)`): same version reuses retained data without emptying; different version is refused with `FailedPrecondition` (`VERSION_MISMATCH`) until Task 4's quiesced updater exists.
 
@@ -99,7 +99,7 @@ Server-local state (directly in `/var/lib/acasa/hostd/`, **outside** `hostd/stat
 
 **Systemd unit changes (`install/units/acasa-hostd.service`):**
 
-- `ReadWritePaths=/var/lib/acasa/hostd /var/lib/acasa/apps` (no `-` prefix; `/var/lib/acasa/apps` is added to `release.Paths.Apps`, created by `installer.Install`, and ensured by `acasa-updater` before starting units so upgraded servers never hit `EROFS`).
+- `ReadWritePaths=/var/lib/acasa/hostd` plus `StateDirectory=acasa/apps` and `StateDirectoryMode=0700` (systemd creates `/var/lib/acasa/apps` before entering the mount namespace even when an older `acasa-updater` upgrades a pre-Task-1 server, and `acasa-hostd` normalizes ownership to `root:root 0700` at startup; fresh installs also create it in `installer.Install`).
 - `CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE` (`CAP_CHOWN` to chown app folders to `root:root` despite `Group=acasa`; `CAP_FOWNER` + `CAP_DAC_OVERRIDE` to remove container-UID-owned files and sticky dirs inside `/var/lib/acasa/apps/<id>`).
 - Replace `PrivateNetwork=yes` with `IPAddressDeny=any` + `IPAddressAllow=localhost`, and `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`.
 
@@ -123,10 +123,10 @@ Server-local state (directly in `/var/lib/acasa/hostd/`, **outside** `hostd/stat
 | **Power cut during folder creation** | Staged in `/var/lib/acasa/apps/.acasa-new-<id>-<rand>`, flushed, placed with `unix.Renameat2(..., RENAME_NOREPLACE)`. Leftover `.acasa-new-*` directories are cleaned up on startup/retry. | No |
 | **Power cut during first `InstallApp` before `ever_finished = true` flush** | Gateway door has never opened yet. Retry sees `ever_finished: false`, runs `down --remove-orphans`, verifies each declared data folder is a real dir (`Lstat`), renames it to `.acasa-empty-<name>-<rand>`, creates a fresh `0755` dir, fsyncs, and calls `os.RemoveAll` (symlink-safe) on the renamed dir before retrying. | No (no user was ever admitted to the app) |
 | **Power cut after `ever_finished = true` is flushed** | `app.json` is authoritative and durable before `InstallApp` returns. `ever_finished` is never cleared; existing data is never emptied. | No |
-| **Power cut between `app.json` and `apps.json`** | `host_port` is flushed in `apps.json` first; if `apps.json` ever loses an entry for an existing `app.json`, `GetApp`/`StartApp` lazily re-allocates a port. | No |
+| **Power cut between `app.json` and `apps.json`** | `host_port` is flushed in `apps.json` first; if `apps.json` ever loses an entry for an existing `app.json`, `StartApp`/`InstallApp` lazily re-allocates a port. | No |
 | **Power cut during `StopApp` or `RemoveApp`** | Both are idempotent. For `delete_data = true`, `<id>` is renamed to `.acasa-rm-<id>-<rand>` before `RemoveAll`; leftover `.acasa-rm-*` dirs are swept on startup/retry and never mistaken for active apps. | Only when `delete_data = true` was explicitly requested |
 | **Full disk** | Pre-flight `statfs` checks both `/var/lib/acasa/apps` (>= 256 MiB free) and Docker's `DockerRootDir` from `GET /info` (>= 1 GiB free), refusing with `ResourceExhausted` (`NO_SPACE`). Mid-write `ENOSPC` cleans temp files and preserves previous atomic files. Mid-pull `ENOSPC` runs `down` and returns a clean error code. | No |
-| **Missing image, wrong digest, or offline registry** | `acasa-compose pull` fails within timeout (10m); no containers start; audit records `failed`; returns `FailedPrecondition` (`IMAGE_PULL_FAILED`) with no raw Compose text. | No |
+| **Missing image, wrong digest, or offline registry** | `acasa-compose pull` fails within timeout (15m); no containers start; audit records `failed`; returns `FailedPrecondition` (`IMAGE_PULL_FAILED`) with no raw Compose text. | No |
 | **Docker stopped or not installed** | `acasa-hostd` starts and serves `GetStatus`/admin RPCs normally. App mutations check `/_ping` and return `Unavailable` (`DOCKER_UNAVAILABLE`). `GetApp` reports `docker_available = false`. | No |
 | **Privileged app, host network, Docker socket, bad signature, expired or rolled-back catalogue** | Refused before touching disk or Docker; rate-limited via `recordRefusal`; `apps.Refusal.Text` is never leaked. | No |
 | **App folder or ancestor swapped for symlink / wrong owner, or data folder replaced by symlink** | `apps.CheckFolders` runs after folder prep and before every `InstallApp`/`StartApp` and refuses before calling Compose. | No |

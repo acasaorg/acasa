@@ -242,6 +242,9 @@ func populateAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, mani
 	if err := writeRootFile(filepath.Join(catDir, "compose.yaml"), composeRaw, 0o600, skipChown); err != nil {
 		return err
 	}
+	if err := syncFolder(catRoot); err != nil {
+		return err
+	}
 	if err := writeRootFile(filepath.Join(acasaDir, appResolvedName), resolvedYAML, 0o600, skipChown); err != nil {
 		return err
 	}
@@ -320,6 +323,34 @@ func sweepAppLeftovers(appsDir, appID string) {
 		}
 		for _, m := range matches {
 			_ = os.RemoveAll(m)
+		}
+	}
+	if matches, err := filepath.Glob(filepath.Join(appsDir, appID, appEmptyPrefix+"*")); err == nil {
+		for _, m := range matches {
+			_ = os.RemoveAll(m)
+		}
+	}
+}
+
+// sweepAllAppLeftovers removes staging, pending-removal, and pending-empty
+// directories left behind by a power cut before acasa-hostd restarted.
+func sweepAllAppLeftovers(appsDir string) {
+	entries, err := os.ReadDir(appsDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, appStagePrefix) || strings.HasPrefix(name, appRemovePrefix) {
+			_ = os.RemoveAll(filepath.Join(appsDir, name))
+			continue
+		}
+		if e.IsDir() && validAppID.MatchString(name) {
+			if matches, err := filepath.Glob(filepath.Join(appsDir, name, appEmptyPrefix+"*")); err == nil {
+				for _, m := range matches {
+					_ = os.RemoveAll(m)
+				}
+			}
 		}
 	}
 }
