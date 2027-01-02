@@ -1,0 +1,95 @@
+package appstore
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/jobs"
+)
+
+// leaveWithin is for the people in an app that stops.
+const leaveWithin = 10 * time.Second
+
+func (r *Runner) lockOf(id string) *sync.Mutex {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.busy[id] == nil {
+		r.busy[id] = &sync.Mutex{}
+	}
+	return r.busy[id]
+}
+
+// settle makes the gateway match what acasa-hostd says about an app. It can run
+// at any time and as often as it likes, with the lock of the app.
+func (r *Runner) settle(ctx context.Context, id string) error {
+	app, err := r.app(ctx, id)
+	switch {
+	case err != nil:
+		return err
+	case app.Removed || app.State == StateNotInstalled:
+		if err := r.gate.Remove(ctx, id, leaveWithin); !errors.Is(err, accounts.ErrNotFound) {
+			return err
+		}
+	case app.Installed() && app.State == StateRunning:
+		if _, err := r.gate.Add(ctx, id, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), app.Port)); err != nil {
+			return err
+		}
+		return r.gate.Open(ctx, id)
+	}
+	// An app that only stopped keeps its door, so it is back as soon as it runs.
+	return nil
+}
+
+// shut lets the people in an app finish before it stops. The admin wants it to
+// stop also when that doesn't work.
+func (r *Runner) shut(ctx context.Context, id string) {
+	if err := r.gate.Close(ctx, id, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
+		slog.Warn("an app stops, and somebody may still be inside", "app", id, "error", err)
+	}
+}
+
+// Settle looks once at every app. After a power cut, the gateway may have missed
+// something, and acasa-hostd and Docker may start later than acasad.
+func (r *Runner) Settle(ctx context.Context) {
+	for wait := r.pause; !r.settleAll(ctx); wait = min(2*wait, time.Minute) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// settleAll says whether nothing is left to do.
+func (r *Runner) settleAll(ctx context.Context) bool {
+	all, err := r.Apps(ctx)
+	if err != nil {
+		return false
+	}
+	ready := true
+	for id, app := range all {
+		if app.State == StateNoDocker && !app.Removed {
+			ready = false
+			continue
+		}
+		lock := r.lockOf(id)
+		if !lock.TryLock() {
+			continue // the job does it at its end
+		}
+		newest, err := r.Jobs(ctx)
+		if err == nil && newest[id].State != jobs.Running {
+			err = r.settle(ctx, id)
+		}
+		lock.Unlock()
+		if err != nil {
+			slog.Warn("the gateway doesn't match an app yet", "app", id, "error", err)
+			ready = false
+		}
+	}
+	return ready
+}

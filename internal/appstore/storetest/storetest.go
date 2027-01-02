@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"sync"
 	"testing"
@@ -19,11 +21,16 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/channel"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 )
+
+// Port is where every app of Host listens.
+const Port = 20000
 
 // Host keeps apps in memory, and nothing runs.
 type Host struct {
@@ -108,7 +115,7 @@ func (h *Host) InstallApp(_ context.Context, in *hostdv1.InstallAppRequest, _ ..
 	if err != nil {
 		return nil, err
 	}
-	h.Put(&hostdv1.GetAppResponse{AppId: in.GetAppId(), Version: in.GetVersion(), EverFinished: true, State: hostdv1.AppState_APP_STATE_RUNNING})
+	h.Put(&hostdv1.GetAppResponse{AppId: in.GetAppId(), Version: in.GetVersion(), EverFinished: true, State: hostdv1.AppState_APP_STATE_RUNNING, HostPort: Port})
 	return &hostdv1.InstallAppResponse{}, nil
 }
 
@@ -122,10 +129,16 @@ func (h *Host) StopApp(_ context.Context, in *hostdv1.StopAppRequest, _ ...grpc.
 	return &hostdv1.StopAppResponse{}, h.change("stop", in.GetAppId(), hostdv1.AppState_APP_STATE_STOPPED, false)
 }
 
-// RemoveApp implements the contract. It refuses to delete data, because the store never asks for that.
+// RemoveApp implements the contract.
 func (h *Host) RemoveApp(_ context.Context, in *hostdv1.RemoveAppRequest, _ ...grpc.CallOption) (*hostdv1.RemoveAppResponse, error) {
 	if in.GetDeleteData() {
-		return nil, Refuse("DELETES_DATA")
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if err := h.next("delete"); err != nil {
+			return nil, err
+		}
+		delete(h.apps, in.GetAppId())
+		return &hostdv1.RemoveAppResponse{}, nil
 	}
 	return &hostdv1.RemoveAppResponse{}, h.change("remove", in.GetAppId(), hostdv1.AppState_APP_STATE_REMOVED, true)
 }
@@ -137,8 +150,71 @@ func (h *Host) change(call, id string, state hostdv1.AppState, removed bool) err
 		return err
 	}
 	app := h.apps[id]
-	h.apps[id] = &hostdv1.GetAppResponse{AppId: id, Version: app.GetVersion(), EverFinished: app.GetEverFinished(), State: state, Removed: removed}
+	h.apps[id] = &hostdv1.GetAppResponse{AppId: id, Version: app.GetVersion(), EverFinished: app.GetEverFinished(), State: state, Removed: removed, HostPort: Port}
 	return nil
+}
+
+// Gate writes down what the store tells the gateway.
+type Gate struct {
+	mu    sync.Mutex
+	doors map[string]bool
+	Err   error // for Add
+}
+
+// Add implements appstore.Gate.
+func (g *Gate) Add(_ context.Context, app string, target netip.AddrPort) (gateway.App, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.Err != nil || target.Port() != Port {
+		return gateway.App{}, errors.Join(g.Err, errors.New("no"))
+	}
+	if g.doors == nil {
+		g.doors = map[string]bool{}
+	}
+	if _, known := g.doors[app]; !known {
+		g.doors[app] = false
+	}
+	return gateway.App{ID: app}, nil
+}
+
+// Open implements appstore.Gate.
+func (g *Gate) Open(_ context.Context, app string) error { return g.turn(app, true) }
+
+// Close implements appstore.Gate.
+func (g *Gate) Close(_ context.Context, app string, _ time.Duration) error { return g.turn(app, false) }
+
+// Remove implements appstore.Gate.
+func (g *Gate) Remove(_ context.Context, app string, _ time.Duration) error {
+	defer func() {
+		g.mu.Lock()
+		delete(g.doors, app)
+		g.mu.Unlock()
+	}()
+	return g.turn(app, false)
+}
+
+func (g *Gate) turn(app string, open bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, ok := g.doors[app]; !ok {
+		return accounts.ErrNotFound
+	}
+	g.doors[app] = open
+	return nil
+}
+
+// Door says how the door of an app is: open, closed or none.
+func (g *Gate) Door(app string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	open, ok := g.doors[app]
+	switch {
+	case !ok:
+		return "none"
+	case open:
+		return "open"
+	}
+	return "closed"
 }
 
 // Site is a website with the signed files of apps.

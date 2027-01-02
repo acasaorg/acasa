@@ -97,7 +97,8 @@ Nothing checks this yet: `Through` doesn't know the published name.
 
 | Who | Calls |
 | --- | --- |
-| Install, in `acasad` | `Add` with the address on `127.0.0.1` that `acasa-hostd` chose. Refuses 8100–8999 and acasa's own port. After health check, `Open`. On uninstall, `Remove` |
+| The jobs of the store, in `acasad` | `settle` in `internal/appstore/settle.go` at the end of every job, also one that failed. For an app that runs: `Add` with the address on `127.0.0.1` that `acasa-hostd` chose, and `Open`. For one that is gone: `Remove`. Before an app stops: `Close`, for at most 10 seconds |
+| The start of `acasad` | `settle` for every app, until `acasa-hostd` and Docker have answered |
 | Update | `Close`, stopping the app only after it returns no error. After the check or rollback, `Open` |
 | [Remote access](remote-access.md) | `Through` is the way in for one provider over its Unix socket |
 

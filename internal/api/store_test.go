@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,17 @@ func TestTheStore(t *testing.T) {
 	s.want(s.send(request{method: "POST", path: kuma + "/jobs", token: ana, body: fields("action", "burn")}), 422, "bad_request")
 	s.want(s.send(request{method: "POST", path: "/api/v1/store/apps/jellyfin/jobs", token: ana, body: fields("action", "install")}), 409, "app_not_available")
 
+	// Members know only the apps that they were given.
+	s.want(s.send(request{method: "GET", path: kuma, token: ion}), 404, "app_not_found")
 	do("install", "running")
+	s.want(s.send(request{method: "GET", path: kuma, token: ion}), 404, "app_not_found")
+	give := func(app string) {
+		t.Helper()
+		me := s.send(request{method: "GET", path: "/api/v1/session", token: ion})
+		s.want(me, 200, "")
+		s.want(s.send(request{method: "PUT", path: "/api/v1/apps/" + app + "/people/" + me.json["id"].(string), token: ana}), 204, "")
+	}
+	give("uptime-kuma")
 	if now := look(ion); now["state"] != "running" || now["job"] != nil || now["installed"] == nil {
 		t.Errorf("a member sees %v", now)
 	}
@@ -59,13 +70,28 @@ func TestTheStore(t *testing.T) {
 
 	// Something that the list doesn't know anymore can still be seen and removed.
 	s.host.Put(&hostdv1.GetAppResponse{AppId: "old-app", Version: "1.0.0", EverFinished: true, State: hostdv1.AppState_APP_STATE_RUNNING})
-	a := s.send(request{method: "GET", path: "/api/v1/store/apps", token: ion})
+	a := s.send(request{method: "GET", path: "/api/v1/store/apps", token: ana})
 	s.want(a, 200, "")
 	if !strings.Contains(a.Body.String(), `"old-app"`) || !strings.Contains(a.Body.String(), `"jellyfin"`) {
 		t.Errorf("got %s", a.Body)
 	}
-	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/old-app", token: ion}), 200, "")
-	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/no-such-app", token: ion}), 404, "app_not_found")
+	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/old-app", token: ana}), 200, "")
+	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/no-such-app", token: ana}), 404, "app_not_found")
+	// Uninstalling has taken the app away from everybody.
+	a = s.send(request{method: "GET", path: "/api/v1/store/apps", token: ion})
+	s.want(a, 200, "")
+	if apps := a.json["apps"].([]any); len(apps) != 0 {
+		t.Errorf("a member sees %v", apps)
+	}
+
+	const remove = "/api/v1/store/apps/old-app/delete"
+	s.want(s.send(request{method: "POST", path: remove, token: ion, body: fields("password", otherPassword)}), 403, "admins_only")
+	s.want(s.send(request{method: "POST", path: remove, token: ana, body: fields("password", "wrong wrong wrong")}), 403, "wrong_name_or_password")
+	// The acasa-hostd that checks passwords here has no apps.
+	s.want(s.send(request{method: "POST", path: remove, token: ana, body: fields("password", anaPassword)}), 409, "app_not_installed")
+	if calls := s.host.Calls(); slices.Contains(calls, "delete") {
+		t.Errorf("it was deleted: %v", calls)
+	}
 }
 
 // They only changed rows of the database, and nothing ever ran.

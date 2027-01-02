@@ -14,6 +14,7 @@ import (
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/catalogue"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 )
 
@@ -217,7 +218,7 @@ func addStore(r *routes) {
 		OperationID: "list-store-apps",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/store/apps",
-		Summary:     "List the apps of the catalogue and everything that is installed",
+		Summary:     "List the apps of the catalogue and everything that is installed. A member gets only the apps that they may open",
 	}, func(ctx context.Context, _ *none) (*struct{ Body StoreApps }, error) {
 		now, err := r.appsNow(ctx)
 		if err != nil {
@@ -225,6 +226,9 @@ func addStore(r *routes) {
 		}
 		out := StoreApps{Apps: []StoreAppSummary{}, Offers: string(now.offers)}
 		for _, a := range s.CatalogueApps() {
+			if !now.shows(a.App.ID) {
+				continue
+			}
 			sum := StoreAppSummary{
 				ID:          a.App.ID,
 				Name:        a.App.Name,
@@ -241,7 +245,7 @@ func addStore(r *routes) {
 			out.Apps = append(out.Apps, sum)
 		}
 		for _, id := range slices.Sorted(maps.Keys(now.apps)) {
-			if _, ok := s.CatalogueApp(id); ok || !now.apps[id].Installed() {
+			if _, ok := s.CatalogueApp(id); ok || !now.apps[id].Installed() || !now.shows(id) {
 				continue
 			}
 			sum := StoreAppSummary{ID: id, Name: id, Category: "tools", Version: now.apps[id].Version, Source: appstore.SourceCatalogue, Maintainers: []string{}}
@@ -264,7 +268,7 @@ func addStore(r *routes) {
 		inst := now.apps[in.ID]
 		hasInst := inst.Installed()
 		cat, hasCat := s.CatalogueApp(in.ID)
-		if !hasCat && !hasInst {
+		if !hasCat && !hasInst || !now.shows(in.ID) {
 			return nil, appstore.ErrNotFound
 		}
 
@@ -345,6 +349,30 @@ func addStore(r *routes) {
 			"install": appstore.JobInstall, "start": appstore.JobStart, "stop": appstore.JobStop, "remove": appstore.JobRemove,
 		}[in.Body.Action]
 		job, err := r.AppRunner.Do(ctx, kind, in.ID, callerOf(ctx).session.Account.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body Job }{toJob(job)}, nil
+	})
+
+	add(r, admins, huma.Operation{
+		OperationID:   "delete-app",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/store/apps/{id}/delete",
+		Summary:       "Delete an app with all its data, with the password of the admin",
+		Description:   "Answers at once with the job that does it. The data can't come back.",
+		DefaultStatus: http.StatusAccepted,
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" maxLength:"64"`
+		Body struct {
+			Password string `json:"password" maxLength:"1024" doc:"Of the admin who asks"`
+		}
+	},
+	) (*struct{ Body Job }, error) {
+		c := callerOf(ctx)
+		job, err := r.AppRunner.Delete(ctx, in.ID, c.session.Account.ID, func(plan *hostdv1.MakePlanRequest) error {
+			return r.Accounts.Prove(ctx, c.session, c.address, in.Body.Password, plan)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +522,11 @@ type appsNow struct {
 	offered map[string]string
 	offers  appstore.Offers
 	jobs    map[string]jobs.Job // only for admins
+	mine    map[string]bool     // what a member may open, and nil for an admin
 }
+
+// shows says whether this person may know of an app.
+func (now appsNow) shows(id string) bool { return now.mine == nil || now.mine[id] }
 
 func (r *routes) appsNow(ctx context.Context) (appsNow, error) {
 	var now appsNow
@@ -507,6 +539,16 @@ func (r *routes) appsNow(ctx context.Context) (appsNow, error) {
 	if admin {
 		if now.jobs, err = r.AppRunner.Jobs(ctx); err != nil {
 			return now, err
+		}
+	}
+	if !admin {
+		list, err := r.Apps.List(ctx, callerOf(ctx).session.Account)
+		if err != nil {
+			return now, err
+		}
+		now.mine = make(map[string]bool, len(list))
+		for _, app := range list {
+			now.mine[app.ID] = true
 		}
 	}
 	now.offered, now.offers = r.AppRunner.Offered(ctx, wait)

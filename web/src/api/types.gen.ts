@@ -285,6 +285,13 @@ export type CreateCustomAppBody = {
     name?: string;
 };
 
+export type DeleteAppRequest = {
+    /**
+     * Of the admin who asks
+     */
+    password: string;
+};
+
 export type Disk = {
     /**
      * Such as sata, usb or nvme. Show unknown values as given
@@ -2760,6 +2767,33 @@ export type SaveAppConfigResponses = {
 };
 
 export type SaveAppConfigResponse2 = SaveAppConfigResponses[keyof SaveAppConfigResponses];
+
+export type DeleteAppData = {
+    body: DeleteAppRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/store/apps/{id}/delete';
+};
+
+export type DeleteAppErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAppError = DeleteAppErrors[keyof DeleteAppErrors];
+
+export type DeleteAppResponses = {
+    /**
+     * Accepted
+     */
+    202: Job;
+};
+
+export type DeleteAppResponse = DeleteAppResponses[keyof DeleteAppResponses];
 
 export type InspectAppComposeData = {
     body: InspectAppComposeBody;

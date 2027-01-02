@@ -26,6 +26,7 @@ type bench struct {
 	*testing.T
 	host *storetest.Host
 	site *storetest.Site
+	gate *storetest.Gate
 	now  time.Time
 	*Runner
 }
@@ -42,7 +43,9 @@ func newBench(t *testing.T) *bench {
 	hub := &live.Hub{}
 	b.Runner = NewRunner(b.host, b.site.Source(), testsign.TrustedKeys(), hub)
 	b.Runner.now = func() time.Time { return b.now }
-	b.pause, b.patience, b.hostGone = time.Millisecond, 200*time.Millisecond, 100*time.Millisecond
+	b.pause, b.patience, b.hostGone, b.dockerLate = time.Millisecond, 200*time.Millisecond, 100*time.Millisecond, 0
+	b.gate = &storetest.Gate{}
+	b.UseGate(b.gate)
 	work := jobs.New(d, hub, b.Kinds()...)
 	t.Cleanup(work.Close)
 	b.UseJobs(work)
@@ -52,24 +55,10 @@ func newBench(t *testing.T) *bench {
 // do returns the error code of the finished job.
 func (b *bench) do(kind string) string {
 	b.Helper()
-	job, err := b.Do(b.Context(), kind, kuma, "")
-	if err != nil {
+	if _, err := b.Do(b.Context(), kind, kuma, ""); err != nil {
 		b.Fatal(err)
 	}
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		now, err := b.Jobs(b.Context())
-		if err != nil {
-			b.Fatal(err)
-		}
-		if got := now[kuma]; got.ID == job.ID && got.State != jobs.Running {
-			if (got.State == jobs.Done) != (got.ErrorCode == "") {
-				b.Fatalf("got %+v", got)
-			}
-			return got.ErrorCode
-		}
-	}
-	b.Fatal("the job doesn't end")
-	return ""
+	return b.end()
 }
 
 func (b *bench) want(code string, calls ...string) func(string) {
@@ -125,7 +114,7 @@ func TestReinstallWithoutTheImage(t *testing.T) {
 
 // The container runs, but acasa-hostd stopped before it wrote that down.
 func TestAnAppThatCameBackHalf(t *testing.T) {
-	half := &hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, Removed: true, State: hostdv1.AppState_APP_STATE_RUNNING}
+	half := &hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, Removed: true, State: hostdv1.AppState_APP_STATE_RUNNING, HostPort: storetest.Port}
 	b := newBench(t)
 	b.host.Put(half)
 	b.want("", "start")(b.do(JobInstall))

@@ -176,8 +176,12 @@ func (s *Service) Stop() {
 
 var goodID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
+// ErrNoPort means that other programs have all the ports for apps.
+var ErrNoPort = errors.New("no port for an app is free")
+
 // Add gives an app its port, or tells the gateway that a known app listens
-// somewhere else now. The door of a new app is closed until Open.
+// somewhere else now. The door of a new app is closed until Open. Another app that
+// was there before is gone, and its door must not lead to this one.
 func (s *Service) Add(ctx context.Context, app string, target netip.AddrPort) (App, error) {
 	if !goodID.MatchString(app) {
 		return App{}, fmt.Errorf("%q can't be the ID of an app", app)
@@ -187,6 +191,17 @@ func (s *Service) Add(ctx context.Context, app string, target netip.AddrPort) (A
 	}
 	if p := target.Port(); p >= s.first && p <= s.last || p == s.acasa.Port() {
 		return App{}, fmt.Errorf("the app %q can't be behind port %d, which belongs to acasa", app, p)
+	}
+	rows, err := s.read.ListApps(ctx)
+	if err != nil {
+		return App{}, err
+	}
+	for _, other := range rows {
+		if other.ID != app && other.Target == target.String() {
+			if err := s.Remove(ctx, other.ID, 0); err != nil {
+				return App{}, err
+			}
+		}
 	}
 	row, err := s.read.GetApp(ctx, app)
 	var ln net.Listener
@@ -230,7 +245,7 @@ func (s *Service) freePort(ctx context.Context) (int64, net.Listener, error) {
 			return int64(p), ln, nil
 		}
 	}
-	return 0, nil, fmt.Errorf("no port between %d and %d is free", s.first, s.last)
+	return 0, nil, fmt.Errorf("%w, from %d to %d", ErrNoPort, s.first, s.last)
 }
 
 func (s *Service) listen(ctx context.Context, p uint16) (net.Listener, error) {

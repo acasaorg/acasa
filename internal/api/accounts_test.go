@@ -105,6 +105,7 @@ func newServer(t *testing.T) *server {
 	timeline := activity.New(work, hostdv1.NewHostServiceClient(conn), hub)
 	apps := gateway.NewService(d, people, netip.MustParseAddrPort("127.0.0.1:80"))
 	t.Cleanup(apps.Stop)
+	runner.UseGate(apps)
 	mcpSrv, err := mcp.NewWithDB(t.Context(), d)
 	ok(err)
 	serverCert, err := pairing.LoadOrCreateServerCert(filepath.Join(t.TempDir(), "pairing-certs"), "acasa", nil)
@@ -429,7 +430,7 @@ func TestNoAnswerIsKept(t *testing.T) {
 // Who may use what, written down a second time. A change here is a decision.
 func TestTheAudienceOfEveryRoute(t *testing.T) {
 	want := strings.Fields(`
-		change-password:first-password claim-device-pairing:everybody claim-server:everybody connect-remote-access:admins create-custom-app:admins create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins disconnect-remote-access:admins
+		change-password:first-password claim-device-pairing:everybody claim-server:everybody connect-remote-access:admins create-custom-app:admins create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-app:admins delete-member:admins delete-notification-channel:admins disconnect-remote-access:admins
 		end-session:signed-in export-app-configs:admins get-backups-status:admins get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-my-preferences:signed-in get-past-metrics:admins get-remote-access-config:admins get-remote-access-status:signed-in get-server-settings:signed-in get-setup:everybody get-store-app:signed-in get-system-specs:signed-in get-updates:admins give-app:admins import-app-configs:admins inspect-app-compose:admins install-store-app:admins
 		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in list-store-apps:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins rollback-app:admins
 		save-app-config:admins save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-app-job:admins start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins uninstall-app:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)

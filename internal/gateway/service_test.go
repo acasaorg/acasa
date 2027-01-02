@@ -297,6 +297,22 @@ func TestWhatAnAppCanNotBe(t *testing.T) {
 	}
 }
 
+// An older acasa.db can hold an app that is gone, whose place has another one now.
+func TestAnOldDoorNeverLeadsToAnotherApp(t *testing.T) {
+	h := newHome(t)
+	there := testApp(t, hello)
+	old := h.add("photos", there)
+	h.ok(h.Open(t.Context(), "photos"))
+	h.ok(h.Give(t.Context(), "photos", "ion"))
+	h.add("notes", there)
+	if status, _ := h.visit(old.Port, "ion", nil); status == http.StatusOK {
+		t.Error("the old door leads to the new app")
+	}
+	if list, err := h.List(t.Context(), accounts.Account{Role: accounts.Admin}); err != nil || len(list) != 1 || list[0].ID != "notes" {
+		t.Error(list, err)
+	}
+}
+
 // Many apps send a token of their own in Authorization, next to our cookie.
 func TestTheTokenOfTheApp(t *testing.T) {
 	h := newHome(t)

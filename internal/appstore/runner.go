@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/channel"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
 	"github.com/acasaorg/acasa/internal/live"
@@ -28,6 +30,7 @@ const (
 	JobStart   = "start-app"
 	JobStop    = "stop-app"
 	JobRemove  = "remove-app"
+	JobDelete  = "delete-app" // with its data
 
 	subjects = "app:"
 )
@@ -89,6 +92,7 @@ type App struct {
 	Version      string
 	EverFinished bool // it was healthy once, so its data may be precious
 	Removed      bool
+	Port         uint16 // on 127.0.0.1
 	InstalledAt  time.Time
 }
 
@@ -100,6 +104,10 @@ func (a App) Installed() bool {
 // Runner installs, starts, stops and removes apps. acasa-hostd does the work and
 // knows the truth, so nothing about it is saved here.
 type Runner struct {
+	gate Gate // see settle
+	born time.Time
+	busy map[string]*sync.Mutex // by app: a job or Settle works on it
+
 	host   hostdv1.HostServiceClient
 	source channel.Source
 	keys   map[string]ed25519.PublicKey
@@ -107,7 +115,7 @@ type Runner struct {
 	jobs   *jobs.Service
 	now    func() time.Time
 
-	pause, patience, hostGone time.Duration // shorter in a test
+	pause, patience, hostGone, dockerLate time.Duration // shorter in a test
 
 	mu      sync.Mutex
 	loading chan struct{} // closed when the list that is loaded now is here
@@ -124,11 +132,20 @@ type signedList struct {
 // Changed is the news that an app isn't any more what it was.
 type Changed struct{}
 
-// NewRunner needs UseJobs before the first job.
+// Gate is the gateway, the only way to an app.
+type Gate interface {
+	Add(ctx context.Context, app string, target netip.AddrPort) (gateway.App, error)
+	Open(ctx context.Context, app string) error
+	Close(ctx context.Context, app string, within time.Duration) error
+	Remove(ctx context.Context, app string, within time.Duration) error
+}
+
+// NewRunner needs UseJobs and UseGate before the first job.
 func NewRunner(host hostdv1.HostServiceClient, source channel.Source, keys map[string]ed25519.PublicKey, hub *live.Hub) *Runner {
 	return &Runner{
 		host: host, source: source, keys: keys, hub: hub, now: time.Now,
-		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute,
+		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute, dockerLate: 2 * time.Minute,
+		born: time.Now(), busy: map[string]*sync.Mutex{},
 	}
 }
 
@@ -140,11 +157,15 @@ func (r *Runner) Kinds() []jobs.Kind {
 		{Name: JobStart, Again: true, Run: r.runs(r.start)},
 		{Name: JobStop, Again: true, Run: r.runs(r.stop)},
 		{Name: JobRemove, Again: true, Run: r.runs(r.remove)},
+		{Name: JobDelete, Again: true, Run: r.runs(r.deleteAll)},
 	}
 }
 
 // UseJobs says where the jobs run.
 func (r *Runner) UseJobs(j *jobs.Service) { r.jobs = j }
+
+// UseGate says how people reach the apps.
+func (r *Runner) UseGate(g Gate) { r.gate = g }
 
 // Apps asks acasa-hostd for every app. An error means that nobody knows.
 func (r *Runner) Apps(ctx context.Context) (map[string]App, error) {
@@ -161,6 +182,7 @@ func (r *Runner) Apps(ctx context.Context) (map[string]App, error) {
 
 func fromHost(a *hostdv1.GetAppResponse) App {
 	out := App{ID: a.GetAppId(), Version: a.GetVersion(), EverFinished: a.GetEverFinished(), Removed: a.GetRemoved(), State: StateUnknown}
+	out.Port = uint16(a.GetHostPort()) //nolint:gosec // acasa-hostd keeps them as uint16
 	if a.GetInstalledAt() != nil {
 		out.InstalledAt = a.GetInstalledAt().AsTime()
 	}
@@ -220,8 +242,31 @@ func (r *Runner) Do(ctx context.Context, kind, id, account string) (jobs.Job, er
 			}
 		}
 	}
+	return r.begin(ctx, kind, account, in)
+}
+
+// Delete starts to delete an app with all its data. prove asks acasa-hostd to
+// allow that, with the password of an admin.
+func (r *Runner) Delete(ctx context.Context, id, account string, prove func(*hostdv1.MakePlanRequest) error) (jobs.Job, error) {
+	if len(id) > 64 || !validAppID.MatchString(id) {
+		return jobs.Job{}, ErrNotFound
+	}
+	newest, err := r.Jobs(ctx)
+	if err != nil {
+		return jobs.Job{}, err
+	}
+	if newest[id].State == jobs.Running {
+		return jobs.Job{}, ErrBusy // before an approval that nobody would use
+	}
+	if err := prove(&hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_DeleteApp{DeleteApp: &hostdv1.DeleteApp{AppId: id}}}); err != nil {
+		return jobs.Job{}, known(err)
+	}
+	return r.begin(ctx, JobDelete, account, input{App: id})
+}
+
+func (r *Runner) begin(ctx context.Context, kind, account string, in input) (jobs.Job, error) {
 	// The browser may be gone already, but the admin has decided.
-	job, err := r.jobs.Start(context.WithoutCancel(ctx), kind, subjects+id, account, in)
+	job, err := r.jobs.Start(context.WithoutCancel(ctx), kind, subjects+in.App, account, in)
 	if errors.Is(err, jobs.ErrBusy) {
 		err = ErrBusy
 	}
@@ -248,6 +293,9 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 			return err
 		}
 		defer r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
+		lock := r.lockOf(in.App)
+		lock.Lock()
+		defer lock.Unlock()
 		began := time.Now()
 		var goneSince time.Time
 		for {
@@ -259,12 +307,16 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 			} else if goneSince.IsZero() {
 				goneSince = time.Now()
 			}
-			busy := reason == "BUSY" || reason == "UPDATE_OPEN" || reason == "CANCELED"
+			busy := reason == "BUSY" || reason == "UPDATE_OPEN" || reason == "CANCELED" ||
+				reason == "DOCKER_UNAVAILABLE" && time.Since(r.born) < r.dockerLate // both start with the server
 			wait := busy && time.Since(began) < r.patience || gone && time.Since(goneSince) < r.hostGone
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if !wait {
+				if late := r.settle(ctx, in.App); err == nil {
+					err = late
+				}
 				var code *Error
 				if err = known(err); errors.As(err, &code) {
 					slog.Warn("something with an app failed", "app", in.App, "error", err) // with the reason of acasa-hostd
@@ -342,6 +394,7 @@ func (r *Runner) stop(ctx context.Context, in input) error {
 	if err != nil || app.State == StateRemoved || app.State == StateNotInstalled {
 		return err
 	}
+	r.shut(ctx, in.App)
 	_, err = r.host.StopApp(ctx, &hostdv1.StopAppRequest{AppId: in.App})
 	return err
 }
@@ -352,7 +405,22 @@ func (r *Runner) remove(ctx context.Context, in input) error {
 	if err != nil || app.State == StateRemoved || app.State == StateNotInstalled {
 		return err
 	}
+	r.shut(ctx, in.App)
 	_, err = r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App})
+	return err
+}
+
+// deleteAll needs the approval of acasa-hostd. See Delete.
+func (r *Runner) deleteAll(ctx context.Context, in input) error {
+	all, err := r.Apps(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := all[in.App]; !ok {
+		return nil
+	}
+	r.shut(ctx, in.App)
+	_, err = r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App, DeleteData: true})
 	return err
 }
 
@@ -495,6 +563,7 @@ var codesOf = map[string]string{
 	"HEALTH_CHECK_FAILED":          "app_unhealthy",
 	"IMAGE_PULL_FAILED":            "app_download_failed",
 	"NO_APP_PORTS":                 "app_no_port",
+	"NOT_APPROVED":                 "app_delete_again",
 	"NO_CATALOGUE_KEY":             "app_not_available",
 	"NO_SPACE":                     "no_space",
 	"UNSUPPORTED_MANIFEST_FEATURE": "app_not_supported",
@@ -520,6 +589,8 @@ func known(err error) error {
 		code = "app_unsafe"
 	case reason == "" && status.Code(err) == codes.Unavailable:
 		code = accounts.ErrHostDown.Code
+	case errors.Is(err, gateway.ErrNoPort):
+		code = "app_no_port"
 	case errors.Is(err, channel.ErrUnreachable):
 		code = ErrListUnreachable.Code
 	case errors.Is(err, catalogue.ErrVersionBlocked):

@@ -266,8 +266,10 @@ func run(ctx context.Context, o options) (err error) {
 	background.Go(func() { monitor.Run(ctx) })
 	defer features.Apps.Stop()
 	features.Apps.Start(ctx) // before the jobs, which may update an app
+	features.AppRunner.UseGate(features.Apps)
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
+	background.Go(func() { features.AppRunner.Settle(ctx) })
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
