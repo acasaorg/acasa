@@ -667,6 +667,12 @@ func TestListApps(t *testing.T) {
 		t.Errorf("got %v", kuma)
 	}
 
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: "broken"}); err != nil {
+		t.Fatal(err)
+	}
+	if broken := list()[0]; !broken.GetRemoved() {
+		t.Errorf("nobody knows that the broken one was removed: %v", broken)
+	}
 	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: "uptime-kuma"}); err != nil {
 		t.Fatal(err)
 	}

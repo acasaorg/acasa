@@ -866,7 +866,7 @@ func (s *Server) ListApps(ctx context.Context, _ *hostdv1.ListAppsRequest) (*hos
 		}
 		app, err := lookAtApp(ctx, cfg, appID, records[appID], dockerOK)
 		if err != nil {
-			app = &hostdv1.GetAppResponse{AppId: appID, State: hostdv1.AppState_APP_STATE_DAMAGED, DockerAvailable: dockerOK}
+			app = &hostdv1.GetAppResponse{AppId: appID, State: hostdv1.AppState_APP_STATE_DAMAGED, DockerAvailable: dockerOK, Removed: records[appID].DesiredState == "removed"}
 		}
 		if app.GetState() != hostdv1.AppState_APP_STATE_NOT_INSTALLED { // removed in this moment
 			out.Apps = append(out.Apps, app)
