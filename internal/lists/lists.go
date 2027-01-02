@@ -95,6 +95,13 @@ func Silent(folder string) time.Duration {
 	return Looked(folder).Sub(loaded)
 }
 
+// Stuck says whether nothing has run although acasa-hostd has asked for it in its
+// folder dir some time ago.
+func Stuck(folder, dir string, now time.Time) bool {
+	asked := changed(dir, Ask)
+	return Looked(folder).Before(asked) && now.Sub(asked) > 10*time.Minute
+}
+
 func changed(folder, name string) time.Time {
 	info, err := os.Lstat(filepath.Join(folder, name))
 	if err != nil {

@@ -27,7 +27,7 @@ How a server installs a version is in [self-update.md](self-update.md). Each rel
 
 | What | Where on GitHub |
 | --- | --- |
-| `install.sh`, and `<channel>/release.json` | Branch `releases` of `acasa` |
+| `install.sh`, `scripts/<version>.sh`, and `<channel>/release.json` | Branch `releases` of `acasa` |
 | `index.json`, and `<app>/<version>/` with `manifest.json` and `compose.yaml` | Branch `releases` of `acasa-apps` |
 | `acasa-<version>-linux-<processor>.tar.gz` | The files of the release `<version>` of `acasa` |
 
@@ -39,15 +39,16 @@ How a server installs a version is in [self-update.md](self-update.md). Each rel
 | Command | What it does |
 | --- | --- |
 | `make publish FROM=v0.1.0` | Publishes the version of the tag that is checked out. `FROM` is the oldest version that can become it, and may be missing |
-| `make publish-apps APPS="uptime-kuma"` | Publishes these apps as the folder `../acasa-apps` has them, if the list doesn't have that version yet |
+| `make publish-apps APPS="uptime-kuma"` | Publishes these apps as `main` of `acasa-apps` on GitHub has them, if the list doesn't have that version yet |
 | `make withdraw VERSION=v0.2.0` | Nobody is offered this version any more |
+| `make block-app APP=uptime-kuma VERSION=2.5.13 REASON="…"` | No server installs this version of the app any more |
 
 1. The texts in [docs/news](../news/README.md) are on `main`, every test has passed, and the tag is pushed.
 2. `make publish` builds the archives and `install.sh`. A folder with changes, or a commit without a tag, has no version that can be published.
 3. It shows what will change on the branch `releases`, and waits until the owner types the version. Without a terminal it stops.
 4. It makes the release on GitHub, and compares the checksums that GitHub shows with its own. **The list goes last,** so it never names a file that isn't there.
 
-If it is interrupted, the same command goes on with the release that is there, as long as it has the same files. The number of a list is one more than the one before, and the branch is never overwritten by force. Only amd64 is published, because acasa has never run on a real arm64 computer.
+If it is interrupted, the same command goes on with the release that is there, as long as it has the same files. **`install.sh` is the script of the newest version that isn't withdrawn,** stable before beta. So a beta never becomes the normal installation once there is a stable version. When none is left, it says so and installs nothing. The number of a list is one more than the one before, and the branch is never overwritten by force. Only amd64 is published, because acasa has never run on a real arm64 computer.
 
 **`release.json`** is the list of a channel:
 
@@ -56,7 +57,7 @@ If it is interrupted, the same command goes on with the release that is there, a
 | List | `number`, `channel`, `made`, `secure_from`, `withdrawn`, `releases` |
 | Each release | `version`, `from`, `date`, `share`, `archives` (size and SHA-256 by processor), `news` (by language) |
 
-- **`number` grows with every list.** A server never goes back to a lower one, so nobody can show it an old list again. GitHub keeps files for some minutes, so an older list only means that there is no news.
+- **`number` grows with every list.** A server never goes back to a lower one in the same channel, so nobody can show it an old list again. GitHub keeps files for some minutes, so an older list only means that there is no news.
 - `secure_from` is the oldest version without a known hole. An older one doesn't wait for its turn.
 - `share` is how many servers of a hundred may know about the version already.
 - The file has at most 48 KB.
@@ -84,4 +85,5 @@ The first plan built releases with GitHub Actions. The owner decided on 24 Decem
 ## Not yet
 
 - The first release.
+- Taking old versions out of a list. `make publish` stops when the list has more than 48 KB, which is after some dozens of versions.
 - Publishing to a part of the servers first (`share`). It makes sense once there are more than a few.

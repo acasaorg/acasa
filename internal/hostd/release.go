@@ -67,7 +67,7 @@ func (s *Server) planUpdate(version string, versions []byte) (plan, error) {
 	if !s.hasChannel() {
 		return plan{}, refuse(codes.FailedPrecondition, "NO_CHANNEL", "this version belongs to no channel, or looks for no other")
 	}
-	seen, err := channel.LoadSeen(s.seenFile())
+	seen, err := channel.LoadSeen(s.seenFile(), name)
 	if err != nil {
 		return plan{}, internal(err)
 	}
@@ -80,7 +80,7 @@ func (s *Server) planUpdate(version string, versions []byte) (plan, error) {
 		return plan{}, errList(err)
 	}
 	if l.Number != seen {
-		if err := channel.SaveSeen(s.seenFile(), l.Number); err != nil {
+		if err := channel.SaveSeen(s.seenFile(), name, l.Number); err != nil {
 			return plan{}, internal(err)
 		}
 	}

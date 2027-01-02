@@ -34,6 +34,7 @@ type Lists struct {
 	mu     sync.Mutex // one look at a time
 	looked time.Time
 	rest   time.Duration // instead of Pause, while GitHub refuses
+	silent bool          // the program didn't run at the last look
 }
 
 // ListsOnServer are loaded by a program that systemd starts, because acasa-hostd has
@@ -68,11 +69,13 @@ func (s *Server) look(ctx context.Context) {
 	if l.Load == nil || !l.looked.IsZero() && time.Since(l.looked) < max(l.Pause, l.rest) {
 		return
 	}
+	before := lists.Looked(l.Folder)
 	if err := l.Load(ctx); err != nil {
 		slog.Warn("looking for new versions didn't work", "error", err)
 	}
 	if ctx.Err() == nil { // else nobody has waited for the end
 		l.looked = time.Now()
+		l.silent = lists.Looked(l.Folder).Equal(before)
 		if lists.Refused(l.Folder) {
 			l.rest = min(2*max(l.Pause, l.rest), longestPause)
 		} else {
@@ -116,6 +119,8 @@ func (s *Server) shownList(l lists.List) *hostdv1.LoadedList {
 	if err != nil {
 		return nil
 	}
-	// The program writes this file last, also when a list couldn't be loaded.
-	return &hostdv1.LoadedList{Text: text, Loaded: timestamppb.New(loaded), Newest: !loaded.Before(lists.Began(s.lists.Folder))}
+	s.lists.mu.Lock()
+	silent := s.lists.silent
+	s.lists.mu.Unlock()
+	return &hostdv1.LoadedList{Text: text, Loaded: timestamppb.New(loaded), Newest: !silent && !loaded.Before(lists.Began(s.lists.Folder))}
 }

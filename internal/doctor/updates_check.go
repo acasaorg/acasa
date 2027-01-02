@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
@@ -28,6 +29,10 @@ func checkUpdates(cfg Config) Check {
 	folder := cfg.ListsDir
 	if folder == "" {
 		folder = lists.Folder
+	}
+	if now := time.Now(); check.Status == StatusOK && lists.Stuck(folder, filepath.Join(cfg.DataDir, "hostd"), now) {
+		return result("updates", StatusWarn, "lists_stuck",
+			"acasa has asked for a new look at GitHub, and nothing has run. See systemctl status acasa-lists.path acasa-lists.service", check.Details)
 	}
 	if silent := lists.Silent(folder); check.Status == StatusOK && silent >= lists.Oldest { // only root can see it
 		return result("updates", StatusWarn, "list_old",

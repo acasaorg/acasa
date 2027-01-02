@@ -110,3 +110,30 @@ func TestWaitingLongerWhenGitHubRefuses(t *testing.T) {
 	after(longestPause, 1)
 	after(time.Minute, 1)
 }
+
+func TestAListIsntNewWhenNothingHasLooked(t *testing.T) {
+	h := claimed(t)
+	l := h.server.lists
+	l.Pause = 0
+	newest := func(load func(context.Context) error) bool {
+		t.Helper()
+		l.Load = load
+		got, err := h.client.GetLists(t.Context(), &hostdv1.GetListsRequest{Look: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.GetVersions().GetNewest()
+	}
+	if err := lists.Versions.Put(l.Folder, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if newest(func(context.Context) error { return errors.New("the service doesn't start") }) {
+		t.Error("the old list counts as new")
+	}
+	looks := func(context.Context) error {
+		return os.WriteFile(filepath.Join(l.Folder, "looked"), nil, 0o600)
+	}
+	if !newest(looks) {
+		t.Error("the list doesn't count after a look")
+	}
+}
