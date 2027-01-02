@@ -99,11 +99,9 @@ Some limits remain: an app's cookies that its own scripts must read (`ReadableCo
 
 **What a remote access provider must do** when it publishes several apps:
 
-- Give each app a host name or address of its own, never acasa's, and never different ports of one name. Browsers would share their cookies.
+- For the household, one name with a port for each app is enough, as at home, because the cookies are sealed. An app that is shared outside gets a name of its own.
 - Never publish apps as paths of one name. They would share everything, not only cookies.
 - Names below one parent, such as `photos.example.org` and `notes.example.org`, keep apps from receiving each other's cookies. The gateway takes out `Domain`, but a script in an app can still set cookies for the whole parent.
-
-Nothing checks this yet: `Through` doesn't know the published name.
 
 ### Where the rest connects
 
@@ -113,7 +111,7 @@ Nothing checks this yet: `Through` doesn't know the published name.
 | The start of `acasad` | `settle` for every app that `acasa-hostd` or the gateway knows, until `acasa-hostd` and Docker have answered |
 | A step of the store that fails after `Close` | `Open` again, if the door was open before |
 | Update | `Close`, stopping the app only after it returns no error. After the check or rollback, `Open` |
-| [Remote access](remote-access.md) | `Through` is the way in for one provider over its Unix socket |
+| [Remote access](remote-access.md) | `Through` is the way in for a visitor whom a provider has named. `internal/remoteaccess/front.go` checks the token, the device and the name first |
 
 The Moby client reads state, events and logs. The Compose binary does `pull`, `up` and `stop`.
 
@@ -153,7 +151,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Tests
 
-- `internal/gateway`: `attack_test.go`, `gateway_test.go`, `isolation_test.go`, `service_test.go` (forged headers, WebSockets, sealed cookies, account-switch storage clearing, cross-app `Origin` and `Origin: null`, unknown `Host` `421` and provider-scoped hosts, draining, restarts, taken ports, remote access `Through`/`ThroughProvider`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
+- `internal/gateway`: `attack_test.go`, `gateway_test.go`, `isolation_test.go`, `service_test.go` (forged headers, WebSockets, sealed cookies, account-switch storage clearing, cross-app `Origin` and `Origin: null`, unknown `Host` `421` and provider-scoped hosts, draining, restarts, taken ports, remote access `Through`), `cmd/acasad/main_test.go`, `web/e2e/screens.spec.ts`, and `test/vm/gateway_test.go`.
 - `internal/apps/check_test.go`: every file in `cases.yaml`, which include the bad ones of spike 1, and the first apps of the catalogue.
 - `internal/apps/written_test.go`: the whole written file, secrets outside of `environment`, and random files (`FuzzCheck`).
 - `internal/apps/limits_test.go`: a small file that would take hours, and the largest file that passes.

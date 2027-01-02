@@ -20,8 +20,9 @@ import (
 //   - Tailscale household (shared_outside=false): PlacementService if opt-in use_services=true, else PlacementMainNode.
 //   - Headscale household (shared_outside=false): PlacementMainNode; outside: PlacementDedicatedNode.
 //
-// Multiple HTTP apps cannot share PlacementMainNode because browsers share
-// cookies across ports of one hostname (docs/architecture/apps.md#cookies).
+// HTTP apps on PlacementMainNode share their host name, so browsers share their
+// cookies, as at home. The gateway of acasad seals the cookies of each app
+// (docs/architecture/apps.md#cookies).
 //
 // Invalidates all previously issued peer refs before calling the backend so
 // even a partial or failed update never leaves stale peer refs active.
@@ -55,7 +56,7 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	p.mu.Lock()
 	placement := p.choosePlacementLocked(req.GetSharedOutside())
 	effectivePort := p.effectivePort(req.GetProtocol(), req.GetPort())
-	if err := p.checkMainNodeConflictLocked(req.GetId(), placement, name, req.GetProtocol(), effectivePort); err != nil {
+	if err := p.checkMainNodeConflictLocked(req.GetId(), placement, name, effectivePort); err != nil {
 		p.mu.Unlock()
 		return nil, err
 	}
@@ -293,7 +294,7 @@ func (p *Provider) effectivePort(protocol v1alpha1.Protocol, port uint32) uint32
 	return 80
 }
 
-func (p *Provider) checkMainNodeConflictLocked(pubID string, placement Placement, name string, protocol v1alpha1.Protocol, port uint32) error {
+func (p *Provider) checkMainNodeConflictLocked(pubID string, placement Placement, name string, port uint32) error {
 	if placement == PlacementService {
 		for id, other := range p.pubs {
 			if id != pubID && other.placement == PlacementService && other.name == name {
@@ -308,9 +309,6 @@ func (p *Provider) checkMainNodeConflictLocked(pubID string, placement Placement
 	for id, other := range p.pubs {
 		if id == pubID || other.placement != PlacementMainNode {
 			continue
-		}
-		if protocol == v1alpha1.Protocol_PROTOCOL_HTTP && other.protocol == v1alpha1.Protocol_PROTOCOL_HTTP {
-			return status.Error(codes.FailedPrecondition, "shared_hostname_cookies: cannot publish multiple HTTP apps on the main acasa node; browsers share cookies across ports")
 		}
 		if p.effectivePort(other.protocol, other.port) == port {
 			return status.Errorf(codes.AlreadyExists, "port %d is already used on the main acasa node", port)
