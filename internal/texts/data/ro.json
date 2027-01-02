@@ -4527,25 +4527,25 @@
   "errorCatalogueUnavailable": [
     {
       "t": "text",
-      "v": "Serverul nu are o listă actuală de aplicații de pe GitHub, așa că nimic nu a fost instalat. Verifică-i conexiunea la internet și încearcă din nou."
+      "v": "Serverul nu are o listă actuală de aplicații primită de la GitHub, așa că nimic nu a fost instalat. Verifică-i conexiunea la internet și încearcă din nou."
     }
   ],
   "errorCatalogueUntrusted": [
     {
       "t": "text",
-      "v": "Ce a venit nu este ce spune lista de aplicații, așa că nimic nu a fost instalat. Serverul tău este neschimbat."
+      "v": "Lista de aplicații sau un fișier al unei aplicații are o greșeală, așa că nimic nu a fost instalat. Serverul tău este neschimbat."
     }
   ],
   "errorCatalogueExpired": [
     {
       "t": "text",
-      "v": "Catalogul de aplicații este expirat, așa că nimic nu a fost instalat. Verifică ceasul serverului și reîmprospătează catalogul."
+      "v": "GitHub nu a mai trimis lista de aplicații de o săptămână, așa că nu se instalează nimic nou. Verifică conexiunea serverului la internet și ceasul lui."
     }
   ],
   "errorCatalogueRollback": [
     {
       "t": "text",
-      "v": "Catalogul de aplicații este mai vechi decât unul văzut deja de acest server, așa că nimic nu a fost instalat."
+      "v": "Lista de aplicații este mai veche decât una văzută deja de acest server, așa că nimic nu a fost instalat."
     }
   ],
   "errorVersionBlocked": [
