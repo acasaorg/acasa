@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -216,5 +217,71 @@ func TestTheNextStartFinishesADeletion(t *testing.T) {
 	}
 	if st, err := srv.loadHostAppsLocked(); err != nil || len(st.Apps) > 0 {
 		t.Errorf("left: %v, %v", st, err)
+	}
+}
+
+func TestPlanDeletionIgnoresWorkingDirWhenAppsDirEmpty(t *testing.T) {
+	srv, _, _, _ := setupAppServer(t)
+	srv.mu.Lock()
+	srv.appCfg.AppsDir = ""
+	srv.mu.Unlock()
+	wd := t.TempDir()
+	if err := os.Mkdir(filepath.Join(wd, kuma), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(wd)
+	err := approve(t, srv, ana, anaPassword)
+	if c, r := errorReason(err); c != codes.NotFound || r != "APP_NOT_INSTALLED" {
+		t.Fatalf("expected APP_NOT_INSTALLED without checking CWD, got %v", err)
+	}
+}
+
+func TestResetAdminsRevokesDeletionAndDamagedAppDeletesCleanly(t *testing.T) {
+	srv, _, appsDir, now := setupAppServer(t)
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+		t.Fatal(err)
+	}
+
+	// ResetAdmins must revoke any pending DeleteApp approval.
+	approveDeletion(t, srv)
+	rootCtx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: socketUser{uid: uint32(os.Geteuid())}}) //nolint:gosec // test process uid fits uint32
+	resetRes, err := srv.ResetAdmins(rootCtx, &hostdv1.ResetAdminsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: kuma, DeleteData: true}); err == nil {
+		t.Fatal("RemoveApp succeeded after ResetAdmins")
+	} else if c, r := errorReason(err); c != codes.FailedPrecondition && (c != codes.PermissionDenied || r != "NOT_APPROVED") {
+		t.Fatalf("unexpected error after ResetAdmins: %v", err)
+	}
+	// Restore admin credential so we can verify deleting a damaged app.
+	if _, err := srv.ClaimServer(t.Context(), &hostdv1.ClaimServerRequest{
+		SetupCode: resetRes.GetSetupCode(),
+		AccountId: ana,
+		Password:  anaPassword,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// After ResetAdmins, the previous approval must still be gone.
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: kuma, DeleteData: true}); err == nil {
+		t.Fatal("stale approval survived ResetAdmins + SetFirstAdmin")
+	} else if c, r := errorReason(err); c != codes.PermissionDenied || r != "NOT_APPROVED" {
+		t.Fatalf("expected NOT_APPROVED after ResetAdmins, got %v", err)
+	}
+
+	// Corrupt app metadata (damaged state) and verify password-approved deletion cleans everything up.
+	metaPath := filepath.Join(appsDir, kuma, appMetaDirName, appMetaFileName)
+	if err := os.WriteFile(metaPath, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	approveDeletion(t, srv)
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: kuma, DeleteData: true}); err != nil {
+		t.Fatalf("delete damaged app: %v", err)
+	}
+	if left, err := os.ReadDir(appsDir); err != nil || len(left) > 0 {
+		t.Errorf("damaged app left files: %v, %v", left, err)
+	}
+	if st, err := srv.loadHostAppsLocked(); err != nil || len(st.Apps) > 0 {
+		t.Errorf("damaged app left hostd state: %v, %v", st, err)
 	}
 }

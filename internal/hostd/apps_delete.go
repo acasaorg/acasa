@@ -52,6 +52,9 @@ func (s *Server) planDeletion(req *hostdv1.DeleteApp) (plan, error) {
 			if _, known := st.Apps[id]; known {
 				return nil
 			}
+			if s.appCfg.AppsDir == "" {
+				return refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
+			}
 			if _, err := os.Lstat(filepath.Join(s.appCfg.AppsDir, id)); err != nil {
 				return refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
 			}
