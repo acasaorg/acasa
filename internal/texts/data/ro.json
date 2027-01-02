@@ -3227,7 +3227,7 @@
   "widgetBackupsNotConfiguredText": [
     {
       "t": "text",
-      "v": "Set up encrypted backups with verified restore checks before storing irreplaceable files."
+      "v": "Conectează un al doilea disc, apoi rulează „sudo acasa backup setup” pe server. Fiecare backup este criptat și citit înapoi."
     }
   ],
   "widgetBackupsHealthy": [
@@ -4980,6 +4980,48 @@
     {
       "t": "text",
       "v": " nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou."
+    }
+  ],
+  "alertBackupFailedTitle": [
+    {
+      "t": "text",
+      "v": "Ultimul backup nu a mers"
+    }
+  ],
+  "alertBackupFailedBody": [
+    {
+      "t": "text",
+      "v": "Backupurile mai vechi există în continuare, iar acasa încearcă din nou la noapte. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
+    }
+  ],
+  "alertBackupLateTitle": [
+    {
+      "t": "text",
+      "v": "Niciun backup bun de două zile"
+    }
+  ],
+  "alertBackupLateBody": [
+    {
+      "t": "text",
+      "v": "Dacă serverul se strică acum, se pierde tot ce e mai nou decât ultimul backup bun. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
+    }
+  ],
+  "alertBackupOkTitle": [
+    {
+      "t": "text",
+      "v": "Backupul merge din nou"
+    }
+  ],
+  "alertBackupOkBody": [
+    {
+      "t": "text",
+      "v": "Ultimul backup a fost citit înapoi și este bun."
+    }
+  ],
+  "widgetBackupsProblemText": [
+    {
+      "t": "text",
+      "v": "Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
     }
   ]
 }

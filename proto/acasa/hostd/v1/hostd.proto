@@ -66,6 +66,9 @@ service HostService {
   rpc GetApp(GetAppRequest) returns (GetAppResponse);
   // ListApps says how every app is, also those of which only the data is left.
   rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
+  // GetBackupStatus says how the last backups went. Only root can start one, with
+  // the command.
+  rpc GetBackupStatus(GetBackupStatusRequest) returns (GetBackupStatusResponse);
 }
 
 message GetStatusRequest {}
@@ -382,6 +385,21 @@ message GetAppResponse {
   // When its files were written, which is when it was installed.
   google.protobuf.Timestamp installed_at = 9;
   AppUpdate last_update = 10;
+}
+
+message GetBackupStatusRequest {}
+
+message GetBackupStatusResponse {
+  // Whether somebody has chosen a folder. Without one, the rest is empty.
+  bool set_up = 1;
+  // How many backups passed their test.
+  int64 good = 2;
+  // Missing when none did.
+  google.protobuf.Timestamp last_good = 3;
+  // Why the last one failed: missing, full, damaged, wrong_key or other.
+  string problem = 4;
+  // There has been no good backup for two days.
+  bool late = 5;
 }
 
 message ListAppsRequest {}

@@ -415,7 +415,7 @@
   "widgetStorageDrives": "{count, plural, one {# disk detected} other {# disks detected}}",
   "widgetStorageManage": "Open storage",
   "widgetBackupsNotConfigured": "Not configured",
-  "widgetBackupsNotConfiguredText": "Set up encrypted backups with verified restore checks before storing irreplaceable files.",
+  "widgetBackupsNotConfiguredText": "Conectează un al doilea disc, apoi rulează „sudo acasa backup setup” pe server. Fiecare backup este criptat și citit înapoi.",
   "widgetBackupsHealthy": "Verified",
   "widgetBackupsWarning": "Needs attention",
   "widgetBackupsFailed": "Backup failed",
@@ -648,5 +648,12 @@
   "alertAppUpdateFailedTitle": "Actualizarea aplicației {name} nu a mers",
   "alertAppUpdateFailedBody": "{name} trebuia să treacă la versiunea {version}. Versiunea {old} a revenit cu toate datele de dinaintea actualizării. Nu trebuie să faci nimic.",
   "alertAppUpdateStuckTitle": "{name} nu mai pornește",
-  "alertAppUpdateStuckBody": "Actualizarea la versiunea {version} nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou."
+  "alertAppUpdateStuckBody": "Actualizarea la versiunea {version} nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou.",
+  "alertBackupFailedTitle": "Ultimul backup nu a mers",
+  "alertBackupFailedBody": "Backupurile mai vechi există în continuare, iar acasa încearcă din nou la noapte. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server.",
+  "alertBackupLateTitle": "Niciun backup bun de două zile",
+  "alertBackupLateBody": "Dacă serverul se strică acum, se pierde tot ce e mai nou decât ultimul backup bun. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server.",
+  "alertBackupOkTitle": "Backupul merge din nou",
+  "alertBackupOkBody": "Ultimul backup a fost citit înapoi și este bun.",
+  "widgetBackupsProblemText": "Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
 }

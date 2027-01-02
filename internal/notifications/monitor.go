@@ -32,7 +32,7 @@ const (
 // backgroundDoctorChecks are the non-root, actionable checks acasad runs in the
 // background. Root-only checks (installation, updates), self-check (acasad),
 // systemd subprocess probes and LAN-optional network checks stay out.
-var backgroundDoctorChecks = []string{"storage", "btrfs", "hostd", "database", "system"}
+var backgroundDoctorChecks = []string{"storage", "btrfs", "hostd", "database", "system", "backups"}
 
 type familyID string
 
@@ -44,6 +44,7 @@ const (
 	familyDatabase  familyID = "database"
 	familyMemory    familyID = "memory"
 	familyClock     familyID = "clock"
+	familyBackups   familyID = "backups"
 )
 
 type obsKind int
@@ -319,6 +320,8 @@ func (m *Monitor) evaluateCheck(ctx context.Context, check doctor.Check, now tim
 		clockObs, memObs := observeSystem(check)
 		m.apply(ctx, familyClock, clockObs, now)
 		m.apply(ctx, familyMemory, memObs, now)
+	case "backups":
+		m.apply(ctx, familyBackups, observeBackups(check), now)
 	}
 }
 
@@ -580,6 +583,18 @@ func observeDatabase(c doctor.Check) observation {
 	default:
 		return observation{kind: obsNone}
 	}
+}
+
+func observeBackups(c doctor.Check) observation {
+	switch c.Code {
+	case "backup_late":
+		return observation{kind: obsProblem, code: "backup_late", severity: SeverityCritical}
+	case "backup_failed":
+		return observation{kind: obsProblem, code: "backup_failed", severity: SeverityWarning}
+	case "ok":
+		return observation{kind: obsHealthy, code: "backup_ok"}
+	}
+	return observation{kind: obsNone}
 }
 
 func observeSystem(c doctor.Check) (clockObs, memObs observation) {

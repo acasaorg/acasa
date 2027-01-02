@@ -23,7 +23,7 @@ A part counts in the last column only after somebody did it on a server or in a 
 | Updating acasa | Yes | Yes | Yes | Only with the test key |
 | Installing an app | Yes | Yes | Store jobs, gateway (`Add`, `Open`, `Close`, `Remove`, member access), `acasa-hostd` app lifecycle (`InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp`, `ListApps`, password-approved `DeleteApp`, `CleanUp`) with bundled `acasa-compose` v5.8.1, `apps.Check`, `apps.CheckFolders`, signed catalogue verification, and an update that comes back with the data when it fails (`internal/updates/appupdate`, `internal/hostd/apps_update.go`) | Store installs Uptime Kuma, opens it through the gateway with WebSocket and member access control, stops/restarts across reboot, reinstalls offline with data kept, and deletes containers, images, volumes, networks, files and records with an admin's password on Debian 13 and Ubuntu 26.04 VMs with real Docker (test catalogue key) |
 | Remote access | Yes | Yes | Yes | No |
-| Backups | Only the state | Only the state | Only acasa's own data | Only acasa's own data, started by a test |
+| Backups | Only the state | Only the state | Only acasa's own data, with the command and the timer | Only acasa's own data, started by a test |
 | Disks | Only looks | Only looks | Only looks | Only looks |
 | Files | No | No | Yes | Only `acasa-filed` alone, started by a test |
 | Pairing a phone | No | Yes | Yes | No |

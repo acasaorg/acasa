@@ -40,6 +40,9 @@ var alertCatalog = map[string]alertTextKeys{
 	"memory_ok":                 {title: "alertMemoryOkTitle", body: "alertMemoryOkBody"},
 	"clock_wrong":               {title: "alertClockWrongTitle", body: "alertClockWrongBody"},
 	"clock_ok":                  {title: "alertClockOkTitle", body: "alertClockOkBody"},
+	"backup_failed":             {title: "alertBackupFailedTitle", body: "alertBackupFailedBody"},
+	"backup_late":               {title: "alertBackupLateTitle", body: "alertBackupLateBody"},
+	"backup_ok":                 {title: "alertBackupOkTitle", body: "alertBackupOkBody"},
 	"app_update_failed":         {title: "alertAppUpdateFailedTitle", body: "alertAppUpdateFailedBody"},
 	"app_update_stuck":          {title: "alertAppUpdateStuckTitle", body: "alertAppUpdateStuckBody"},
 }
