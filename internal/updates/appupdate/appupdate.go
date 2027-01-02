@@ -46,6 +46,9 @@ type Update struct {
 	Reason string    `json:"reason,omitempty"`
 	Began  time.Time `json:"began"`
 	Ended  time.Time `json:"ended,omitzero"`
+	// Previous is the ID of the update before, whose copies stay when this one never
+	// touched the data.
+	Previous string `json:"previous,omitempty"`
 }
 
 // Open says whether there is still something to do.
@@ -63,6 +66,9 @@ type Server interface {
 	UseNew(ctx context.Context, u Update) error
 	// BringBack moves the folder aside and puts a copy of the copy in its place.
 	BringBack(ctx context.Context, u Update) error
+	// MakeRoom deletes what the new version or half a copy uses, when err came because
+	// the disk is full. It says whether another try makes sense.
+	MakeRoom(ctx context.Context, u Update, err error) bool
 	// Start waits until this version, whose folder is there, passes its check.
 	Start(ctx context.Context, u Update, version string) error
 	// Reason is the code for what went wrong.
@@ -106,6 +112,16 @@ func Finish(ctx context.Context, s Server, u *Update) error {
 	if u.Open() && u.Reason == "" {
 		u.Reason = Interrupted
 	}
+	err := goBack(ctx, s, u)
+	// A new version that has filled the disk would otherwise leave no space even for
+	// the journal.
+	if err != nil && s.MakeRoom(ctx, *u, err) {
+		err = goBack(ctx, s, u)
+	}
+	return err
+}
+
+func goBack(ctx context.Context, s Server, u *Update) error {
 	switch u.Step {
 	case Stopping:
 		u.Result = Kept

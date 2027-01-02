@@ -984,11 +984,18 @@ func (s *Server) lookAtApp(ctx context.Context, cfg AppConfig, appID string, rec
 	if err != nil {
 		return nil, err
 	}
+	busy := s.isBusy(appID)
+	if last.Open() && !busy { // it may have begun or ended just now
+		if last, err = s.lastUpdate(appID); err != nil {
+			return nil, err
+		}
+		busy = s.isBusy(appID)
+	}
 	out.LastUpdate = describeUpdate(last)
 	if last.Open() {
 		out.Version, out.HostPort, out.EverFinished = last.From, uint32(rec.HostPort), true
 		out.State = hostdv1.AppState_APP_STATE_UPDATE_STUCK
-		if s.isBusy(appID) {
+		if busy {
 			out.State = hostdv1.AppState_APP_STATE_UPDATING
 		}
 		return out, nil
@@ -1141,7 +1148,7 @@ func mapDiskErr(err error) error {
 	if _, ok := status.FromError(err); ok {
 		return err // it has its reason already
 	}
-	if errors.Is(err, unix.ENOSPC) || errors.Is(err, platform.ErrNoSpace) {
+	if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) || errors.Is(err, platform.ErrNoSpace) {
 		return refuse(codes.ResourceExhausted, "NO_SPACE", "not enough free disk space")
 	}
 	return internal(err)

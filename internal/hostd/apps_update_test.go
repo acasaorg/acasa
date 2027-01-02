@@ -259,6 +259,80 @@ func TestThePowerGoesDuringAnUpdate(t *testing.T) {
 	}
 }
 
+// The new version fills the disk. Its folder goes, and the copy stays whole.
+func TestAFullDiskIsNoDeadEnd(t *testing.T) {
+	for _, step := range []appupdate.Step{appupdate.Stopping, appupdate.Starting, appupdate.Returning, appupdate.StartingOld} {
+		b := newUpdateBench(t)
+		if err := b.prepare("2.6.0"); err != nil {
+			t.Fatal(err)
+		}
+		b.refuseNew()
+		if err := b.update(); err != nil {
+			t.Fatal(err)
+		}
+		w := &updating{b.srv, b.srv.appCfg}
+		u, err := b.srv.lastUpdate(kuma)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Step = step
+		half := w.path(appBackPrefix, u) + partSuffix
+		if err := os.Mkdir(half, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if w.MakeRoom(t.Context(), u, errors.New("something else")) {
+			t.Errorf("%s: room is made without a reason", step)
+		}
+		if !w.MakeRoom(t.Context(), u, unix.ENOSPC) {
+			t.Errorf("%s: no room", step)
+		}
+		if step == appupdate.Stopping {
+			if _, err := os.Lstat(half); err == nil {
+				t.Error("half a copy is still there")
+			}
+			continue
+		}
+		if _, err := os.Lstat(w.path(appFailedPrefix, u)); err == nil {
+			t.Errorf("%s: the folder of the new version is still there", step)
+		}
+		if err := appupdate.Finish(t.Context(), w, &u); err != nil {
+			t.Errorf("%s: %v", step, err)
+		}
+		b.want("2.5.13", "precious", running, returned, "HEALTH_CHECK_FAILED")
+	}
+}
+
+// An update that never touched the data leaves the way back of the one before.
+func TestTheWayBackOutlivesAFailedTry(t *testing.T) {
+	b := newUpdateBench(t)
+	if err := b.prepare("2.6.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.update(); err != nil {
+		t.Fatal(err)
+	}
+	last, err := b.srv.lastUpdate(kuma)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &updating{b.srv, b.srv.appCfg}
+	for _, id := range []string{"second", "third"} {
+		next := appupdate.Update{ID: id, App: kuma, From: "2.6.0", To: "2.7.0", Step: appupdate.Done, Result: appupdate.Kept, Previous: last.ID}
+		if err := w.Save(next); err != nil {
+			t.Fatal(err)
+		}
+		b.srv.sweepApps(t.Context())
+		if got := b.folders(); !slices.Equal(got, []string{".acasa-back", kuma}) {
+			t.Errorf("after %s: %v", id, got)
+		}
+	}
+	*b.now = b.now.Add(keepCopies)
+	b.srv.sweepApps(t.Context())
+	if got := b.folders(); !slices.Equal(got, []string{kuma}) {
+		t.Errorf("after a week: %v", got)
+	}
+}
+
 func TestAStuckUpdate(t *testing.T) {
 	b := newUpdateBench(t)
 	if err := b.prepare("2.6.0"); err != nil {
@@ -284,6 +358,29 @@ func TestAStuckUpdate(t *testing.T) {
 	b.rt.onHealth = nil
 	if err := start(); err != nil {
 		t.Fatal(err)
+	}
+	b.want("2.5.13", "precious", running, returned, "HEALTH_CHECK_FAILED")
+}
+
+// Docker is broken. That doesn't count as work for ever, and the next round of the
+// cleaning tries again.
+func TestAnUpdateDoesntWaitForDockerForEver(t *testing.T) {
+	b := newUpdateBench(t)
+	if err := b.prepare("2.6.0"); err != nil {
+		t.Fatal(err)
+	}
+	b.at(func(string) error { b.rt.pingErr = errors.New("gone"); return errors.New("no answer") })
+	if err := b.update(); err == nil {
+		t.Fatal("it ended without Docker")
+	}
+	b.want("2.5.13", "precious", hostdv1.AppState_APP_STATE_UPDATE_STUCK, 0, "")
+	b.rt.pingErr, b.rt.onHealth = nil, nil
+	b.srv.mu.Lock()
+	b.srv.reserveOpenUpdates()
+	b.srv.mu.Unlock()
+	b.srv.finishUpdates()
+	for b.srv.isBusy(kuma) {
+		time.Sleep(time.Millisecond)
 	}
 	b.want("2.5.13", "precious", running, returned, "HEALTH_CHECK_FAILED")
 }

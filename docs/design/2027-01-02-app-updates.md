@@ -109,6 +109,8 @@ In a virtual machine with Docker, on Debian 13 and Ubuntu 26.04, and with `--fak
 
 Two agents of two models read the first version. Both agreed with the three choices. They found what is corrected above: a power cut while going back would have left the app stopped for good, members would have lost it in the moment when its folder has another name, an `acasad` that restarts would have thrown away a good version and then tried again, a blocked old version couldn't have come back, half copies would have stayed, and a stuck update had no way out. They also found that `acasa-hostd` can't copy setuid files, and that AdGuard Home isn't the only app with other ports.
 
+A third agent read the finished code. It found no way to lose the data from before an update, but a new version that fills the disk would have left no space even for the journal, and the door stayed closed when an app was just restarting at the end of its update. Both are corrected, and have tests.
+
 ## For the owner
 
 `app-updates.md` named Btrfs snapshots and restic. Until there are pools and apps with much data, one plain copy replaces both. That is easy to change later, because only the step that makes the copy knows how it is made.

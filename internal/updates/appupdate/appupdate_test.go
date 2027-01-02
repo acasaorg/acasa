@@ -24,6 +24,7 @@ type world struct {
 	refuses map[string]bool // versions that don't pass their check
 	fail    map[string]error
 
+	fills, full  bool // the new version fills the disk
 	calls, cutAt int
 	cutAfter     bool
 }
@@ -51,7 +52,13 @@ func (w *world) call(name string, change func() error) error {
 }
 
 func (w *world) Save(u appupdate.Update) error {
-	return w.call("save", func() error { w.disk = u; return nil })
+	return w.call("save", func() error {
+		if w.full {
+			return errors.New("the disk is full")
+		}
+		w.disk = u
+		return nil
+	})
 }
 
 func (w *world) TakeDown(context.Context, appupdate.Update) error {
@@ -76,6 +83,9 @@ func (w *world) UseNew(_ context.Context, u appupdate.Update) error {
 // BringBack can also stop right between its two renames.
 func (w *world) BringBack(context.Context, appupdate.Update) error {
 	if err := w.call("move aside", func() error {
+		if w.live == nil {
+			return nil
+		}
 		if w.aside == nil {
 			w.aside, w.live = w.live, nil
 		}
@@ -84,6 +94,19 @@ func (w *world) BringBack(context.Context, appupdate.Update) error {
 		return err
 	}
 	return w.call("bring back", func() error { fresh := *w.copied; w.live = &fresh; return nil })
+}
+
+func (w *world) MakeRoom(_ context.Context, u appupdate.Update, _ error) bool {
+	if !w.full {
+		return false
+	}
+	return w.call("make room", func() error {
+		if u.Step != appupdate.Starting {
+			w.t.Errorf("no room in the step %s", u.Step)
+		}
+		w.running, w.live, w.full = "", nil, false
+		return nil
+	}) == nil
 }
 
 func (w *world) Start(_ context.Context, _ appupdate.Update, version string) error {
@@ -96,7 +119,7 @@ func (w *world) Start(_ context.Context, _ appupdate.Update, version string) err
 		}
 		w.running, w.live.wroteLast = version, version
 		if version == "2" {
-			w.live.data = "changed by 2"
+			w.live.data, w.full = "changed by 2", w.fills
 		}
 		if w.refuses[version] {
 			return errors.New("no answer")
@@ -142,15 +165,16 @@ func TestUpdate(t *testing.T) {
 		want    appupdate.Result
 		reason  string
 	}{
-		"good":                         {want: appupdate.Updated},
-		"the containers stay":          {fails: "down", want: appupdate.Kept, reason: "no"},
-		"no space for the copy":        {fails: "copy", want: appupdate.Kept, reason: "no"},
-		"the new files don't work":     {fails: "use new", want: appupdate.Returned, reason: "no"},
-		"the new version doesn't work": {refuses: "2", want: appupdate.Returned, reason: "no answer"},
+		"good":                           {want: appupdate.Updated},
+		"the containers stay":            {fails: "down", want: appupdate.Kept, reason: "no"},
+		"no space for the copy":          {fails: "copy", want: appupdate.Kept, reason: "no"},
+		"the new files don't work":       {fails: "use new", want: appupdate.Returned, reason: "no"},
+		"the new version fills the disk": {refuses: "disk", want: appupdate.Returned, reason: "the disk is full"},
+		"the new version doesn't work":   {refuses: "2", want: appupdate.Returned, reason: "no answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.refuses[c.refuses] = true
+			w.refuses[c.refuses], w.fills = true, c.refuses == "disk"
 			w.fail[c.fails] = errors.New("no")
 			if err := appupdate.Run(t.Context(), w, begin()); err != nil {
 				t.Fatal(err)
@@ -200,14 +224,15 @@ func TestGoingBackGoesOn(t *testing.T) {
 // The power goes at every moment of a good and of a bad update, and a second time at
 // every moment of what follows.
 func TestPowerCuts(t *testing.T) {
-	for _, bad := range []bool{false, true} {
+	for _, c := range []struct{ bad, fills bool }{{}, {bad: true}, {bad: true, fills: true}, {fills: true}} {
+		bad := c.bad || c.fills
 		for _, after := range []bool{false, true} {
 			first := 1
 			for ; ; first++ {
 				var cut bool
 				for second := 1; ; second++ {
 					w := newWorld(t)
-					w.refuses["2"] = bad
+					w.refuses["2"], w.fills = c.bad, c.fills
 					w.cutAt, w.cutAfter = first, after
 					if cut = w.cut(func() { _ = appupdate.Run(t.Context(), w, begin()) }); !cut {
 						break
