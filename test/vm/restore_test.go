@@ -79,7 +79,7 @@ func TestRestore(t *testing.T) {
 			t.Fatalf("deleting a member: %s %s", code, text)
 		}
 		for i, c := range []struct{ command, ion string }{
-			{"printf '\\nyes\\n' | acasa restore", "200"}, {"echo yes | acasa restore --undo", "401"}, {"echo yes | acasa restore --undo", "200"},
+			{"printf '\\nyes\\n' | acasa restore", "200"}, {"echo yes | acasa restore --undo", "403"}, {"echo yes | acasa restore --undo", "200"},
 		} {
 			said := m.run(c.command)
 			if !strings.Contains(said, "Admins keep their passwords of today") {
@@ -90,11 +90,12 @@ func TestRestore(t *testing.T) {
 			clean()
 		}
 
-		// The restored data doesn't work: everything from before comes back.
+		// The restored data doesn't work: everything from before comes back. The broken
+		// program deletes only the restored data, while acasa is open only for the updater.
 		good := "/root/acasad"
 		program := home + "/releases/" + version + "/bin/acasad"
 		m.run("cp -a " + program + " " + good + "; cat > /root/broken <<'E'\n#!/bin/bash\ncase \"$*\" in *-copy*) exec /usr/local/lib/acasad \"$@\";; esac\n" +
-			"find /var/lib/acasa/core -name 'acasa.db*' -delete; exit 1\nE\ninstall -m 755 " + good + " /usr/local/lib/acasad")
+			"[ -e /run/systemd/system/acasad.socket.d/zzz-acasa-private.conf ] && find /var/lib/acasa/core -name 'acasa.db*' -delete; exit 1\nE\ninstall -m 755 " + good + " /usr/local/lib/acasad")
 		break1 := "install -m 755 /root/broken " + program + ".new; mv " + program + ".new " + program
 		repair := "install -m 755 " + good + " " + program + ".new; mv " + program + ".new " + program
 		addIonAgain := func() {
@@ -141,7 +142,7 @@ func TestRestore(t *testing.T) {
 func (m *machine) hasIon(who string) bool {
 	m.t.Helper()
 	code, text := m.api(who, "POST", "session", "name", "Ion", "password", phrase)
-	if code != "200" && code != "401" {
+	if code != "200" && code != "403" {
 		m.t.Errorf("signing in answers %s %s", code, text)
 	}
 	return code == "200"
