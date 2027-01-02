@@ -80,7 +80,8 @@ type Service struct {
 type port struct {
 	stop  context.CancelFunc
 	ended chan struct{}
-	ours  atomic.Bool // false while it waits for the port, which another program may have
+	ours  atomic.Bool       // false while it waits for the port, which another program may have
+	got   chan net.Listener // from Add, which doesn't wait for the next try
 }
 
 // NewService returns a Service without open ports. Apps listen wherever acasa
@@ -253,16 +254,29 @@ func (s *Service) listen(ctx context.Context, p uint16) (net.Listener, error) {
 	return lc.Listen(ctx, "tcp", netip.AddrPortFrom(s.acasa.Addr(), p).String())
 }
 
-// startPort serves an app until its port is stopped. A known one just goes on.
+// startPort serves an app until its port is stopped. A known one just goes on, and
+// tries at once if it still waits for its port.
 func (s *Service) startPort(app string, number uint16, ln net.Listener) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ports[app] != nil {
+	if p := s.ports[app]; p != nil {
+		s.mu.Unlock()
+		if p.ours.Load() {
+			return
+		}
+		if ln, err := s.listen(s.ctx, number); err == nil {
+			select {
+			case p.got <- ln:
+				p.ours.Store(true)
+			case <-p.ended:
+				_ = ln.Close()
+			}
+		}
 		return
 	}
+	defer s.mu.Unlock()
 	s.appPorts[app] = number
 	ctx, stop := context.WithCancel(s.ctx)
-	p := &port{stop: stop, ended: make(chan struct{})}
+	p := &port{stop: stop, ended: make(chan struct{}), got: make(chan net.Listener)}
 	p.ours.Store(ln != nil)
 	s.ports[app] = p
 	s.wg.Go(func() {
@@ -288,6 +302,7 @@ func (s *Service) startPort(app string, number uint16, ln net.Listener) {
 				}
 				select {
 				case <-ctx.Done():
+				case ln = <-p.got:
 				case <-time.After(s.retryPort):
 				}
 			}

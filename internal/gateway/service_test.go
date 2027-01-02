@@ -31,6 +31,7 @@ type home struct {
 	db     *database.DB
 	people *accounts.Service
 	first  uint16
+	retry  time.Duration
 }
 
 func newHome(t *testing.T) *home {
@@ -40,7 +41,7 @@ func newHome(t *testing.T) *home {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	h := &home{t: t, db: d, people: accounts.New(d, nil), first: freeRange(t)}
+	h := &home{t: t, db: d, people: accounts.New(d, nil), first: freeRange(t), retry: 20 * time.Millisecond}
 	now := time.Now().UnixMilli()
 	for _, p := range []struct {
 		name, role string
@@ -70,7 +71,7 @@ func (h *home) exec(query string, args ...any) {
 // start is acasad starting, also again.
 func (h *home) start() {
 	s := NewService(h.db, h.people, netip.MustParseAddrPort("127.0.0.1:80"))
-	s.first, s.last, s.retryPort, s.stopWithin = h.first, h.first+9, 20*time.Millisecond, 200*time.Millisecond
+	s.first, s.last, s.retryPort, s.stopWithin = h.first, h.first+9, h.retry, 200*time.Millisecond
 	s.Start(h.t.Context())
 	h.t.Cleanup(s.Stop)
 	h.Service = s
@@ -274,6 +275,22 @@ func TestAPortThatSomebodyElseHas(t *testing.T) {
 	state(NoPort)
 	_ = other.Close()
 	state(Open)
+	h.want(photos.Port, "ana", 200, "hello")
+
+	// Who starts the app again doesn't wait for the next try.
+	h.Stop()
+	other, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", at(photos.Port))
+	h.ok(err)
+	h.retry = time.Hour
+	h.start()
+	state(NoPort)
+	if got := h.add("photos", target); got.State != NoPort {
+		t.Errorf("got %s", got.State)
+	}
+	_ = other.Close()
+	if got := h.add("photos", target); got.State != Open {
+		t.Errorf("got %s", got.State)
+	}
 	h.want(photos.Port, "ana", 200, "hello")
 }
 
