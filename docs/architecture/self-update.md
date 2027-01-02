@@ -16,6 +16,7 @@ Working today, with a test key: acasa looks for a new version, an admin starts t
 - After a restore, `acasa-hostd` compares its state with the real system before it acts.
 - Copy the database with `VACUUM INTO`, never as a raw file under WAL.
 - Apps keep running during the update.
+- **A restore uses the same journal, but other steps:** the version stays, and the data is only moved. See the [note](../design/2027-01-02-restore-in-the-updater.md).
 - **The systemd units belong to the release.** `/etc/systemd/system` has copies of them, so replacing them and `daemon-reload` are steps of their own in the journal, forwards and back.
 - **`installation.json` names the version that the data belongs to.** The update writes the new version there before the new programs start, and a rollback writes the old one back. Otherwise a later installation could refuse the right version or accept a wrong one.
 - **A new updater must run before it replaces the old one,** and without an open update acasa starts without its help.

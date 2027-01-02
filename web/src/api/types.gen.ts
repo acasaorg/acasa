@@ -171,7 +171,7 @@ export type CapabilityWarningBody = {
 
 export type Change = {
     /**
-     * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
+     * Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start, update-acasa or restore-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself
      */
     action: string;
     /**

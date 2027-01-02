@@ -38,16 +38,21 @@ type Journal struct {
 	To     string `json:"to"`
 	Step   Step   `json:"step"`
 	Reason string `json:"reason,omitempty"` // why it goes back
+	// Restore is there when the data changes and not the version. An older updater
+	// calls such a journal damaged, and touches nothing.
+	Restore *Restore `json:"restore,omitempty"`
 }
 
 // Result is how the last update ended.
 type Result struct {
-	ID     string    `json:"id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Worked bool      `json:"worked"`
-	Reason string    `json:"reason,omitempty"`
-	Time   time.Time `json:"time"`
+	ID     string `json:"id"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Worked bool   `json:"worked"`
+	Reason string `json:"reason,omitempty"`
+	// Restored says that this was a restore, and From and To are the same.
+	Restored bool      `json:"restored,omitempty"`
+	Time     time.Time `json:"time"`
 }
 
 const (
@@ -77,7 +82,7 @@ func OpenUpdate(updater string) (*Journal, error) {
 	if j == nil {
 		return nil, nil
 	}
-	if !versionText.MatchString(j.From) || !versionText.MatchString(j.To) || j.From == j.To {
+	if j.check() != nil {
 		return nil, fmt.Errorf("%w: it has the versions %q and %q", ErrDamaged, j.From, j.To)
 	}
 	return j, nil
@@ -105,6 +110,9 @@ func (j Journal) Begin(p Paths) error {
 
 // Forget ends an update that the updater never started.
 func (j Journal) Forget(p Paths) error {
+	if j.Restore != nil { // its version is the one that runs
+		return errors.Join(RemoveAll(p.Incoming()), j.Close(p.Updater))
+	}
 	target := p.Release(j.To)
 	return errors.Join(RemoveAll(target), RemoveAll(Staged(target)), j.Close(p.Updater))
 }
@@ -116,7 +124,7 @@ func (p Paths) RemoveLeftovers(version string) error {
 	if used, err := os.Readlink(p.Current); err != nil || used != version {
 		return errors.Join(fmt.Errorf("%s doesn't lead to %s. Run the installer again", p.Current, version), err)
 	}
-	return errors.Join(p.RemoveOtherReleases(version), RemoveNewFiles(p.Updater, p.Releases))
+	return errors.Join(p.RemoveOtherReleases(version), RemoveAll(p.Incoming()), RemoveNewFiles(p.Updater, p.Releases))
 }
 
 // Close ends the update.

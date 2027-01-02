@@ -74,6 +74,9 @@ func (u Updater) Run(ctx context.Context) error {
 	if err != nil || j == nil {
 		return err
 	}
+	if j.Restore != nil {
+		return u.runRestore(ctx, j)
+	}
 	if j.Step != release.Asked {
 		return u.finish(ctx, interrupted(*j), true)
 	}
@@ -99,6 +102,10 @@ func (u Updater) Recover(ctx context.Context) error {
 	j, err := release.OpenUpdate(u.Paths.Updater)
 	if err != nil || j == nil {
 		return err
+	}
+	if j.Restore != nil {
+		slog.Info("a restore was interrupted", "step", j.Step)
+		return u.finishRestore(ctx, interrupted(*j), false)
 	}
 	slog.Info("an update was interrupted", "version", j.To, "step", j.Step)
 	return u.finish(ctx, interrupted(*j), false)
@@ -564,7 +571,7 @@ func (u Updater) open(ctx context.Context, version string) error {
 // end says how the update ended. It is only a message, so acasa also runs when
 // there is no space for it.
 func (u Updater) end(j release.Journal, worked bool) {
-	r := release.Result{ID: j.ID, From: j.From, To: j.To, Worked: worked, Reason: j.Reason, Time: u.Now().UTC()}
+	r := release.Result{ID: j.ID, From: j.From, To: j.To, Worked: worked, Reason: j.Reason, Restored: j.Restore != nil, Time: u.Now().UTC()}
 	if err := r.Save(u.Paths.Updater); err != nil {
 		slog.Error("can't save how the update ended", "worked", worked, "reason", j.Reason, "error", err)
 	}
