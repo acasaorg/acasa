@@ -35,6 +35,11 @@ const (
 	HostService_ResetAdmins_FullMethodName       = "/acasa.hostd.v1.HostService/ResetAdmins"
 	HostService_ListAuditEntries_FullMethodName  = "/acasa.hostd.v1.HostService/ListAuditEntries"
 	HostService_WatchAuditEntries_FullMethodName = "/acasa.hostd.v1.HostService/WatchAuditEntries"
+	HostService_InstallApp_FullMethodName        = "/acasa.hostd.v1.HostService/InstallApp"
+	HostService_StartApp_FullMethodName          = "/acasa.hostd.v1.HostService/StartApp"
+	HostService_StopApp_FullMethodName           = "/acasa.hostd.v1.HostService/StopApp"
+	HostService_RemoveApp_FullMethodName         = "/acasa.hostd.v1.HostService/RemoveApp"
+	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -75,6 +80,19 @@ type HostServiceClient interface {
 	// WatchAuditEntries sends every new entry. The first message is empty and comes
 	// at once: whatever is written after it will be sent.
 	WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error)
+	// InstallApp verifies a signed catalogue app, writes its checked Compose file,
+	// pulls pinned images, starts containers, and waits for the loopback health check.
+	InstallApp(ctx context.Context, in *InstallAppRequest, opts ...grpc.CallOption) (*InstallAppResponse, error)
+	// StartApp re-verifies the stored signed catalogue app offline, checks its
+	// folders, starts containers without pulling, and waits for the health check.
+	StartApp(ctx context.Context, in *StartAppRequest, opts ...grpc.CallOption) (*StartAppResponse, error)
+	// StopApp stops the app's containers without removing them or their data.
+	StopApp(ctx context.Context, in *StopAppRequest, opts ...grpc.CallOption) (*StopAppResponse, error)
+	// RemoveApp stops and removes the app's containers and networks, and removes
+	// its data folder only when delete_data is true.
+	RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*RemoveAppResponse, error)
+	// GetApp returns the current state, port, and live container statuses of one app.
+	GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error)
 }
 
 type hostServiceClient struct {
@@ -226,6 +244,56 @@ func (c *hostServiceClient) WatchAuditEntries(ctx context.Context, in *WatchAudi
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_WatchAuditEntriesClient = grpc.ServerStreamingClient[WatchAuditEntriesResponse]
 
+func (c *hostServiceClient) InstallApp(ctx context.Context, in *InstallAppRequest, opts ...grpc.CallOption) (*InstallAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InstallAppResponse)
+	err := c.cc.Invoke(ctx, HostService_InstallApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) StartApp(ctx context.Context, in *StartAppRequest, opts ...grpc.CallOption) (*StartAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StartAppResponse)
+	err := c.cc.Invoke(ctx, HostService_StartApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) StopApp(ctx context.Context, in *StopAppRequest, opts ...grpc.CallOption) (*StopAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StopAppResponse)
+	err := c.cc.Invoke(ctx, HostService_StopApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*RemoveAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveAppResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAppResponse)
+	err := c.cc.Invoke(ctx, HostService_GetApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -264,6 +332,19 @@ type HostServiceServer interface {
 	// WatchAuditEntries sends every new entry. The first message is empty and comes
 	// at once: whatever is written after it will be sent.
 	WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error
+	// InstallApp verifies a signed catalogue app, writes its checked Compose file,
+	// pulls pinned images, starts containers, and waits for the loopback health check.
+	InstallApp(context.Context, *InstallAppRequest) (*InstallAppResponse, error)
+	// StartApp re-verifies the stored signed catalogue app offline, checks its
+	// folders, starts containers without pulling, and waits for the health check.
+	StartApp(context.Context, *StartAppRequest) (*StartAppResponse, error)
+	// StopApp stops the app's containers without removing them or their data.
+	StopApp(context.Context, *StopAppRequest) (*StopAppResponse, error)
+	// RemoveApp stops and removes the app's containers and networks, and removes
+	// its data folder only when delete_data is true.
+	RemoveApp(context.Context, *RemoveAppRequest) (*RemoveAppResponse, error)
+	// GetApp returns the current state, port, and live container statuses of one app.
+	GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -309,6 +390,21 @@ func (UnimplementedHostServiceServer) ListAuditEntries(context.Context, *ListAud
 }
 func (UnimplementedHostServiceServer) WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error {
 	return status.Error(codes.Unimplemented, "method WatchAuditEntries not implemented")
+}
+func (UnimplementedHostServiceServer) InstallApp(context.Context, *InstallAppRequest) (*InstallAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InstallApp not implemented")
+}
+func (UnimplementedHostServiceServer) StartApp(context.Context, *StartAppRequest) (*StartAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartApp not implemented")
+}
+func (UnimplementedHostServiceServer) StopApp(context.Context, *StopAppRequest) (*StopAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StopApp not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveApp(context.Context, *RemoveAppRequest) (*RemoveAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveApp not implemented")
+}
+func (UnimplementedHostServiceServer) GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetApp not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -522,6 +618,96 @@ func _HostService_WatchAuditEntries_Handler(srv interface{}, stream grpc.ServerS
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_WatchAuditEntriesServer = grpc.ServerStreamingServer[WatchAuditEntriesResponse]
 
+func _HostService_InstallApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InstallAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).InstallApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_InstallApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).InstallApp(ctx, req.(*InstallAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_StartApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).StartApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_StartApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).StartApp(ctx, req.(*StartAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_StopApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StopAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).StopApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_StopApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).StopApp(ctx, req.(*StopAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveApp(ctx, req.(*RemoveAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_GetApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetApp(ctx, req.(*GetAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -564,6 +750,26 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAuditEntries",
 			Handler:    _HostService_ListAuditEntries_Handler,
+		},
+		{
+			MethodName: "InstallApp",
+			Handler:    _HostService_InstallApp_Handler,
+		},
+		{
+			MethodName: "StartApp",
+			Handler:    _HostService_StartApp_Handler,
+		},
+		{
+			MethodName: "StopApp",
+			Handler:    _HostService_StopApp_Handler,
+		},
+		{
+			MethodName: "RemoveApp",
+			Handler:    _HostService_RemoveApp_Handler,
+		},
+		{
+			MethodName: "GetApp",
+			Handler:    _HostService_GetApp_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

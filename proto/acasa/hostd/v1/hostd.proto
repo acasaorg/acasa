@@ -44,6 +44,19 @@ service HostService {
   // WatchAuditEntries sends every new entry. The first message is empty and comes
   // at once: whatever is written after it will be sent.
   rpc WatchAuditEntries(WatchAuditEntriesRequest) returns (stream WatchAuditEntriesResponse);
+  // InstallApp verifies a signed catalogue app, writes its checked Compose file,
+  // pulls pinned images, starts containers, and waits for the loopback health check.
+  rpc InstallApp(InstallAppRequest) returns (InstallAppResponse);
+  // StartApp re-verifies the stored signed catalogue app offline, checks its
+  // folders, starts containers without pulling, and waits for the health check.
+  rpc StartApp(StartAppRequest) returns (StartAppResponse);
+  // StopApp stops the app's containers without removing them or their data.
+  rpc StopApp(StopAppRequest) returns (StopAppResponse);
+  // RemoveApp stops and removes the app's containers and networks, and removes
+  // its data folder only when delete_data is true.
+  rpc RemoveApp(RemoveAppRequest) returns (RemoveAppResponse);
+  // GetApp returns the current state, port, and live container statuses of one app.
+  rpc GetApp(GetAppRequest) returns (GetAppResponse);
 }
 
 message GetStatusRequest {}
@@ -244,4 +257,83 @@ message AuditEntry {
   // Such as the plan, the account that it is about, and for a refused proof the
   // admin that somebody claimed to be.
   map<string, string> details = 8;
+}
+
+message InstallAppRequest {
+  string app_id = 1;
+  string version = 2;
+  // Raw signed catalogue envelope JSON, verified by acasa-hostd itself.
+  bytes catalogue_envelope = 3;
+  // Raw manifest JSON matching manifest_sha256 in the signed envelope.
+  bytes manifest_json = 4;
+  // Raw Compose YAML matching compose_sha256 in the signed envelope.
+  bytes compose_yaml = 5;
+}
+
+message InstallAppResponse {
+  string app_id = 1;
+  string version = 2;
+  // Loopback port on 127.0.0.1 assigned to this app's web service.
+  uint32 host_port = 3;
+  bool audit_incomplete = 4;
+}
+
+message StartAppRequest {
+  string app_id = 1;
+}
+
+message StartAppResponse {
+  string app_id = 1;
+  string version = 2;
+  uint32 host_port = 3;
+  bool audit_incomplete = 4;
+}
+
+message StopAppRequest {
+  string app_id = 1;
+}
+
+message StopAppResponse {
+  bool audit_incomplete = 1;
+}
+
+message RemoveAppRequest {
+  string app_id = 1;
+  // When false (default), containers and networks are removed and data stays on disk.
+  // When true, /var/lib/acasa/apps/<app_id> is also deleted.
+  bool delete_data = 2;
+}
+
+message RemoveAppResponse {
+  bool audit_incomplete = 1;
+}
+
+message GetAppRequest {
+  string app_id = 1;
+}
+
+message GetAppResponse {
+  string app_id = 1;
+  string version = 2;
+  uint32 host_port = 3;
+  AppState state = 4;
+  bool docker_available = 5;
+  bool ever_finished = 6;
+  repeated AppContainer containers = 7;
+}
+
+enum AppState {
+  APP_STATE_UNSPECIFIED = 0;
+  APP_STATE_NOT_INSTALLED = 1;
+  APP_STATE_UNFINISHED = 2;
+  APP_STATE_RUNNING = 3;
+  APP_STATE_STOPPED = 4;
+  APP_STATE_REMOVED = 5;
+  APP_STATE_DOCKER_UNAVAILABLE = 6;
+}
+
+message AppContainer {
+  string service = 1;
+  string state = 2;
+  string status = 3;
 }

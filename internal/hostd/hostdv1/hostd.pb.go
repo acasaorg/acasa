@@ -136,6 +136,67 @@ func (UpdateState) EnumDescriptor() ([]byte, []int) {
 	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{1}
 }
 
+type AppState int32
+
+const (
+	AppState_APP_STATE_UNSPECIFIED        AppState = 0
+	AppState_APP_STATE_NOT_INSTALLED      AppState = 1
+	AppState_APP_STATE_UNFINISHED         AppState = 2
+	AppState_APP_STATE_RUNNING            AppState = 3
+	AppState_APP_STATE_STOPPED            AppState = 4
+	AppState_APP_STATE_REMOVED            AppState = 5
+	AppState_APP_STATE_DOCKER_UNAVAILABLE AppState = 6
+)
+
+// Enum value maps for AppState.
+var (
+	AppState_name = map[int32]string{
+		0: "APP_STATE_UNSPECIFIED",
+		1: "APP_STATE_NOT_INSTALLED",
+		2: "APP_STATE_UNFINISHED",
+		3: "APP_STATE_RUNNING",
+		4: "APP_STATE_STOPPED",
+		5: "APP_STATE_REMOVED",
+		6: "APP_STATE_DOCKER_UNAVAILABLE",
+	}
+	AppState_value = map[string]int32{
+		"APP_STATE_UNSPECIFIED":        0,
+		"APP_STATE_NOT_INSTALLED":      1,
+		"APP_STATE_UNFINISHED":         2,
+		"APP_STATE_RUNNING":            3,
+		"APP_STATE_STOPPED":            4,
+		"APP_STATE_REMOVED":            5,
+		"APP_STATE_DOCKER_UNAVAILABLE": 6,
+	}
+)
+
+func (x AppState) Enum() *AppState {
+	p := new(AppState)
+	*p = x
+	return p
+}
+
+func (x AppState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AppState) Descriptor() protoreflect.EnumDescriptor {
+	return file_acasa_hostd_v1_hostd_proto_enumTypes[2].Descriptor()
+}
+
+func (AppState) Type() protoreflect.EnumType {
+	return &file_acasa_hostd_v1_hostd_proto_enumTypes[2]
+}
+
+func (x AppState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AppState.Descriptor instead.
+func (AppState) EnumDescriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{2}
+}
+
 type GetStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1816,6 +1877,648 @@ func (x *AuditEntry) GetDetails() map[string]string {
 	return nil
 }
 
+type InstallAppRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// Raw signed catalogue envelope JSON, verified by acasa-hostd itself.
+	CatalogueEnvelope []byte `protobuf:"bytes,3,opt,name=catalogue_envelope,json=catalogueEnvelope,proto3" json:"catalogue_envelope,omitempty"`
+	// Raw manifest JSON matching manifest_sha256 in the signed envelope.
+	ManifestJson []byte `protobuf:"bytes,4,opt,name=manifest_json,json=manifestJson,proto3" json:"manifest_json,omitempty"`
+	// Raw Compose YAML matching compose_sha256 in the signed envelope.
+	ComposeYaml   []byte `protobuf:"bytes,5,opt,name=compose_yaml,json=composeYaml,proto3" json:"compose_yaml,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallAppRequest) Reset() {
+	*x = InstallAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallAppRequest) ProtoMessage() {}
+
+func (x *InstallAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallAppRequest.ProtoReflect.Descriptor instead.
+func (*InstallAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *InstallAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *InstallAppRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *InstallAppRequest) GetCatalogueEnvelope() []byte {
+	if x != nil {
+		return x.CatalogueEnvelope
+	}
+	return nil
+}
+
+func (x *InstallAppRequest) GetManifestJson() []byte {
+	if x != nil {
+		return x.ManifestJson
+	}
+	return nil
+}
+
+func (x *InstallAppRequest) GetComposeYaml() []byte {
+	if x != nil {
+		return x.ComposeYaml
+	}
+	return nil
+}
+
+type InstallAppResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// Loopback port on 127.0.0.1 assigned to this app's web service.
+	HostPort        uint32 `protobuf:"varint,3,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
+	AuditIncomplete bool   `protobuf:"varint,4,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *InstallAppResponse) Reset() {
+	*x = InstallAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallAppResponse) ProtoMessage() {}
+
+func (x *InstallAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallAppResponse.ProtoReflect.Descriptor instead.
+func (*InstallAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *InstallAppResponse) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *InstallAppResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *InstallAppResponse) GetHostPort() uint32 {
+	if x != nil {
+		return x.HostPort
+	}
+	return 0
+}
+
+func (x *InstallAppResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
+}
+
+type StartAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartAppRequest) Reset() {
+	*x = StartAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartAppRequest) ProtoMessage() {}
+
+func (x *StartAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartAppRequest.ProtoReflect.Descriptor instead.
+func (*StartAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *StartAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+type StartAppResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AppId           string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Version         string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	HostPort        uint32                 `protobuf:"varint,3,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
+	AuditIncomplete bool                   `protobuf:"varint,4,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StartAppResponse) Reset() {
+	*x = StartAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartAppResponse) ProtoMessage() {}
+
+func (x *StartAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartAppResponse.ProtoReflect.Descriptor instead.
+func (*StartAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *StartAppResponse) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *StartAppResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *StartAppResponse) GetHostPort() uint32 {
+	if x != nil {
+		return x.HostPort
+	}
+	return 0
+}
+
+func (x *StartAppResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
+}
+
+type StopAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopAppRequest) Reset() {
+	*x = StopAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopAppRequest) ProtoMessage() {}
+
+func (x *StopAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopAppRequest.ProtoReflect.Descriptor instead.
+func (*StopAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *StopAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+type StopAppResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AuditIncomplete bool                   `protobuf:"varint,1,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StopAppResponse) Reset() {
+	*x = StopAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopAppResponse) ProtoMessage() {}
+
+func (x *StopAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopAppResponse.ProtoReflect.Descriptor instead.
+func (*StopAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *StopAppResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
+}
+
+type RemoveAppRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// When false (default), containers and networks are removed and data stays on disk.
+	// When true, /var/lib/acasa/apps/<app_id> is also deleted.
+	DeleteData    bool `protobuf:"varint,2,opt,name=delete_data,json=deleteData,proto3" json:"delete_data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveAppRequest) Reset() {
+	*x = RemoveAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveAppRequest) ProtoMessage() {}
+
+func (x *RemoveAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveAppRequest.ProtoReflect.Descriptor instead.
+func (*RemoveAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *RemoveAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RemoveAppRequest) GetDeleteData() bool {
+	if x != nil {
+		return x.DeleteData
+	}
+	return false
+}
+
+type RemoveAppResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AuditIncomplete bool                   `protobuf:"varint,1,opt,name=audit_incomplete,json=auditIncomplete,proto3" json:"audit_incomplete,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RemoveAppResponse) Reset() {
+	*x = RemoveAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveAppResponse) ProtoMessage() {}
+
+func (x *RemoveAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveAppResponse.ProtoReflect.Descriptor instead.
+func (*RemoveAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *RemoveAppResponse) GetAuditIncomplete() bool {
+	if x != nil {
+		return x.AuditIncomplete
+	}
+	return false
+}
+
+type GetAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAppRequest) Reset() {
+	*x = GetAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAppRequest) ProtoMessage() {}
+
+func (x *GetAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAppRequest.ProtoReflect.Descriptor instead.
+func (*GetAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *GetAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+type GetAppResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AppId           string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Version         string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	HostPort        uint32                 `protobuf:"varint,3,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
+	State           AppState               `protobuf:"varint,4,opt,name=state,proto3,enum=acasa.hostd.v1.AppState" json:"state,omitempty"`
+	DockerAvailable bool                   `protobuf:"varint,5,opt,name=docker_available,json=dockerAvailable,proto3" json:"docker_available,omitempty"`
+	EverFinished    bool                   `protobuf:"varint,6,opt,name=ever_finished,json=everFinished,proto3" json:"ever_finished,omitempty"`
+	Containers      []*AppContainer        `protobuf:"bytes,7,rep,name=containers,proto3" json:"containers,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetAppResponse) Reset() {
+	*x = GetAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAppResponse) ProtoMessage() {}
+
+func (x *GetAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAppResponse.ProtoReflect.Descriptor instead.
+func (*GetAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *GetAppResponse) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *GetAppResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *GetAppResponse) GetHostPort() uint32 {
+	if x != nil {
+		return x.HostPort
+	}
+	return 0
+}
+
+func (x *GetAppResponse) GetState() AppState {
+	if x != nil {
+		return x.State
+	}
+	return AppState_APP_STATE_UNSPECIFIED
+}
+
+func (x *GetAppResponse) GetDockerAvailable() bool {
+	if x != nil {
+		return x.DockerAvailable
+	}
+	return false
+}
+
+func (x *GetAppResponse) GetEverFinished() bool {
+	if x != nil {
+		return x.EverFinished
+	}
+	return false
+}
+
+func (x *GetAppResponse) GetContainers() []*AppContainer {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
+}
+
+type AppContainer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppContainer) Reset() {
+	*x = AppContainer{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppContainer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppContainer) ProtoMessage() {}
+
+func (x *AppContainer) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppContainer.ProtoReflect.Descriptor instead.
+func (*AppContainer) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *AppContainer) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *AppContainer) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *AppContainer) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
 var File_acasa_hostd_v1_hostd_proto protoreflect.FileDescriptor
 
 const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
@@ -1931,7 +2634,51 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\adetails\x18\b \x03(\v2'.acasa.hostd.v1.AuditEntry.DetailsEntryR\adetails\x1a:\n" +
 	"\fDetailsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*q\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbb\x01\n" +
+	"\x11InstallAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12-\n" +
+	"\x12catalogue_envelope\x18\x03 \x01(\fR\x11catalogueEnvelope\x12#\n" +
+	"\rmanifest_json\x18\x04 \x01(\fR\fmanifestJson\x12!\n" +
+	"\fcompose_yaml\x18\x05 \x01(\fR\vcomposeYaml\"\x8d\x01\n" +
+	"\x12InstallAppResponse\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\thost_port\x18\x03 \x01(\rR\bhostPort\x12)\n" +
+	"\x10audit_incomplete\x18\x04 \x01(\bR\x0fauditIncomplete\"(\n" +
+	"\x0fStartAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\"\x8b\x01\n" +
+	"\x10StartAppResponse\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\thost_port\x18\x03 \x01(\rR\bhostPort\x12)\n" +
+	"\x10audit_incomplete\x18\x04 \x01(\bR\x0fauditIncomplete\"'\n" +
+	"\x0eStopAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\"<\n" +
+	"\x0fStopAppResponse\x12)\n" +
+	"\x10audit_incomplete\x18\x01 \x01(\bR\x0fauditIncomplete\"J\n" +
+	"\x10RemoveAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
+	"\vdelete_data\x18\x02 \x01(\bR\n" +
+	"deleteData\">\n" +
+	"\x11RemoveAppResponse\x12)\n" +
+	"\x10audit_incomplete\x18\x01 \x01(\bR\x0fauditIncomplete\"&\n" +
+	"\rGetAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\"\x9c\x02\n" +
+	"\x0eGetAppResponse\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\thost_port\x18\x03 \x01(\rR\bhostPort\x12.\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x18.acasa.hostd.v1.AppStateR\x05state\x12)\n" +
+	"\x10docker_available\x18\x05 \x01(\bR\x0fdockerAvailable\x12#\n" +
+	"\rever_finished\x18\x06 \x01(\bR\feverFinished\x12<\n" +
+	"\n" +
+	"containers\x18\a \x03(\v2\x1c.acasa.hostd.v1.AppContainerR\n" +
+	"containers\"V\n" +
+	"\fAppContainer\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status*q\n" +
 	"\n" +
 	"SetupState\x12\x1b\n" +
 	"\x17SETUP_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -1942,7 +2689,15 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11UPDATE_STATE_NONE\x10\x01\x12\x19\n" +
 	"\x15UPDATE_STATE_APPROVED\x10\x02\x12\x1b\n" +
-	"\x17UPDATE_STATE_INSTALLING\x10\x032\xb6\b\n" +
+	"\x17UPDATE_STATE_INSTALLING\x10\x03*\xc3\x01\n" +
+	"\bAppState\x12\x19\n" +
+	"\x15APP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17APP_STATE_NOT_INSTALLED\x10\x01\x12\x18\n" +
+	"\x14APP_STATE_UNFINISHED\x10\x02\x12\x15\n" +
+	"\x11APP_STATE_RUNNING\x10\x03\x12\x15\n" +
+	"\x11APP_STATE_STOPPED\x10\x04\x12\x15\n" +
+	"\x11APP_STATE_REMOVED\x10\x05\x12 \n" +
+	"\x1cAPP_STATE_DOCKER_UNAVAILABLE\x10\x062\xc1\v\n" +
 	"\vHostService\x12P\n" +
 	"\tGetStatus\x12 .acasa.hostd.v1.GetStatusRequest\x1a!.acasa.hostd.v1.GetStatusResponse\x12V\n" +
 	"\vClaimServer\x12\".acasa.hostd.v1.ClaimServerRequest\x1a#.acasa.hostd.v1.ClaimServerResponse\x12X\n" +
@@ -1955,7 +2710,13 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\fCancelUpdate\x12#.acasa.hostd.v1.CancelUpdateRequest\x1a$.acasa.hostd.v1.CancelUpdateResponse\x12V\n" +
 	"\vResetAdmins\x12\".acasa.hostd.v1.ResetAdminsRequest\x1a#.acasa.hostd.v1.ResetAdminsResponse\x12e\n" +
 	"\x10ListAuditEntries\x12'.acasa.hostd.v1.ListAuditEntriesRequest\x1a(.acasa.hostd.v1.ListAuditEntriesResponse\x12j\n" +
-	"\x11WatchAuditEntries\x12(.acasa.hostd.v1.WatchAuditEntriesRequest\x1a).acasa.hostd.v1.WatchAuditEntriesResponse0\x01B2Z0github.com/acasaorg/acasa/internal/hostd/hostdv1b\x06proto3"
+	"\x11WatchAuditEntries\x12(.acasa.hostd.v1.WatchAuditEntriesRequest\x1a).acasa.hostd.v1.WatchAuditEntriesResponse0\x01\x12S\n" +
+	"\n" +
+	"InstallApp\x12!.acasa.hostd.v1.InstallAppRequest\x1a\".acasa.hostd.v1.InstallAppResponse\x12M\n" +
+	"\bStartApp\x12\x1f.acasa.hostd.v1.StartAppRequest\x1a .acasa.hostd.v1.StartAppResponse\x12J\n" +
+	"\aStopApp\x12\x1e.acasa.hostd.v1.StopAppRequest\x1a\x1f.acasa.hostd.v1.StopAppResponse\x12P\n" +
+	"\tRemoveApp\x12 .acasa.hostd.v1.RemoveAppRequest\x1a!.acasa.hostd.v1.RemoveAppResponse\x12G\n" +
+	"\x06GetApp\x12\x1d.acasa.hostd.v1.GetAppRequest\x1a\x1e.acasa.hostd.v1.GetAppResponseB2Z0github.com/acasaorg/acasa/internal/hostd/hostdv1b\x06proto3"
 
 var (
 	file_acasa_hostd_v1_hostd_proto_rawDescOnce sync.Once
@@ -1969,92 +2730,116 @@ func file_acasa_hostd_v1_hostd_proto_rawDescGZIP() []byte {
 	return file_acasa_hostd_v1_hostd_proto_rawDescData
 }
 
-var file_acasa_hostd_v1_hostd_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_acasa_hostd_v1_hostd_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
 	(SetupState)(0),                   // 0: acasa.hostd.v1.SetupState
 	(UpdateState)(0),                  // 1: acasa.hostd.v1.UpdateState
-	(*GetStatusRequest)(nil),          // 2: acasa.hostd.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),         // 3: acasa.hostd.v1.GetStatusResponse
-	(*ClaimServerRequest)(nil),        // 4: acasa.hostd.v1.ClaimServerRequest
-	(*ClaimServerResponse)(nil),       // 5: acasa.hostd.v1.ClaimServerResponse
-	(*WatchAdminsRequest)(nil),        // 6: acasa.hostd.v1.WatchAdminsRequest
-	(*WatchAdminsResponse)(nil),       // 7: acasa.hostd.v1.WatchAdminsResponse
-	(*Admin)(nil),                     // 8: acasa.hostd.v1.Admin
-	(*MakePlanRequest)(nil),           // 9: acasa.hostd.v1.MakePlanRequest
-	(*UpdateAcasa)(nil),               // 10: acasa.hostd.v1.UpdateAcasa
-	(*AddAdmin)(nil),                  // 11: acasa.hostd.v1.AddAdmin
-	(*ChangePassword)(nil),            // 12: acasa.hostd.v1.ChangePassword
-	(*RemoveAdmin)(nil),               // 13: acasa.hostd.v1.RemoveAdmin
-	(*MakePlanResponse)(nil),          // 14: acasa.hostd.v1.MakePlanResponse
-	(*ConfirmPlanRequest)(nil),        // 15: acasa.hostd.v1.ConfirmPlanRequest
-	(*PasswordProof)(nil),             // 16: acasa.hostd.v1.PasswordProof
-	(*ConfirmPlanResponse)(nil),       // 17: acasa.hostd.v1.ConfirmPlanResponse
-	(*GetPlanRequest)(nil),            // 18: acasa.hostd.v1.GetPlanRequest
-	(*GetPlanResponse)(nil),           // 19: acasa.hostd.v1.GetPlanResponse
-	(*GetUpdateRequest)(nil),          // 20: acasa.hostd.v1.GetUpdateRequest
-	(*GetUpdateResponse)(nil),         // 21: acasa.hostd.v1.GetUpdateResponse
-	(*SendReleaseRequest)(nil),        // 22: acasa.hostd.v1.SendReleaseRequest
-	(*SendReleaseResponse)(nil),       // 23: acasa.hostd.v1.SendReleaseResponse
-	(*CancelUpdateRequest)(nil),       // 24: acasa.hostd.v1.CancelUpdateRequest
-	(*CancelUpdateResponse)(nil),      // 25: acasa.hostd.v1.CancelUpdateResponse
-	(*ResetAdminsRequest)(nil),        // 26: acasa.hostd.v1.ResetAdminsRequest
-	(*ResetAdminsResponse)(nil),       // 27: acasa.hostd.v1.ResetAdminsResponse
-	(*ListAuditEntriesRequest)(nil),   // 28: acasa.hostd.v1.ListAuditEntriesRequest
-	(*ListAuditEntriesResponse)(nil),  // 29: acasa.hostd.v1.ListAuditEntriesResponse
-	(*WatchAuditEntriesRequest)(nil),  // 30: acasa.hostd.v1.WatchAuditEntriesRequest
-	(*WatchAuditEntriesResponse)(nil), // 31: acasa.hostd.v1.WatchAuditEntriesResponse
-	(*AuditEntry)(nil),                // 32: acasa.hostd.v1.AuditEntry
-	nil,                               // 33: acasa.hostd.v1.GetPlanResponse.DetailsEntry
-	nil,                               // 34: acasa.hostd.v1.AuditEntry.DetailsEntry
-	(*timestamppb.Timestamp)(nil),     // 35: google.protobuf.Timestamp
+	(AppState)(0),                     // 2: acasa.hostd.v1.AppState
+	(*GetStatusRequest)(nil),          // 3: acasa.hostd.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),         // 4: acasa.hostd.v1.GetStatusResponse
+	(*ClaimServerRequest)(nil),        // 5: acasa.hostd.v1.ClaimServerRequest
+	(*ClaimServerResponse)(nil),       // 6: acasa.hostd.v1.ClaimServerResponse
+	(*WatchAdminsRequest)(nil),        // 7: acasa.hostd.v1.WatchAdminsRequest
+	(*WatchAdminsResponse)(nil),       // 8: acasa.hostd.v1.WatchAdminsResponse
+	(*Admin)(nil),                     // 9: acasa.hostd.v1.Admin
+	(*MakePlanRequest)(nil),           // 10: acasa.hostd.v1.MakePlanRequest
+	(*UpdateAcasa)(nil),               // 11: acasa.hostd.v1.UpdateAcasa
+	(*AddAdmin)(nil),                  // 12: acasa.hostd.v1.AddAdmin
+	(*ChangePassword)(nil),            // 13: acasa.hostd.v1.ChangePassword
+	(*RemoveAdmin)(nil),               // 14: acasa.hostd.v1.RemoveAdmin
+	(*MakePlanResponse)(nil),          // 15: acasa.hostd.v1.MakePlanResponse
+	(*ConfirmPlanRequest)(nil),        // 16: acasa.hostd.v1.ConfirmPlanRequest
+	(*PasswordProof)(nil),             // 17: acasa.hostd.v1.PasswordProof
+	(*ConfirmPlanResponse)(nil),       // 18: acasa.hostd.v1.ConfirmPlanResponse
+	(*GetPlanRequest)(nil),            // 19: acasa.hostd.v1.GetPlanRequest
+	(*GetPlanResponse)(nil),           // 20: acasa.hostd.v1.GetPlanResponse
+	(*GetUpdateRequest)(nil),          // 21: acasa.hostd.v1.GetUpdateRequest
+	(*GetUpdateResponse)(nil),         // 22: acasa.hostd.v1.GetUpdateResponse
+	(*SendReleaseRequest)(nil),        // 23: acasa.hostd.v1.SendReleaseRequest
+	(*SendReleaseResponse)(nil),       // 24: acasa.hostd.v1.SendReleaseResponse
+	(*CancelUpdateRequest)(nil),       // 25: acasa.hostd.v1.CancelUpdateRequest
+	(*CancelUpdateResponse)(nil),      // 26: acasa.hostd.v1.CancelUpdateResponse
+	(*ResetAdminsRequest)(nil),        // 27: acasa.hostd.v1.ResetAdminsRequest
+	(*ResetAdminsResponse)(nil),       // 28: acasa.hostd.v1.ResetAdminsResponse
+	(*ListAuditEntriesRequest)(nil),   // 29: acasa.hostd.v1.ListAuditEntriesRequest
+	(*ListAuditEntriesResponse)(nil),  // 30: acasa.hostd.v1.ListAuditEntriesResponse
+	(*WatchAuditEntriesRequest)(nil),  // 31: acasa.hostd.v1.WatchAuditEntriesRequest
+	(*WatchAuditEntriesResponse)(nil), // 32: acasa.hostd.v1.WatchAuditEntriesResponse
+	(*AuditEntry)(nil),                // 33: acasa.hostd.v1.AuditEntry
+	(*InstallAppRequest)(nil),         // 34: acasa.hostd.v1.InstallAppRequest
+	(*InstallAppResponse)(nil),        // 35: acasa.hostd.v1.InstallAppResponse
+	(*StartAppRequest)(nil),           // 36: acasa.hostd.v1.StartAppRequest
+	(*StartAppResponse)(nil),          // 37: acasa.hostd.v1.StartAppResponse
+	(*StopAppRequest)(nil),            // 38: acasa.hostd.v1.StopAppRequest
+	(*StopAppResponse)(nil),           // 39: acasa.hostd.v1.StopAppResponse
+	(*RemoveAppRequest)(nil),          // 40: acasa.hostd.v1.RemoveAppRequest
+	(*RemoveAppResponse)(nil),         // 41: acasa.hostd.v1.RemoveAppResponse
+	(*GetAppRequest)(nil),             // 42: acasa.hostd.v1.GetAppRequest
+	(*GetAppResponse)(nil),            // 43: acasa.hostd.v1.GetAppResponse
+	(*AppContainer)(nil),              // 44: acasa.hostd.v1.AppContainer
+	nil,                               // 45: acasa.hostd.v1.GetPlanResponse.DetailsEntry
+	nil,                               // 46: acasa.hostd.v1.AuditEntry.DetailsEntry
+	(*timestamppb.Timestamp)(nil),     // 47: google.protobuf.Timestamp
 }
 var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	0,  // 0: acasa.hostd.v1.GetStatusResponse.setup_state:type_name -> acasa.hostd.v1.SetupState
-	8,  // 1: acasa.hostd.v1.WatchAdminsResponse.admins:type_name -> acasa.hostd.v1.Admin
-	11, // 2: acasa.hostd.v1.MakePlanRequest.add_admin:type_name -> acasa.hostd.v1.AddAdmin
-	12, // 3: acasa.hostd.v1.MakePlanRequest.change_password:type_name -> acasa.hostd.v1.ChangePassword
-	13, // 4: acasa.hostd.v1.MakePlanRequest.remove_admin:type_name -> acasa.hostd.v1.RemoveAdmin
-	10, // 5: acasa.hostd.v1.MakePlanRequest.update_acasa:type_name -> acasa.hostd.v1.UpdateAcasa
-	35, // 6: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
-	16, // 7: acasa.hostd.v1.ConfirmPlanRequest.password:type_name -> acasa.hostd.v1.PasswordProof
-	33, // 8: acasa.hostd.v1.GetPlanResponse.details:type_name -> acasa.hostd.v1.GetPlanResponse.DetailsEntry
-	35, // 9: acasa.hostd.v1.GetPlanResponse.expires_at:type_name -> google.protobuf.Timestamp
+	9,  // 1: acasa.hostd.v1.WatchAdminsResponse.admins:type_name -> acasa.hostd.v1.Admin
+	12, // 2: acasa.hostd.v1.MakePlanRequest.add_admin:type_name -> acasa.hostd.v1.AddAdmin
+	13, // 3: acasa.hostd.v1.MakePlanRequest.change_password:type_name -> acasa.hostd.v1.ChangePassword
+	14, // 4: acasa.hostd.v1.MakePlanRequest.remove_admin:type_name -> acasa.hostd.v1.RemoveAdmin
+	11, // 5: acasa.hostd.v1.MakePlanRequest.update_acasa:type_name -> acasa.hostd.v1.UpdateAcasa
+	47, // 6: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
+	17, // 7: acasa.hostd.v1.ConfirmPlanRequest.password:type_name -> acasa.hostd.v1.PasswordProof
+	45, // 8: acasa.hostd.v1.GetPlanResponse.details:type_name -> acasa.hostd.v1.GetPlanResponse.DetailsEntry
+	47, // 9: acasa.hostd.v1.GetPlanResponse.expires_at:type_name -> google.protobuf.Timestamp
 	1,  // 10: acasa.hostd.v1.GetUpdateResponse.state:type_name -> acasa.hostd.v1.UpdateState
-	35, // 11: acasa.hostd.v1.GetUpdateResponse.expires_at:type_name -> google.protobuf.Timestamp
-	32, // 12: acasa.hostd.v1.ListAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
-	32, // 13: acasa.hostd.v1.WatchAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
-	35, // 14: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
-	34, // 15: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
-	2,  // 16: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
-	4,  // 17: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
-	6,  // 18: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
-	9,  // 19: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
-	15, // 20: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
-	18, // 21: acasa.hostd.v1.HostService.GetPlan:input_type -> acasa.hostd.v1.GetPlanRequest
-	20, // 22: acasa.hostd.v1.HostService.GetUpdate:input_type -> acasa.hostd.v1.GetUpdateRequest
-	22, // 23: acasa.hostd.v1.HostService.SendRelease:input_type -> acasa.hostd.v1.SendReleaseRequest
-	24, // 24: acasa.hostd.v1.HostService.CancelUpdate:input_type -> acasa.hostd.v1.CancelUpdateRequest
-	26, // 25: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
-	28, // 26: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
-	30, // 27: acasa.hostd.v1.HostService.WatchAuditEntries:input_type -> acasa.hostd.v1.WatchAuditEntriesRequest
-	3,  // 28: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
-	5,  // 29: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
-	7,  // 30: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
-	14, // 31: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
-	17, // 32: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
-	19, // 33: acasa.hostd.v1.HostService.GetPlan:output_type -> acasa.hostd.v1.GetPlanResponse
-	21, // 34: acasa.hostd.v1.HostService.GetUpdate:output_type -> acasa.hostd.v1.GetUpdateResponse
-	23, // 35: acasa.hostd.v1.HostService.SendRelease:output_type -> acasa.hostd.v1.SendReleaseResponse
-	25, // 36: acasa.hostd.v1.HostService.CancelUpdate:output_type -> acasa.hostd.v1.CancelUpdateResponse
-	27, // 37: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
-	29, // 38: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
-	31, // 39: acasa.hostd.v1.HostService.WatchAuditEntries:output_type -> acasa.hostd.v1.WatchAuditEntriesResponse
-	28, // [28:40] is the sub-list for method output_type
-	16, // [16:28] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	47, // 11: acasa.hostd.v1.GetUpdateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	33, // 12: acasa.hostd.v1.ListAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
+	33, // 13: acasa.hostd.v1.WatchAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
+	47, // 14: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
+	46, // 15: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
+	2,  // 16: acasa.hostd.v1.GetAppResponse.state:type_name -> acasa.hostd.v1.AppState
+	44, // 17: acasa.hostd.v1.GetAppResponse.containers:type_name -> acasa.hostd.v1.AppContainer
+	3,  // 18: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
+	5,  // 19: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
+	7,  // 20: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
+	10, // 21: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
+	16, // 22: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
+	19, // 23: acasa.hostd.v1.HostService.GetPlan:input_type -> acasa.hostd.v1.GetPlanRequest
+	21, // 24: acasa.hostd.v1.HostService.GetUpdate:input_type -> acasa.hostd.v1.GetUpdateRequest
+	23, // 25: acasa.hostd.v1.HostService.SendRelease:input_type -> acasa.hostd.v1.SendReleaseRequest
+	25, // 26: acasa.hostd.v1.HostService.CancelUpdate:input_type -> acasa.hostd.v1.CancelUpdateRequest
+	27, // 27: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
+	29, // 28: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
+	31, // 29: acasa.hostd.v1.HostService.WatchAuditEntries:input_type -> acasa.hostd.v1.WatchAuditEntriesRequest
+	34, // 30: acasa.hostd.v1.HostService.InstallApp:input_type -> acasa.hostd.v1.InstallAppRequest
+	36, // 31: acasa.hostd.v1.HostService.StartApp:input_type -> acasa.hostd.v1.StartAppRequest
+	38, // 32: acasa.hostd.v1.HostService.StopApp:input_type -> acasa.hostd.v1.StopAppRequest
+	40, // 33: acasa.hostd.v1.HostService.RemoveApp:input_type -> acasa.hostd.v1.RemoveAppRequest
+	42, // 34: acasa.hostd.v1.HostService.GetApp:input_type -> acasa.hostd.v1.GetAppRequest
+	4,  // 35: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
+	6,  // 36: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
+	8,  // 37: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
+	15, // 38: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
+	18, // 39: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
+	20, // 40: acasa.hostd.v1.HostService.GetPlan:output_type -> acasa.hostd.v1.GetPlanResponse
+	22, // 41: acasa.hostd.v1.HostService.GetUpdate:output_type -> acasa.hostd.v1.GetUpdateResponse
+	24, // 42: acasa.hostd.v1.HostService.SendRelease:output_type -> acasa.hostd.v1.SendReleaseResponse
+	26, // 43: acasa.hostd.v1.HostService.CancelUpdate:output_type -> acasa.hostd.v1.CancelUpdateResponse
+	28, // 44: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
+	30, // 45: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
+	32, // 46: acasa.hostd.v1.HostService.WatchAuditEntries:output_type -> acasa.hostd.v1.WatchAuditEntriesResponse
+	35, // 47: acasa.hostd.v1.HostService.InstallApp:output_type -> acasa.hostd.v1.InstallAppResponse
+	37, // 48: acasa.hostd.v1.HostService.StartApp:output_type -> acasa.hostd.v1.StartAppResponse
+	39, // 49: acasa.hostd.v1.HostService.StopApp:output_type -> acasa.hostd.v1.StopAppResponse
+	41, // 50: acasa.hostd.v1.HostService.RemoveApp:output_type -> acasa.hostd.v1.RemoveAppResponse
+	43, // 51: acasa.hostd.v1.HostService.GetApp:output_type -> acasa.hostd.v1.GetAppResponse
+	35, // [35:52] is the sub-list for method output_type
+	18, // [18:35] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_acasa_hostd_v1_hostd_proto_init() }
@@ -2076,8 +2861,8 @@ func file_acasa_hostd_v1_hostd_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_acasa_hostd_v1_hostd_proto_rawDesc), len(file_acasa_hostd_v1_hostd_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   33,
+			NumEnums:      3,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
