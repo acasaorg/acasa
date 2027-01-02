@@ -123,6 +123,29 @@ func TestReinstallWithoutTheImage(t *testing.T) {
 	b.want("", "start", "install")(b.do(JobInstall))
 }
 
+// The container runs, but acasa-hostd stopped before it wrote that down.
+func TestAnAppThatCameBackHalf(t *testing.T) {
+	half := &hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, Removed: true, State: hostdv1.AppState_APP_STATE_RUNNING}
+	b := newBench(t)
+	b.host.Put(half)
+	b.want("", "start")(b.do(JobInstall))
+	all, err := b.Apps(t.Context())
+	if err != nil || !all[kuma].Installed() {
+		t.Errorf("got %+v, %v", all[kuma], err)
+	}
+	b.host.Put(half)
+	b.want("", "stop")(b.do(JobStop))
+}
+
+// The time that a long step took before doesn't count.
+func TestTheHostComesBack(t *testing.T) {
+	b := newBench(t)
+	b.hostGone = 50 * time.Millisecond
+	b.host.Slow = 100 * time.Millisecond
+	b.host.Fail("install", status.Error(codes.Unavailable, "gone"))
+	b.want("", "install", "install")(b.do(JobInstall))
+}
+
 func TestBusyIsNoFailure(t *testing.T) {
 	b := newBench(t)
 	b.host.Fail("install", storetest.Refuse("BUSY"), storetest.Refuse("UPDATE_OPEN"), status.Error(codes.Unavailable, "gone"))
@@ -170,8 +193,8 @@ func TestWhatIsOffered(t *testing.T) {
 	b.site.Set("/apps/index.json", []byte(`{}`))
 	offered(OffersReady, 1) // the last good one stays
 	b.now = good.Add(8 * 24 * time.Hour)
-	offered(OffersUntrusted, 0) // but not for ever
-	if _, err := b.Do(t.Context(), JobInstall, kuma, ""); !errors.Is(err, ErrListUntrusted) {
+	offered(OffersExpired, 0) // but not for ever
+	if _, err := b.Do(t.Context(), JobInstall, kuma, ""); !errors.Is(err, ErrListExpired) {
 		t.Errorf("got %v", err)
 	}
 

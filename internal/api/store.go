@@ -123,7 +123,7 @@ type StoreAppDetail struct {
 	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
 	CanInstall          bool                  `json:"can_install" doc:"It can be installed now"`
 	Job                 *Job                  `json:"job,omitempty" doc:"The newest job of this app, for admins"`
-	Offers              string                `json:"offers" doc:"Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted"`
+	Offers              string                `json:"offers" doc:"Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable, untrusted or expired"`
 }
 
 // StoreApps is the whole store.
@@ -534,7 +534,7 @@ func (now appsNow) describe(id string, to *StoreAppSummary) {
 	}
 	_, offered := now.offered[id]
 	// The files of an app that was healthy once are still here.
-	to.CanInstall = now.known && !to.Installed && (offered || app.EverFinished)
+	to.CanInstall = now.known && !to.Installed && app.State != appstore.StateDamaged && (offered || app.EverFinished)
 	if job, ok := now.jobs[id]; ok {
 		out := toJob(job)
 		to.Job = &out

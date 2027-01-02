@@ -28,6 +28,7 @@ import (
 // Host keeps apps in memory, and nothing runs.
 type Host struct {
 	hostdv1.HostServiceClient
+	Slow time.Duration // how long InstallApp takes
 
 	mu    sync.Mutex
 	apps  map[string]*hostdv1.GetAppResponse
@@ -100,6 +101,7 @@ func (h *Host) ListApps(context.Context, *hostdv1.ListAppsRequest, ...grpc.CallO
 
 // InstallApp implements the contract.
 func (h *Host) InstallApp(_ context.Context, in *hostdv1.InstallAppRequest, _ ...grpc.CallOption) (*hostdv1.InstallAppResponse, error) {
+	time.Sleep(h.Slow)
 	h.mu.Lock()
 	err := h.next("install")
 	h.mu.Unlock()

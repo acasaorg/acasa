@@ -57,6 +57,7 @@ const (
 	OffersReady       Offers = "ready"
 	OffersUnreachable Offers = "unreachable"
 	OffersUntrusted   Offers = "untrusted"
+	OffersExpired     Offers = "expired"
 )
 
 // What a person can read about a job that failed. The reason of acasa-hostd is in
@@ -67,6 +68,7 @@ var (
 	ErrNotAvailable    = &Error{Code: "app_not_available"}
 	ErrListUnreachable = &Error{Code: "app_list_unreachable"}
 	ErrListUntrusted   = &Error{Code: "app_list_untrusted"}
+	ErrListExpired     = &Error{Code: "app_list_expired"}
 	// ErrSetupUnavailable answers everything that changes the setup of an app, until
 	// acasa really uses such a setup.
 	ErrSetupUnavailable = &Error{Code: "app_setup_unavailable"}
@@ -246,16 +248,19 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 			return err
 		}
 		defer r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
-		began, answered := time.Now(), time.Now()
+		began := time.Now()
+		var goneSince time.Time
 		for {
 			err := step(ctx, in)
 			reason := accounts.HostReason(err)
 			gone := reason == "" && status.Code(err) == codes.Unavailable
 			if !gone {
-				answered = time.Now()
+				goneSince = time.Time{}
+			} else if goneSince.IsZero() {
+				goneSince = time.Now()
 			}
 			busy := reason == "BUSY" || reason == "UPDATE_OPEN" || reason == "CANCELED"
-			wait := busy && time.Since(began) < r.patience || gone && time.Since(answered) < r.hostGone
+			wait := busy && time.Since(began) < r.patience || gone && time.Since(goneSince) < r.hostGone
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -282,7 +287,7 @@ func (r *Runner) install(ctx context.Context, in input) error {
 		return err
 	}
 	if app.EverFinished {
-		if app.State == StateRunning {
+		if app.State == StateRunning && !app.Removed { // else it came back only half
 			return nil
 		}
 		// Its files are still here. This also works without the internet.
@@ -334,7 +339,7 @@ func (r *Runner) start(ctx context.Context, in input) error {
 
 func (r *Runner) stop(ctx context.Context, in input) error {
 	app, err := r.app(ctx, in.App)
-	if err != nil || app.Removed || app.State == StateNotInstalled {
+	if err != nil || app.State == StateRemoved || app.State == StateNotInstalled {
 		return err
 	}
 	_, err = r.host.StopApp(ctx, &hostdv1.StopAppRequest{AppId: in.App})
@@ -372,7 +377,10 @@ func (r *Runner) Offered(ctx context.Context, wait time.Duration) (map[string]st
 		return nil, r.problem
 	}
 	if r.signed.index.IsExpired(r.now()) {
-		return nil, OffersUntrusted
+		if r.loading != nil {
+			return nil, OffersLoading
+		}
+		return nil, OffersExpired
 	}
 	return r.signed.index.AllNewest(), OffersReady
 }
@@ -387,6 +395,8 @@ func (r *Runner) newest(ctx context.Context, id string) (string, error) {
 		return "", ErrListUnreachable
 	case OffersUntrusted:
 		return "", ErrListUntrusted
+	case OffersExpired:
+		return "", ErrListExpired
 	}
 	return "", ErrNotAvailable
 }
@@ -517,7 +527,7 @@ func known(err error) error {
 	case errors.Is(err, catalogue.ErrAppNotFound):
 		code = ErrNotAvailable.Code
 	case errors.Is(err, catalogue.ErrExpiredIndex):
-		code = "app_list_expired"
+		code = ErrListExpired.Code
 	case errors.Is(err, catalogue.ErrDigestMismatch), errors.Is(err, catalogue.ErrInvalidManifest):
 		code = "app_untrusted"
 	default:

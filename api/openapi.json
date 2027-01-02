@@ -2305,7 +2305,7 @@
             "type": "string"
           },
           "offers": {
-            "description": "Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted",
+            "description": "Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable, untrusted or expired",
             "type": "string"
           },
           "pending_changes": {

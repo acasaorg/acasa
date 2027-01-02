@@ -1028,7 +1028,7 @@ export type StoreAppDetail = {
     minimum_memory_mb?: number;
     name: string;
     /**
-     * Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted
+     * Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable, untrusted or expired
      */
     offers: string;
     pending_changes: Array<StoreChangelogEntry>;
