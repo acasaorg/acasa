@@ -165,6 +165,7 @@ vm-test:
 	$(MAKE) release
 	$(MAKE) restic
 	CGO_ENABLED=0 go build -trimpath -o .dev/backup-test ./test/vm/backup
+	CGO_ENABLED=0 go build -trimpath -o .dev/appctl-test ./test/vm/appctl
 	go test ./test/vm -list '$(T)' | grep ^Test || { echo "no scenario is called $(T)"; exit 1; }
 	$(MAKE) -k -j2 --output-sync=target $(addprefix vm-on-,$(VM))
 vm-on-%:

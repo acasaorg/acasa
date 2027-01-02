@@ -74,6 +74,12 @@ type machine struct {
 // boot starts a fresh system, with empty extra disks of the given sizes.
 func boot(t *testing.T, system string, disks ...int64) *machine {
 	t.Helper()
+	return bootWithMemory(t, system, 1024, disks...)
+}
+
+// bootWithMemory starts a fresh system with the requested RAM in MiB.
+func bootWithMemory(t *testing.T, system string, memMB int, disks ...int64) *machine {
+	t.Helper()
 	folder, err := filepath.Abs("../../.dev/vm")
 	must(t, err)
 	must(t, os.MkdirAll(folder, 0o700))
@@ -89,7 +95,7 @@ func boot(t *testing.T, system string, disks ...int64) *machine {
 	console := filepath.Join(folder, strings.ReplaceAll(t.Name(), "/", "-")+".log")
 
 	args := []string{
-		"-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "1024",
+		"-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", fmt.Sprintf("%d", memMB),
 		"-nodefaults", "-display", "none", "-vga", "std", // Debian restarts forever without one
 		"-serial", "file:" + console,
 		"-S", "-qmp", "stdio", // waits until its disk is large enough
