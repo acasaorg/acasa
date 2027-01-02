@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -28,11 +29,14 @@ func (f *fakeRestore) Database() string { return f.file }
 
 func (f *fakeRestore) Plan([]string, *release.Before) installer.Admins { return f.admins }
 
-func (f *fakeRestore) Run(_ context.Context, admins installer.Admins, _ *release.Before) (string, error) {
+func (f *fakeRestore) Run(_ context.Context, admins installer.Admins, tell func(string)) error {
 	if f.ran = true; admins != f.admins {
-		return "", errors.New("another plan than the one that was shown")
+		return errors.New("another plan than the one that was shown")
 	}
-	return f.code, f.err
+	if f.code != "" {
+		tell(f.code)
+	}
+	return f.err
 }
 
 func (f *fakeRestore) Close() error {
@@ -61,27 +65,28 @@ func TestTheQuestionBeforeARestore(t *testing.T) {
 		err    string
 		ran    bool
 	}{
-		"yes":             {"yes\n", fakeRestore{}, nil, "acasa runs with the restored data", "", true},
+		"yes":             {"yes\n", fakeRestore{}, nil, "acasa has the restored data", "", true},
 		"no":              {"no\n", fakeRestore{}, nil, `"Ana", "Ion\x1b[2J"`, "nothing has changed", false},
 		"no answer":       {"", fakeRestore{}, nil, "", "nothing has changed", false},
 		"a bad backup":    {"yes\n", fakeRestore{}, backup.ErrDamaged, "", "nothing has changed", false},
 		"a new owner":     {"yes\n", fakeRestore{admins: installer.Leave, code: "K7QF"}, nil, "NONE OF THEM", "", true},
-		"the code":        {"yes\n", fakeRestore{admins: installer.NewCode, code: "K7QF"}, nil, "K7QF\n\nThen type one of these names with a new password, and you have that account again: \"Ana\"", "", true},
+		"the code":        {"yes\n", fakeRestore{admins: installer.NewCode, code: "K7QF"}, nil, "enter the setup code K7QF\nThen type one of these names with a new password, and you have that account again: \"Ana\"", "", true},
 		"it didn't work":  {"yes\n", fakeRestore{err: errors.New("it hangs")}, nil, "", "it hangs", true},
-		"nobody knows":    {"yes\n", fakeRestore{code: "K7QF", err: errors.New("it hangs")}, nil, "If the restore still works, acasa waits for its owner with this setup code: K7QF", "it hangs", true},
+		"nobody knows":    {"yes\n", fakeRestore{code: "K7QF", err: errors.New("it hangs")}, nil, "If the restore works, acasa waits for its owner with this setup code:\n\n  K7QF", "it hangs", true},
+		"no answer after": {"yes\n", fakeRestore{err: fmt.Errorf("%w, but nothing answers", installer.ErrRestored)}, nil, "acasa has the restored data", "nothing answers", true},
 		"the admins back": {"yes\n", fakeRestore{admins: installer.Return}, nil, "The admins from before the restore come back", "", true},
 	} {
 		b := newBackups(t)
 		b.begin = func(context.Context) (restoring, error) { return &c.f, nil }
 		worked := false
 		said, err := b.talk(t, c.answer, func(ctx context.Context) error {
-			return b.replace(ctx, nil, func(string) ([]dbcopy.Account, error) { return []dbcopy.Account{ana, ion}, c.fetch },
+			return b.replace(ctx, nil, "", func(string) ([]dbcopy.Account, error) { return []dbcopy.Account{ana, ion}, c.fetch },
 				func() error { worked = true; return nil })
 		})
 		if (err == nil) != (c.err == "") || err != nil && !strings.Contains(err.Error(), c.err) || !strings.Contains(said, c.says) {
 			t.Errorf("%s: %v\n%s", name, err, said)
 		}
-		if c.f.ran != c.ran || !c.f.closed || worked != (err == nil) {
+		if c.f.ran != c.ran || !c.f.closed || worked != (err == nil || errors.Is(err, installer.ErrRestored)) {
 			t.Errorf("%s: ran %v, closed %v, worked %v", name, c.f.ran, c.f.closed, worked)
 		}
 		if strings.Contains(said, "\x1b") {

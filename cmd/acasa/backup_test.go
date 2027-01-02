@@ -70,7 +70,7 @@ func newBackups(t *testing.T) *backups {
 		t.Fatal("build restic first: make restic")
 	}
 	s.Restic = restic
-	return &backups{server: s, sameDisk: func(string, string) bool { return false }}
+	return &backups{server: s, patience: time.Minute, sameDisk: func(string, string) bool { return false }}
 }
 
 func (b *backups) with(t *testing.T, answer func(string) string, what, folder string) (string, error) {

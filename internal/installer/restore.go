@@ -11,10 +11,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"golang.org/x/sys/unix"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/acasaorg/acasa/internal/hostd"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/release"
 )
 
@@ -27,6 +33,7 @@ type Restore struct {
 
 	admins  []string // who may prove something now
 	waiting bool     // or the server waits for its owner
+	kept    []string // who could before the last restore, when that replaced the admins
 }
 
 // BeginRestore looks whether a restore may start now. Nothing changes before Run.
@@ -59,6 +66,7 @@ func BeginRestore(ctx context.Context, out io.Writer) (r *Restore, err error) {
 	}
 	r = &Restore{from: s.Version, unlock: unlock, out: sayTo(out)}
 	r.admins, r.waiting = hostd.Admins(at.Hostd)
+	r.kept, _ = hostd.Admins(at.BeforeRestore())
 	return r, nil
 }
 
@@ -89,7 +97,7 @@ const (
 // data. before is there when an earlier restore is undone.
 func (r *Restore) Plan(restored []string, before *release.Before) Admins {
 	switch {
-	case before != nil && before.State && before.Admins != waitingForOwner:
+	case before != nil && before.State && len(r.kept) > 0: // never credentials that were lost or damaged then
 		return Return
 	case r.waiting:
 		return NewCode
@@ -99,12 +107,15 @@ func (r *Restore) Plan(restored []string, before *release.Before) Admins {
 	return Leave
 }
 
-// Run replaces the data of acasa, and returns a setup code when the server waits
-// for its owner afterwards. With an error, the code counts only if the updater
-// still finishes by itself.
-func (r *Restore) Run(ctx context.Context, admins Admins, before *release.Before) (code string, err error) {
+// ErrRestored means that the data is there, and something after that didn't work.
+var ErrRestored = errors.New("the data is restored")
+
+// Run replaces the data of acasa. tell gets the setup code when the server will wait
+// for its owner. That is before anything changes, because the updater finishes also
+// when nobody reads what this command says any more.
+func (r *Restore) Run(ctx context.Context, admins Admins, tell func(code string)) error {
 	if err := giveTo(release.Account, r.Database()); err != nil {
-		return "", err
+		return err
 	}
 	j := release.Journal{ID: rand.Text(), From: r.from, To: r.from, Step: release.Asked, Restore: &release.Restore{}}
 	kept := ""
@@ -113,23 +124,31 @@ func (r *Restore) Run(ctx context.Context, admins Admins, before *release.Before
 	case NewCode, Leave:
 		j.Restore.NewState, j.Restore.Admins = true, waitingForOwner
 	case Return:
-		j.Restore.NewState, j.Restore.Admins = true, before.Admins
+		j.Restore.NewState, j.Restore.Admins = true, "ready"
 		kept = filepath.Join(at.BeforeRestore(), "state")
 	}
 	if err := j.Save(at.Updater); err != nil {
-		return "", errors.Join(err, j.Forget(at))
+		return errors.Join(err, j.Forget(at))
 	}
-	// From here on, acasa-hostd changes no admin any more.
-	if code, err = r.prepareAdmins(j, kept); err != nil {
-		return "", errors.Join(err, j.Forget(at))
+	code, err := r.prepareAdmins(ctx, j, kept)
+	if err != nil {
+		return errors.Join(err, j.Forget(at))
+	}
+	if code != "" {
+		tell(code)
 	}
 	r.out("Restoring. acasa can't be reached for some seconds")
-	return r.hand(ctx, j, code)
+	return r.hand(ctx, j)
 }
 
 const waitingForOwner = "waiting" // as acasad says it
 
-func (r *Restore) prepareAdmins(j release.Journal, kept string) (code string, err error) {
+func (r *Restore) prepareAdmins(ctx context.Context, j release.Journal, kept string) (code string, err error) {
+	// acasa-hostd changes no admin after it has seen the journal. It may have looked
+	// just before, and answers when it is done with that.
+	if err := settled(ctx); err != nil {
+		return "", err
+	}
 	if now, waiting := hostd.Admins(at.Hostd); waiting != r.waiting || !slices.Equal(now, r.admins) {
 		return "", errors.New("somebody has just changed the admins, so nothing else changes. Start again")
 	}
@@ -141,21 +160,36 @@ func (r *Restore) prepareAdmins(j release.Journal, kept string) (code string, er
 	return code, release.Flush(at.Updater)
 }
 
-func (r *Restore) hand(ctx context.Context, j release.Journal, code string) (string, error) {
+func settled(ctx context.Context) error {
+	conn, err := grpc.NewClient("unix:"+at.HostSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err = hostdv1.NewHostServiceClient(conn).GetStatus(ctx, &hostdv1.GetStatusRequest{})
+	if status.Code(err) == codes.Unavailable { // it doesn't run, so it changes nothing
+		return nil
+	}
+	return err
+}
+
+func (r *Restore) hand(ctx context.Context, j release.Journal) error {
 	if err := startUpdater(context.WithoutCancel(ctx), j); err != nil {
-		if stillOpen() {
-			return code, err
-		}
-		return "", err
+		return err
 	}
 	result, err := follow(ctx, j.ID)
 	if err != nil {
-		return code, err
+		return err
 	}
 	if !result.Worked {
-		return "", fmt.Errorf("the restore didn't work, so the data from before is back. Why: %s", result.Reason)
+		return fmt.Errorf("the restore didn't work, so the data from before is back. Why: %s", result.Reason)
 	}
-	return code, whetherItRuns(ctx)
+	if err := whetherItRuns(ctx); err != nil {
+		return fmt.Errorf("%w, but %w", ErrRestored, err)
+	}
+	return nil
 }
 
 func giveTo(account, path string) error {

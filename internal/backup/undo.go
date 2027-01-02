@@ -35,12 +35,22 @@ func (s *Server) Before() (release.Before, error) {
 	return *before, nil
 }
 
+// forgetBefore deletes the data from before a restore when it is old enough. Another
+// restore, also one that waits for an answer, keeps it away.
 func (s *Server) forgetBefore(now time.Time) error {
+	unlock, err := s.nothingElse()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := release.RemoveOld(s.own()); err != nil { // after a power cut
+		return err
+	}
 	before, err := release.LoadBefore(s.Paths.BeforeRestore())
 	if err != nil || before == nil || now.Sub(before.Time) < keepBefore {
 		return err
 	}
-	return s.alone(func() error { return release.Clear(s.Paths.BeforeRestore()) })
+	return release.Clear(s.Paths.BeforeRestore())
 }
 
 // Undo is Fetch for the data from before the last restore.

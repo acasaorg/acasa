@@ -79,7 +79,27 @@ func TestUndo(t *testing.T) {
 	}
 	must(t, release.Replace(old+".real", old))
 
+	// What a power cut has left of an earlier one goes at once. Nothing goes while a
+	// restore waits for an answer, or isn't finished.
+	left := filepath.Join(s.own(), ".acasa-old-x")
+	must(t, os.Mkdir(left, 0o700))
+	late := time.Now().Add(keepBefore + time.Hour)
+	unlock, err := lock(s.Paths.Alone)
+	must(t, err)
+	if err := s.forgetBefore(late); err == nil {
+		t.Error("another command didn't keep the data")
+	}
+	unlock()
+	j := release.Journal{ID: "x", From: "1.2.3", To: "1.2.3", Step: release.Asked, Restore: &release.Restore{}}
+	must(t, j.Save(s.Paths.Updater))
+	wants(t, "during a restore", s.forgetBefore(late), ErrUpdateOpen)
+	must(t, j.Forget(s.Paths))
+	_, err = s.Before()
+	must(t, err)
 	must(t, s.forgetBefore(time.Now().Add(keepBefore-time.Hour)))
+	if _, err := os.Lstat(left); err == nil {
+		t.Error("the rest after a power cut stays")
+	}
 	_, err = s.Before()
 	must(t, err)
 	must(t, s.forgetBefore(time.Now().Add(keepBefore+time.Hour)))

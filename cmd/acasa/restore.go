@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/acasaorg/acasa/internal/backup"
 	"github.com/acasaorg/acasa/internal/backup/dbcopy"
@@ -41,7 +43,9 @@ func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) er
 func (b *backups) restore(ctx context.Context, folder string) error {
 	place, err := b.server.Place()
 	isSetUp := err == nil
-	if folder != "" && (!isSetUp || folder != place.Folder) {
+	set := place.Folder
+	another := folder != "" && (!isSetUp || folder != set)
+	if another {
 		place, err = b.connect(ctx, folder)
 	} else if errors.Is(err, backup.ErrNotSetUp) {
 		return errors.New("this server has no backups yet. To restore the ones of another server, use: sudo acasa restore --folder <folder>")
@@ -53,7 +57,14 @@ func (b *backups) restore(ctx context.Context, folder string) error {
 	if err != nil {
 		return err
 	}
-	return b.replace(ctx, nil, func(to string) ([]dbcopy.Account, error) {
+	note := ""
+	switch {
+	case another && isSetUp:
+		note = fmt.Sprintf("  From then on, backups go to %s, and not to %s any more.\n", folder, set)
+	case another:
+		note = fmt.Sprintf("  From then on, acasa makes its own backups in %s every night.\n", folder)
+	}
+	return b.replace(ctx, nil, note, func(to string) ([]dbcopy.Account, error) {
 		b.say("Reading the backup. Nothing changes yet")
 		good, err := b.server.Fetch(ctx, place, snapshot, to)
 		if err == nil {
@@ -61,11 +72,11 @@ func (b *backups) restore(ctx context.Context, folder string) error {
 		}
 		return good.Accounts, err
 	}, func() error {
-		if isSetUp && folder == "" {
+		if !another {
 			return nil
 		}
 		if err := b.server.Use(place); err != nil {
-			return fmt.Errorf("the data is restored, but backups aren't set up: %w", err)
+			return fmt.Errorf("the data is restored, but its backups don't go to %s yet: %w", folder, err)
 		}
 		b.say("From now on, acasa makes its own backups in %s every night.", place.Folder)
 		return nil
@@ -78,7 +89,7 @@ func (b *backups) undo(ctx context.Context) error {
 		return err
 	}
 	b.say("This brings back the data that acasa had until the restore on %s.", when(before.Time))
-	return b.replace(ctx, &before, func(to string) ([]dbcopy.Account, error) { return b.server.Undo(ctx, to) }, func() error { return nil })
+	return b.replace(ctx, &before, "", func(to string) ([]dbcopy.Account, error) { return b.server.Undo(ctx, to) }, func() error { return nil })
 }
 
 // shown is how many backups fit on a screen.
@@ -125,7 +136,7 @@ func (b *backups) choose(ctx context.Context, place backup.Place) (snapshot stri
 
 // replace gets the other data, says what it changes, asks, and lets the updater
 // put it in place.
-func (b *backups) replace(ctx context.Context, before *release.Before, fetch func(to string) ([]dbcopy.Account, error), worked func() error) (err error) {
+func (b *backups) replace(ctx context.Context, before *release.Before, note string, fetch func(to string) ([]dbcopy.Account, error), worked func() error) (err error) {
 	r, err := b.begin(ctx)
 	if err != nil {
 		return err
@@ -140,29 +151,39 @@ func (b *backups) replace(ctx context.Context, before *release.Before, fetch fun
 		return ctx.Err()
 	}
 	admins := r.Plan(idsOf(accounts), before)
-	b.explain(accounts, now, nowErr, admins)
-	if err := b.agrees(ctx, "Replace the data of acasa?"); err != nil {
+	b.explain(accounts, now, nowErr, admins, note)
+	// Nothing else may change acasa until the answer, not even the nightly backup.
+	asking, stop := context.WithTimeout(ctx, b.patience)
+	defer stop()
+	if err := b.agrees(asking, "Replace the data of acasa?"); err != nil {
+		if asking.Err() != nil && ctx.Err() == nil {
+			return errors.New("there was no answer for too long, so nothing has changed")
+		}
 		return err
 	}
-	code, err := r.Run(ctx, admins, before)
-	if err == nil {
-		b.say("\nacasa runs with the restored data. To go back within 30 days, use: sudo acasa restore --undo")
+	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE) // the terminal may go away from here on
+	code := ""
+	err = r.Run(ctx, admins, func(c string) {
+		code = c
+		b.say("\nIf the restore works, acasa waits for its owner with this setup code:\n\n  %s\n\nIf you lose it, this makes a new one: sudo acasa admin reset\n", code)
+	})
+	if err != nil && !errors.Is(err, installer.ErrRestored) {
+		if note != "" {
+			err = fmt.Errorf("%w\nIf the restore still works, this sets up the backups: sudo acasa backup setup --folder <folder>", err)
+		}
+		return err
 	}
-	if code != "" && err != nil {
-		b.say("\nIf the restore still works, acasa waits for its owner with this setup code: %s", code)
-	} else if code != "" {
-		b.say("\nacasa waits for its owner. Open it in a browser, and enter this setup code:\n\n  %s\n", code)
+	b.say("acasa has the restored data. To go back within 30 days, use: sudo acasa restore --undo")
+	if code != "" {
+		b.say("\nOpen acasa in a browser, and enter the setup code %s", code)
 		if names := adminsOf(accounts); len(names) > 0 {
 			b.say("Then type one of these names with a new password, and you have that account again: %s", strings.Join(names, ", "))
 		}
 	}
-	if err != nil {
-		return err
-	}
-	return worked()
+	return errors.Join(err, worked())
 }
 
-func (b *backups) explain(accounts, now []dbcopy.Account, nowErr error, admins installer.Admins) {
+func (b *backups) explain(accounts, now []dbcopy.Account, nowErr error, admins installer.Admins, note string) {
 	b.say("\nWhat changes:")
 	if nowErr != nil {
 		b.say("  Accounts afterwards: %s. The ones of now can't be read: %v", namesOf(accounts, nil), nowErr)
@@ -185,7 +206,13 @@ func (b *backups) explain(accounts, now []dbcopy.Account, nowErr error, admins i
 	case installer.Return:
 		b.say("  The admins from before the restore come back, with their passwords.")
 	}
-	b.say("  Apps and people's files stay as they are now.\n  The data of now is kept for 30 days.\n")
+	b.say("  Apps and people's files stay as they are now.")
+	if nowErr != nil {
+		b.say("  The data of now is kept for 30 days, but acasa can't read it, so maybe there is no way back to it.")
+	} else {
+		b.say("  The data of now is kept for 30 days.")
+	}
+	b.say("%s", note)
 }
 
 func idsOf(accounts []dbcopy.Account) (ids []string) {

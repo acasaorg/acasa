@@ -4605,7 +4605,7 @@
   "appDeleteText": [
     {
       "t": "text",
-      "v": "Everything that was saved in this app is deleted for good. acasa has no copy of it. Your password confirms that you want this."
+      "v": "Everything that was saved in this app is deleted from this server, and you can't undo that. Backups that were made before may still have it. Your password confirms that you want this."
     }
   ],
   "appDeleteButton": [
@@ -4863,13 +4863,13 @@
   "alertBackupFailedTitle": [
     {
       "t": "text",
-      "v": "The last backup didn't work"
+      "v": "There is a problem with the backups"
     }
   ],
   "alertBackupFailedBody": [
     {
       "t": "text",
-      "v": "Your older backups are still there, and acasa tries again tonight. To see what is wrong, run “sudo acasa backup status” on the server."
+      "v": "acasa tries again tonight. To see what is wrong, run “sudo acasa backup status” on the server."
     }
   ],
   "alertBackupAppsTitle": [
@@ -4881,7 +4881,7 @@
   "alertBackupAppsBody": [
     {
       "t": "text",
-      "v": "Everything else is in it, and the apps run as before. To see which app is missing, run “sudo acasa backup status” on the server."
+      "v": "The backup itself is good, but at least one app is missing from it. Check that your apps are running. To see which one is missing, run “sudo acasa backup status” on the server."
     }
   ],
   "alertBackupLateTitle": [
@@ -4893,7 +4893,7 @@
   "alertBackupLateBody": [
     {
       "t": "text",
-      "v": "If the server breaks now, everything since the last good backup is lost. To see what is wrong, run “sudo acasa backup status” on the server."
+      "v": "If the server breaks now, you lose what isn't in a good backup. To see what is wrong, run “sudo acasa backup status” on the server."
     }
   ],
   "alertBackupOkTitle": [
