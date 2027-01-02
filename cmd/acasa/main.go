@@ -27,6 +27,8 @@ const usage = `usage:
   sudo acasa uninstall               remove acasa and keep all data
   sudo acasa admin reset             reset all admin credentials and print a setup code
   sudo acasa plan show <plan-id>     show the real details of an open hostd plan
+  sudo acasa backup setup --folder <folder>   make a backup there every night
+  sudo acasa backup run|status|key   make one now, see how they go, show the recovery key
   acasa doctor [--json]              check server health
   acasa diag [--output path|-]       write a redacted diagnostic bundle
   acasa version
@@ -75,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = installer.Uninstall(ctx, stdout)
 	case "admin":
 		return runAdmin(ctx, args[1:], stdout, stderr)
+	case "backup":
+		err = runBackup(ctx, args[1:], stdout, stderr)
 	case "plan":
 		return runPlan(ctx, args[1:], stdout, stderr)
 	case "doctor":

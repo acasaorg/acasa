@@ -25,7 +25,7 @@ Root in the terminal counts as proof, as for `ResetAdmins`. A restore from the w
 
 | Part | Rights |
 | --- | --- |
-| `acasa-backup.service`, started by `acasa-backup.timer` | Runs `acasa backup run` as root, without network. It writes only its own folder, and may start a program as the user `acasa` |
+| `acasa-backup.service`, started by `acasa-backup.timer` | Runs `acasa backup run` as root, without network and with few capabilities. It may start a program as the user `acasa`. systemd doesn't limit its folders, because the backups can be anywhere |
 | `acasad --send-copy` | The user `acasa`. Copies its database with `VACUUM INTO` and writes the copy to its output. So no root program opens a file in `core` |
 | `acasad --prepare-copy` | The same user. Gets the database from a backup, updates its tables, checks and cleans it, and sends it back with a list of its accounts |
 | restic | Root's user number, but **no root rights** (no capabilities), no network, a memory limit, and only the backup folder. While restoring, it can write nowhere |
@@ -85,7 +85,7 @@ So the owner needs the recovery key and the terminal of the new server, but no o
 - 28 random characters from the alphabet of the setup code, about 137 bits, such as `K7QF-2MXP-…`, in 7 groups. Nobody chooses it, so nobody can guess it.
 - **It is the password of the restic folder itself,** exactly as printed. So the backup can be read with an ordinary restic, also without acasa. Every nightly backup and test also proves that this key still works. A second, hidden key for the server was rejected: then the one on paper would never be tried.
 - `setup` shows it, clears the screen and asks for two of its groups. **Nothing is backed up before that.** A setup that stops in the middle starts with a new key, unless the folder was made already.
-- The server keeps it in `/var/lib/acasa/backup/recovery-key`, only for root. `acasad` never gets it, and it is in no log.
+- The server keeps it in `/var/lib/acasa/backup/place.json`, only for root, together with the folder and its ID, so that the three always fit together. Another folder gets another key, and the one from before stays in `place-<id>.json`. `acasad` never gets it, and it is in no log.
 
 | Lost or stolen | What it means |
 | --- | --- |

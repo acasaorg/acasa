@@ -1,10 +1,10 @@
 # Backups
 
-Status: Partial · Step 4 · Risk: Red · Code: internal/backup, internal/platform/restic.go, tools/restic
+Status: Partial · Step 4 · Risk: Red · Code: internal/backup, internal/platform/restic.go, cmd/acasa/backup.go, tools/restic
 
 Encrypted copies of apps, files and acasa itself, and a way back to a working server from nothing but the recovery key.
 
-**Working today, for acasa's own data only, and only as a Go package:** make a backup in a local folder, test it, check the whole folder, and read a backup into a new file. No command or timer starts it, and restic isn't in a release yet. `GET /api/v1/backups/status`, the home page and `/settings/backups` always say that backups aren't set up. That comes together with a restore into the running server. The [agreed design](../design/2026-12-25-backup-and-restore.md) has the whole plan and the reasons.
+**Working today, for acasa's own data only:** `sudo acasa backup setup`, `run`, `status` and `key`, a backup every night that is read back, a check of the whole folder every week, and an alert when that doesn't work. **There is no command for a restore into the running server yet,** so this isn't released. Until then, only the Go package can read a backup into a new file. The [agreed design](../design/2026-12-25-backup-and-restore.md) has the whole plan and the reasons.
 
 ## Rules
 
@@ -41,7 +41,13 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back) and `set.jso
 
 **The folder** and everything above it must belong to root, without links, and nobody else may write there. Inside, only files and folders are accepted. A disk with exFAT that is connected for one user is refused.
 
-`make restic` builds restic from its source, at the version in `tools/restic/go.mod`.
+`make restic` builds restic from its source, at the version in `tools/restic/go.mod`. It is in every release as `bin/acasa-restic`.
+
+**`acasa backup setup --folder <folder>`** shows the recovery key, and makes nothing before two of its groups were typed in. A folder that has backups already needs its own key. It warns when the folder is on the same disk as acasa. It makes only the last part of the path: if more is missing, the disk probably is. The folder, its ID and the key are in `backup/place.json`, and the ones from before in `backup/place-<id>.json`, all only for root.
+
+**Every night** at 3, or after the next start, `acasa-backup.timer` runs `acasa backup run`. Once a week, this also runs CheckAll and tests one older backup. Which backups passed is in `backup/history-<id>.json`.
+
+**How it went** is in `hostd/backup-status.json`, without the folder or anything secret. `acasa-hostd` passes it on with `GetBackupStatus`, because `acasad` may not look into the backups. The page shows it, and [an alert](notifications.md) comes when a backup fails, and a critical one when none was good for two days. A server that was off has two hours to catch up.
 
 ## When it fails
 
@@ -52,6 +58,8 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back) and `set.jso
 | The folder is damaged, or a prepared one | `ErrDamaged`. Nothing changes on the server |
 | The key is wrong | `ErrWrongKey`. When restic's own files for the key have changed, it is `ErrDamaged` |
 | A newer acasa made it | `ErrNewer`. Its database or format decides, not the name of the version |
+| The disk isn't connected | The backup fails, nothing is written into the empty folder, and the alert comes |
+| The command is killed, or the power goes | The report stays as it was. After two days without a good backup, the alert comes |
 | The recovery key is lost with the server | Nobody can read the backup |
 | Somebody puts an older state of the folder back | acasa can't notice |
 
@@ -71,7 +79,6 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 ## Not yet
 
 - **The list of Linux users,** `hostd/state/linux-users.json`. Nothing writes it yet. Before something does, it has to be in the backup, or restored files belong to nobody.
-- Commands, the timer, keeping the recovery key, and the weekly check.
 - **A restore into the running server,** with a way back for 30 days.
 - Apps and people's files: run the dump hook, snapshot or stop, back up, start again. Every month, restore one random app into a temporary folder and check it.
-- SFTP, S3 and another acasa server. Alerts. Rules for old backups.
+- SFTP, S3 and another acasa server. Rules for old backups.
