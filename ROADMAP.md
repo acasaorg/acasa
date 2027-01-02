@@ -97,6 +97,7 @@ Frozen until public v1.0 ships. Code that exists for these stays, but nobody ext
 One line each. The owner decides when they come up.
 
 - NetBird's libraries have known security problems. Nothing starts that provider. Update them before it is used, because `checks.sh` fails until then.
+- A backup holds `acasa.db`, but neither `gateway-seal.key` nor `pairing-certs` next to it. Task 5 decides whether they belong to it.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
 - The starter list names Jellyfin "12.4", which isn't a valid version for the signed list. Task 6 needs "12.4.0" or another rule.
 - Many Romanian texts of the store are missing in `acasa-translations`, such as "Install", so they show in English.

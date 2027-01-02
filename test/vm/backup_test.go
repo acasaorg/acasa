@@ -48,7 +48,7 @@ func TestBackup(t *testing.T) {
 			done; [ $rounds -gt 5 ]
 			journalctl --sync; ! journalctl | grep -F "$key"; ! grep -rF "$key" ` + home + `; sync`)
 		first := m.run("cat /root/good")
-		m.want("ls "+home+"/core | grep -v metrics | grep -v '^acasa.db-'", "acasa.db")
+		m.want("ls "+home+"/core | grep -v metrics | grep -v '^acasa.db-'", "acasa.db\ngateway-seal.key\npairing-certs")
 		m.want("ls "+home+"/backup", "lock\nroot\nserver-id")
 		m.want("stat -c '%U %a' "+home+"/backup", "root 700")
 
