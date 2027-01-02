@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,7 @@ type App struct {
 	Port         uint16 // on 127.0.0.1
 	InstalledAt  time.Time
 	LastUpdate   *LastUpdate // nil without one
+	ComesUp      bool        // Docker starts it again and again until it runs
 }
 
 // Installed says whether the app counts as installed for a person.
@@ -205,6 +207,7 @@ func fromHost(a *hostdv1.GetAppResponse) App {
 	out := App{ID: a.GetAppId(), Version: a.GetVersion(), EverFinished: a.GetEverFinished(), Removed: a.GetRemoved(), State: StateUnknown}
 	out.Port = uint16(a.GetHostPort()) //nolint:gosec // acasa-hostd keeps them as uint16
 	out.LastUpdate = lastUpdate(a.GetLastUpdate())
+	out.ComesUp = slices.ContainsFunc(a.GetContainers(), func(c *hostdv1.AppContainer) bool { return c.GetState() == "restarting" })
 	if a.GetInstalledAt() != nil {
 		out.InstalledAt = a.GetInstalledAt().AsTime()
 	}

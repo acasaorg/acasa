@@ -21,7 +21,7 @@ import (
 // in the next one: acasa-<id>, then acasa-<id>_2. No ID of an app has a "_".
 const (
 	maxProjects = 20
-	// An app may ask for ten minutes to stop, see rules.go.
+	// At most. Whoever calls usually waits less, and tries again.
 	longestStop = 11 * time.Minute
 )
 
@@ -42,6 +42,9 @@ type listed struct {
 const projectLabel = "com.docker.compose.project"
 
 func (c listed) project() string { return c.Labels[projectLabel] }
+
+// lives says whether it may write to the data of the app.
+func (c listed) lives() bool { return !slices.Contains([]string{"created", "exited", "dead"}, c.State) }
 
 // where is what Docker has of an app.
 type where struct {
@@ -116,7 +119,7 @@ func (r *DockerRuntime) byProject(ctx context.Context, project string) (known ma
 
 // settle returns the project that Compose can use. What else ran beside a ghost is
 // removed, or two containers would use the same data. All data is in folders.
-func (r *DockerRuntime) settle(ctx context.Context, project string) (string, error) {
+func (r *DockerRuntime) settle(ctx context.Context, project string, volumes bool) (string, error) {
 	w, err := r.find(ctx, project)
 	if err != nil {
 		return "", err
@@ -126,11 +129,19 @@ func (r *DockerRuntime) settle(ctx context.Context, project string) (string, err
 	}
 	for _, c := range w.stranded {
 		// Stopped first, so that a database can finish, in the time that the app asks for.
-		if err := r.change(ctx, http.MethodPost, "/containers/"+url.PathEscape(c.ID)+"/stop"); err != nil {
+		if err := r.change(ctx, http.MethodPost, "/containers/"+url.PathEscape(c.ID)+"/stop"); err != nil && c.lives() {
 			return "", err
 		}
-		if err := r.change(ctx, http.MethodDelete, "/containers/"+url.PathEscape(c.ID)+"?force=1"); err != nil {
+		with := "?force=1"
+		if volumes {
+			with += "&v=1"
+		}
+		err := r.change(ctx, http.MethodDelete, "/containers/"+url.PathEscape(c.ID)+with)
+		if err != nil && c.lives() {
 			return "", err
+		}
+		if err != nil { // it does nothing, so the app goes on without it
+			slog.Warn("an old container of an app is still there", "container", c.ID, "error", err)
 		}
 	}
 	for _, name := range w.others { // the network has the same name in every project

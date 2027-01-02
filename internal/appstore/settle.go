@@ -136,6 +136,9 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 		if app.State == StateUpdating || app.State == StateUpdateStuck || app.State == StateRestoring {
 			ready = false // it opens when that has ended
 		}
+		if app.State == StateStopped && app.ComesUp {
+			ready = false // its door may be closed, as after a restore
+		}
 		lock := r.lockOf(id)
 		if !lock.TryLock() {
 			continue // the job does it at its end

@@ -193,6 +193,14 @@ func TestAnAppFromABackup(t *testing.T) {
 	if all, err := b.Apps(t.Context()); err != nil || all[kuma].State != StateRestoring || !all[kuma].Installed() {
 		t.Errorf("got %+v, %v", all, err)
 	}
+	// It fails, and Docker starts it again.
+	b.host.Put(&hostdv1.GetAppResponse{
+		AppId: kuma, Version: "2.5.13", State: hostdv1.AppState_APP_STATE_STOPPED, EverFinished: true,
+		Containers: []*hostdv1.AppContainer{{Service: "app", State: "restarting"}},
+	})
+	if b.settleAll(t.Context()) {
+		t.Error("nobody would open the door later")
+	}
 	b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", State: running, EverFinished: true, HostPort: storetest.Port})
 	if !b.settleAll(t.Context()) {
 		t.Error("it isn't ready")
