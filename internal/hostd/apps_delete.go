@@ -87,12 +87,15 @@ func (s *Server) endDeletion(appID string) {
 // for some days. It can take long, so it runs while others get answers already. Each
 // app is busy for that time.
 func (s *Server) CleanUp(ctx context.Context) {
-	s.finishUpdates()
 	for {
+		s.finishUpdates()
 		s.sweepApps(ctx)
 		if !pause(ctx, sweepEvery) {
 			return
 		}
+		s.mu.Lock()
+		s.reserveOpenUpdates() // Docker may be there again
+		s.mu.Unlock()
 	}
 }
 

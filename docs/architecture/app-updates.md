@@ -49,6 +49,8 @@ The button offers only versions that are released to everybody.
 | Not enough free space, or a file that can't be copied | The update doesn't start, and the old version keeps running |
 | The new version doesn't pass its check | The old version is back with its data, and a message says what happened |
 | Power cut at any step | The journal says where to continue or what to undo. The app says "Updating" until then |
+| The new version fills the disk | Its folder is deleted, and the old version is back from the complete copy |
+| Docker is broken | Within half an hour, the app says that the update is stuck. `acasa-hostd` tries again after each start and every 6 hours |
 | The old version doesn't start either | The app says that the update is stuck. Nothing is deleted, and "Start" tries again |
 | The app has ports outside the gateway | It isn't offered an update, because nobody could keep people out during the check |
 
@@ -69,3 +71,4 @@ A plain copy replaces Btrfs snapshots and restic, which were planned here first.
 - Updates without a press, and the slow rollout for them.
 - Going back by hand within the 7 days. It will first say which period of data is lost, and ask for the password.
 - Apps with much data, and with ports outside the gateway.
+- **Known limits:** when the clock jumps ahead by days, the copies go too early. An app whose journal is damaged can't be changed or deleted until somebody removes that file as root. When `acasad` also stops before it has heard how an update ended, and the job is gone, the page says it, but no alert comes.

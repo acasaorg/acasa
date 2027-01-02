@@ -29,8 +29,12 @@ const (
 	keepCopies  = 7 * 24 * time.Hour
 	sweepEvery  = 6 * time.Hour
 	copyTimeout = time.Hour
+	backTimeout = 24 * time.Hour   // nothing gets better by stopping that
 	giveUpAfter = 10 * time.Minute // on an old version that doesn't start either
+	dockerWaits = 3                // times as long, for Docker to start
 	longestWait = 30 * time.Second
+
+	fullDisk uint64 = 16 << 20 // with less, an app can fail without saying why
 )
 
 func (s *Server) updateFile(appID string) string {
@@ -93,7 +97,10 @@ type copies appupdate.Update
 
 func (c copies) keeps(folder string, now time.Time) bool {
 	u := appupdate.Update(c)
-	if u.Step == "" || u.Result == appupdate.Kept || !now.Before(u.Ended.Add(keepCopies)) {
+	if u.Result == appupdate.Kept {
+		u.ID = u.Previous
+	}
+	if u.Step == "" || u.ID == "" || !now.Before(u.Ended.Add(keepCopies)) {
 		return false
 	}
 	return folder == nameFor(appBackPrefix, u) || folder == nameFor(appFailedPrefix, u)
@@ -133,14 +140,8 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 	if err != nil {
 		return nil, err
 	}
-	if !cfg.SharesBlocks(dir) {
-		free, err := cfg.FreeSpace(cfg.AppsDir)
-		if err != nil {
-			return nil, internal(err)
-		}
-		if free < 2*size+minAppsFreeBytes {
-			return nil, refuse(codes.ResourceExhausted, "NO_SPACE", "not enough free disk space for a copy of the app and a way back")
-		}
+	if err := spaceForCopies(cfg, dir, size); err != nil {
+		return nil, err
 	}
 
 	port, otherPorts, err := s.ensureHostPort(appID)
@@ -167,7 +168,24 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 		}
 		return nil, refuse(codes.FailedPrecondition, "IMAGE_PULL_FAILED", "failed to pull the app image")
 	}
+	if err := spaceForCopies(cfg, dir, size); err != nil { // the image may be on the same disk
+		return nil, err
+	}
 	return &hostdv1.PrepareAppUpdateResponse{}, nil
+}
+
+func spaceForCopies(cfg AppConfig, dir string, size uint64) error {
+	if cfg.SharesBlocks(dir) {
+		return nil
+	}
+	free, err := cfg.FreeSpace(cfg.AppsDir)
+	if err != nil {
+		return internal(err)
+	}
+	if free < 2*size+minAppsFreeBytes {
+		return refuse(codes.ResourceExhausted, "NO_SPACE", "not enough free disk space for a copy of the app and a way back")
+	}
+	return nil
 }
 
 // mayUpdate returns the version that an app has now.
@@ -265,7 +283,14 @@ func (s *Server) UpdateApp(ctx context.Context, req *hostdv1.UpdateAppRequest) (
 	if err != nil {
 		return nil, err
 	}
-	u := appupdate.Update{ID: strings.ToLower(rand.Text()), App: appID, From: from, To: version, Began: s.now().UTC()}
+	last, err := s.lastUpdate(appID)
+	if err != nil {
+		return nil, internal(err)
+	}
+	u := appupdate.Update{ID: strings.ToLower(rand.Text()), App: appID, From: from, To: version, Began: s.now().UTC(), Previous: last.ID}
+	if last.Result == appupdate.Kept {
+		u.Previous = last.Previous
+	}
 	begun = true
 	ended := make(chan error, 1)
 	go func() { // it ends also when acasad goes away
@@ -313,7 +338,8 @@ func (s *Server) startStuck(ctx context.Context, cfg AppConfig, u appupdate.Upda
 }
 
 // reserveOpenUpdates makes sure that nothing happens to an app before its update ends,
-// which the power or acasa-hostd has interrupted. The lock must be held.
+// which the power or acasa-hostd has interrupted, or which is stuck. The lock must be
+// held.
 func (s *Server) reserveOpenUpdates() {
 	ids, err := s.updatedApps()
 	if err != nil {
@@ -323,7 +349,7 @@ func (s *Server) reserveOpenUpdates() {
 		u, err := s.lastUpdate(id)
 		if err != nil {
 			slog.Error("the last update of an app can't be read", "app", id, "error", err)
-		} else if u.Open() {
+		} else if u.Open() && !s.appBusy[id] {
 			s.appBusy[id] = true
 			s.openUpdates = append(s.openUpdates, u)
 		}
@@ -350,10 +376,11 @@ func (s *Server) finishUpdates() {
 func (s *Server) endUpdate(ctx context.Context, cfg AppConfig, u appupdate.Update, err error, startedAs int64) error {
 	defer s.releaseAppOp(u.App)
 	wait := time.Second
-	for began := time.Now(); err != nil && u.Open() && time.Since(began) < s.giveUp; wait = min(2*wait, longestWait) {
+	first := time.Now()
+	for began := first; err != nil && u.Open() && time.Since(began) < s.giveUp; wait = min(2*wait, longestWait) {
 		slog.Warn("an app can't go back from its update yet", "app", u.App, "step", u.Step, "error", err)
 		pause(ctx, min(wait, s.giveUp))
-		if cfg.Runtime.Ping(ctx) != nil {
+		if cfg.Runtime.Ping(ctx) != nil && time.Since(first) < dockerWaits*s.giveUp {
 			began = time.Now() // Docker may start much later than the server
 			continue
 		}
@@ -433,15 +460,15 @@ func (w *updating) TakeDown(ctx context.Context, u appupdate.Update) error {
 
 func (w *updating) Copy(ctx context.Context, u appupdate.Update) error {
 	back := w.path(appBackPrefix, u)
-	return w.copyTo(ctx, w.app(u), back+partSuffix, back)
+	return w.copyTo(ctx, copyTimeout, w.app(u), back+partSuffix, back)
 }
 
 // copyTo makes a copy that has its name only when it is complete.
-func (w *updating) copyTo(ctx context.Context, from, part, to string) error {
+func (w *updating) copyTo(ctx context.Context, limit time.Duration, from, part, to string) error {
 	if err := os.RemoveAll(part); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, copyTimeout)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	if err := platform.CopyFolder(ctx, from, part); err != nil {
 		return errors.Join(err, os.RemoveAll(part))
@@ -499,21 +526,40 @@ func (w *updating) BringBack(ctx context.Context, u appupdate.Update) error {
 	if err := os.RemoveAll(fresh); err != nil {
 		return err
 	}
-	err := w.copyTo(ctx, back, fresh+partSuffix, fresh)
-	if errors.Is(err, platform.ErrNoSpace) {
-		// Nobody could save anything in the new version, so it makes room.
-		if err := errors.Join(w.moveAside(app, failed), os.RemoveAll(failed)); err != nil {
-			return err
-		}
-		err = w.copyTo(ctx, back, fresh+partSuffix, fresh)
-	}
-	if err != nil {
+	if err := w.copyTo(ctx, backTimeout, back, fresh+partSuffix, fresh); err != nil {
 		return err
 	}
 	if err := w.moveAside(app, failed); err != nil {
 		return err
 	}
 	return w.rename(fresh, app)
+}
+
+// MakeRoom never touches the complete copy. Nobody could save anything in the new
+// version, so its folder can go.
+func (w *updating) MakeRoom(ctx context.Context, u appupdate.Update, err error) bool {
+	if free, freeErr := w.cfg.FreeSpace(w.cfg.AppsDir); w.Reason(err) != "NO_SPACE" && (freeErr != nil || free >= fullDisk) {
+		return false
+	}
+	app, failed := w.app(u), w.path(appFailedPrefix, u)
+	var gone error
+	switch u.Step {
+	case appupdate.Stopping:
+		gone = os.RemoveAll(w.path(appBackPrefix, u) + partSuffix)
+	case appupdate.Starting, appupdate.Returning: // the folder is the new one, or a copy
+		if gone = w.TakeDown(ctx, u); gone == nil {
+			gone = errors.Join(w.moveAside(app, failed), os.RemoveAll(failed))
+		}
+	default:
+		if _, err := os.Lstat(failed); err != nil {
+			return false // there is nothing more to delete
+		}
+		gone = os.RemoveAll(failed)
+	}
+	if gone != nil {
+		slog.Error("an app can't make room to go back", "app", u.App, "error", gone)
+	}
+	return gone == nil
 }
 
 // moveAside leaves no folder with the name of the app. When another one is aside

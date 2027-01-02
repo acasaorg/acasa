@@ -37,7 +37,11 @@ func CopyFolder(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(unix.Syncfs(int(f.Fd())), f.Close()) //nolint:gosec // a file descriptor
+	err = errors.Join(unix.Syncfs(int(f.Fd())), f.Close()) //nolint:gosec // a file descriptor
+	if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+		return ErrNoSpace // some disks notice it only now
+	}
+	return err
 }
 
 // SharesBlocks says whether a copy takes no space at first on this disk.
