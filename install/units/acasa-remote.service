@@ -1,0 +1,39 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: turns remote access on and off
+Documentation=https://github.com/acasaorg/acasa
+# acasa-remote.path starts it, and nothing else does.
+Requires=acasa-recover.service
+After=acasa-recover.service
+StartLimitIntervalSec=0
+
+# All of them stop, and only the one that the admin wants starts again. systemd skips
+# the others, because their file is missing.
+[Service]
+Type=oneshot
+ExecStart=systemctl stop acasa-tailscale.socket acasa-tailscale.service acasa-headscale.socket acasa-headscale.service
+ExecStart=systemctl start acasa-tailscale.socket acasa-tailscale.service acasa-headscale.socket acasa-headscale.service
+TimeoutStartSec=2min
+
+# It is root only to talk to systemd.
+ProtectSystem=strict
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

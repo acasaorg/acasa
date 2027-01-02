@@ -53,10 +53,10 @@ func TestPrintingAMessageHidesItsSecrets(t *testing.T) {
 		}
 		return true
 	})
-	// Seven marked with debug_redact, and four that hold a message with one. Change
+	// Eight marked with debug_redact, and five that hold a message with one. Change
 	// this number only for a new or removed secret, never for a lost mark.
-	if found != 11 {
-		t.Fatalf("%d fields with a secret were found, want 11", found)
+	if found != 13 {
+		t.Fatalf("%d fields with a secret were found, want 13", found)
 	}
 }
 

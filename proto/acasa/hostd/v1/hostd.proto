@@ -133,6 +133,7 @@ message MakePlanRequest {
     RemoveAdmin remove_admin = 3;
     UpdateAcasa update_acasa = 4;
     DeleteApp delete_app = 5;
+    SetRemoteAccess set_remote_access = 6;
   }
 }
 
@@ -148,6 +149,19 @@ message UpdateAcasa {
 // DeleteApp lets RemoveApp delete the data of one app, once, in the next 15 minutes.
 message DeleteApp {
   string app_id = 1;
+}
+
+// SetRemoteAccess turns on one provider, and every other one off. Its program connects
+// only as it is approved here.
+message SetRemoteAccess {
+  // "tailscale" or "headscale". Empty turns remote access off.
+  string provider = 1;
+  // The address of the Headscale server. Empty for Tailscale, which has only one.
+  string server = 2;
+  // The name of this server in that network.
+  string name = 3;
+  // Lets the server join without a person who signs in. acasa-hostd doesn't keep it.
+  string key = 4 [debug_redact = true];
 }
 
 message AddAdmin {
@@ -192,7 +206,7 @@ message GetPlanRequest {
 
 message GetPlanResponse {
   string plan_id = 1;
-  // Such as "add-admin", "change-password", "remove-admin", "approve-update" or "approve-delete-app".
+  // Such as "add-admin", "change-password", "remove-admin", "approve-update", "approve-delete-app" or "turn-on-remote-access".
   string action = 2;
   // Non-secret details about the action, such as account or version.
   map<string, string> details = 3;

@@ -399,6 +399,8 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest, versions []byte) (plan, erro
 		return s.planUpdate(a.UpdateAcasa.GetVersion(), versions)
 	case *hostdv1.MakePlanRequest_DeleteApp:
 		return s.planDeletion(a.DeleteApp)
+	case *hostdv1.MakePlanRequest_SetRemoteAccess:
+		return s.planRemote(a.SetRemoteAccess)
 	default: // also an action that only a newer version knows
 		return plan{}, refuse(codes.InvalidArgument, "UNKNOWN_ACTION", "this version doesn't know the action")
 	}

@@ -25,6 +25,7 @@ func main() {
 	socketMode := flag.Uint("socket-mode", 0o600, "Unix socket permission mode (0600 or 0660)")
 	mode := flag.String("mode", string(provider.ModeTailscale), "provider mode: tailscale or headscale")
 	stateDir := flag.String("state-dir", os.Getenv("STATE_DIRECTORY"), "directory for tsnet state (0700 dirs, 0600 files)")
+	approvalFile := flag.String("approval", "", "file from acasa-hostd with the network that an admin has approved; needed with --socket systemd")
 	fake := flag.Bool("fake", false, "run with in-memory fake backend for local testing")
 	flag.Parse()
 
@@ -57,7 +58,16 @@ func main() {
 		}
 	}
 
+	var approval *provider.Approval
+	if *approvalFile != "" || *socket == "systemd" {
+		var err error
+		if approval, err = provider.ReadApproval(*approvalFile); err != nil {
+			fmt.Fprintf(os.Stderr, "acasa-provider-tailscale: %v\n", err)
+			os.Exit(1)
+		}
+	}
 	p, err := provider.New(provider.Config{
+		Approval: approval,
 		Mode:     m,
 		Backend:  backend,
 		StateDir: *stateDir,

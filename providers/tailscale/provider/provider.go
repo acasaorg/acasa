@@ -181,6 +181,9 @@ type Config struct {
 	// AllowUnknownSettings relaxes DisallowUnknownFields only for the generic
 	// sdk/remoteaccess/conformance harness which sends {"endpoint":"example"}.
 	AllowUnknownSettings bool
+	// Approval is what an admin has proven to acasa-hostd. Connect refuses everything
+	// else. nil allows everything, which is only for tests.
+	Approval *Approval
 	// TestControlURL overrides OfficialTailscaleControlURL for local testcontrol tests only.
 	TestControlURL string
 	// AllowInsecureTestHTTP uses plain TCP instead of ListenTLS for local testcontrol tests only.
@@ -232,6 +235,7 @@ type Provider struct {
 	mode                  Mode
 	backend               Backend
 	hostSockets           []string
+	approval              *Approval
 	defaultHeadscaleURL   string
 	allowLoopbackHTTP     bool
 	allowUnknownSettings  bool
@@ -290,6 +294,7 @@ func New(cfg Config) (*Provider, error) {
 		backend:               cfg.Backend,
 		hostSockets:           slices.Clone(sockets),
 		defaultHeadscaleURL:   cfg.DefaultHeadscaleURL,
+		approval:              cfg.Approval,
 		allowLoopbackHTTP:     cfg.AllowLoopbackHTTP,
 		allowUnknownSettings:  cfg.AllowUnknownSettings,
 		testControlURL:        pinnedTestCtrl,

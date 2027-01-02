@@ -1,0 +1,15 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: waits until an admin changes remote access
+Documentation=https://github.com/acasaorg/acasa
+# acasa-hostd may not talk to systemd. It writes this file instead, when an admin has
+# proven who they are.
+Requires=acasa-recover.service
+After=acasa-recover.service
+StartLimitIntervalSec=0
+
+[Path]
+PathChanged=/var/lib/acasa/hostd/change-remote
+
+[Install]
+WantedBy=multi-user.target

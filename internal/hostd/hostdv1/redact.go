@@ -46,6 +46,15 @@ func (x *WatchAdminsResponse) LogValue() slog.Value { return slog.StringValue(re
 func (x *WatchAdminsResponse) MarshalJSON() ([]byte, error) { return json.Marshal(redacted(x)) }
 
 // Format hides the secrets from fmt.
+func (x *SetRemoteAccess) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted(x)) }
+
+// LogValue hides the secrets from slog.
+func (x *SetRemoteAccess) LogValue() slog.Value { return slog.StringValue(redacted(x)) }
+
+// MarshalJSON hides the secrets from encoding/json.
+func (x *SetRemoteAccess) MarshalJSON() ([]byte, error) { return json.Marshal(redacted(x)) }
+
+// Format hides the secrets from fmt.
 func (x *AddAdmin) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted(x)) }
 
 // LogValue hides the secrets from slog.
