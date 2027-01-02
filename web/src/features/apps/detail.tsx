@@ -11,6 +11,7 @@ import { type Action, stateOf, useAct, workText } from "./act";
 import { AppIcon } from "./icon";
 import { Access } from "./access";
 import { useLanding } from "./fly";
+import { Offers } from "./offers";
 import { AppActions, AppState, FactCard, useRunning } from "./open";
 import { storeApp, storeApps } from "./queries";
 import { useInside } from "../../shell/inside";
@@ -207,7 +208,9 @@ function StoreState({ app }: { app: StoreAppDetail }) {
         ? "appDataKept"
         : app.state === "unfinished"
           ? "appUnfinished"
-          : undefined);
+          : app.state === "damaged"
+            ? "appDamaged"
+            : undefined);
   return (
     <output id="app-state" className="flex min-h-6 items-center gap-2 text-sm font-medium">
       {text && (
@@ -255,6 +258,19 @@ function MainAction({
         <FormattedMessage id={text} />
       </Button>
     )
+  );
+}
+
+/** Why an app that isn't here has no button. */
+function WhyNot({ app }: { app: StoreAppDetail }) {
+  const say = useProblemText();
+  if (app.installed || app.can_install || app.state !== "not_installed") return null;
+  return app.offers === "ready" ? (
+    <output className="text-sm text-on-surface-variant">
+      {say(new Refused("app_not_available"))}
+    </output>
+  ) : (
+    <Offers offers={app.offers} />
   );
 }
 
@@ -376,6 +392,7 @@ export function AppDetail() {
           {isAdmin && <MainAction app={app} isWorking={isWorking} act={act} />}
         </AppActions>
         {isAdmin && !isWorking && problem && <Problem>{say(problem)}</Problem>}
+        {isAdmin && !isWorking && !problem && <WhyNot app={app} />}
       </Head>
 
       {isRemoving && (

@@ -1,11 +1,13 @@
+import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Account, ActivityEntry, Job, Updates } from "../../api";
 import { client } from "../../api/client.gen";
 import { ACTIVITY, me, newQueries, news, updates } from "../../server";
 import { join } from "../activity/timeline";
+import { storeApps } from "../apps/queries";
 import type { News } from "./connection";
-import { Live } from "./live";
+import { Live, showAppJob } from "./live";
 
 const ana: Account = {
   id: "ana",
@@ -40,7 +42,7 @@ const status = (of?: Job): Updates => ({
 
 let live: Live;
 /** The answers that the server still owes, the oldest first. */
-let owed: ((answer: Updates) => void)[];
+let owed: ((answer: unknown) => void)[];
 const hear = (event: News["event"]) => live.hear({ who: "ana", event });
 const shown = () => live.queries.getQueryData(updates.queryKey)?.job?.done;
 
@@ -135,7 +137,32 @@ test("the store shows a job of an app at once, and asks again at its end", () =>
   // News of an older job doesn't hide it.
   hear({ type: "job", job: { ...install, id: "0", created_at: "2026-12-23T12:00:00Z" } });
   expect(store()?.data?.apps[0]?.job?.id).toBe("1");
-  expect(store()?.isInvalidated).toBe(false);
-  hear({ type: "job", job: { ...install, state: "done" } });
+  const done: Job = { ...install, state: "done" };
+  live.queries.setQueryData(["store-apps"], { apps: [{ ...kuma, job: done }], offers: "ready" });
+  hear({ type: "job", job: done });
   expect(store()?.isInvalidated).toBe(true);
+  // The answer that started the job arrives last.
+  showAppJob(live.queries, install);
+  expect(store()?.data?.apps[0]?.job?.state).toBe("done");
+});
+
+test("an answer that doesn't know the job yet doesn't hide it", async () => {
+  const kuma = { id: "uptime-kuma", state: "not_installed" };
+  const stop = new QueryObserver(live.queries, storeApps).subscribe(() => undefined);
+  await vi.waitFor(() => expect(owed).toHaveLength(1));
+  live.queries.setQueryData(["store-apps"], { apps: [kuma], offers: "ready" });
+  const install = { ...job(0), kind: "install-app", subject: "app:uptime-kuma" };
+  hear({ type: "job", job: install });
+  await vi.waitFor(() => expect(owed).toHaveLength(2)); // it asks again
+  owed[0]?.({ apps: [kuma], offers: "ready" });
+  owed[1]?.({ apps: [{ ...kuma, job: install, state: "unfinished" }], offers: "ready" });
+  const now = () =>
+    live.queries.getQueryData<{ apps: { state: string; job?: Job }[] }>(["store-apps"])?.apps[0];
+  const seen = new Set<string | undefined>();
+  await vi.waitFor(() => {
+    seen.add(now()?.job?.state);
+    expect(now()?.state).toBe("unfinished");
+  });
+  expect([...seen]).toEqual(["running"]);
+  stop();
 });

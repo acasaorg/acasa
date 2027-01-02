@@ -5,12 +5,12 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { storeApps } from "./queries";
 import { useInside } from "../../shell/inside";
 import { useProblemText } from "../../texts/problems";
-import { Refused } from "../../server";
 import { Button } from "../../ui/button";
 import { Chip, SearchField, SegmentedControl } from "../../ui/controls";
 import { Problem } from "../../ui/form";
 import { EmptyState, Skeleton } from "../../ui/states";
 import { Page } from "../../shell/page";
+import { Offers } from "./offers";
 import { categoryTextId } from "./shared";
 import { StoreCard } from "./store-card";
 
@@ -24,6 +24,7 @@ export function AppStore() {
   const isAdmin = person.role === "admin";
 
   const { data: apps, isPending, error } = useQuery(storeApps);
+  const { data: offers } = useQuery({ ...storeApps, select: (store) => store.offers });
   const [tab, setTab] = useState<"discover" | "installed">("discover");
   const [category, setCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
@@ -55,7 +56,7 @@ export function AppStore() {
 
   return (
     <Page title="storeTitle" intro="storeIntro">
-      {isAdmin && <Offers />}
+      {isAdmin && <Offers offers={offers} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl
@@ -113,24 +114,4 @@ export function AppStore() {
       )}
     </Page>
   );
-}
-
-/** Why nothing can be installed right now. */
-function Offers() {
-  const say = useProblemText();
-  const { data: offers } = useQuery({ ...storeApps, select: (store) => store.offers });
-  switch (offers) {
-    case "not_yet":
-    case "loading":
-      return (
-        <output className="rounded-tile bg-surface-container px-4.5 py-3.5">
-          <FormattedMessage id={offers === "loading" ? "storeOffersLoading" : "storeOffersNone"} />
-        </output>
-      );
-    case "unreachable":
-    case "untrusted":
-      return <Problem>{say(new Refused(`app_list_${offers}`))}</Problem>;
-    default:
-      return null;
-  }
 }

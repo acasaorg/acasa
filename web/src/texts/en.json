@@ -443,7 +443,7 @@
   "errorInvalidSettings": "Check the settings values and try again.",
   "navApps": "Apps",
   "storeTitle": "App Store",
-  "storeIntro": "Install curated apps with tested updates and rollback.",
+  "storeIntro": "Every app here was checked before it got into the list.",
   "storeSearchPlaceholder": "Search apps…",
   "storeCategoryAll": "All",
   "storeCategoryInstalled": "Installed",

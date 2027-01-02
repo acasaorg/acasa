@@ -40,8 +40,9 @@ export const LONGEST_UPDATE = 10 * 60_000;
 /** The store shows at once that something happens with an app. */
 export function showAppJob(queries: QueryClient, job: Job) {
   const id = job.subject.replace(/^app:/, "");
+  // The answer that starts a job can arrive after the news that it has ended.
   const isNews = (old: Job | undefined) =>
-    !old || old.id === job.id || old.created_at <= job.created_at;
+    !old || (old.id === job.id ? old.state === "running" : old.created_at <= job.created_at);
   queries.setQueryData<StoreApps>(
     storeKey,
     (old) =>
@@ -53,6 +54,9 @@ export function showAppJob(queries: QueryClient, job: Job) {
   queries.setQueryData<StoreAppDetail>([...storeAppKey, id], (old) =>
     old && isNews(old.job) ? { ...old, job } : old,
   );
+  // An answer that is on its way may not know the job yet.
+  for (const queryKey of [storeKey, [...storeAppKey, id]])
+    void queries.invalidateQueries({ queryKey });
 }
 
 /** Keeps this tab up to date for as long as somebody is signed in. */
