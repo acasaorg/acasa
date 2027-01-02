@@ -181,7 +181,7 @@ func (r *restoring) done() {
 	entries, err := os.ReadDir(r.p.Updater)
 	r.must(err)
 	for _, e := range entries {
-		if !slices.Contains([]string{"acasa-updater", "result.json"}, e.Name()) {
+		if !slices.Contains([]string{"acasa-updater", "result.json", "restore-result.json"}, e.Name()) {
 			r.t.Errorf("%s is left over", e.Name())
 		}
 	}

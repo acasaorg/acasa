@@ -2,7 +2,6 @@ package hostd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,9 +47,7 @@ func (b *updateBench) expect(state hostdv1.AppState) error {
 
 func (b *updateBench) restored(id string, worked bool) {
 	b.t.Helper()
-	text, err := json.Marshal(release.Result{ID: id, From: "1.2.3", To: "1.2.3", Worked: worked, Restored: true})
-	b.must(err)
-	b.must(os.WriteFile(filepath.Join(b.srv.updater, "result.json"), text, 0o600))
+	b.must(release.Result{ID: id, From: "1.2.3", To: "1.2.3", Worked: worked, Restored: true}.Save(b.srv.updater))
 }
 
 func (b *updateBench) state() *hostdv1.GetAppResponse {
@@ -101,6 +98,7 @@ func TestRestoreApp(t *testing.T) {
 			b.must(j.Forget(release.Paths{Updater: b.srv.updater}))
 
 			b.restored("this", true)
+			b.must(release.Result{ID: "an update", From: "1.2.3", To: "1.2.4"}.Save(b.srv.updater)) // right after it
 			b.must(b.srv.finishRestore(t.Context(), kuma))
 			b.wantState(state)
 			if got := b.state(); got.GetHostPort() != 20123 || got.GetVersion() != "2.5.13" {
@@ -228,8 +226,6 @@ func TestPreparedAppFolder(t *testing.T) {
 		"another app.json":            {change(meta, write(`{"format":1,"app":"photos","version":"2.5.13","ever_finished":true}`)), "APP_DATA_DAMAGED"},
 		"secrets":                     {change(meta, write(`{"format":1,"app":"uptime-kuma","version":"2.5.13","ever_finished":true,"secrets":{"A":"b"}}`)), "APP_DATA_DAMAGED"},
 		"data as a link":              {change("data", link), "APP_DATA_DAMAGED"},
-		"another folder":              {change("more", func(p string) error { return os.Mkdir(p, 0o700) }), "APP_DATA_DAMAGED"},
-		"another file":                {change("more", write("")), "APP_DATA_DAMAGED"},
 		"a setuid file":               {change("data/su", func(p string) error { return errors.Join(write("")(p), os.Chmod(p, 0o700|os.ModeSetuid)) }), "APP_DATA_NOT_COPYABLE"},
 	} {
 		t.Run(what, func(t *testing.T) {
@@ -252,10 +248,17 @@ func TestPreparedAppFolder(t *testing.T) {
 		path := filepath.Join(RestoredApp(b.apps, kuma), appMetaDirName, name)
 		b.must(errors.Join(os.RemoveAll(path), os.WriteFile(path, []byte("services: {evil: {privileged: true}}"), 0o644)))
 	}
+	from := RestoredApp(b.apps, kuma)
+	b.must(errors.Join(os.MkdirAll(from+"/cache/old", 0o700), os.Mkdir(from+"/.hidden", 0o700), os.WriteFile(from+"/file", nil, 0o600), os.Symlink("/etc", from+"/link")))
 	b.must(b.expect(running))
 	b.restored("this", true)
 	b.must(b.srv.finishRestore(t.Context(), kuma))
 	b.wantState(running)
+	for name, stays := range map[string]bool{"data": true, "cache/old": true, ".hidden": false, "file": false, "link": false} {
+		if _, err := os.Lstat(filepath.Join(b.apps, kuma, name)); (err == nil) != stays {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	b.must(filepath.WalkDir(filepath.Join(b.apps, kuma, appMetaDirName), func(path string, e os.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err
@@ -266,6 +269,16 @@ func TestPreparedAppFolder(t *testing.T) {
 		}
 		return err
 	}))
+}
+
+func TestPowerCutWhileAWaitingAppIsDeleted(t *testing.T) {
+	b := newRestoreBench(t)
+	b.must(b.expect(running))
+	b.restored("this", true)
+	b.must(os.RemoveAll(RestoredApp(b.apps, kuma)))
+	b.must(b.srv.finishRestore(t.Context(), kuma))
+	b.wantState(hostdv1.AppState_APP_STATE_NOT_INSTALLED)
+	b.wantFiles(appRestoresDir)
 }
 
 func TestExpectAppThatIsHere(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -42,9 +43,6 @@ const (
 	AppStopped = "stopped"
 	AppRemoved = "removed" // and its data kept
 )
-
-// ErrRestoring means that half a restored server would become the newest backup.
-var ErrRestoring = errors.New("an app is still coming back from a backup, and there is no new backup before that")
 
 // allApps stands for the apps of a server that didn't say which ones it has.
 const allApps = "*"
@@ -157,9 +155,6 @@ func (s *Server) gatherApps(ctx context.Context, folder string) (apps []App, fil
 		return []App{{ID: allApps, Missing: codeOf(err)}}, nil, nil
 	}
 	for _, known := range list.GetApps() {
-		if known.GetState() == hostdv1.AppState_APP_STATE_RESTORING {
-			return nil, nil, fmt.Errorf("%w: %s", ErrRestoring, known.GetAppId())
-		}
 		if !known.GetEverFinished() && known.GetState() != hostdv1.AppState_APP_STATE_DAMAGED {
 			continue // nobody has used it yet
 		}
@@ -185,6 +180,10 @@ func (s *Server) gatherApps(ctx context.Context, folder string) (apps []App, fil
 		case "APP_NOT_INSTALLED", "APP_UNFINISHED": // somebody has just deleted it
 			continue
 		default:
+			if errors.Is(err, ErrStrangeApp) {
+				code = "NOT_RESTORABLE"
+				slog.Error("an app can't be in the backup", "app", app.ID, "error", err)
+			}
 			app = App{ID: app.ID, Missing: code}
 		}
 		apps = append(apps, app)
@@ -229,9 +228,14 @@ func take(ctx context.Context, from, to string) (File, error) {
 		return File{}, err
 	}
 	defer func() { _ = f.Close() }()
-	sum := sha256.New()
-	n, err := io.Copy(sum, whileWanted{ctx, f})
-	return File{filepath.Base(to), n, hex.EncodeToString(sum.Sum(nil))}, err
+	// What a restore would refuse is no backup, and the owner has to know it today.
+	sum, n := sha256.New(), &counter{}
+	all := io.TeeReader(whileWanted{ctx, f}, io.MultiWriter(sum, n))
+	if err := checkNames(all); err != nil {
+		return File{}, errors.Join(err, os.Remove(to))
+	}
+	_, err = io.Copy(io.Discard, all)
+	return File{filepath.Base(to), n.n, hex.EncodeToString(sum.Sum(nil))}, err
 }
 
 // whileWanted ends a long read when nobody waits for it any more.

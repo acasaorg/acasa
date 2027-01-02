@@ -157,7 +157,7 @@ func TestPackAppFails(t *testing.T) {
 	b.wantFiles(packedDir)
 
 	// What doesn't start is no good backup, and its hold waits for the next start.
-	b.rt.stopErr, b.rt.startErr = nil, errors.New("no")
+	b.rt.stopErr, b.rt.startErr, b.rt.upErr = nil, errors.New("no"), errors.New("no")
 	_, err = b.pack()
 	b.refused(err, "CONTAINER_START_FAILED")
 	b.wantFiles(appHoldsDir, kuma)
@@ -211,5 +211,29 @@ func TestPackAppAfterPowerCut(t *testing.T) {
 	b.wantFiles(appHoldsDir)
 	if app, err := b.srv.GetApp(t.Context(), &hostdv1.GetAppRequest{AppId: kuma}); err != nil || app.GetState() != running {
 		t.Errorf("got %v, %v", app, err)
+	}
+}
+
+func TestDockerHoldsThePortAfterAPowerCut(t *testing.T) {
+	b := newUpdateBench(t)
+	if _, err := b.srv.StopApp(t.Context(), &hostdv1.StopAppRequest{AppId: kuma}); err != nil {
+		t.Fatal(err)
+	}
+	b.rt.portHeld = true
+	before := len(b.calls(0))
+	if _, err := b.srv.StartApp(t.Context(), &hostdv1.StartAppRequest{AppId: kuma}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.calls(before); !slices.Equal(got, []string{"up:acasa-" + kuma, "down:acasa-" + kuma, "up:acasa-" + kuma}) {
+		t.Errorf("the app got %q", got)
+	}
+
+	b.rt.onStop = func() { b.rt.portHeld = true }
+	if _, err := b.pack(); err != nil {
+		t.Fatal(err)
+	}
+	b.wantFiles(appHoldsDir)
+	if !b.rt.running["acasa-"+kuma] {
+		t.Error("it doesn't run after the backup")
 	}
 }

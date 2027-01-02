@@ -190,8 +190,8 @@ func (s *Server) learnBlocked(appID string, versions []string) error {
 }
 
 // trustRestored makes an app folder out of what the command has unpacked. Whoever has
-// the recovery key can write a backup. So only the data folders that the signed
-// manifest names stay, and in .acasa nothing but what is checked here.
+// the recovery key can write a backup. So only folders with data stay, and in .acasa
+// nothing but what is checked here.
 func (s *Server) trustRestored(ctx context.Context, cfg AppConfig, appID, version string) error {
 	bad := func(why string) error {
 		s.recordAppRefusal("restore-app", details{"app": appID, "reason": "APP_DATA_DAMAGED"})
@@ -243,8 +243,20 @@ func (s *Server) trustRestored(ctx context.Context, cfg AppConfig, appID, versio
 		if e.Name() == appMetaDirName {
 			continue
 		}
-		if !e.IsDir() || !slices.Contains(manifest.Data, e.Name()) {
-			return bad("the app has something beside its data")
+		if slices.Contains(manifest.Data, e.Name()) {
+			if !e.IsDir() {
+				return bad("the data of the app is no folder")
+			}
+			continue
+		}
+		// An update leaves the folders of the version before. Nothing uses them, but
+		// they may have data that somebody wants.
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		slog.Warn("something in the folder of a restored app isn't part of it, and is left out", "app", appID)
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return internal(err)
 		}
 	}
 
@@ -317,6 +329,12 @@ func (s *Server) FinishRestores(ctx context.Context) {
 		if err != nil {
 			slog.Error("nobody knows which apps come back from a backup", "error", err)
 		}
+		// All of them before the first one is loaded, which can take long.
+		for _, id := range ids {
+			if err := s.decideRestore(ctx, id); err != nil {
+				slog.Warn("nobody knows yet whether an app comes back from a backup", "app", id, "error", err)
+			}
+		}
 		for _, id := range ids {
 			if time.Now().Before(tries[id]) {
 				continue
@@ -340,9 +358,13 @@ func (s *Server) FinishRestores(ctx context.Context) {
 	}
 }
 
-// finishRestore does the next thing for one app. Without an error, there is nothing
-// left to do, or it has to wait for the restore of acasa itself.
-func (s *Server) finishRestore(ctx context.Context, appID string) error {
+// decideRestore looks whether the restore of acasa itself has worked. It needs that
+// only once: what happens to acasa later changes nothing for the app.
+func (s *Server) decideRestore(ctx context.Context, appID string) error {
+	r, err := s.appRestore(appID)
+	if err != nil || r == nil || r.Ready {
+		return err
+	}
 	cfg, err := s.reserve(ctx, appID, false)
 	if err != nil {
 		if s.canWait(appID) {
@@ -351,34 +373,49 @@ func (s *Server) finishRestore(ctx context.Context, appID string) error {
 		return err
 	}
 	defer s.releaseAppOp(appID)
-	r, err := s.appRestore(appID)
-	if err != nil || r == nil {
+	if r, err = s.appRestore(appID); err != nil || r == nil {
 		return err
 	}
-	if !r.Ready {
-		// The command holds the lock until acasa works with the restored data, or has
-		// the one from before. It looks at the lock first: after that, the result is there.
-		if held, err := release.Locked(s.installLock); err != nil || held {
-			return err
-		}
-		s.mu.Lock()
-		open := s.isInstalling() // or the command was killed just now, and the updater goes on
-		s.mu.Unlock()
-		if open {
+	// The command holds the lock until acasa works with the restored data, or has the
+	// one from before. This looks at the lock first: after that, the result is there.
+	if held, err := release.Locked(s.installLock); err != nil || held {
+		return err
+	}
+	s.mu.Lock()
+	open := s.isInstalling() // or the command was killed just now, and the updater goes on
+	s.mu.Unlock()
+	if open {
+		return nil
+	}
+	last, err := release.LastRestore(s.updater)
+	if err != nil {
+		return err
+	}
+	if last == nil || last.ID != r.Restore || !last.Worked {
+		slog.Info("an app doesn't come back, because the restore didn't happen", "app", appID)
+		return s.forgetRestore(cfg, appID)
+	}
+	r.Ready = true
+	return s.saveRestore(*r, cfg.SkipChown)
+}
+
+// finishRestore does the next thing for one app. Without an error, there is nothing
+// left to do, or it has to wait.
+func (s *Server) finishRestore(ctx context.Context, appID string) error {
+	if err := s.decideRestore(ctx, appID); err != nil {
+		return err
+	}
+	cfg, err := s.reserve(ctx, appID, false)
+	if err != nil {
+		if s.canWait(appID) {
 			return nil
 		}
-		last, err := release.LastUpdate(s.updater)
-		if err != nil {
-			return err
-		}
-		if last == nil || last.ID != r.Restore || !last.Worked {
-			slog.Info("an app doesn't come back, because the restore didn't happen", "app", appID)
-			return s.forgetRestore(cfg, appID)
-		}
-		r.Ready = true
-		if err := s.saveRestore(*r, cfg.SkipChown); err != nil {
-			return err
-		}
+		return err
+	}
+	defer s.releaseAppOp(appID)
+	r, err := s.appRestore(appID)
+	if err != nil || r == nil || !r.Ready {
+		return err
 	}
 	return s.adoptApp(ctx, cfg, *r)
 }
@@ -395,6 +432,9 @@ func (s *Server) adoptApp(ctx context.Context, cfg AppConfig, r appRestore) erro
 	err := unix.Renameat2(unix.AT_FDCWD, RestoredApp(cfg.AppsDir, r.App), unix.AT_FDCWD, filepath.Join(cfg.AppsDir, r.App), unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.ENOENT) && isFolder(filepath.Join(cfg.AppsDir, r.App)) {
 		err = nil // it has its name from an earlier try
+	} else if errors.Is(err, unix.ENOENT) {
+		// The power went while an admin deleted it.
+		return errors.Join(s.deleteHostAppRecord(r.App), removeFile(s.restoreFile(r.App)))
 	}
 	if err == nil {
 		err = syncFolder(cfg.AppsDir)

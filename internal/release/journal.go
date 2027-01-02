@@ -58,6 +58,9 @@ type Result struct {
 const (
 	journalFile = "journal.json"
 	resultFile  = "result.json"
+	// The next update replaces the result above. But acasa-hostd may look only later
+	// whether a restore worked, and then the data of apps depends on it.
+	restoredFile = "restore-result.json"
 )
 
 // JournalPath is where the journal is, for messages.
@@ -130,8 +133,18 @@ func (p Paths) RemoveLeftovers(version string) error {
 // Close ends the update.
 func (j Journal) Close(updater string) error { return Remove(filepath.Join(updater, journalFile)) }
 
+// LastRestore returns how the last restore ended, or nil.
+func LastRestore(updater string) (*Result, error) {
+	return readJSON[Result](filepath.Join(updater, restoredFile))
+}
+
 // Save writes the result.
 func (r Result) Save(updater string) error {
+	if r.Restored {
+		if err := writeJSON(filepath.Join(updater, restoredFile), r, 0o600); err != nil {
+			return err
+		}
+	}
 	return writeJSON(filepath.Join(updater, resultFile), r, 0o600)
 }
 

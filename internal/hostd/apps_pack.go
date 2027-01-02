@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -87,9 +88,10 @@ func (s *Server) packApp(ctx context.Context, appID string) (*hostdv1.PackAppRes
 	if err != nil {
 		return nil, err
 	}
+	runs := slices.ContainsFunc(containers, mayRun)
 	out := &hostdv1.PackAppResponse{Version: meta.Version, HostPort: uint32(records[appID].HostPort), State: hostdv1.AppState_APP_STATE_STOPPED}
 	switch {
-	case anyRuns(containers):
+	case runs || records[appID].DesiredState == "running": // also when it didn't start again after the last backup
 		out.State = hostdv1.AppState_APP_STATE_RUNNING
 	case records[appID].DesiredState == "removed":
 		out.State = hostdv1.AppState_APP_STATE_REMOVED
@@ -98,7 +100,7 @@ func (s *Server) packApp(ctx context.Context, appID string) (*hostdv1.PackAppRes
 	ended := make(chan error, 1)
 	go func() { // the app runs again also when the command is killed
 		defer s.releaseAppOp(appID)
-		ended <- s.packNow(context.WithoutCancel(ctx), cfg, appID, out.GetState() == hostdv1.AppState_APP_STATE_RUNNING)
+		ended <- s.packNow(context.WithoutCancel(ctx), cfg, appID, runs)
 	}()
 	select {
 	case err := <-ended:
@@ -109,6 +111,11 @@ func (s *Server) packApp(ctx context.Context, appID string) (*hostdv1.PackAppRes
 	case <-ctx.Done():
 		return nil, statusFromContext(ctx.Err())
 	}
+}
+
+// mayRun also counts a container that Docker starts again and again.
+func mayRun(c apps.ContainerStatus) bool {
+	return !slices.Contains([]string{"exited", "created", "dead"}, c.State)
 }
 
 // packNow packs an app, which stops for that time when it runs.
@@ -184,9 +191,13 @@ func (s *Server) endHold(ctx context.Context, cfg AppConfig, appID string) error
 	wait, first := time.Second, time.Now()
 	for began := first; ; wait = min(2*wait, longestWait) {
 		err := s.composeApp(ctx, cfg, appID, cfg.Runtime.Start)
+		if err != nil && cfg.Runtime.Ping(ctx) == nil {
+			slog.Warn("an app doesn't start after its backup, so its containers are made again", "app", appID, "error", err)
+			err = s.startAnew(ctx, cfg, appID)
+		}
 		if err == nil {
 			var containers []apps.ContainerStatus
-			if containers, err = cfg.Runtime.Containers(ctx, apps.Project(appID)); err == nil && !anyRuns(containers) {
+			if containers, err = cfg.Runtime.Containers(ctx, apps.Project(appID)); err == nil && !slices.ContainsFunc(containers, mayRun) {
 				err = errors.New("no container runs")
 			}
 		}

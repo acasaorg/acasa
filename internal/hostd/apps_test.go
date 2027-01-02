@@ -29,6 +29,7 @@ type stubRuntime struct {
 	pullErr     error
 	upErr       error
 	stopErr     error
+	portHeld    bool // until the network is gone. Docker does that after a power cut
 	startErr    error
 	downErr     error
 	healthErr   error
@@ -115,6 +116,9 @@ func (r *stubRuntime) Up(_ context.Context, _, project, file string, pullNever b
 	if r.upErr != nil {
 		return r.upErr
 	}
+	if r.portHeld {
+		return errors.New("port is already allocated")
+	}
 	r.exists[project] = true
 	r.running[project] = true
 	return nil
@@ -141,6 +145,9 @@ func (r *stubRuntime) Start(_ context.Context, _, project, _ string) error {
 	if r.startErr != nil {
 		return r.startErr
 	}
+	if r.portHeld || !r.exists[project] {
+		return errors.New("port is already allocated")
+	}
 	r.running[project] = true
 	return nil
 }
@@ -163,6 +170,7 @@ func (r *stubRuntime) Down(_ context.Context, _, project, _ string, _ bool) erro
 	}
 	delete(r.running, project)
 	delete(r.exists, project)
+	r.portHeld = false
 	return nil
 }
 

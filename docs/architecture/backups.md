@@ -35,6 +35,8 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back), `catalogue-
 
 **Test** and **Fetch** do step 4 with any backup. Fetch also leaves the prepared database in a new file. In it, all sessions have ended, running jobs are interrupted, admins have no links to [remote access providers](network-identity.md), and [MCP](mcp.md) is off and has no tokens, or one that was revoked would work again. The door of each app is closed until `acasa-hostd` says that the app runs.
 
+**What a restore would refuse isn't a backup.** The command reads the names in each tar file as a restore does, and an app that fails counts as missing today, and not after the fire.
+
 **An app that can't be packed doesn't stop the backup.** It is missing in the set, with a code for the reason, and the alert names the command that says which app it is. An app that is being changed gets ten minutes. An app whose installation never finished isn't in a backup.
 
 **CheckAll** reads the whole folder with `restic check --read-data`.
@@ -63,7 +65,7 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back), `catalogue-
 
 **An app that is on this server already stays as it is.** A restore never replaces its data.
 
-**While an app is still coming back, there is no new backup,** or half a server would become the newest one. The alert comes after the usual time. Another restore has to wait until `acasa-hostd` has seen how the last one ended, which takes seconds.
+**While an app is still coming back, new backups are without it.** It counts as missing, so the alert comes, and a restore of such a backup names it. Another restore has to wait until `acasa-hostd` has seen how the last one ended, which takes seconds. The updater keeps that in `restore-result.json`, which no later update replaces.
 
 | The admins of this server | Afterwards |
 | --- | --- |
@@ -97,6 +99,8 @@ A server that was restored from another folder makes its own backups there from 
 ## Limits
 
 - **A restore doesn't get rid of somebody who controls `acasad`.** The database is prepared with its rights and in its folder while the live one runs, so that program could change the result. The admin credentials in `acasa-hostd` stay safe. After a break-in, install acasa on a new system and restore there.
+- A file with more than about 50,000 holes, such as some disk images, can't be read back with Go's `archive/tar`. Its app counts as missing.
+- An app whose image was deleted from its registry waits for ever after a restore. Its data is in `apps/<id>`, but acasa can't start it.
 - After a power cut, restic waits up to 30 minutes when another program has the process number of its old lock by chance.
 - After a restore, an admin from the backup who isn't one now can't sign in, and can't get an admin password yet.
 - The list also has backups that failed their test. Only the test says which one is good.

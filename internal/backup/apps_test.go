@@ -74,7 +74,9 @@ func refusal(reason string) error {
 func withApps(s *Server, ids ...string) *fakeHost {
 	h := &fakeHost{paths: s.Paths.Hostd, packed: map[string][]byte{}, fails: map[string][]error{}}
 	for _, id := range ids {
-		h.packed[id] = []byte(strings.Repeat("data of "+id, 1000))
+		named := file
+		named.Name = "./data/" + strings.Repeat(id, 20)
+		h.packed[id] = packed(top, data, named)
 		h.list = append(h.list, &hostdv1.GetAppResponse{AppId: id, EverFinished: true, State: hostdv1.AppState_APP_STATE_RUNNING})
 	}
 	s.busy = 40 * time.Millisecond
