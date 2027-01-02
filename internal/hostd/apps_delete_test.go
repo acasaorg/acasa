@@ -184,7 +184,7 @@ func TestTheImagesWaitForDocker(t *testing.T) {
 	rt.mu.Lock()
 	rt.imageErr, rt.images = nil, nil
 	rt.mu.Unlock()
-	srv.CleanUp(t.Context())
+	srv.sweepApps(t.Context())
 	if left, err := os.ReadDir(appsDir); err != nil || len(left) > 0 || !slices.Equal(rt.images, []string{kumaImage}) {
 		t.Errorf("left: %v, %v, deleted the images %v", left, err, rt.images)
 	}
@@ -210,7 +210,7 @@ func TestTheNextStartFinishesADeletion(t *testing.T) {
 	if _, err := os.Stat(longer); err != nil {
 		t.Error(err)
 	}
-	srv.CleanUp(t.Context())
+	srv.sweepApps(t.Context())
 	left, err := os.ReadDir(appsDir)
 	if err != nil || len(left) > 0 || !slices.Equal(rt.images, []string{kumaImage}) {
 		t.Errorf("left: %v, %v, deleted the images %v", left, err, rt.images)

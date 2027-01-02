@@ -39,6 +39,8 @@ const (
 	HostService_StartApp_FullMethodName          = "/acasa.hostd.v1.HostService/StartApp"
 	HostService_StopApp_FullMethodName           = "/acasa.hostd.v1.HostService/StopApp"
 	HostService_RemoveApp_FullMethodName         = "/acasa.hostd.v1.HostService/RemoveApp"
+	HostService_PrepareAppUpdate_FullMethodName  = "/acasa.hostd.v1.HostService/PrepareAppUpdate"
+	HostService_UpdateApp_FullMethodName         = "/acasa.hostd.v1.HostService/UpdateApp"
 	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
 	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
 )
@@ -92,6 +94,13 @@ type HostServiceClient interface {
 	// RemoveApp stops and removes the app's containers and networks, and removes
 	// its data folder only when delete_data is true.
 	RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*RemoveAppResponse, error)
+	// PrepareAppUpdate checks a newer version like InstallApp, and pulls its images
+	// while the app runs. Nothing about the app changes.
+	PrepareAppUpdate(ctx context.Context, in *PrepareAppUpdateRequest, opts ...grpc.CallOption) (*PrepareAppUpdateResponse, error)
+	// UpdateApp updates an app to a prepared version, and goes back by itself when that
+	// doesn't work. Nobody may be able to open the app in the meantime. It goes on when
+	// the caller is gone. How it ended is in GetApp.
+	UpdateApp(ctx context.Context, in *UpdateAppRequest, opts ...grpc.CallOption) (*UpdateAppResponse, error)
 	// GetApp returns the current state, port, and live container statuses of one app.
 	GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
@@ -287,6 +296,26 @@ func (c *hostServiceClient) RemoveApp(ctx context.Context, in *RemoveAppRequest,
 	return out, nil
 }
 
+func (c *hostServiceClient) PrepareAppUpdate(ctx context.Context, in *PrepareAppUpdateRequest, opts ...grpc.CallOption) (*PrepareAppUpdateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareAppUpdateResponse)
+	err := c.cc.Invoke(ctx, HostService_PrepareAppUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) UpdateApp(ctx context.Context, in *UpdateAppRequest, opts ...grpc.CallOption) (*UpdateAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateAppResponse)
+	err := c.cc.Invoke(ctx, HostService_UpdateApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetAppResponse)
@@ -356,6 +385,13 @@ type HostServiceServer interface {
 	// RemoveApp stops and removes the app's containers and networks, and removes
 	// its data folder only when delete_data is true.
 	RemoveApp(context.Context, *RemoveAppRequest) (*RemoveAppResponse, error)
+	// PrepareAppUpdate checks a newer version like InstallApp, and pulls its images
+	// while the app runs. Nothing about the app changes.
+	PrepareAppUpdate(context.Context, *PrepareAppUpdateRequest) (*PrepareAppUpdateResponse, error)
+	// UpdateApp updates an app to a prepared version, and goes back by itself when that
+	// doesn't work. Nobody may be able to open the app in the meantime. It goes on when
+	// the caller is gone. How it ended is in GetApp.
+	UpdateApp(context.Context, *UpdateAppRequest) (*UpdateAppResponse, error)
 	// GetApp returns the current state, port, and live container statuses of one app.
 	GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
@@ -417,6 +453,12 @@ func (UnimplementedHostServiceServer) StopApp(context.Context, *StopAppRequest) 
 }
 func (UnimplementedHostServiceServer) RemoveApp(context.Context, *RemoveAppRequest) (*RemoveAppResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveApp not implemented")
+}
+func (UnimplementedHostServiceServer) PrepareAppUpdate(context.Context, *PrepareAppUpdateRequest) (*PrepareAppUpdateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareAppUpdate not implemented")
+}
+func (UnimplementedHostServiceServer) UpdateApp(context.Context, *UpdateAppRequest) (*UpdateAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateApp not implemented")
 }
 func (UnimplementedHostServiceServer) GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetApp not implemented")
@@ -708,6 +750,42 @@ func _HostService_RemoveApp_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_PrepareAppUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareAppUpdateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).PrepareAppUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_PrepareAppUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).PrepareAppUpdate(ctx, req.(*PrepareAppUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_UpdateApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).UpdateApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_UpdateApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).UpdateApp(ctx, req.(*UpdateAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_GetApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetAppRequest)
 	if err := dec(in); err != nil {
@@ -802,6 +880,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveApp",
 			Handler:    _HostService_RemoveApp_Handler,
+		},
+		{
+			MethodName: "PrepareAppUpdate",
+			Handler:    _HostService_PrepareAppUpdate_Handler,
+		},
+		{
+			MethodName: "UpdateApp",
+			Handler:    _HostService_UpdateApp_Handler,
 		},
 		{
 			MethodName: "GetApp",

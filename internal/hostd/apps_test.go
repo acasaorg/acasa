@@ -31,6 +31,7 @@ type stubRuntime struct {
 	stopErr     error
 	downErr     error
 	healthErr   error
+	onHealth    func() error // instead of healthErr
 	pullGate    chan struct{}
 	pullStarted chan struct{}
 
@@ -150,6 +151,9 @@ func (r *stubRuntime) Down(_ context.Context, _, project, _ string, _ bool) erro
 }
 
 func (r *stubRuntime) HealthCheck(context.Context, uint16, string) error {
+	if r.onHealth != nil {
+		return r.onHealth()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.healthErr
@@ -207,6 +211,7 @@ func setupAppServer(t *testing.T) (*Server, *stubRuntime, string, *time.Time) {
 		AcasaPort:     func() uint16 { return 80 },
 		CheckFolders:  func(apps.App) error { return nil },
 		FreeSpace:     func(string) (uint64, error) { return 10 << 30, nil },
+		SharesBlocks:  func(string) bool { return false },
 		Listening:     func() []uint16 { return []uint16{22, 80} },
 		SkipChown:     true,
 	})
@@ -642,7 +647,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv.CleanUp(t.Context())
+	srv.sweepApps(t.Context())
 	for _, p := range leftovers {
 		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("startup sweep did not remove %s (err=%v)", p, err)

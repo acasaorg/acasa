@@ -55,6 +55,13 @@ service HostService {
   // RemoveApp stops and removes the app's containers and networks, and removes
   // its data folder only when delete_data is true.
   rpc RemoveApp(RemoveAppRequest) returns (RemoveAppResponse);
+  // PrepareAppUpdate checks a newer version like InstallApp, and pulls its images
+  // while the app runs. Nothing about the app changes.
+  rpc PrepareAppUpdate(PrepareAppUpdateRequest) returns (PrepareAppUpdateResponse);
+  // UpdateApp updates an app to a prepared version, and goes back by itself when that
+  // doesn't work. Nobody may be able to open the app in the meantime. It goes on when
+  // the caller is gone. How it ended is in GetApp.
+  rpc UpdateApp(UpdateAppRequest) returns (UpdateAppResponse);
   // GetApp returns the current state, port, and live container statuses of one app.
   rpc GetApp(GetAppRequest) returns (GetAppResponse);
   // ListApps says how every app is, also those of which only the data is left.
@@ -317,6 +324,46 @@ message RemoveAppResponse {
   bool audit_incomplete = 1;
 }
 
+message PrepareAppUpdateRequest {
+  string app_id = 1;
+  string version = 2;
+  // The same signed files as in InstallAppRequest.
+  bytes catalogue_envelope = 3;
+  bytes manifest_json = 4;
+  bytes compose_yaml = 5;
+}
+
+message PrepareAppUpdateResponse {}
+
+message UpdateAppRequest {
+  string app_id = 1;
+  string version = 2;
+}
+
+message UpdateAppResponse {}
+
+// AppUpdate is the last update of an app.
+message AppUpdate {
+  // Different for each update.
+  string id = 1;
+  string from_version = 2;
+  string to_version = 3;
+  // Not set while the update is open.
+  AppUpdateResult result = 4;
+  // A code for why it didn't work, such as HEALTH_CHECK_FAILED.
+  string reason = 5;
+  google.protobuf.Timestamp ended_at = 6;
+}
+
+enum AppUpdateResult {
+  APP_UPDATE_RESULT_UNSPECIFIED = 0;
+  APP_UPDATE_RESULT_UPDATED = 1;
+  // The new version never started.
+  APP_UPDATE_RESULT_KEPT = 2;
+  // The old version is back, with its data from before the update.
+  APP_UPDATE_RESULT_RETURNED = 3;
+}
+
 message GetAppRequest {
   string app_id = 1;
 }
@@ -334,6 +381,7 @@ message GetAppResponse {
   bool removed = 8;
   // When its files were written, which is when it was installed.
   google.protobuf.Timestamp installed_at = 9;
+  AppUpdate last_update = 10;
 }
 
 message ListAppsRequest {}
@@ -352,6 +400,11 @@ enum AppState {
   APP_STATE_DOCKER_UNAVAILABLE = 6;
   // Its files can't be read. Only ListApps says it, and GetApp refuses.
   APP_STATE_DAMAGED = 7;
+  // It can't be used until the update ends, in either version.
+  APP_STATE_UPDATING = 8;
+  // The update didn't work, and the old version doesn't start either. StartApp tries
+  // again. Nothing is deleted.
+  APP_STATE_UPDATE_STUCK = 9;
 }
 
 message AppContainer {
