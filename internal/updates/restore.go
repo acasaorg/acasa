@@ -226,7 +226,7 @@ func (u Updater) finishRestore(ctx context.Context, j release.Journal, start boo
 	default:
 		return fmt.Errorf("the journal has the unknown step %q, so nothing changes", j.Step)
 	}
-	if err := release.Remove(p.Private); err != nil {
+	if err := p.Everybody(); err != nil {
 		return err
 	}
 	u.removeCopies()
@@ -344,7 +344,7 @@ func (u Updater) keepRestore(ctx context.Context, j release.Journal, start bool)
 		if ctx.Err() != nil {
 			return startErr
 		}
-	} else if err := release.Remove(p.Private); err != nil {
+	} else if err := p.Everybody(); err != nil {
 		return err
 	}
 	keepErr := u.keepAside(j)

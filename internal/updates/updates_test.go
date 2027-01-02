@@ -115,6 +115,12 @@ func (s *server) Stop(_ context.Context, units ...string) error {
 	return nil
 }
 
+// skipped says whether systemd doesn't start the unit, whatever asks for it.
+func (s *server) skipped(unit string) bool {
+	text := s.read(filepath.Join(filepath.Dir(filepath.Dir(s.p.Private)), unit+".d", filepath.Base(s.p.Private)))
+	return strings.Contains(text, "ConditionPathExists=!/\n")
+}
+
 // Start lets the version that is in place change the data.
 func (s *server) Start(_ context.Context, units ...string) error {
 	if strings.HasPrefix(units[0], trial) {
@@ -127,6 +133,9 @@ func (s *server) Start(_ context.Context, units ...string) error {
 	private := s.read(s.p.Private) != "nothing"
 	if want := version == newVersion && j != nil && j.Step == release.Switch; private != want {
 		s.t.Errorf("%s starts, and only this server reaches it: %v", version, private)
+	}
+	if skipped := s.skipped("acasa-tailscale.service") && s.skipped("acasa-headscale.socket"); skipped != private {
+		s.t.Errorf("%s starts, and nobody comes from outside: %v", version, skipped)
 	}
 	for _, unit := range units {
 		if s.read(s.p.Units+"/"+unit) != s.unitText(unit, version) || strings.Contains(unit, "@") || unit == "acasa-job.service" {

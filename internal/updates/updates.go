@@ -266,7 +266,7 @@ func (u Updater) finish(ctx context.Context, j release.Journal, start bool) erro
 	p := u.Paths
 	switch j.Step {
 	case release.Asked, release.Copy, release.Undone: // the old version is there
-		if err := release.Remove(p.Private); err != nil {
+		if err := p.Everybody(); err != nil {
 			return err
 		}
 		if start {
@@ -415,7 +415,7 @@ func (u Updater) goBack(ctx context.Context, j *release.Journal, running bool) e
 			return err
 		}
 	}
-	if err := release.Remove(p.Private); err != nil {
+	if err := p.Everybody(); err != nil {
 		return err
 	}
 	if err := u.use(ctx, j.From, j.To); err != nil {
@@ -512,7 +512,7 @@ func (u Updater) keep(ctx context.Context, j release.Journal, start bool) error 
 		}
 		return errors.Join(startErr, u.replaceUpdater(ctx, j))
 	}
-	if err := release.Remove(p.Private); err != nil { // it is there when no restart came before
+	if err := p.Everybody(); err != nil { // it is there when no restart came before
 		return err
 	}
 	u.clearCore()
@@ -559,7 +559,7 @@ func (u Updater) open(ctx context.Context, version string) error {
 		return err
 	}
 	u.clearCore()
-	if err := release.Remove(u.Paths.Private); err != nil {
+	if err := u.Paths.Everybody(); err != nil {
 		return err
 	}
 	if err := u.System.Reload(ctx); err != nil {

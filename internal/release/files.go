@@ -487,13 +487,41 @@ func listenOn(address string) []byte {
 	return fmt.Appendf(nil, "%s\n[Socket]\n%s\n%s%s\n", managed, portLine, portLine, address)
 }
 
-// OnlyHere lets nobody but this server reach acasad, until the file is removed
-// or the server starts again.
+// fromOutside are the units that bring visitors from another network.
+var fromOutside = []string{"acasa-tailscale.socket", "acasa-tailscale.service", "acasa-headscale.socket", "acasa-headscale.service"}
+
+// never is a condition that isn't met, so systemd skips the unit.
+const never = managed + "\n[Unit]\nConditionPathExists=!/\n"
+
+func (p Paths) skips(unit string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(p.Private)), unit+".d", filepath.Base(p.Private))
+}
+
+// OnlyHere lets nobody but this server reach acasad, until Everybody or until the
+// server starts again.
 func (p Paths) OnlyHere(port int) error {
-	if err := os.MkdirAll(filepath.Dir(p.Private), 0o755); err != nil { //nolint:gosec // systemd's own rights for it
-		return err
+	files := map[string][]byte{p.Private: listenOn("127.0.0.1:" + strconv.Itoa(port))}
+	for _, unit := range fromOutside {
+		files[p.skips(unit)] = []byte(never)
 	}
-	return WriteFile(p.Private, listenOn("127.0.0.1:"+strconv.Itoa(port)), 0o644)
+	for path, text := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // systemd's own rights for it
+			return err
+		}
+		if err := WriteFile(path, text, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Everybody ends OnlyHere.
+func (p Paths) Everybody() error {
+	errs := []error{Remove(p.Private)}
+	for _, unit := range fromOutside {
+		errs = append(errs, Remove(p.skips(unit)))
+	}
+	return errors.Join(errs...)
 }
 
 // Port returns the port of the web interface.
