@@ -102,6 +102,7 @@ func run(ctx context.Context, o options) error {
 	go func() { failed <- srv.Serve(ln) }()
 	service.Ready()
 	go host.CleanUp(ctx)
+	go host.FinishRestores(ctx)
 	slog.Info("acasa-hostd is ready", "socket", o.socket, "fake", o.fake)
 
 	select {

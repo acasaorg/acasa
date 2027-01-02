@@ -55,6 +55,9 @@ func (s *Server) planDeletion(req *hostdv1.DeleteApp) (plan, error) {
 			if s.appCfg.AppsDir == "" {
 				return refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
 			}
+			if _, err := os.Lstat(s.restoreFile(id)); err == nil {
+				return nil
+			}
 			if _, err := os.Lstat(filepath.Join(s.appCfg.AppsDir, id)); err != nil {
 				return refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
 			}
@@ -254,7 +257,7 @@ func (s *Server) removeImages(ctx context.Context, cfg AppConfig, folder string)
 		return err
 	}
 	for _, e := range entries {
-		if prefix, _ := leftover(e.Name()); !e.IsDir() || prefix == appRemovePrefix || e.Name() == filepath.Base(folder) {
+		if prefix, _ := leftover(e.Name()); !e.IsDir() || prefix == appRemovePrefix || e.Name() == filepath.Base(folder) || strings.HasPrefix(e.Name(), appRestorePrefix) {
 			continue
 		}
 		others, err := imagesIn(filepath.Join(cfg.AppsDir, e.Name()))

@@ -123,6 +123,10 @@ func (s *Server) acquireAnyApp(ctx context.Context, appID string) (AppConfig, ap
 	if err != nil {
 		return AppConfig{}, appupdate.Update{}, err
 	}
+	if err := notRestoring(s.appRestore(appID)); err != nil {
+		s.releaseAppOp(appID)
+		return AppConfig{}, appupdate.Update{}, err
+	}
 	last, err := s.lastUpdate(appID)
 	if err != nil {
 		s.releaseAppOp(appID)
@@ -704,6 +708,10 @@ func (s *Server) storedRelease(cfg AppConfig, action, appID, version string) (ma
 		}
 		files[i] = raw
 	}
+	return s.checkRelease(cfg, action, appID, version, files)
+}
+
+func (s *Server) checkRelease(cfg AppConfig, action, appID, version string, files [3][]byte) (manifest catalogue.AppManifest, digests appDigests, compose []byte, _ error) {
 	manifest, rel, err := catalogue.VerifyStoredRelease(files[0], files[1], files[2], cfg.CatalogueKeys, appID, version)
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
@@ -834,6 +842,9 @@ func (s *Server) StopApp(ctx context.Context, req *hostdv1.StopAppRequest) (*hos
 // RemoveApp implements the contract.
 func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (*hostdv1.RemoveAppResponse, error) {
 	appID := req.GetAppId()
+	if r, err := s.appRestore(appID); req.GetDeleteData() && checkAppID(appID) == nil && (err != nil || r != nil) {
+		return s.removeRestored(ctx, appID)
+	}
 	acquire := s.acquireAppOp
 	if req.GetDeleteData() {
 		acquire = func(ctx context.Context, appID string) (AppConfig, error) {
@@ -952,8 +963,12 @@ func (s *Server) ListApps(ctx context.Context, _ *hostdv1.ListAppsRequest) (*hos
 	if err != nil {
 		return nil, internal(err)
 	}
+	restored, err := s.restoredApps()
+	if err != nil {
+		return nil, internal(err)
+	}
 	ids := map[string]bool{}
-	for _, name := range updates {
+	for _, name := range slices.Concat(updates, restored) {
 		ids[name] = true
 	}
 	for _, folder := range folders {
@@ -994,6 +1009,13 @@ func (s *Server) appRecords() (AppConfig, map[string]hostAppRecord, error) {
 
 func (s *Server) lookAtApp(ctx context.Context, cfg AppConfig, appID string, rec hostAppRecord, dockerOK bool) (*hostdv1.GetAppResponse, error) {
 	out := &hostdv1.GetAppResponse{AppId: appID, DockerAvailable: dockerOK}
+	if r, err := s.appRestore(appID); err != nil {
+		return nil, err
+	} else if r != nil {
+		out.Version, out.HostPort, out.EverFinished = r.Version, uint32(r.Port), true
+		out.State = hostdv1.AppState_APP_STATE_RESTORING
+		return out, nil
+	}
 	last, err := s.lastUpdate(appID)
 	if err != nil {
 		return nil, err

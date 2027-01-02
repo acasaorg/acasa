@@ -44,6 +44,7 @@ const (
 	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
 	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
 	HostService_PackApp_FullMethodName           = "/acasa.hostd.v1.HostService/PackApp"
+	HostService_ExpectApp_FullMethodName         = "/acasa.hostd.v1.HostService/ExpectApp"
 	HostService_GetBackupStatus_FullMethodName   = "/acasa.hostd.v1.HostService/GetBackupStatus"
 )
 
@@ -111,6 +112,11 @@ type HostServiceClient interface {
 	// hostd/packed. A running app stops for that time, and starts again also when the
 	// caller goes away. Only root on the server may ask.
 	PackApp(ctx context.Context, in *PackAppRequest, opts ...grpc.CallOption) (*PackAppResponse, error)
+	// ExpectApp makes an app out of a folder that the command has unpacked from a
+	// backup, apps/.acasa-restore-<id>. From now on, the app is RESTORING. When the
+	// restore of acasa's own data has worked, acasa-hostd brings the app back by
+	// itself, and when it didn't, it deletes the folder. Only root on the server may ask.
+	ExpectApp(ctx context.Context, in *ExpectAppRequest, opts ...grpc.CallOption) (*ExpectAppResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error)
@@ -355,6 +361,16 @@ func (c *hostServiceClient) PackApp(ctx context.Context, in *PackAppRequest, opt
 	return out, nil
 }
 
+func (c *hostServiceClient) ExpectApp(ctx context.Context, in *ExpectAppRequest, opts ...grpc.CallOption) (*ExpectAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExpectAppResponse)
+	err := c.cc.Invoke(ctx, HostService_ExpectApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetBackupStatusResponse)
@@ -429,6 +445,11 @@ type HostServiceServer interface {
 	// hostd/packed. A running app stops for that time, and starts again also when the
 	// caller goes away. Only root on the server may ask.
 	PackApp(context.Context, *PackAppRequest) (*PackAppResponse, error)
+	// ExpectApp makes an app out of a folder that the command has unpacked from a
+	// backup, apps/.acasa-restore-<id>. From now on, the app is RESTORING. When the
+	// restore of acasa's own data has worked, acasa-hostd brings the app back by
+	// itself, and when it didn't, it deletes the folder. Only root on the server may ask.
+	ExpectApp(context.Context, *ExpectAppRequest) (*ExpectAppResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error)
@@ -504,6 +525,9 @@ func (UnimplementedHostServiceServer) ListApps(context.Context, *ListAppsRequest
 }
 func (UnimplementedHostServiceServer) PackApp(context.Context, *PackAppRequest) (*PackAppResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PackApp not implemented")
+}
+func (UnimplementedHostServiceServer) ExpectApp(context.Context, *ExpectAppRequest) (*ExpectAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExpectApp not implemented")
 }
 func (UnimplementedHostServiceServer) GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBackupStatus not implemented")
@@ -882,6 +906,24 @@ func _HostService_PackApp_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_ExpectApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExpectAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ExpectApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ExpectApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ExpectApp(ctx, req.(*ExpectAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_GetBackupStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetBackupStatusRequest)
 	if err := dec(in); err != nil {
@@ -978,6 +1020,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PackApp",
 			Handler:    _HostService_PackApp_Handler,
+		},
+		{
+			MethodName: "ExpectApp",
+			Handler:    _HostService_ExpectApp_Handler,
 		},
 		{
 			MethodName: "GetBackupStatus",
