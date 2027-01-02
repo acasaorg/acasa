@@ -1,17 +1,17 @@
 # Releases
 
-Status: Partial · Step 1 · Risk: Red · Code: internal/channel
+Status: Partial · Step 1 · Risk: Red · Code: internal/channel, internal/publish
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
 
-Working today: the format of the list, and servers that check it and download from it, with a website for tests. There is no release yet.
+Working today: the format of the list, and servers that check it and download from it, and the commands for the owner. There is no release yet.
 
 ## Rules
 
 - **What is in the GitHub organisation `acasaorg` is trusted, and nothing else.** There are no signing keys. The owner decided this on 2 January 2027, see the [design note](../design/2027-01-02-first-private-release.md).
 - So every member of the organisation uses a passkey or a hardware key, only the owner can change `main` and the releases, and no token may publish.
 - Publishing needs the owner's approval, on the owner's own computer. Agents never publish.
-- The files are built on the owner's computer, never by GitHub Actions. Each one carries proof of which commit built it.
+- The files are built on the owner's computer, never by GitHub Actions. Each one says which commit built it (`go version -m`).
 
 ## How it works
 
@@ -33,6 +33,21 @@ How a server installs a version is in [self-update.md](self-update.md). Each rel
 
 - The lists have the checksum of everything else, so it doesn't matter who carries the large files. GitHub sends a server to another address for an archive. acasa follows only for archives and only to HTTPS, and begins each part of a download (`Range`) at the address on GitHub again.
 - **GitHub limits how often one address may ask.** When it refuses, `acasa-hostd` waits two minutes before it looks again, and each time twice as long, up to an hour.
+
+**How the owner publishes.** In a terminal, on the owner's own computer, signed in with `gh`:
+
+| Command | What it does |
+| --- | --- |
+| `make publish FROM=v0.1.0` | Publishes the version of the tag that is checked out. `FROM` is the oldest version that can become it, and may be missing |
+| `make publish-apps APPS="uptime-kuma"` | Publishes these apps as the folder `../acasa-apps` has them, if the list doesn't have that version yet |
+| `make withdraw VERSION=v0.2.0` | Nobody is offered this version any more |
+
+1. The texts in [docs/news](../news/README.md) are on `main`, every test has passed, and the tag is pushed.
+2. `make publish` builds the archives and `install.sh`. A folder with changes, or a commit without a tag, has no version that can be published.
+3. It shows what will change on the branch `releases`, and waits until the owner types the version. Without a terminal it stops.
+4. It makes the release on GitHub, and compares the checksums that GitHub shows with its own. **The list goes last,** so it never names a file that isn't there.
+
+If it is interrupted, the same command goes on with the release that is there, as long as it has the same files. The number of a list is one more than the one before, and the branch is never overwritten by force. Only amd64 is published, because acasa has never run on a real arm64 computer.
 
 **`release.json`** is the list of a channel:
 
@@ -64,8 +79,9 @@ The first plan built releases with GitHub Actions. The owner decided on 24 Decem
 
 ## Tests
 
-`internal/channel/channel_test.go`: every wrong file, such as half of it, an older number, a version like a path, and another channel. Also a withdrawn version. `address_test.go`: only real releases look on GitHub, and nothing follows to an address without HTTPS. `internal/lists` and `internal/hostd/lists_test.go`: what happens when GitHub refuses.
+`internal/channel/channel_test.go`: every wrong file, such as half of it, an older number, a version like a path, and another channel. Also a withdrawn version. `address_test.go`: only real releases look on GitHub, and nothing follows to an address without HTTPS. `internal/lists` and `internal/hostd/lists_test.go`: what happens when GitHub refuses. `internal/publish`: what servers make of the lists, and that nothing goes out without a yes or before its archives, with a repository in a folder.
 
 ## Not yet
 
-The build, `make publish`, and the first release.
+- The first release.
+- Publishing to a part of the servers first (`share`). It makes sense once there are more than a few.

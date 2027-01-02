@@ -81,7 +81,7 @@ RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 release: build compose restic
 	mkdir -p $(RELEASES)
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
-	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
+	tar --owner=0 --group=0 --sort=name --mtime="@$$(git log -1 --format=%ct)" --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
 		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose acasa-restic) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
 # What a first installation needs: install.sh, and an archive for each processor.
@@ -90,20 +90,36 @@ release: build compose restic
 SITE := $(or $(TEST_SITE),$(if $(TEST_VERSION),,https://github.com/acasaorg/acasa/releases/download))
 SCRIPT := $(or $(TEST_SITE),https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases)
 SITE_FOLDER := $(RELEASES)/site
+PROCESSORS := amd64 arm64
 .PHONY: install-script
 install-script:
 	$(if $(SITE),,$(error a version for tests needs TEST_SITE, too))
-	GOARCH=arm64 $(MAKE) release
-	GOARCH=amd64 $(MAKE) release
+	for processor in $(PROCESSORS); do GOARCH=$$processor $(MAKE) release; done
 	version="$$(cat $(RELEASES)/version)"; mkdir -p "$(SITE_FOLDER)/$$version"; \
 	fill=(-e "s|@VERSION@|$$version|g" -e "s|@SITE@|$(SITE)|g" -e "s|@SCRIPT@|$(SCRIPT)|g"); \
-	for processor in amd64 arm64; do \
+	for processor in $(PROCESSORS); do \
 		archive="$(SITE_FOLDER)/$$version/acasa-$$version-linux-$$processor.tar.gz"; \
 		cp "$(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$processor.tar.gz" "$$archive"; \
 		fill+=(-e "s|@SHA256_$${processor^^}@|$$(sha256sum "$$archive" | cut -d' ' -f1)|g"); \
 	done; \
+	fill+=(-e 's|@SHA256_[A-Z0-9]*@||g'); \
 	sed "$${fill[@]}" install/install.sh > $(SITE_FOLDER)/install.sh
 	! grep -E '@[A-Z0-9_]+@' $(SITE_FOLDER)/install.sh
+
+# Only the owner runs these three, in a terminal. They ask before anything goes out.
+# A version needs a tag, and docs/news/<version>/en.txt. arm64 waits for a test on a
+# real computer, so its archive stays here. docs/architecture/releases.md has the steps.
+.PHONY: publish publish-apps withdraw
+publish: PROCESSORS := amd64
+publish:
+	rm -rf $(SITE_FOLDER)
+	$(MAKE) install-script PROCESSORS="$(PROCESSORS)"
+	go run ./internal/publish/tool -version "$$(cat $(RELEASES)/version)" -site $(SITE_FOLDER) -from "$(FROM)"
+publish-apps:
+	$(MAKE) -C ../acasa-apps index
+	go run ./internal/publish/tool -apps "$(APPS)" -bundle ../acasa-apps/dist/catalogue.json
+withdraw:
+	go run ./internal/publish/tool -withdraw "$(VERSION)"
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile
