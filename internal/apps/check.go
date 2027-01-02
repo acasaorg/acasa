@@ -35,12 +35,11 @@ type App struct {
 	Folder string // the app's own folder on the server, chosen by acasa-hostd
 
 	// ServerPorts are the ports that this server uses itself: those of acasa and SSH,
-	// of remote access, such as 51820/udp for WireGuard, and those from 18000 to 18999
-	// that internal/https gives to web pages of apps. They can be changed, so
-	// acasa-hostd looks them up before each check.
+	// of remote access, such as 51820/udp for WireGuard, and those of the web pages of
+	// other apps. They can be changed, so acasa-hostd looks them up before each check.
 	ServerPorts []uint16
 
-	// From the signed app.yaml.
+	// From the signed app.yaml, except for Web.Host.
 	Data  []string // folders inside Folder
 	Web   Web
 	Ports []Port
@@ -108,7 +107,7 @@ func Check(ctx context.Context, file []byte, app App) ([]byte, error) {
 	for name, value := range app.Values {
 		values[name] = value
 	}
-	project, err := load(ctx, app.ID, file, values)
+	project, err := load(ctx, Project(app.ID), file, values)
 	if err != nil {
 		if len(app.Values) > 0 { // the text could repeat a secret
 			return nil, refuse("compose", "compose-go can't read it")
@@ -121,11 +120,16 @@ func Check(ctx context.Context, file []byte, app App) ([]byte, error) {
 	if err := publish(project, app); err != nil {
 		return nil, err
 	}
-	return write(ctx, project, app.ID)
+	return write(ctx, project, Project(app.ID))
 }
 
+// Project is the name of an app for Compose, and the start of the names of its
+// containers and its network. Without our own start, Compose would take over
+// somebody's own project with the name of an app.
+func Project(id string) string { return "acasa-" + id }
+
 // write makes a file that Compose reads as exactly this project.
-func write(ctx context.Context, project *types.Project, id string) ([]byte, error) {
+func write(ctx context.Context, project *types.Project, name string) ([]byte, error) {
 	checked, err := project.MarshalYAML()
 	if err != nil {
 		return nil, err
@@ -142,7 +146,7 @@ func write(ctx context.Context, project *types.Project, id string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	again, err := load(ctx, id, file, nil)
+	again, err := load(ctx, name, file, nil)
 	if err != nil {
 		return nil, refuse("meaning", "compose-go can't read its own result")
 	}
@@ -175,19 +179,19 @@ func parse(file []byte, limit int) (*yaml.Node, error) {
 
 // load reads the file with compose-go. It knows only these values, never the
 // environment of this program.
-func load(ctx context.Context, id string, file []byte, values map[string]string) (*types.Project, error) {
+func load(ctx context.Context, name string, file []byte, values map[string]string) (*types.Project, error) {
 	var unknown error
 	project, err := loader.LoadWithContext(ctx, types.ConfigDetails{
 		WorkingDir:  "/nonexistent",
 		ConfigFiles: []types.ConfigFile{{Filename: "compose.yaml", Content: file}},
 		Environment: types.Mapping{},
 	}, func(o *loader.Options) {
-		o.SetProjectName(id, true)
+		o.SetProjectName(name, true)
 		o.SkipInclude, o.SkipExtends, o.SkipResolveLabels = true, true, true
-		o.Interpolate.LookupValue = func(name string) (string, bool) {
-			value, ok := values[name]
+		o.Interpolate.LookupValue = func(variable string) (string, bool) {
+			value, ok := values[variable]
 			if !ok {
-				unknown = fmt.Errorf("nothing defines the variable %q", name)
+				unknown = fmt.Errorf("nothing defines the variable %q", variable)
 			}
 			return value, ok
 		}

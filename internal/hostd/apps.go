@@ -454,7 +454,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if exists && !existing.EverFinished {
 		if _, statErr := os.Lstat(resolvedPath); statErr == nil {
 			downCtx, cancel := context.WithTimeout(ctx, cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, appID, resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
 			cancel()
 		}
 		if err := emptyDeclaredDataFolders(appDir, manifest.Data, cfg.SkipChown); err != nil {
@@ -496,7 +496,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}
 
 	pullCtx, pullCancel := context.WithTimeout(ctx, cfg.PullTimeout)
-	err = cfg.Runtime.Pull(pullCtx, acasaDir, appID, resolvedPath)
+	err = cfg.Runtime.Pull(pullCtx, acasaDir, apps.Project(appID), resolvedPath)
 	pullCancel()
 	if err != nil {
 		s.auditAppEnd("install-app", startedAs, false, about)
@@ -507,12 +507,12 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}
 
 	upCtx, upCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-	err = cfg.Runtime.Up(upCtx, acasaDir, appID, resolvedPath, false)
+	err = cfg.Runtime.Up(upCtx, acasaDir, apps.Project(appID), resolvedPath, false)
 	upCancel()
 	if err != nil {
 		if !meta.EverFinished {
 			downCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, appID, resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
 			cancel()
 		}
 		s.auditAppEnd("install-app", startedAs, false, about)
@@ -528,7 +528,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if err != nil {
 		if !meta.EverFinished {
 			downCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, appID, resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
 			cancel()
 		}
 		s.auditAppEnd("install-app", startedAs, false, about)
@@ -627,7 +627,7 @@ func (s *Server) StartApp(ctx context.Context, req *hostdv1.StartAppRequest) (*h
 		return nil, err
 	}
 
-	existingContainers, _ := cfg.Runtime.Containers(ctx, appID)
+	existingContainers, _ := cfg.Runtime.Containers(ctx, apps.Project(appID))
 	alreadyRunning := false
 	for _, c := range existingContainers {
 		if c.State == "running" {
@@ -654,7 +654,7 @@ func (s *Server) StartApp(ctx context.Context, req *hostdv1.StartAppRequest) (*h
 	}
 
 	upCtx, upCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-	err = cfg.Runtime.Up(upCtx, acasaDir, appID, resolvedPath, true)
+	err = cfg.Runtime.Up(upCtx, acasaDir, apps.Project(appID), resolvedPath, true)
 	upCancel()
 	if err != nil {
 		s.auditAppEnd("start-app", startedAs, false, about)
@@ -723,14 +723,14 @@ func (s *Server) StopApp(ctx context.Context, req *hostdv1.StopAppRequest) (*hos
 
 	if _, statErr := os.Lstat(resolvedPath); statErr == nil {
 		stopCtx, stopCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-		err = cfg.Runtime.Stop(stopCtx, acasaDir, appID, resolvedPath)
+		err = cfg.Runtime.Stop(stopCtx, acasaDir, apps.Project(appID), resolvedPath)
 		stopCancel()
 		if err != nil {
 			s.auditAppEnd("stop-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "CONTAINER_STOP_FAILED", "failed to stop app containers")
 		}
 	} else {
-		cs, cErr := cfg.Runtime.Containers(ctx, appID)
+		cs, cErr := cfg.Runtime.Containers(ctx, apps.Project(appID))
 		if cErr != nil || len(cs) > 0 {
 			s.auditAppEnd("stop-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "cannot stop running containers because resolved.yaml is missing")
@@ -788,14 +788,14 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 
 	if _, statErr := os.Lstat(resolvedPath); statErr == nil {
 		downCtx, downCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-		err = cfg.Runtime.Down(downCtx, acasaDir, appID, resolvedPath)
+		err = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
 		downCancel()
 		if err != nil {
 			s.auditAppEnd("remove-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "CONTAINER_REMOVE_FAILED", "failed to remove app containers")
 		}
 	} else {
-		cs, cErr := cfg.Runtime.Containers(ctx, appID)
+		cs, cErr := cfg.Runtime.Containers(ctx, apps.Project(appID))
 		if cErr != nil || len(cs) > 0 {
 			s.auditAppEnd("remove-app", startedAs, false, about)
 			return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "cannot remove running containers because resolved.yaml is missing")
@@ -871,7 +871,7 @@ func (s *Server) GetApp(ctx context.Context, req *hostdv1.GetAppRequest) (*hostd
 		return resp, nil
 	}
 
-	cs, err := cfg.Runtime.Containers(ctx, appID)
+	cs, err := cfg.Runtime.Containers(ctx, apps.Project(appID))
 	if err == nil {
 		anyRunning := false
 		for _, c := range cs {

@@ -21,7 +21,7 @@ type Compose struct {
 	Program string   // path to acasa-compose
 	Dir     string   // root-only working directory (e.g. /var/lib/acasa/apps/<id>/.acasa)
 	Socket  string   // Docker socket path; defaults to /var/run/docker.sock
-	Project string   // Compose project name (app ID)
+	Project string   // Compose project name, such as acasa-uptime-kuma
 	File    string   // path to the checked, resolved compose YAML
 	Args    []string // subcommand and flags (e.g. "pull", "up", "-d", "--pull", "never")
 }

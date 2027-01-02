@@ -25,7 +25,7 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `name: some-app
+	want := `name: acasa-some-app
 services:
     app:
         command:
@@ -55,7 +55,7 @@ services:
               protocol: udp
 networks:
     default:
-        name: some-app_default
+        name: acasa-some-app_default
 `
 	if string(file) != want {
 		t.Errorf("got:\n%s", file)
@@ -189,7 +189,7 @@ func FuzzCheck(f *testing.F) {
 		if err := yaml.Unmarshal(file, &out); err != nil {
 			t.Fatal(err)
 		}
-		if out.Name != app.ID || len(out.Rest) > 0 || len(out.Networks) > 1 {
+		if out.Name != Project(app.ID) || len(out.Rest) > 0 || len(out.Networks) > 1 {
 			t.Fatalf("accepted:\n%s", file)
 		}
 		for _, s := range out.Services {
