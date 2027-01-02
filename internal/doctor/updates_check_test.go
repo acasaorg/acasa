@@ -118,6 +118,29 @@ func TestCheckUpdatesJournalAndResult(t *testing.T) {
 	}
 }
 
+func TestCheckUpdatesWhenNothingLooks(t *testing.T) {
+	t.Parallel()
+	cfg := Config{DataDir: t.TempDir(), ListsDir: t.TempDir()}
+	dir := filepath.Join(cfg.DataDir, "hostd")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "look-for-lists")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := checkUpdates(cfg); got.Code != "none" {
+		t.Errorf("it has only just asked: %+v", got)
+	}
+	at := time.Now().Add(-11 * time.Minute)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if got := checkUpdates(cfg); got.Code != "lists_stuck" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestCheckUpdatesWithoutGitHub(t *testing.T) {
 	t.Parallel()
 	folder, now := t.TempDir(), time.Now()

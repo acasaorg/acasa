@@ -64,6 +64,7 @@ The gateway is part of `acasad`, so apps are unreachable during an update, for a
 | Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
 | That repair can never succeed | acasa stays off, see [what to do by hand](../design/2026-12-24-self-update.md#back) |
 | GitHub hasn't answered for a week | `acasa-hostd` approves no update and installs no app, because somebody may be hiding a newer list. What is installed goes on. The page and `sudo acasa doctor` say why |
+| `acasa-lists.service` can't start | The old list doesn't count as a new one, and `sudo acasa doctor` names the service |
 | GitHub refuses because it is asked too often | Each look waits longer, up to an hour |
 | The list has a mistake, or isn't one | Nothing changes. The page says so, and it is in the audit log |
 | The list is older than one that the server knows | Nothing changes. GitHub's cache is some minutes behind |

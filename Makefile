@@ -106,20 +106,25 @@ install-script:
 	sed "$${fill[@]}" install/install.sh > $(SITE_FOLDER)/install.sh
 	! grep -E '@[A-Z0-9_]+@' $(SITE_FOLDER)/install.sh
 
-# Only the owner runs these three, in a terminal. They ask before anything goes out.
+# Only the owner runs these, in a terminal. They ask before anything goes out.
 # A version needs a tag, and docs/news/<version>/en.txt. arm64 waits for a test on a
 # real computer, so its archive stays here. docs/architecture/releases.md has the steps.
-.PHONY: publish publish-apps withdraw
+.PHONY: publish publish-apps withdraw block-app
 publish: PROCESSORS := amd64
 publish:
 	rm -rf $(SITE_FOLDER)
 	$(MAKE) install-script PROCESSORS="$(PROCESSORS)"
 	go run ./internal/publish/tool -version "$$(cat $(RELEASES)/version)" -site $(SITE_FOLDER) -from "$(FROM)"
 publish-apps:
-	$(MAKE) -C ../acasa-apps index
-	go run ./internal/publish/tool -apps "$(APPS)" -bundle ../acasa-apps/dist/catalogue.json
+	$(if $(APPS),,$(error which apps? For example: make publish-apps APPS="uptime-kuma"))
+	rm -rf .dev/apps-to-publish
+	git clone --quiet --depth=1 --branch main https://github.com/acasaorg/acasa-apps .dev/apps-to-publish
+	$(MAKE) -C .dev/apps-to-publish index
+	go run ./internal/publish/tool -apps "$(APPS)" -bundle .dev/apps-to-publish/dist/catalogue.json
 withdraw:
 	go run ./internal/publish/tool -withdraw "$(VERSION)"
+block-app:
+	go run ./internal/publish/tool -block "$(APP)@$(VERSION)" -reason "$(REASON)"
 
 $(WEB_READY): web/bun.lock web/package.json web/client-generator/package.json
 	bun install --cwd web --frozen-lockfile

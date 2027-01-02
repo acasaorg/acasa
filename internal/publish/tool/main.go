@@ -1,5 +1,5 @@
 // Command tool publishes a version of acasa or apps. Only the owner runs it, through
-// "make publish", "make publish-apps" and "make withdraw".
+// "make publish", "make publish-apps", "make withdraw" and "make block-app".
 package main
 
 import (
@@ -25,6 +25,8 @@ import (
 const (
 	branch = "releases"
 	onHub  = "acasaorg/acasa"
+
+	appsOnHub = "https://github.com/acasaorg/acasa-apps"
 )
 
 func main() {
@@ -43,6 +45,8 @@ func run(ctx context.Context) error {
 	from := flag.String("from", "", "oldest version that can become this one")
 	withdraw := flag.String("withdraw", "", "nobody should use this version any more")
 	apps := flag.String("apps", "", "publish these apps, with spaces between them")
+	block := flag.String("block", "", "no server should use this version of an app, such as uptime-kuma@2.5.13")
+	reason := flag.String("reason", "", "why it is blocked, for the people who have the app")
 	bundle := flag.String("bundle", "", "file with all apps, which acasa-apps makes")
 	flag.Parse()
 
@@ -62,7 +66,16 @@ func run(ctx context.Context) error {
 		return publishVersion(ctx, j, *version, *site, *from, now)
 	case *withdraw != "":
 		j.repository, j.word, j.message = "https://github.com/"+onHub, *withdraw, "Withdraw "+*withdraw
-		return j.do(ctx, func() error { return publish.Withdraw(j.folder, *withdraw, now) })
+		return j.do(ctx, func() error {
+			if err := publish.Withdraw(j.folder, *withdraw, now); err != nil {
+				return err
+			}
+			return publish.Script(j.folder)
+		})
+	case *block != "":
+		id, version, _ := strings.Cut(*block, "@")
+		j.repository, j.word, j.message = appsOnHub, *block, "Block "+*block
+		return j.do(ctx, func() error { return publish.Block(j.folder, id, version, *reason, now) })
 	case *apps != "":
 		text, err := os.ReadFile(*bundle)
 		if err != nil {
@@ -72,10 +85,10 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		j.repository, j.word, j.message = "https://github.com/acasaorg/acasa-apps", "publish", "Publish "+*apps
+		j.repository, j.word, j.message = appsOnHub, "publish", "Publish "+*apps
 		return j.do(ctx, func() error { return publish.Apps(j.folder, all, strings.Fields(*apps), now) })
 	}
-	return errors.New("use make publish, make publish-apps or make withdraw")
+	return errors.New("use make publish, make publish-apps, make withdraw or make block-app")
 }
 
 func publishVersion(ctx context.Context, j job, version, site, from string, now time.Time) error {
@@ -96,10 +109,14 @@ func publishVersion(ctx context.Context, j job, version, site, from string, now 
 		if err != nil {
 			return err
 		}
-		return errors.Join(
-			publish.Version(j.folder, channel.Release{Version: version, From: from, Date: now, Archives: archives, News: news}),
-			os.WriteFile(filepath.Join(j.folder, "install.sh"), script, 0o644), //nolint:gosec // everybody reads it
-		)
+		if err := publish.Version(j.folder, channel.Release{Version: version, From: from, Date: now, Archives: archives, News: news}); err != nil {
+			return err
+		}
+		keep := filepath.Join(j.folder, publish.ScriptOf(version))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(keep), 0o750), os.WriteFile(keep, script, 0o600)); err != nil { //nolint:gosec // our own folder
+			return err
+		}
+		return publish.Script(j.folder)
 	})
 }
 

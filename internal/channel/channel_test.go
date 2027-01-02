@@ -122,21 +122,31 @@ func TestNext(t *testing.T) {
 
 func TestSeen(t *testing.T) {
 	path := t.TempDir() + "/releases.json"
-	if s, err := channel.LoadSeen(path); err != nil || s != 0 {
+	if s, err := channel.LoadSeen(path, "beta"); err != nil || s != 0 {
 		t.Errorf("without a file: %v, %v", s, err)
 	}
 	const want = 1<<64 - 1
-	if err := channel.SaveSeen(path, want); err != nil {
+	if err := channel.SaveSeen(path, "beta", want); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := channel.LoadSeen(path); err != nil || s != want {
+	if s, err := channel.LoadSeen(path, "beta"); err != nil || s != want {
 		t.Errorf("got %v, %v", s, err)
+	}
+	// Each channel counts for itself, or a server that leaves a beta would wait for long.
+	if s, err := channel.LoadSeen(path, "stable"); err != nil || s != 0 {
+		t.Errorf("another channel: %v, %v", s, err)
+	}
+	if err := channel.SaveSeen(path, "stable", 1); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := channel.LoadSeen(path, "beta"); err != nil || s != want {
+		t.Errorf("another channel changed it: %v, %v", s, err)
 	}
 	// Forgetting it would let somebody show an old list again.
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := channel.LoadSeen(path); err == nil {
+	if _, err := channel.LoadSeen(path, "beta"); err == nil {
 		t.Error("a damaged file counts as none")
 	}
 }

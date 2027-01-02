@@ -73,14 +73,14 @@ func TestTheNewestVersion(t *testing.T) {
 	file = list(6)
 	seenFile := filepath.Join(at.Hostd, channel.SeenFile)
 	meanwhile = func() {
-		if err := channel.SaveSeen(seenFile, 7); err != nil {
+		if err := channel.SaveSeen(seenFile, "stable", 7); err != nil {
 			t.Error(err)
 		}
 	}
 	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
 		t.Errorf("another program saw a newer list: %v", err)
 	}
-	if seen, err := channel.LoadSeen(seenFile); err != nil || seen != 7 {
+	if seen, err := channel.LoadSeen(seenFile, "stable"); err != nil || seen != 7 {
 		t.Errorf("the number went back: %v, %v", seen, err)
 	}
 

@@ -89,7 +89,9 @@ func Version(folder string, r channel.Release) error {
 	for _, name := range channels(r.Version) {
 		err := change(folder, name, r.Date, func(l *channel.List) error {
 			for _, old := range l.Releases {
-				if semver.Compare(old.Version, r.Version) >= 0 {
+				// A beta that is further on doesn't stop a fix for the stable version.
+				ahead := semver.Compare(old.Version, r.Version) >= 0
+				if ahead && (channel.Of(old.Version) == channel.Of(r.Version) || channel.Of(r.Version) != "stable") {
 					return fmt.Errorf("%s has %s already, and a new version must be higher", name, old.Version)
 				}
 			}
@@ -123,6 +125,42 @@ func Withdraw(folder, version string, now time.Time) error {
 	return nil
 }
 
+// Script is what the address for a first installation shows: the one of the newest
+// version that somebody may use. A beta has it only until there is a stable version.
+// When nothing is left, nothing gets installed.
+func Script(folder string) error {
+	script := []byte("#!/bin/sh\necho 'acasa was not installed: there is no version at the moment. Please try again in some days.' >&2\nexit 1\n")
+	for _, name := range []string{"stable", "beta"} {
+		text, err := os.ReadFile(filepath.Join(folder, name, "release.json")) //nolint:gosec // the same
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		l, err := channel.Read(text, name)
+		if err != nil {
+			return err
+		}
+		best := ""
+		for _, r := range l.Releases {
+			if !l.IsWithdrawn(r.Version) && (best == "" || semver.Compare(r.Version, best) > 0) {
+				best = r.Version
+			}
+		}
+		if best != "" {
+			if script, err = os.ReadFile(filepath.Join(folder, ScriptOf(best))); err != nil { //nolint:gosec // the same
+				return err
+			}
+			break
+		}
+	}
+	return write(filepath.Join(folder, "install.sh"), script)
+}
+
+// ScriptOf is where the branch keeps the script of each version.
+func ScriptOf(version string) string { return filepath.Join("scripts", version+".sh") }
+
 func change(folder, name string, now time.Time, edit func(*channel.List) error) error {
 	path := filepath.Join(folder, name, "release.json")
 	list := &channel.List{Channel: name}
@@ -152,6 +190,27 @@ func change(folder, name string, now time.Time, edit func(*channel.List) error) 
 
 // Apps adds the versions of these apps that the list doesn't have yet.
 func Apps(folder string, bundle catalogue.StoreBundle, ids []string, now time.Time) error {
+	return changeApps(folder, now, func(index *catalogue.Index) error {
+		added := false
+		for _, id := range ids {
+			i := slices.IndexFunc(bundle.Apps, func(a catalogue.StoreApp) bool { return a.App.ID == id })
+			if i < 0 {
+				return fmt.Errorf("there is no app %q", id)
+			}
+			one, err := addApp(folder, index, bundle.Apps[i], now)
+			if err != nil {
+				return fmt.Errorf("%s: %w", id, err)
+			}
+			added = added || one
+		}
+		if !added {
+			return errors.New("the list has all of these versions already")
+		}
+		return nil
+	})
+}
+
+func changeApps(folder string, now time.Time, edit func(*catalogue.Index) error) error {
 	path := filepath.Join(folder, "index.json")
 	index := catalogue.Index{SchemaVersion: 1}
 	old, err := os.ReadFile(path) //nolint:gosec // the same
@@ -166,21 +225,8 @@ func Apps(folder string, bundle catalogue.StoreBundle, ids []string, now time.Ti
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	now = now.UTC().Truncate(time.Second)
-	added := false
-	for _, id := range ids {
-		i := slices.IndexFunc(bundle.Apps, func(a catalogue.StoreApp) bool { return a.App.ID == id })
-		if i < 0 {
-			return fmt.Errorf("there is no app %q", id)
-		}
-		one, err := addApp(folder, &index, bundle.Apps[i], now)
-		if err != nil {
-			return fmt.Errorf("%s: %w", id, err)
-		}
-		added = added || one
-	}
-	if !added {
-		return errors.New("the list has all of these versions already")
+	if err := edit(&index); err != nil {
+		return err
 	}
 	index.Sequence++
 	index.IssuedAt = now
@@ -192,6 +238,23 @@ func Apps(folder string, bundle catalogue.StoreBundle, ids []string, now time.Ti
 		return err
 	}
 	return write(path, text)
+}
+
+// Block says that no server should install or update to a version of an app.
+func Block(folder, id, version, reason string, now time.Time) error {
+	return changeApps(folder, now, func(index *catalogue.Index) error {
+		has := func(a catalogue.AppIndexEntry) bool {
+			return a.ID == id && slices.ContainsFunc(a.Versions, func(r catalogue.ReleaseEntry) bool { return r.Version == version })
+		}
+		if !slices.ContainsFunc(index.Apps, has) {
+			return fmt.Errorf("the list has no %s %s", id, version)
+		}
+		if index.BlockedVersions == nil {
+			index.BlockedVersions = map[string][]catalogue.BlockedVersion{}
+		}
+		index.BlockedVersions[id] = append(index.BlockedVersions[id], catalogue.BlockedVersion{Version: version, Reason: reason})
+		return nil
+	})
 }
 
 func addApp(folder string, index *catalogue.Index, app catalogue.StoreApp, now time.Time) (added bool, _ error) {

@@ -62,7 +62,7 @@ func newest(ctx context.Context, source channel.Source, installed string) (*chan
 	}
 	// Only now, because acasa-hostd may have saved a newer number meanwhile.
 	path := filepath.Join(at.Hostd, channel.SeenFile)
-	seen, err := channel.LoadSeen(path)
+	seen, err := channel.LoadSeen(path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func newest(ctx context.Context, source channel.Source, installed string) (*chan
 		return nil, err
 	}
 	if l.Number != seen {
-		if err := channel.SaveSeen(path, l.Number); err != nil {
+		if err := channel.SaveSeen(path, name, l.Number); err != nil {
 			return nil, err
 		}
 	}
