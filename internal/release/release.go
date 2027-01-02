@@ -28,6 +28,7 @@ type Paths struct {
 	Current  string // a link to the release that runs
 	Core     string // the only folder that acasad can write to
 	Hostd    string
+	Apps     string // root-only parent of per-app data folders
 	Updater  string
 	State    string // which version the data belongs to
 	Config   string
@@ -54,6 +55,7 @@ func At(root string) Paths {
 		Current:    filepath.Join(home, "releases/current"),
 		Core:       filepath.Join(home, "core"),
 		Hostd:      filepath.Join(home, "hostd"),
+		Apps:       filepath.Join(home, "apps"),
 		Updater:    filepath.Join(home, "updater"),
 		State:      filepath.Join(home, "installation.json"),
 		Config:     filepath.Join(root, "etc/acasa"),

@@ -87,6 +87,7 @@ func Install(ctx context.Context, o Options) error {
 		{at.Releases, 0o755, 0, 0},
 		{at.Core, 0o700, uid, gid},
 		{at.Hostd, 0o700, 0, 0},
+		{at.Apps, 0o700, 0, 0},
 		{at.Updater, 0o700, 0, 0},
 		{at.Config, 0o755, 0, 0},
 	} {
@@ -275,7 +276,7 @@ func look(ctx context.Context, o *Options) error {
 	if err := noForeignUnits(o.Release); err != nil {
 		problems = append(problems, err)
 	}
-	for _, folder := range []string{at.Home, at.Releases, at.Core, at.Hostd, at.Updater, at.Config} {
+	for _, folder := range []string{at.Home, at.Releases, at.Core, at.Hostd, at.Apps, at.Updater, at.Config} {
 		if info, err := os.Lstat(folder); err == nil && !info.IsDir() {
 			problem("%s must be a folder, not a link or file", folder)
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -574,9 +575,10 @@ func Uninstall(ctx context.Context, out io.Writer) error {
 
   %s    accounts and settings
   %s   admin passwords and the audit log
+  %s    installed app data
   %s          configuration
 
 Delete them only if you never want them back.
-`, at.Core, at.Hostd, at.Config)
+`, at.Core, at.Hostd, at.Apps, at.Config)
 	return nil
 }

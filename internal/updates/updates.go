@@ -168,6 +168,15 @@ func (u Updater) forward(ctx context.Context, j *release.Journal) error {
 	if err := u.use(ctx, j.To, j.From); err != nil {
 		return err
 	}
+	if p.Apps != "" {
+		if os.Geteuid() == 0 {
+			if err := release.MakeFolder(p.Apps, 0o700, 0, 0); err != nil {
+				return err
+			}
+		} else if err := os.MkdirAll(p.Apps, 0o700); err != nil {
+			return err
+		}
+	}
 	if err := u.System.Start(ctx, units.Starting()...); err != nil {
 		return err
 	}
