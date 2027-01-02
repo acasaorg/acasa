@@ -1,0 +1,38 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: makes a backup and tests it
+Documentation=https://github.com/acasaorg/acasa
+# Without a folder for backups there is nothing to do.
+ConditionPathExists=/var/lib/acasa/backup/place.json
+Requires=acasa-recover.service
+After=acasa-recover.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/acasa/releases/current/bin/acasa backup run
+Nice=10
+UMask=0077
+
+# It is root, because only root may read the recovery key and give restic its
+# place. It starts acasad as the user acasa for everything about the database, and
+# restic without any rights. The folder of the backups can be anywhere, so the
+# disk isn't read-only, and /home and /tmp aren't hidden.
+ProtectSystem=full
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

@@ -1,0 +1,16 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: a backup every night
+Documentation=https://github.com/acasaorg/acasa
+Requires=acasa-recover.service
+After=acasa-recover.service
+StartLimitIntervalSec=0
+
+[Timer]
+OnCalendar=*-*-* 03:00
+RandomizedDelaySec=30min
+# A server that was off at night makes up for it after its start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
