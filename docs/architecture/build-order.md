@@ -8,7 +8,7 @@ The steps that lead to the first public release and beyond, and how we know each
 
 ## Rules
 
-- **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into four phases and 12 tasks, and may take part of a later step before an earlier one. This page defines what each step covers and when it is done.
+- **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into four phases, and may take part of a later step before an earlier one. This page defines what each step covers and when it is done.
 - **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
 - Each phase ends in something the owner uses. Don't advance past a task in [ROADMAP.md](../../ROADMAP.md) until its "done when" line is true.
 - Every open technical risk is tested in step 0, except multi-disk storage pools, which get a throwaway test in a VM before Task 10.
@@ -67,7 +67,7 @@ Per-person Linux users and folder rights, socket-activated `acasa-filed` with `t
 
 ### Step 3: apps
 
-The catalogue repository (`acasa-apps`) and its checks, curated-only app store (unwired custom Compose editing hidden in v1.0), install, quiesced update, rollback, and ~10 tested multi-container apps (including Vaultwarden, Jellyfin and Immich; Headscale/Headplane joins once public HTTPS lands in Task 11).
+The catalogue repository (`acasa-apps`) and its checks, app store, install, quiesced update, rollback, and ~10 tested multi-container apps (including Vaultwarden, Jellyfin and Immich; Headscale/Headplane joins once public HTTPS lands in Task 11). Then Compose apps of one's own and changes to catalogue apps (Task 8b).
 
 **Done when:** a bad version of each app rolls back automatically with zero data lost.
 
@@ -77,9 +77,9 @@ The catalogue repository (`acasa-apps`) and its checks, curated-only app store (
 
 ### Step 5: remote access, security, alerts and AI operability
 
-The remote access SDK, the shared Tailscale and Headscale client (`providers/tailscale`) wired right after the first spare-PC install for daily dogfooding (Task 7), network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), HTTPS (CertMagic ACME and mobile-TLS pairing listener), the curated Headscale/Headplane control-plane stack once public HTTPS works (Task 11), TOTP 2FA, Passkeys (`go-webauthn`), MCP server admin UI, and `skills/acasa-troubleshooting`.
+The remote access SDK, the shared Tailscale and Headscale client (`providers/tailscale`) wired right after the first spare-PC install for daily dogfooding (Task 7), network sign-in ("Continue as Maria"), notification channels (email, ntfy, webhook), HTTPS (CertMagic ACME and mobile-TLS pairing listener), the curated Headscale/Headplane control-plane stack once public HTTPS works (Task 11), TOTP 2FA, Passkeys (`go-webauthn`), MCP server admin UI, and `skills/acasa-troubleshooting`. Then WireGuard, Pangolin and NetBird with a stable `remote_access.v1` (Task 11b), and acasa as an OpenID Connect provider for catalogue apps (Task 11c).
 
-**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password and cannot reach anything else; a Headscale client reaches acasa over a private tailnet (and self-hosted Headscale/Headplane works over public HTTPS); TOTP and passkeys work for multi-person accounts; and an AI assistant diagnoses a simulated fault through MCP and the troubleshooting skill.
+**Done when:** someone outside your home opens one shared app over Tailscale, signs in without a password and cannot reach anything else; a Headscale client reaches acasa over a private tailnet (and self-hosted Headscale/Headplane works over public HTTPS); TOTP and passkeys work for multi-person accounts; and an AI assistant diagnoses a simulated fault through MCP and the troubleshooting skill; WireGuard, Pangolin and NetBird each reach acasa from outside; and a family member signs in to Immich with their acasa account.
 
 ### Step 6: Android companion app (public v1.0 release gate)
 
@@ -87,11 +87,11 @@ Daily access and drive companion: QR-code pairing with the certificate fingerpri
 
 **Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away. **First public release (v1.0).**
 
-### Step 7: v1.1 and beyond — custom Compose, more remote providers, SSO and iOS
+### Step 7: v1.1 — iOS
 
-Opt-in admin custom Compose and `.env` overrides; WireGuard, Pangolin and NetBird providers and stable `remote_access.v1` once Pangolin runs on it; acasa as an OIDC sign-in provider for catalogue apps; and the native iOS companion app (with an iOS File Provider Extension).
+The native iOS companion app (with an iOS File Provider Extension).
 
-**Done when:** a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
+**Done when:** the iOS app matches the Android companion.
 
 ## When it fails
 
@@ -103,7 +103,7 @@ No plan can be 100% right before anything has run. So the open technical risks a
 
 **One app comes before storage,** decided by the owner on 1 January 2027. The first plan had disks, files and shares first. But many parts were written and tested without ever meeting each other, and one app joins most of them: the store, `acasa-hostd`, Docker, the gateway, rollback and backup. It needs no pool.
 
-**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale client access move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, storage with Samba, HTTPS/TOTP/Passkeys/MCP (plus self-hosted Headscale/Headplane over HTTPS) and the Android app; custom Compose overrides and extra remote providers move to v1.1.
+**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale client access move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships apps, storage with Samba, HTTPS/TOTP/Passkeys/MCP (plus self-hosted Headscale/Headplane over HTTPS) and the Android app; later that day, pools, custom Compose, the other remote access providers and single sign-on came back before v1.0. Only iOS waits for v1.1.
 
 ## Tests
 

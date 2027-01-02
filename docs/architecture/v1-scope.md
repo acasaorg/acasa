@@ -9,7 +9,7 @@ What acasa is for, what the first version contains and what waits. Read it befor
 acasa is different in four ways. **If a feature supports none of these four, it waits.**
 
 1. **Every app update is tested before users get it**, and rolls back cleanly (code and data together) if it still goes wrong.
-2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale and Headscale integration in v1. WireGuard, Pangolin and NetBird follow on the same contract in v1.1.
+2. **Remote access is part of the product.** Built on a provider-agnostic contract from day one, shipping with deep Tailscale and Headscale integration in v1. WireGuard, Pangolin and NetBird follow on the same contract, also before v1.0.
 3. **It installs on a server you already have**: Debian 13 and Ubuntu 26.04 are supported and tested, other distributions with systemd are allowed, amd64 or arm64, and it still boots when Docker or a data disk is down.
 4. **Built for modern operability and extension**: AI-assisted diagnostics (MCP and a troubleshooting skill), clean versioned contracts, and a fast daily companion app.
 
@@ -18,8 +18,6 @@ acasa is different in four ways. **If a feature supports none of these four, it 
 - Virtual machines
 - ZFS or mdadm creation
 - Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
-- Opt-in admin custom Compose and `.env` overrides (curated-only through v1.0; re-enabled in v1.1)
-- WireGuard, Pangolin and NetBird remote access providers (deferred to v1.1)
 - Support for other distributions than Debian and Ubuntu. acasa [installs there](../design/2026-12-28-install-on-any-distribution.md), untested
 - Importing CasaOS stores
 - Our own relay, for network or push
@@ -40,13 +38,13 @@ The decisions, taken on 23 December 2026:
 | --- | --- |
 | Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
 | Storage in v1 | SMART health, one disk (ext4 or Btrfs), several disks of any size as protected or full capacity, moving and combining, snapshots, encryption, `mergerfs` and `SnapRAID`. See the [design](../design/2027-01-02-seamless-storage.md). Existing mdadm, ZFS and Btrfs pools are shown read-only; ZFS pool creation stays post-1.0. See [storage.md](storage.md) |
-| Apps | Curated, signed, versioned Docker Compose catalogue only through v1.0 (with upstream GitHub release changelogs in the UI and tested rollback). Opt-in admin Compose overrides move to v1.1. See [apps.md](apps.md) |
+| Apps | Curated, signed, versioned Docker Compose catalogue (with upstream GitHub release changelogs in the UI and tested rollback). Compose apps of one's own and changes to catalogue apps come before v1.0, with proof by an admin and without tested updates. See [apps.md](apps.md) |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
-| Remote access | Provider-agnostic contract. Deep Tailscale and Headscale integration ships in v1.0: shared `providers/tailscale` client access moves ahead of files and storage (Task 7), and the curated Headscale/Headplane control-plane stack follows once public HTTPS lands (Task 11). WireGuard, Pangolin and NetBird follow in v1.1. We run no relay |
+| Remote access | Provider-agnostic contract. Deep Tailscale and Headscale integration ships in v1.0: shared `providers/tailscale` client access moves ahead of files and storage (Task 7), and the curated Headscale/Headplane control-plane stack follows once public HTTPS lands (Task 11). WireGuard, Pangolin and NetBird follow before v1.0 (Task 11b). We run no relay |
 | Host networking | Read-only inspection in v1 (interfaces, link speed, IP, gateway, mDNS). Static IP and firewall editing with automatic rollback is deferred to v1.1 or the ISO |
-| Single sign-on for apps | After the first release. The account model supports it from the first migration |
+| Single sign-on for apps | Before v1.0 (Task 11c). The account model supports it from the first migration |
 | Sign-in by network identity | Yes, off by default: "Continue as Maria" for people reaching acasa through a remote access provider, without a password |
 | Interface | Locked to the Material 3 grey-and-pink sidebar and top-bar design in [design-system.md](design-system.md): calm home screen with curated defaults, server-persisted settings, guided onboarding and a unified Activity & Health timeline. Not a desktop with windows and no floating dock. The limits in [performance.md](performance.md) and the rules in [design-system.md](design-system.md) are release requirements |
 | AI and operability | MCP server with admin UI, `acasa doctor`, redacted `acasa diag` bundle, and a companion AI troubleshooting skill |
@@ -75,7 +73,7 @@ Decisions changed deliberately since the first plan. Recorded here so an agent n
 | Floating dock and heavy glass UI experiments | 2 Jan 2027 | Official UI locked permanently to the Material 3 grey-and-pink sidebar and top-bar design in [design-system.md](design-system.md) |
 | Custom Compose overrides in v1.0 | 2 Jan 2027 | Curated-only apps through v1.0 so updates and rollback stay predictable; unwired custom Compose UI hidden in Task 2 and re-enabled in v1.1. See [apps.md](apps.md) |
 | Multi-disk pools in v1.0 and late Tailscale/Headscale | 2 Jan 2027 | Tailscale and Headscale moved up to Phase 2 (Task 7) for daily dogfooding; pools were to wait for v1.1. The pools came back the same day, see the next line |
-| Pools wait for v1.1 | 2 Jan 2027 | The owner wants all storage features before v1.0, which is months away, so that acasa attracts contributors |
+| Pools, custom Compose, more remote access providers and single sign-on wait for v1.1 | 2 Jan 2027 | The owner wants them before v1.0, which is months away, so that acasa attracts contributors. Only iOS still waits. This replaces the two lines above |
 
 ## When it fails
 

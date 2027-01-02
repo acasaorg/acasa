@@ -17,7 +17,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
 - **The Compose project of an app is called `acasa-<app>`,** see `Project` in `internal/apps`. With the plain name, Compose would delete the containers of somebody's own project called `uptime-kuma`.
 - **Nothing but an app itself changes the owner of its data.** So the service of `acasa-hostd` never uses `StateDirectory=` for `/var/lib/acasa/apps`.
-- acasa installs curated, signed, versioned Docker Compose apps from our catalogue through all of v1.0 (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). The interface has no custom Compose editing; opt-in admin Compose overrides with step-up verification return in v1.1 (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
+- acasa installs curated, signed, versioned Docker Compose apps from our catalogue (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). The interface has no custom Compose editing; opt-in admin Compose overrides with step-up verification come before v1.0 with Task 8b (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
 - `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) raw signed catalogue bytes mirroring `UpdateAcasa`. `acasa-hostd` verifies the catalogue signature and payload digests itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
 - **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. None may have one in the first release, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
@@ -156,7 +156,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 - Progress of a download with a number, and the log of an app.
 - Real catalogue signing keys (Task 6); the store still ships an unsigned starter bundle (`internal/catalogue/starter_bundle.json`) and VM tests sign with the test key.
-- **Custom Compose overrides and step-up proof (v1.1).** The interface has no editor for them; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.
+- **Custom Compose overrides and step-up proof (Task 8b).** The interface has no editor for them; step-up verification for admin-edited Compose files will be wired then.
 - Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
 - The page that the gateway shows during an update.
 

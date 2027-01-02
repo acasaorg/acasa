@@ -71,7 +71,7 @@ A provider is a [plugin](plugins.md): a systemd unit of its own, so it stays con
 
 Each outside-shared Tailscale app runs its own node, which costs memory. The household uses a single acasa node, with a Service for each app if the admin wants that.
 
-**Deferred to v1.1, on the same contract:**
+**Before v1.0, on the same contract (Task 11b in [ROADMAP.md](../../ROADMAP.md)):**
 
 | Provider | Planned integration | Per-app sharing | HTTPS | Identity |
 | --- | --- | --- | --- | --- |

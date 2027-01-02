@@ -64,6 +64,7 @@ The rule behind it: **first what everything else depends on, then what could los
 | 6 | Real signing key, first private release, and a spare PC that stays on | Only daily use on real hardware shows what VMs and `--fake` miss | Needs 1 to 5, otherwise there is nothing real to use |
 | 7 | Live remote access with Tailscale and Headscale client | Daily dogfooding needs access away from home, using the shared `providers/tailscale` binary (Tailscale or an existing Headscale server) | Right after 6 so the spare PC is reachable away from home during daily use |
 | 8 | Multi-container curated apps (~10 tested apps: Vaultwarden, Jellyfin, Immich, etc.) | Single-container Uptime Kuma does not prove databases, generated secrets or shared folders | Needs 1 to 7 proven first; validates the store for real home-server stacks |
+| 8b | Compose apps of one's own, and changes to the Compose file and `.env` of a catalogue app | People can run what our store doesn't have, and try an app before they bring it to the catalogue | Needs 8, because it is the same work without our signature. The safety check stays, an admin proves who they are, and such an app gets no tested updates |
 
 ### Phase 3: Data, multi-person security and HTTPS (beta)
 
@@ -75,6 +76,8 @@ The rule behind it: **first what everything else depends on, then what could los
 | 10c | Move an app or folder to another storage, and combine two storages | Nobody plans their disks right the first time | Needs 10b. Moving is built first, because combining is made of it |
 | 10d | Snapshots with "Previous versions", encryption, and the media library (`mergerfs` and `SnapRAID`) | What people with more experience expect | Last, because each is useless without 10b, and the media library is a second technology to look after |
 | 11 | HTTPS (CertMagic ACME and mobile-TLS pairing), self-hosted Headscale/Headplane stack, TOTP 2FA, Passkeys (`go-webauthn`), and live MCP admin UI | Safe multi-person servers, public HTTPS for self-hosted Headscale, browser passkeys, phone pairing and AI-assisted diagnostics | Needs running apps, files and disks so MCP diagnoses real faults and HTTPS unlocks self-hosted Headscale and passkeys |
+| 11b | Live remote access with WireGuard, Pangolin and NetBird, one after the other, and a stable `remote_access.v1` | Access from outside without Tailscale, and a contract that others can write providers for | Needs 7, which proves the contract, and 11 for public addresses. The code is written but has never run on a server. NetBird's libraries need their security fixes first |
+| 11c | Single sign-on: acasa signs people in to catalogue apps (OpenID Connect) | One account for the family instead of one for each app | Needs HTTPS (11) and several real apps (8) |
 
 ### Phase 4: Public v1.0 release
 
@@ -88,9 +91,6 @@ Frozen until public v1.0 ships. Code that exists for these stays, but nobody ext
 
 | What | Why it waits |
 | --- | --- |
-| Opt-in admin custom Compose and `.env` overrides | Curated-only through v1.0 keeps updates and rollback predictable; re-enable with step-up proof in v1.1 |
-| WireGuard, Pangolin and NetBird providers | Tailscale and Headscale prove the contract first; additional providers and stable `remote_access.v1` follow in v1.1 |
-| OIDC single sign-on for catalogue apps | After v1.0. The account schema already supports it |
 | Native iOS companion app | After Android has been used daily. Two native apps at once double every mistake |
 | UI redesigns (floating dock, extra glass, theme rewrites) | The current Material 3 grey-and-pink sidebar and top-bar UI in [design-system.md](docs/architecture/design-system.md) is locked as acasa's official design |
 
