@@ -6,3 +6,9 @@ d2e48ca70be7cde16aeabbc390d318ecdda6811abad43bae69385c27a665d735
 
 # A list of Linux users with only root and nobody, and no password, in internal/hostd/linuxusers_test.go.
 67c9ccbbee5427c9ac977cf8e75b2b8115c5b678076969013681c541359e85a5
+
+# `+anaPassword+`: Go code in internal/api/remoteaccess_test.go, the name of a variable.
+4f64a3b9eb4c099ff0d4953be05eccc0c2e7c78ff8b1c9b5b6c2cfeac110e685
+
+# The SHA-256 of the word "key", in providers/tailscale/provider/approval_test.go.
+c7ae0492a582c466b6d37d85d0a03d9c4cb0c24bdce285bc61a3cab3dff3c0f5

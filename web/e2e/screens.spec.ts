@@ -237,7 +237,7 @@ test("the state of the server stays visible in a low window", async ({ page, ser
   await expect(page.getByText(texts.serverOnline)).toBeInViewport({ ratio: 1 });
 });
 
-test("an app icon opens the page of the app, and from there the app", async ({
+test("an app icon opens the page of the app, and its menu the app", async ({
   page,
   server,
   texts,
@@ -250,7 +250,9 @@ test("an app icon opens the page of the app, and from there the app", async ({
   await expect(page).toHaveURL(/\/apps\/photos$/);
   await expect(page.getByRole("heading", { level: 1, name: "photos" })).toBeVisible();
   await check(page);
-  await page.getByRole("link", { name: texts.widgetAppsOpen, exact: true }).click();
+  await page.goto("/");
+  await page.getByRole("link", { name: "photos" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: texts.widgetAppsOpen }).click();
   await expect(page.getByText("the photos")).toBeVisible();
   expect(new URL(page.url()).port).toBe(String(port));
   app.server.close();

@@ -234,11 +234,11 @@ test("a member only learns that the page comes back", async ({ page, server, tex
   await context.close();
 });
 
-// The programs of "make build", without a key.
+// "make build" makes a version that nobody released.
 base("a version that doesn't look for updates", async ({ page, server, texts }) => {
   await server.claim(page);
   await page.goto("/updates");
-  await expect(page.getByRole("heading", { name: texts.updateNotYet })).toBeVisible();
+  await expect(page.getByRole("heading", { name: texts.updateOwnBuild })).toBeVisible();
   await expect(page.getByRole("button", { name: texts.updateLook })).toBeHidden();
   await check(page);
 });

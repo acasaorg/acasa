@@ -1,6 +1,6 @@
 # Self-update
 
-Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/release, internal/updates, internal/selfupdate, web/src/features/selfupdate
+Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/release, internal/updates, internal/selfupdate, internal/lists, web/src/features/selfupdate
 
 Replaces acasa with a newer version, and brings back the old one with its data when the new one doesn't work.
 
