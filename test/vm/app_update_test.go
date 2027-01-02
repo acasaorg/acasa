@@ -137,11 +137,11 @@ head -c 300M /dev/urandom > much; sync`)
 			t.Errorf("no alert: %s", text)
 		}
 
-		// The disk fills up while the folder is copied.
+		// The disk fills up while the folder is copied. Debian keeps 5% of it for root, and
+		// df doesn't count them, so acasa-hostd would still have space.
+		m.run("tune2fs -m 0 $(findmnt --noheadings --output SOURCE --target " + home + ")")
 		m.press(kumaID, "update")
-		// At once, before the copy is complete, and after the copies of the last update are
-		// gone. Root may also use what the disk keeps back, so almost nothing is left.
-		m.reaches("stopping", fmt.Sprintf(part, "back")+".part && fallocate -l $(($(df --output=avail -B1M "+home+" | tail -1) - 8))M "+home+"/fill")
+		m.reaches("stopping", "fallocate -l $(($(df --output=avail -B1M "+home+" | tail -1) - 200))M "+home+"/fill") // at once, before the copy is complete
 		m.wentBack("no_space")
 		m.run("rm " + home + "/fill")
 		same()
@@ -206,6 +206,6 @@ head -c 300M /dev/urandom > much; sync`)
 			t.Fatalf("deleting: %s %s", code, text)
 		}
 		m.ends(kumaID, "not_installed", "")
-		m.want("docker ps --all --quiet; docker images --all --quiet; ls -A "+home+"/apps "+home+"/hostd/app-updates | grep -v ':$' | grep . || true", "")
+		m.want("for c in $(docker ps --all --quiet); do docker inspect $c >/dev/null 2>&1 && echo $c; done; docker images --all --quiet; ls -A "+home+"/apps "+home+"/hostd/app-updates | grep -v ':$' | grep . || true", "")
 	})
 }
