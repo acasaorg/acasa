@@ -167,7 +167,7 @@ func startUpdater(ctx context.Context, j release.Journal) error {
 	}
 	now, readErr := release.OpenUpdate(at.Updater)
 	if readErr != nil || now == nil || now.Step != release.Asked {
-		return errors.Join(err, readErr, errors.New("the update stopped in the middle. Restart the server, and the old version comes back"))
+		return errors.Join(err, readErr, errors.New("the updater stopped in the middle. Restart the server, and everything from before comes back"))
 	}
 	return errors.Join(err, j.Forget(at))
 }
@@ -235,11 +235,11 @@ func follow(ctx context.Context, id string) (*release.Result, error) {
 		if _, err := platform.Running(ctx, release.UpdateUnit); err == nil {
 			stopped = 0
 		} else if stopped++; stopped > 10 && ctx.Err() == nil {
-			return nil, errors.New("the updater has stopped. Restart the server, and the old version comes back")
+			return nil, errors.New("the updater has stopped. Restart the server, and everything from before comes back")
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.New("the update goes on without this command")
+			return nil, errors.New("the updater goes on without this command")
 		case <-time.After(500 * time.Millisecond):
 		}
 	}

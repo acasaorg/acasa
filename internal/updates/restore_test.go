@@ -36,7 +36,7 @@ func newRestore(t *testing.T, had string, newState, broken bool) *restoring {
 	r := &restoring{server: newServer(t, false), old: map[string]string{}, new: map[string]string{}, broken: broken}
 	s := r.server
 	s.must(os.RemoveAll(s.p.Release(newVersion)))
-	s.must(errors.Join(os.RemoveAll(s.p.Core), os.Mkdir(s.p.Core, 0o700), os.RemoveAll(s.p.Hostd+"/state")))
+	s.must(errors.Join(os.RemoveAll(s.p.Core), os.Mkdir(s.p.Core, 0o700), os.RemoveAll(s.p.Hostd), os.Mkdir(s.p.Hostd, 0o700)))
 	s.write(s.p.BeforeRestore()+"/acasa.db", "from an earlier restore")
 	for _, name := range strings.Fields(had) {
 		r.old[name] = oldData
@@ -49,11 +49,17 @@ func newRestore(t *testing.T, had string, newState, broken bool) *restoring {
 	s.write(s.p.Incoming()+"/acasa.db", newData)
 	j := release.Journal{ID: "one", From: oldVersion, To: oldVersion, Step: release.Asked, Restore: &release.Restore{NewState: newState}}
 	if newState {
-		r.new["hostd/state/setup"] = newData
-		s.write(s.p.Incoming()+"/state/setup", newData)
+		for _, name := range []string{"state/users", "setup.json"} {
+			r.new["hostd/"+name] = newData
+			s.write(s.p.Incoming()+"/"+name, newData)
+		}
 		j.Restore.Admins = stateWaiting
-	} else if state := "hostd/state/admins"; r.old[state] != "" {
-		r.new[state] = oldData
+	} else {
+		for _, name := range []string{"hostd/state/admins", "hostd/setup.json"} {
+			if r.old[name] != "" {
+				r.new[name] = oldData
+			}
+		}
 	}
 	s.must(j.Save(s.p.Updater))
 	return r
@@ -62,12 +68,15 @@ func newRestore(t *testing.T, had string, newState, broken bool) *restoring {
 // data is everything that acasa would see now.
 func (r *restoring) data() map[string]string {
 	got := map[string]string{}
-	for _, folder := range []string{r.p.Core, r.p.Hostd + "/state"} {
+	for _, folder := range []string{r.p.Core, r.p.Hostd, r.p.Hostd + "/state"} {
 		entries, err := os.ReadDir(folder)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			r.t.Fatal(err)
 		}
 		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
 			name, err := filepath.Rel(r.p.Home, filepath.Join(folder, e.Name()))
 			r.must(err)
 			got[name] = r.read(filepath.Join(folder, e.Name()))
@@ -90,8 +99,8 @@ func (r *restoring) Start(_ context.Context, units ...string) error {
 		if !maps.Equal(got, r.new) {
 			r.t.Errorf("the new data is %v, want %v", got, r.new)
 		}
-		for _, name := range []string{"core/acasa.db", "core/acasa.db-wal", "core/acasa.db-shm", "core/acasa.db-journal", "hostd/state/more"} {
-			if name != "hostd/state/more" || j.Restore.NewState { // otherwise only an admin changes it, and nobody can
+		for _, name := range []string{"core/acasa.db", "core/acasa.db-wal", "core/acasa.db-shm", "core/acasa.db-journal", "hostd/state/more", "hostd/setup.json"} {
+			if !strings.HasPrefix(name, "hostd/") || j.Restore.NewState { // otherwise only an admin changes it, and nobody can
 				r.write(filepath.Join(r.p.Home, name), "changed by the trial")
 			}
 		}
@@ -147,9 +156,9 @@ func (r *restoring) done() {
 				continue
 			}
 			path := filepath.Join(r.p.BeforeRestore(), filepath.Base(name))
-			if strings.HasPrefix(name, "hostd/state/") {
-				path = filepath.Join(r.p.BeforeRestore(), "state", filepath.Base(name))
-				if r.new["hostd/state/admins"] != "" { // it has never left its place
+			if strings.HasPrefix(name, "hostd/") {
+				path = filepath.Join(r.p.BeforeRestore(), strings.TrimPrefix(name, "hostd/"))
+				if r.new["hostd/state/users"] == "" { // it has never left its place
 					text = "nothing"
 				}
 			}
@@ -172,12 +181,12 @@ func (r *restoring) done() {
 	entries, err := os.ReadDir(r.p.Updater)
 	r.must(err)
 	for _, e := range entries {
-		if !slices.Contains([]string{"acasa-updater", "result.json", "aside"}, e.Name()) {
+		if !slices.Contains([]string{"acasa-updater", "result.json"}, e.Name()) {
 			r.t.Errorf("%s is left over", e.Name())
 		}
 	}
-	if left, err := os.ReadDir(r.p.Aside()); err == nil && len(left) > 0 {
-		r.t.Errorf("aside still has %v", left)
+	if left, err := filepath.Glob(filepath.Dir(r.p.BeforeRestore()) + "/.acasa-old-*"); err != nil || len(left) > 0 {
+		r.t.Errorf("an old copy stays: %v %v", left, err)
 	}
 	if r.read(r.p.Private) != "nothing" || r.read(r.p.Release(oldVersion)+"/bin/acasad") != oldVersion || r.version() != oldVersion {
 		r.t.Error("acasa itself has changed, or stays closed")
@@ -197,13 +206,14 @@ var servers = map[string]string{
 	"no other file":          "core/acasa.db hostd/state/admins",
 	"after a rollback":       "core/acasa.db core/acasa.db-journal hostd/state/admins",
 	"no database, no admins": "core/metrics.db",
+	"no owner":               "core/acasa.db hostd/setup.json",
 }
 
 func TestRestore(t *testing.T) {
 	for name, had := range servers {
 		for _, newState := range []bool{false, true} {
 			for _, broken := range []bool{false, true} {
-				if !newState && !strings.Contains(had, "admins") {
+				if !newState && !strings.Contains(had, "hostd") {
 					continue
 				}
 				r := newRestore(t, had, newState, broken)
@@ -220,10 +230,10 @@ func TestRestore(t *testing.T) {
 // The power goes after every change, and once more after every change of the
 // repair.
 func TestPowerCutsInARestore(t *testing.T) {
-	for _, name := range []string{"everything", "no database, no admins"} { // the others differ only in the files
+	for _, name := range []string{"everything", "no database, no admins", "no owner"} { // the others differ only in the files
 		had := servers[name]
 		for _, newState := range []bool{false, true} {
-			if !newState && !strings.Contains(had, "admins") {
+			if !newState && !strings.Contains(had, "hostd") {
 				continue
 			}
 			for _, broken := range []bool{false, true} {
@@ -307,5 +317,37 @@ func TestOnlyANormalDatabaseComesIn(t *testing.T) {
 		r.must(damage(r.p.Incoming() + "/acasa.db"))
 		r.must(r.updater().Run(t.Context()))
 		r.done()
+	}
+}
+
+// The step is on the disk already, but flushing it failed. Afterwards the power
+// can go at any time.
+func TestAFailedFlushInARestore(t *testing.T) {
+	for n, more := 0, true; more; n++ {
+		r := newRestore(t, servers["everything"], true, false)
+		failed := false
+		more = cut(t, n, func() error {
+			changed := release.Changed
+			release.Changed = func() {
+				if failed { // from the next change on, the disk works again
+					r.must(os.Chmod(r.p.Updater, 0o700)) //nolint:gosec // a folder
+				} else if j, err := release.OpenUpdate(r.p.Updater); err == nil && j != nil && j.Step == release.Switch {
+					failed = true
+					r.must(os.Chmod(r.p.Updater, 0o300)) //nolint:gosec // a folder
+				}
+				changed()
+			}
+			return r.updater().Run(t.Context())
+		})
+		r.must(os.Chmod(r.p.Updater, 0o700)) //nolint:gosec // a folder
+		if more {
+			r.must(r.again(true))
+		} else if !failed {
+			t.Fatal("nothing failed")
+		}
+		r.done()
+		if result, err := release.LastUpdate(r.p.Updater); err != nil || result.Worked {
+			t.Fatalf("cut after %d changes: %+v %v", n, result, err)
+		}
 	}
 }

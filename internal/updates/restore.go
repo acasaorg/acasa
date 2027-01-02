@@ -21,6 +21,18 @@ import (
 // it, except for -shm, which it makes again.
 var besides = []string{"-wal", "-journal"}
 
+// setup is the other half of the admins: the code for a server without an owner.
+const setup = "setup.json"
+
+// admins are the files of acasa-hostd that a restore can replace, and whether they
+// were there before.
+func admins(had release.Restore) map[string]bool {
+	if !had.NewState {
+		return nil
+	}
+	return map[string]bool{state: had.HadState, setup: had.HadSetup}
+}
+
 func (u Updater) runRestore(ctx context.Context, j *release.Journal) error {
 	if j.Step != release.Asked {
 		return u.finishRestore(ctx, interrupted(*j), true)
@@ -91,6 +103,9 @@ func (u Updater) forwardRestore(ctx context.Context, j *release.Journal) error {
 	if had.HadState, err = exists(filepath.Join(p.Hostd, state)); err != nil {
 		return err
 	}
+	if had.HadSetup, err = exists(filepath.Join(p.Hostd, setup)); err != nil {
+		return err
+	}
 	if err := u.moveAside(had); err != nil {
 		return err
 	}
@@ -105,6 +120,9 @@ func (u Updater) forwardRestore(ctx context.Context, j *release.Journal) error {
 	}
 	j.Restore = &had
 	if err := u.step(j, release.Switch); err != nil {
+		// It can be on the disk already, and only the flush failed. Everything from
+		// before is aside, so going back from this step is right in both cases.
+		j.Step = release.Switch
 		return err
 	}
 	if err := u.moveIn(had); err != nil {
@@ -152,8 +170,8 @@ func (u Updater) moveAside(had release.Restore) error {
 			return err
 		}
 	}
-	if had.NewState {
-		if err := move(filepath.Join(p.Hostd, state), filepath.Join(p.Aside(), state)); err != nil {
+	for name := range admins(had) {
+		if err := move(filepath.Join(p.Hostd, name), filepath.Join(p.Aside(), name)); err != nil {
 			return err
 		}
 	}
@@ -173,8 +191,8 @@ func (u Updater) moveIn(had release.Restore) error {
 			return err
 		}
 	}
-	if had.NewState {
-		if err := move(filepath.Join(p.Incoming(), state), filepath.Join(p.Hostd, state)); err != nil {
+	for name := range admins(had) {
+		if err := move(filepath.Join(p.Incoming(), name), filepath.Join(p.Hostd, name)); err != nil {
 			return err
 		}
 	}
@@ -213,6 +231,8 @@ func (u Updater) finishRestore(ctx context.Context, j release.Journal, start boo
 	}
 	u.removeCopies()
 	warn("the restored data stays", release.RemoveAll(p.Incoming()))
+	warn("a folder stays", release.RemoveEmpty(p.Aside()))
+	u.sweep()
 	u.end(j, false)
 	var startErr error
 	if start {
@@ -240,8 +260,10 @@ func (u Updater) putBack() error {
 			return err
 		}
 	}
-	if err := move(filepath.Join(p.Aside(), state), filepath.Join(p.Hostd, state)); err != nil {
-		return err
+	for _, name := range []string{state, setup} {
+		if err := move(filepath.Join(p.Aside(), name), filepath.Join(p.Hostd, name)); err != nil {
+			return err
+		}
 	}
 	return release.Flush(p.Home, p.Updater)
 }
@@ -253,10 +275,14 @@ func (u Updater) undoRestore(ctx context.Context, j *release.Journal, running bo
 			return err
 		}
 	}
-	oldDatabase, oldState := filepath.Join(p.Aside(), database), filepath.Join(p.Aside(), state)
+	oldDatabase := filepath.Join(p.Aside(), database)
 	if j.Step == release.Switch {
 		// From the next step on, a missing one means that it is in its place.
-		for path, must := range map[string]bool{oldDatabase: had.HadDatabase, oldState: had.NewState && had.HadState} {
+		must := map[string]bool{oldDatabase: had.HadDatabase}
+		for name, was := range admins(had) {
+			must[filepath.Join(p.Aside(), name)] = was
+		}
+		for path, must := range must {
 			if there, err := exists(path); err != nil {
 				return err
 			} else if must && !there {
@@ -290,12 +316,14 @@ func (u Updater) undoRestore(ctx context.Context, j *release.Journal, running bo
 			}
 		}
 	}
-	if there, err = exists(oldState); err != nil {
-		return err
-	}
-	if there || had.NewState && !had.HadState {
-		if err := release.RemoveAll(filepath.Join(p.Hostd, state)); err != nil {
+	for name, was := range admins(had) {
+		if there, err = exists(filepath.Join(p.Aside(), name)); err != nil {
 			return err
+		}
+		if there || !was {
+			if err := release.RemoveAll(filepath.Join(p.Hostd, name)); err != nil {
+				return err
+			}
 		}
 	}
 	if err := u.putBack(); err != nil {
@@ -322,6 +350,7 @@ func (u Updater) keepRestore(ctx context.Context, j release.Journal, start bool)
 	keepErr := u.keepAside(j)
 	if keepErr == nil {
 		warn("a part of the restored data stays", release.RemoveAll(p.Incoming()))
+		u.sweep()
 		keepErr = errors.Join(release.Flush(p.Home, p.Updater), j.Close(p.Updater))
 	}
 	if !start {
@@ -330,6 +359,12 @@ func (u Updater) keepRestore(ctx context.Context, j release.Journal, start bool)
 		return nil
 	}
 	return errors.Join(startErr, keepErr)
+}
+
+// sweep deletes what a power cut left while an older copy was being deleted. It has
+// passwords in it, as hashes.
+func (u Updater) sweep() {
+	warn("an old copy stays", release.RemoveOld(u.Paths.Updater, filepath.Dir(u.Paths.BeforeRestore())))
 }
 
 // keepAside replaces the data from before the last restore by that from before

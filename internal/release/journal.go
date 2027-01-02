@@ -124,7 +124,7 @@ func (p Paths) RemoveLeftovers(version string) error {
 	if used, err := os.Readlink(p.Current); err != nil || used != version {
 		return errors.Join(fmt.Errorf("%s doesn't lead to %s. Run the installer again", p.Current, version), err)
 	}
-	return errors.Join(p.RemoveOtherReleases(version), RemoveAll(p.Incoming()), RemoveNewFiles(p.Updater, p.Releases))
+	return errors.Join(p.RemoveOtherReleases(version), RemoveAll(p.Incoming()), RemoveOld(p.Updater, filepath.Dir(p.BeforeRestore())), RemoveNewFiles(p.Updater, p.Releases))
 }
 
 // Close ends the update.

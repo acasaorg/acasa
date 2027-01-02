@@ -305,21 +305,43 @@ func Clear(path string) error {
 	if !info.IsDir() {
 		return Remove(path)
 	}
-	away := filepath.Join(filepath.Dir(path), ".acasa-old-"+rand.Text())
+	away := filepath.Join(filepath.Dir(path), oldFolders+rand.Text())
 	if err := Replace(path, away); err != nil {
 		return err
 	}
+	deleteOld(away)
+	return nil
+}
+
+const oldFolders = ".acasa-old-"
+
+// RemoveOld deletes what Clear didn't finish in these folders, because of a power
+// cut or a strange folder.
+func RemoveOld(folders ...string) error {
+	for _, folder := range folders {
+		left, err := filepath.Glob(filepath.Join(folder, oldFolders+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range left {
+			deleteOld(path)
+			Changed()
+		}
+	}
+	return nil
+}
+
+func deleteOld(away string) {
 	deleted := make(chan error, 1)
 	go func() { deleted <- os.RemoveAll(away) }()
 	select {
-	case err = <-deleted:
+	case err := <-deleted:
+		if err != nil {
+			slog.Warn("a folder that doesn't belong here can't be deleted", "path", away, "error", err)
+		}
 	case <-time.After(clearTime):
-		err = errors.New("it takes too long")
+		slog.Warn("a folder that doesn't belong here takes too long to delete", "path", away)
 	}
-	if err != nil {
-		slog.Warn("a folder that doesn't belong here can't be deleted", "path", away, "error", err)
-	}
-	return nil
 }
 
 // CopyFolder copies a folder that has only files, for root alone.
