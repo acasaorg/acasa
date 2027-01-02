@@ -286,7 +286,9 @@ func (b *backups) replace(ctx context.Context, c change) (err error) {
 		}
 		return err
 	}
-	if err := c.bring(ctx, r.ID()); err != nil {
+	if err := c.bring(ctx, r.ID()); errors.Is(err, errUnchanged) {
+		return err
+	} else if err != nil {
 		return fmt.Errorf("nothing has changed: %w", err)
 	}
 	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE) // the terminal may go away from here on
