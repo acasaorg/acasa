@@ -18,6 +18,7 @@ import (
 	"github.com/acasaorg/acasa/internal/backup"
 	"github.com/acasaorg/acasa/internal/backup/report"
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/installer"
 	"github.com/acasaorg/acasa/internal/platform"
 	"github.com/acasaorg/acasa/internal/release"
 )
@@ -28,6 +29,7 @@ type backups struct {
 	sameDisk func(a, b string) bool
 	in       *bufio.Reader
 	out      io.Writer
+	begin    func(ctx context.Context) (restoring, error)
 	screen   bool // somebody looks at it, and it can be cleared
 }
 
@@ -48,17 +50,32 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("this needs root. Use: sudo acasa backup %s", what)
 	}
-	paths := release.At("/")
+	b, err := newBackupsOf(release.At("/"), stdout)
+	if err != nil {
+		return err
+	}
+	return b.do(ctx, what, folder)
+}
+
+func newBackupsOf(paths release.Paths, stdout io.Writer) (*backups, error) {
 	if _, err := os.Stat(paths.Hostd); errors.Is(err, fs.ErrNotExist) {
-		return errors.New("acasa isn't installed on this server")
+		return nil, errors.New("acasa isn't installed on this server")
 	}
 	info, err := os.Stdout.Stat()
-	b := &backups{
+	return &backups{
+		begin:    func(ctx context.Context) (restoring, error) { return installer.BeginRestore(ctx, stdout) },
 		server:   backup.New(paths, filepath.Join(paths.Current, "bin"), brand.Version()),
 		sameDisk: platform.SameDisk, in: bufio.NewReader(os.Stdin), out: stdout,
 		screen: err == nil && info.Mode()&fs.ModeCharDevice != 0,
-	}
-	return b.do(ctx, what, folder)
+	}, nil
+}
+
+// restoring is installer.Restore, except in a test.
+type restoring interface {
+	Database() string
+	Plan(restored []string, before *release.Before) installer.Admins
+	Run(ctx context.Context, admins installer.Admins, before *release.Before) (code string, err error)
+	Close() error
 }
 
 func (b *backups) do(ctx context.Context, what, folder string) error {

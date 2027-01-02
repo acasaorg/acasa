@@ -46,7 +46,7 @@ func TestDoctorRunsWhenDaemonsAreDown(t *testing.T) {
 	if err := json.Unmarshal([]byte(out.String()), &report); err != nil {
 		t.Fatalf("decode json: %v (%s)", err, out.String())
 	}
-	if report.Status != doctor.StatusFail || len(report.Checks) != 10 {
+	if report.Status != doctor.StatusFail || len(report.Checks) != 11 {
 		t.Errorf("unexpected report: %+v", report)
 	}
 }
