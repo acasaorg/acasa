@@ -84,6 +84,9 @@ type Server struct {
 	approved    *approval
 	receiving   bool      // somebody sends the archive
 	installing  time.Time // when the update started. Zero when it has ended
+
+	appCfg  AppConfig
+	appBusy map[string]bool // app IDs with an in-flight Docker/disk operation
 }
 
 // plan is one action that waits for proof.
@@ -111,7 +114,7 @@ const strangers = ""
 func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
-		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{},
+		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{},
 		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
 	}
 	if err := s.audit.open(); err != nil {
@@ -134,8 +137,8 @@ func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(con
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.Creds(SocketCredentials()),
-		grpc.MaxRecvMsgSize(64 << 10), // the largest request holds a list of releases
-		grpc.MaxConcurrentStreams(32), // for each connection
+		grpc.MaxRecvMsgSize(1 << 20), // fits signed app catalogues alongside release lists
+		grpc.MaxConcurrentStreams(32),
 	}
 }
 

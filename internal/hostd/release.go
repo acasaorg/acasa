@@ -57,6 +57,9 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 	if s.isInstalling() {
 		return plan{}, errUpdateOpen()
 	}
+	if len(s.appBusy) > 0 {
+		return plan{}, refuse(codes.FailedPrecondition, "APP_BUSY", "an app operation is currently running")
+	}
 	name := channel.Of(s.version)
 	if name == "" || s.releaseKey == nil {
 		return plan{}, refuse(codes.FailedPrecondition, "NO_CHANNEL", "this version belongs to no channel, or knows no key")
@@ -351,6 +354,9 @@ func (s *Server) install(a *approval) error {
 	}
 	if s.isInstalling() {
 		return errUpdateOpen()
+	}
+	if len(s.appBusy) > 0 {
+		return refuse(codes.FailedPrecondition, "APP_BUSY", "an app operation is currently running")
 	}
 	s.approved = nil // one attempt
 	_, err := s.record(actionStart, a.provenBy, a.about(), func() error {
