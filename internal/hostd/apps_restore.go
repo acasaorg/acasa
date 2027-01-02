@@ -231,7 +231,7 @@ func (s *Server) trustRestored(ctx context.Context, cfg AppConfig, appID, versio
 			return bad(f.name + " is not as acasa writes it")
 		}
 	}
-	digests, err := s.checksumsOf(ctx, cfg, "restore-app", appID, version)
+	digests, err := s.checksumsOf(ctx, "restore-app", appID, version)
 	if withoutList(err) {
 		// The data comes back, and the app waits: makeReady needs the list again.
 		slog.Warn("nobody knows yet whether the files of a restored app are right", "app", appID, "error", err)

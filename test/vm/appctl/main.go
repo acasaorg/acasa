@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
+	"github.com/acasaorg/acasa/internal/catalogue/testlist"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/lists"
 )
@@ -32,7 +32,6 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("appctl", flag.ContinueOnError)
 	sock := fs.String("socket", "/run/acasa/hostd.sock", "hostd Unix socket")
-	badSig := fs.Bool("bad-sig", false, "corrupt catalogue signature for install")
 	deleteData := fs.Bool("delete-data", false, "delete app data on remove")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -71,23 +70,8 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		envRaw, err := testsign.SignRelease(seq, appID, version, mRaw, cRaw, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if *badSig {
-			var env map[string]any
-			if err := json.Unmarshal(envRaw, &env); err != nil {
-				return err
-			}
-			env["signature"] = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-			envRaw, err = json.Marshal(env)
-			if err != nil {
-				return err
-			}
-		}
 		// As if GitHub had this list. Only root can write there.
-		if err := errors.Join(os.MkdirAll(lists.Folder, 0o700), lists.Apps.Put(lists.Folder, envRaw)); err != nil {
+		if err := errors.Join(os.MkdirAll(lists.Folder, 0o700), lists.Apps.Put(lists.Folder, testlist.OneApp(seq, appID, version, mRaw, cRaw, time.Now()))); err != nil {
 			return err
 		}
 		res, err := client.InstallApp(ctx, &hostdv1.InstallAppRequest{

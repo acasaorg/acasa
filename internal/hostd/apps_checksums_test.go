@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/catalogue"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
+	"github.com/acasaorg/acasa/internal/catalogue/testlist"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/lists"
 )
@@ -47,14 +47,9 @@ func TestOnlyTheNewestVersionIsNew(t *testing.T) {
 	}
 	list := func(number uint64, versions ...catalogue.ReleaseEntry) {
 		t.Helper()
-		text, err := testsign.SignIndexJSON(catalogue.Index{
-			SchemaVersion: 1, Sequence: number, IssuedAt: *now, ExpiresAt: now.Add(24 * time.Hour),
-			Apps: []catalogue.AppIndexEntry{{ID: kuma, Versions: versions}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		gives(t, srv, lists.Apps, text)
+		gives(t, srv, lists.Apps, testlist.Text(catalogue.Index{
+			SchemaVersion: 1, Sequence: number, IssuedAt: *now, Apps: []catalogue.AppIndexEntry{{ID: kuma, Versions: versions}},
+		}))
 	}
 	list(2, entry("2.5.13"), entry("2.6.0"))
 	_, err := srv.InstallApp(t.Context(), req)

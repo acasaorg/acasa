@@ -12,7 +12,6 @@ import (
 
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/appstore/storetest"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -42,7 +41,7 @@ func newBench(t *testing.T) *bench {
 	b.site = storetest.NewSite(t, b.now, map[string]string{kuma: "2.5.13"})
 	b.host.Site = b.site
 	hub := &live.Hub{}
-	b.Runner = NewRunner(b.host, b.site.Source(), testsign.TrustedKeys(), hub)
+	b.Runner = NewRunner(b.host, b.site.Source(), hub)
 	b.Runner.now = func() time.Time { return b.now }
 	b.pause, b.patience, b.hostGone, b.dockerLate = time.Millisecond, 200*time.Millisecond, 100*time.Millisecond, 0
 	b.gate = &storetest.Gate{}
@@ -188,7 +187,7 @@ func TestWhatIsOffered(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 
-	empty := NewRunner(b.host, channel.Source{}, testsign.TrustedKeys(), &live.Hub{})
+	empty := NewRunner(b.host, channel.Source{}, &live.Hub{})
 	if _, how := empty.Offered(t.Context(), time.Second); how != OffersNone {
 		t.Errorf("got %s", how)
 	}

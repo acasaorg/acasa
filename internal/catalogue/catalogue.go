@@ -1,4 +1,4 @@
-// Package catalogue implements signed acasa app catalogue verification,
+// Package catalogue checks the list of apps from our GitHub,
 // acasa-apps manifest and JSON-Schema settings validation, server-side secret
 // generation, deterministic rollout bucketing, and bad-version blocklist
 // enforcement. It intentionally imports neither Docker nor compose-go so both
@@ -10,7 +10,6 @@ package catalogue
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -36,14 +35,10 @@ import (
 )
 
 const (
-	// signatureDomain separates catalogue signatures from plugin and core release signatures.
-	signatureDomain = "acasa-catalogue-v1\n"
-	rolloutDomain   = "acasa-rollout-v1\n"
+	rolloutDomain = "acasa-rollout-v1\n"
 
-	// DefaultMaxIndexValidity caps how long a signed catalogue snapshot may remain valid.
-	DefaultMaxIndexValidity = 14 * 24 * time.Hour
-
-	maxIndexBytes       = 4 << 20 // 4 MiB
+	// MaxIndexBytes is the most that the list of apps may have.
+	MaxIndexBytes       = 512 << 10
 	maxManifestBytes    = 512 << 10
 	maxComposeBytes     = 512 << 10
 	maxSchemaDepth      = 8
@@ -69,21 +64,15 @@ const (
 )
 
 var (
-	// ErrInvalidSignature is returned when an Ed25519 catalogue signature fails verification.
-	ErrInvalidSignature = errors.New("catalogue signature verification failed")
-	// ErrUntrustedKey is returned when no trusted public key matches the signature or none are configured.
-	ErrUntrustedKey = errors.New("no trusted catalogue signing key")
-	// ErrExpiredIndex is returned when a signed catalogue index is expired or outside its validity window.
-	ErrExpiredIndex = errors.New("catalogue index is expired or outside its validity window")
 	// ErrIndexRollback is returned when a catalogue index sequence number goes backwards.
 	ErrIndexRollback = errors.New("catalogue index sequence number rolled back")
 	// ErrDuplicateJSONKey is returned when a JSON payload contains duplicate (including case-folded) object keys.
 	ErrDuplicateJSONKey = errors.New("duplicate JSON key in catalogue document")
 	// ErrInvalidManifest is returned when an app manifest violates structural or policy rules.
 	ErrInvalidManifest = errors.New("invalid app manifest")
-	// ErrDigestMismatch is returned when manifest or compose bytes do not match the signed SHA-256 digest.
-	ErrDigestMismatch = errors.New("app payload SHA-256 does not match signed catalogue index")
-	// ErrAppNotFound is returned when an app or version is absent from the signed catalogue.
+	// ErrDigestMismatch is returned when manifest or compose bytes do not match the SHA-256 digest in the list.
+	ErrDigestMismatch = errors.New("app payload SHA-256 does not match the catalogue index")
+	// ErrAppNotFound is returned when an app or version is absent from the catalogue.
 	ErrAppNotFound = errors.New("app or version not found in catalogue")
 	// ErrVersionBlocked is returned when a version is marked bad in the catalogue blocklist.
 	ErrVersionBlocked = errors.New("app version is marked bad and blocked from installation")
@@ -94,7 +83,6 @@ var (
 
 	// Matches acasa-apps/schema/app.schema.json id pattern, bounded to 48 chars.
 	appIDRe      = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	keyIDRe      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	serviceRe    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 	settingKeyRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 	maintainerRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -103,7 +91,6 @@ var (
 	serverIDRe   = regexp.MustCompile(`^[A-Za-z0-9._-]{8,128}$`)
 	envVarRe     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	sha256HexRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	sigHexRe     = regexp.MustCompile(`^[0-9a-f]{128}$`)
 	// Strict SemVer 2.0.0 without leading-zero numeric pre-release identifiers.
 	semverRe = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
 
@@ -148,26 +135,17 @@ const (
 	StageFull RolloutStage = "full_100"
 )
 
-// SignedEnvelope wraps canonical catalogue index bytes with a detached Ed25519
-// signature bound to KeyID.
-type SignedEnvelope struct {
-	KeyID     string `json:"key_id"`
-	Payload   []byte `json:"payload"`   // Raw JSON bytes of Index (base64 in JSON).
-	Signature string `json:"signature"` // Lowercase hex-encoded 64-byte Ed25519 signature over domain + KeyID + "\n" + Payload.
-}
-
-// Index is the signed root catalogue document listing apps, versions, digests,
+// Index is the root catalogue document listing apps, versions, digests,
 // rollout waves, and blocked bad versions.
 type Index struct {
 	SchemaVersion   int                         `json:"schema_version"`
 	Sequence        uint64                      `json:"sequence"`
 	IssuedAt        time.Time                   `json:"issued_at"`
-	ExpiresAt       time.Time                   `json:"expires_at"`
 	Apps            []AppIndexEntry             `json:"apps"`
 	BlockedVersions map[string][]BlockedVersion `json:"blocked_versions,omitempty"`
 }
 
-// AppIndexEntry indexes one curated app and its signed release versions.
+// AppIndexEntry indexes one curated app and its release versions.
 type AppIndexEntry struct {
 	ID       string         `json:"id"`
 	Versions []ReleaseEntry `json:"versions"`
@@ -284,7 +262,7 @@ func (m AppManifest) HasSecurityExceptions() bool {
 }
 
 // ExceptionServices returns the service names explicitly granted exception kind
-// ("privileged", "host-network", or "docker-socket") in this signed manifest.
+// ("privileged", "host-network", or "docker-socket") in this manifest.
 func (m AppManifest) ExceptionServices(kind string) []string {
 	var services []string
 	for _, ex := range m.Exceptions {
@@ -344,43 +322,16 @@ func (GeneratedSecrets) MarshalText() ([]byte, error) {
 	return nil, errors.New("refusing to serialize GeneratedSecrets to text")
 }
 
-// VerifyOptions controls catalogue signature, freshness, and anti-rollback checks.
-type VerifyOptions struct {
-	TrustedKeys map[string]ed25519.PublicKey // KeyID -> Ed25519 public key (catalogue key only!)
-	MinSequence uint64                       // Reject indexes with Sequence < MinSequence (always >= 1).
-	MaxValidity time.Duration                // Max allowed ExpiresAt - IssuedAt; defaults to DefaultMaxIndexValidity.
-	Now         func() time.Time             // Clock for verification and cached-index expiry checks; defaults to time.Now.
-}
-
-// VerifiedIndex is an immutable authenticated catalogue index. Every query
-// re-checks expiry so cached indexes cannot outlive a withdrawn version.
+// VerifiedIndex is a list of apps that passed every check, and never changes.
 type VerifiedIndex struct {
-	keyID     string
 	sequence  uint64
-	issuedAt  time.Time
-	expiresAt time.Time
-	nowFn     func() time.Time
 	apps      map[string]map[string]ReleaseEntry
 	canonApps map[string]map[string]string // appID -> canonicalVersion -> exactVersion
 	blocked   map[string]map[string]BlockedVersion
 }
 
-// KeyID returns the authenticated catalogue signing key ID.
-func (v *VerifiedIndex) KeyID() string { return v.keyID }
-
-// Sequence returns the verified monotonic catalogue sequence number.
+// Sequence returns the number of the list, which grows with every new one.
 func (v *VerifiedIndex) Sequence() uint64 { return v.sequence }
-
-// ExpiresAt returns when this signed index expires.
-func (v *VerifiedIndex) ExpiresAt() time.Time { return v.expiresAt }
-
-// IsExpired reports whether the signed catalogue index has expired at now.
-func (v *VerifiedIndex) IsExpired(now time.Time) bool {
-	if now.IsZero() {
-		now = v.nowFn().UTC()
-	}
-	return !now.Before(v.expiresAt)
-}
 
 // RolloutDecision explains whether a server is eligible for a catalogue release.
 type RolloutDecision struct {
@@ -391,93 +342,22 @@ type RolloutDecision struct {
 	Stage            RolloutStage
 }
 
-func signingPreimage(keyID string, payload []byte) []byte {
-	msg := make([]byte, 0, len(signatureDomain)+len(keyID)+1+len(payload))
-	msg = append(msg, signatureDomain...)
-	msg = append(msg, keyID...)
-	msg = append(msg, '\n')
-	msg = append(msg, payload...)
-	return msg
-}
-
-// SignIndex signs raw catalogue Index JSON bytes with a domain-separated Ed25519
-// signature bound to keyID and wraps them in a SignedEnvelope.
-func SignIndex(keyID string, payload []byte, priv ed25519.PrivateKey) (SignedEnvelope, error) {
-	if !keyIDRe.MatchString(keyID) {
-		return SignedEnvelope{}, errors.New("invalid catalogue signing key ID")
+// ReadIndex checks the list of apps. lowest is the highest number that the caller
+// knows, so that nobody goes back to an older list.
+func ReadIndex(text []byte, lowest uint64) (*VerifiedIndex, error) {
+	if len(text) == 0 || len(text) > MaxIndexBytes {
+		return nil, fmt.Errorf("%w: it has %d bytes", ErrInvalidManifest, len(text))
 	}
-	if len(priv) != ed25519.PrivateKeySize {
-		return SignedEnvelope{}, errors.New("invalid Ed25519 private key length")
-	}
-	if len(payload) == 0 || len(payload) > maxIndexBytes {
-		return SignedEnvelope{}, errors.New("invalid catalogue index payload size")
-	}
-	sig := ed25519.Sign(priv, signingPreimage(keyID, payload))
-	return SignedEnvelope{
-		KeyID:     keyID,
-		Payload:   slices.Clone(payload),
-		Signature: hex.EncodeToString(sig),
-	}, nil
-}
-
-// VerifyIndex verifies the KeyID-bound Ed25519 signature, validity window,
-// maximum index lifetime, monotonic sequence >= 1, case-insensitive duplicate
-// JSON keys, and structural invariants of a signed catalogue envelope.
-func VerifyIndex(env SignedEnvelope, opts VerifyOptions) (*VerifiedIndex, error) {
-	if len(opts.TrustedKeys) == 0 {
-		return nil, ErrUntrustedKey
-	}
-	if !keyIDRe.MatchString(env.KeyID) {
-		return nil, fmt.Errorf("%w: malformed key_id", ErrUntrustedKey)
-	}
-	pub, ok := opts.TrustedKeys[env.KeyID]
-	if !ok || len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("%w: unknown key_id %q", ErrUntrustedKey, env.KeyID)
-	}
-	if len(env.Payload) == 0 || len(env.Payload) > maxIndexBytes {
-		return nil, fmt.Errorf("%w: invalid payload size", ErrInvalidSignature)
-	}
-	if !sigHexRe.MatchString(env.Signature) {
-		return nil, fmt.Errorf("%w: signature must be 128 lowercase hex chars", ErrInvalidSignature)
-	}
-	sigBytes, err := hex.DecodeString(env.Signature)
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
-		return nil, fmt.Errorf("%w: malformed signature", ErrInvalidSignature)
-	}
-	if !ed25519.Verify(pub, signingPreimage(env.KeyID, env.Payload), sigBytes) {
-		return nil, ErrInvalidSignature
-	}
-
 	var idx Index
-	if err := decodeStrictJSON(env.Payload, &idx); err != nil {
+	if err := decodeStrictJSON(text, &idx); err != nil {
 		return nil, err
 	}
 	if idx.SchemaVersion != 1 {
 		return nil, fmt.Errorf("%w: unsupported schema_version %d", ErrInvalidManifest, idx.SchemaVersion)
 	}
-	minSeq := max(uint64(1), opts.MinSequence)
+	minSeq := max(uint64(1), lowest)
 	if idx.Sequence < minSeq {
 		return nil, fmt.Errorf("%w: got %d < min %d", ErrIndexRollback, idx.Sequence, minSeq)
-	}
-
-	nowFn := opts.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	now := nowFn().UTC()
-	maxValidity := opts.MaxValidity
-	if maxValidity <= 0 {
-		maxValidity = DefaultMaxIndexValidity
-	}
-	if idx.IssuedAt.IsZero() || idx.ExpiresAt.IsZero() || !idx.ExpiresAt.After(idx.IssuedAt) {
-		return nil, fmt.Errorf("%w: invalid issued_at/expires_at", ErrExpiredIndex)
-	}
-	if idx.ExpiresAt.Sub(idx.IssuedAt) > maxValidity {
-		return nil, fmt.Errorf("%w: index validity window %s exceeds max %s", ErrExpiredIndex, idx.ExpiresAt.Sub(idx.IssuedAt), maxValidity)
-	}
-	// Allow 5-minute clock skew on IssuedAt, strict upper bound on ExpiresAt.
-	if now.Before(idx.IssuedAt.Add(-5*time.Minute)) || !now.Before(idx.ExpiresAt) {
-		return nil, fmt.Errorf("%w: now=%s valid=%s..%s", ErrExpiredIndex, now.Format(time.RFC3339), idx.IssuedAt.Format(time.RFC3339), idx.ExpiresAt.Format(time.RFC3339))
 	}
 
 	appsMap := make(map[string]map[string]ReleaseEntry, len(idx.Apps))
@@ -538,11 +418,7 @@ func VerifyIndex(env SignedEnvelope, opts VerifyOptions) (*VerifiedIndex, error)
 	}
 
 	return &VerifiedIndex{
-		keyID:     env.KeyID,
 		sequence:  idx.Sequence,
-		issuedAt:  idx.IssuedAt.UTC(),
-		expiresAt: idx.ExpiresAt.UTC(),
-		nowFn:     nowFn,
 		apps:      appsMap,
 		canonApps: canonApps,
 		blocked:   blockedMap,
@@ -550,7 +426,7 @@ func VerifyIndex(env SignedEnvelope, opts VerifyOptions) (*VerifiedIndex, error)
 }
 
 // IsBlocked reports whether appID@version (or any SemVer build-metadata /
-// case variant of it) is marked bad in the signed index.
+// case variant of it) is marked bad in the index.
 func (v *VerifiedIndex) IsBlocked(appID, version string) (BlockedVersion, bool) {
 	if bm, ok := v.blocked[appID]; ok {
 		if b, found := bm[canonicalVersionKey(version)]; found {
@@ -560,12 +436,8 @@ func (v *VerifiedIndex) IsBlocked(appID, version string) (BlockedVersion, bool) 
 	return BlockedVersion{}, false
 }
 
-// LookupRelease looks up an installable release entry, re-checking index
-// freshness and ALWAYS refusing any version present in BlockedVersions.
+// LookupRelease looks up an installable release entry, ALWAYS refusing any version present in BlockedVersions.
 func (v *VerifiedIndex) LookupRelease(appID, version string) (ReleaseEntry, error) {
-	if v.IsExpired(v.nowFn().UTC()) {
-		return ReleaseEntry{}, ErrExpiredIndex
-	}
 	if b, blocked := v.IsBlocked(appID, version); blocked {
 		return ReleaseEntry{}, fmt.Errorf("%w: %s@%s (%s)", ErrVersionBlocked, appID, version, b.Reason)
 	}
@@ -581,7 +453,7 @@ func (v *VerifiedIndex) LookupRelease(appID, version string) (ReleaseEntry, erro
 }
 
 // Newest returns the newest version of an app that is released to everybody and
-// isn't blocked. There is none when the index has expired.
+// isn't blocked.
 func (v *VerifiedIndex) Newest(appID string) (string, bool) {
 	newest := ""
 	for version, rel := range v.apps[appID] {
@@ -606,8 +478,8 @@ func (v *VerifiedIndex) AllNewest() map[string]string {
 	return out
 }
 
-// VerifyReleasePayloads verifies that the signed index is unexpired, the
-// version is not blocked, the raw manifest and compose bytes match the signed
+// VerifyReleasePayloads verifies that the
+// version is not blocked, the raw manifest and compose bytes match the listed
 // SHA-256 digests, and the manifest passes all acasa-apps schema & policy rules.
 func (v *VerifiedIndex) VerifyReleasePayloads(appID, version string, manifestJSON, composeYAML []byte) (AppManifest, ReleaseEntry, error) {
 	rel, err := v.LookupRelease(appID, version)
@@ -660,7 +532,7 @@ func (rel ReleaseEntry) Check(appID string, manifestJSON, composeYAML []byte) (A
 
 // EvaluateRollout deterministically decides whether a server with serverID
 // should receive appID@version under its current rollout stage.
-// Expired indexes return ErrExpiredIndex; blocked versions ALWAYS return
+// Blocked versions ALWAYS return
 // ErrVersionBlocked; security fixes bypass staged rollout.
 func (v *VerifiedIndex) EvaluateRollout(serverID, appID, version string) (RolloutDecision, error) {
 	rel, err := v.LookupRelease(appID, version)

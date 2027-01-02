@@ -82,16 +82,13 @@ func TestAppLifecycle(t *testing.T) {
 		}
 		m.want("systemctl is-active docker", "active")
 
-		// 2. Validly signed privileged app must be refused and start no container.
+		// 2. A privileged app that is in the list must be refused and start no container.
 		if out, err := m.try("/root/appctl install uptime-kuma 2.5.13 5 /root/manifest.json /root/privileged.yaml"); err == nil || !strings.Contains(out, "COMPOSE_EXCEPTION") {
 			t.Fatalf("expected COMPOSE_EXCEPTION for privileged app, got (%q, %v)", out, err)
 		}
 		m.want("docker ps -a -q", "")
 
-		// 3. Bad signature and rolled-back sequence number must be refused.
-		if out, err := m.try("/root/appctl --bad-sig install uptime-kuma 2.5.13 6 /root/manifest.json /root/compose.yaml"); err == nil || !strings.Contains(out, "CATALOGUE_UNTRUSTED") {
-			t.Fatalf("expected CATALOGUE_UNTRUSTED for bad sig, got (%q, %v)", out, err)
-		}
+		// 3. An older list must be refused.
 		if out, err := m.try("/root/appctl install uptime-kuma 2.5.13 4 /root/manifest.json /root/compose.yaml"); err == nil || !strings.Contains(out, "CATALOGUE_ROLLBACK") {
 			t.Fatalf("expected CATALOGUE_ROLLBACK for seq 4 < 5, got (%q, %v)", out, err)
 		}

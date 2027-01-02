@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/catalogue"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
+	"github.com/acasaorg/acasa/internal/catalogue/testlist"
 )
 
 func sampleUptimeKumaPayloads(t *testing.T) ([]byte, []byte) {
@@ -34,35 +34,17 @@ func sampleUptimeKumaPayloads(t *testing.T) ([]byte, []byte) {
 	return mRaw, cRaw
 }
 
-func TestVerifyIndexBytesAndFiles(t *testing.T) {
+func TestTheFilesOfAVersion(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 	mRaw, cRaw := sampleUptimeKumaPayloads(t)
-	envRaw, err := testsign.SignRelease(5, "uptime-kuma", "2.5.13", mRaw, cRaw, now)
-	if err != nil {
-		t.Fatal(err)
+	text := testlist.OneApp(5, "uptime-kuma", "2.5.13", mRaw, cRaw, time.Now())
+	if _, err := catalogue.ReadIndex(text, 6); !errors.Is(err, catalogue.ErrIndexRollback) {
+		t.Errorf("an older list: %v", err)
 	}
-
-	idx, err := catalogue.VerifyIndexBytes(envRaw, catalogue.VerifyOptions{
-		TrustedKeys: testsign.TrustedKeys(),
-		MinSequence: 5,
-		Now:         func() time.Time { return now.Add(time.Hour) },
-	})
-	if err != nil {
-		t.Fatalf("VerifyIndexBytes: %v", err)
+	idx, err := catalogue.ReadIndex(text, 5)
+	if err != nil || idx.Sequence() != 5 {
+		t.Fatal(idx, err)
 	}
-	if idx.Sequence() != 5 {
-		t.Fatalf("got sequence %d, want 5", idx.Sequence())
-	}
-
-	if _, err := catalogue.VerifyIndexBytes(envRaw, catalogue.VerifyOptions{
-		TrustedKeys: testsign.TrustedKeys(),
-		MinSequence: 5,
-		Now:         func() time.Time { return now.Add(30 * 24 * time.Hour) },
-	}); !errors.Is(err, catalogue.ErrExpiredIndex) {
-		t.Fatalf("expected ErrExpiredIndex, got %v", err)
-	}
-
 	rel, ok := idx.Entry("uptime-kuma", "2.5.13")
 	if _, err := rel.Check("uptime-kuma", mRaw, cRaw); !ok || err != nil {
 		t.Errorf("the files of a version: %v, %v", ok, err)

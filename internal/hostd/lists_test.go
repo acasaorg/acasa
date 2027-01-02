@@ -40,7 +40,7 @@ func TestTheListsComeOnlyFromTheirFolder(t *testing.T) {
 	tries(1, "")
 
 	answer = errors.New("no internet")
-	h.clock = h.clock.Add(oldestList - time.Minute)
+	h.clock = h.clock.Add(lists.Oldest - time.Minute)
 	tries(1, "")
 	h.clock = h.clock.Add(time.Minute)
 	tries(1, "LIST_ENDED")

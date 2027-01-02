@@ -19,9 +19,6 @@ import (
 const (
 	// A list that is older is loaded again before it decides anything.
 	listIsNew = time.Hour
-	// Without internet, an older one still counts for a while. After that, somebody
-	// may be hiding a security fix.
-	oldestList = 7 * 24 * time.Hour
 	// GitHub limits how often one address may ask.
 	shortestPause = time.Minute
 	longestLook   = 45 * time.Second
@@ -90,7 +87,7 @@ func (s *Server) newList(ctx context.Context, l lists.List) ([]byte, error) {
 	if err != nil {
 		return nil, refuse(codes.Unavailable, "LIST_MISSING", "there is no list from GitHub yet")
 	}
-	if s.now().Sub(loaded) >= oldestList {
+	if s.now().Sub(loaded) >= lists.Oldest {
 		return nil, refuse(codes.FailedPrecondition, "LIST_ENDED", "GitHub hasn't answered for a week, so the list may be old")
 	}
 	return text, nil

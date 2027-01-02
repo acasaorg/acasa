@@ -6,12 +6,11 @@ import (
 	"testing"
 
 	"github.com/acasaorg/acasa/internal/catalogue"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 )
 
-func TestTheListOfAppsCanBeTrusted(t *testing.T) {
+func TestTheListOfApps(t *testing.T) {
 	folder := t.TempDir()
-	if err := signApps(folder, 1, ""); err != nil {
+	if err := makeApps(folder, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	read := func(name string) []byte {
@@ -22,7 +21,7 @@ func TestTheListOfAppsCanBeTrusted(t *testing.T) {
 		}
 		return file
 	}
-	index, err := catalogue.VerifyIndexBytes(read("index.json"), catalogue.VerifyOptions{TrustedKeys: testsign.TrustedKeys()})
+	index, err := catalogue.ReadIndex(read("index.json"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -117,7 +117,7 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
-	wanted, err := s.verifyRelease(ctx, cfg, action, req)
+	wanted, err := s.verifyRelease(ctx, action, req)
 	if err != nil {
 		return nil, err
 	}

@@ -27,7 +27,6 @@ import (
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/appstore/storetest"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -93,7 +92,7 @@ func newServer(t *testing.T) *server {
 	hub := &live.Hub{}
 	news := selfupdate.New(selfupdate.Options{DB: d, Hub: hub, Host: hostdv1.NewHostServiceClient(conn), Accounts: people, Installed: "1.0.0", Folder: t.TempDir()})
 	appHost := &storetest.Host{Site: storetest.NewSite(t, time.Now(), map[string]string{"uptime-kuma": "2.5.13"})}
-	runner := appstore.NewRunner(appHost, appHost.Site.Source(), testsign.TrustedKeys(), hub)
+	runner := appstore.NewRunner(appHost, appHost.Site.Source(), hub)
 	work := jobs.New(d, hub, append(runner.Kinds(), testJob, news.Kind())...)
 	runner.UseJobs(work)
 	news.UseJobs(work)

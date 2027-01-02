@@ -87,10 +87,10 @@ type HostServiceClient interface {
 	// WatchAuditEntries sends every new entry. The first message is empty and comes
 	// at once: whatever is written after it will be sent.
 	WatchAuditEntries(ctx context.Context, in *WatchAuditEntriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchAuditEntriesResponse], error)
-	// InstallApp verifies a signed catalogue app, writes its checked Compose file,
+	// InstallApp compares an app with the list from GitHub, writes its checked Compose file,
 	// pulls pinned images, starts containers, and waits for the loopback health check.
 	InstallApp(ctx context.Context, in *InstallAppRequest, opts ...grpc.CallOption) (*InstallAppResponse, error)
-	// StartApp re-verifies the stored signed catalogue app offline, checks its
+	// StartApp compares the stored files with their checksums offline, checks its
 	// folders, starts containers without pulling, and waits for the health check.
 	StartApp(ctx context.Context, in *StartAppRequest, opts ...grpc.CallOption) (*StartAppResponse, error)
 	// StopApp stops the app's containers without removing them or their data.
@@ -433,10 +433,10 @@ type HostServiceServer interface {
 	// WatchAuditEntries sends every new entry. The first message is empty and comes
 	// at once: whatever is written after it will be sent.
 	WatchAuditEntries(*WatchAuditEntriesRequest, grpc.ServerStreamingServer[WatchAuditEntriesResponse]) error
-	// InstallApp verifies a signed catalogue app, writes its checked Compose file,
+	// InstallApp compares an app with the list from GitHub, writes its checked Compose file,
 	// pulls pinned images, starts containers, and waits for the loopback health check.
 	InstallApp(context.Context, *InstallAppRequest) (*InstallAppResponse, error)
-	// StartApp re-verifies the stored signed catalogue app offline, checks its
+	// StartApp compares the stored files with their checksums offline, checks its
 	// folders, starts containers without pulling, and waits for the health check.
 	StartApp(context.Context, *StartAppRequest) (*StartAppResponse, error)
 	// StopApp stops the app's containers without removing them or their data.

@@ -1,8 +1,6 @@
 package catalogue
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -52,11 +50,7 @@ func validImmichManifestJSON() []byte {
 	}`)
 }
 
-func TestVerifyIndexSignatureExpiryRollbackAndBlocklistVariants(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("GenerateKey: %v", err)
-	}
+func TestReadIndexAndBlockedVariants(t *testing.T) {
 	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
 
 	manifestBytes := validImmichManifestJSON()
@@ -66,7 +60,6 @@ func TestVerifyIndexSignatureExpiryRollbackAndBlocklistVariants(t *testing.T) {
 		SchemaVersion: 1,
 		Sequence:      42,
 		IssuedAt:      now.Add(-1 * time.Hour),
-		ExpiresAt:     now.Add(24 * time.Hour),
 		Apps: []AppIndexEntry{
 			{
 				ID: "immich",
@@ -99,35 +92,9 @@ func TestVerifyIndexSignatureExpiryRollbackAndBlocklistVariants(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	env, err := SignIndex("cat-2026-q4", payload, priv)
+	verified, err := ReadIndex(payload, 40)
 	if err != nil {
-		t.Fatalf("SignIndex: %v", err)
-	}
-
-	curTime := now
-	opts := VerifyOptions{
-		TrustedKeys: map[string]ed25519.PublicKey{"cat-2026-q4": pub, "alias-key": pub},
-		MinSequence: 40,
-		Now:         func() time.Time { return curTime },
-	}
-
-	verified, err := VerifyIndex(env, opts)
-	if err != nil {
-		t.Fatalf("VerifyIndex: %v", err)
-	}
-
-	// Tampering KeyID (even to an alias pointing at the same pubkey) MUST fail signature check!
-	aliasEnv := env
-	aliasEnv.KeyID = "alias-key"
-	if _, err := VerifyIndex(aliasEnv, opts); !errors.Is(err, ErrInvalidSignature) {
-		t.Fatalf("swapped KeyID err = %v, want ErrInvalidSignature", err)
-	}
-
-	// Uppercase hex signature MUST be rejected.
-	upperEnv := env
-	upperEnv.Signature = strings.ToUpper(env.Signature)
-	if _, err := VerifyIndex(upperEnv, opts); !errors.Is(err, ErrInvalidSignature) {
-		t.Fatalf("uppercase signature err = %v, want ErrInvalidSignature", err)
+		t.Fatalf("ReadIndex: %v", err)
 	}
 
 	// SemVer build-metadata variant (2.0.9+build1) MUST be caught by block on 2.0.9!
@@ -146,13 +113,6 @@ func TestVerifyIndexSignatureExpiryRollbackAndBlocklistVariants(t *testing.T) {
 	if manifest.ID != "immich" || rel.Version != "2.1.0" {
 		t.Fatalf("unexpected manifest/release: %+v %+v", manifest, rel)
 	}
-
-	// Advancing time past ExpiresAt MUST cause cached VerifiedIndex lookups to fail!
-	curTime = now.Add(25 * time.Hour)
-	if _, err := verified.LookupRelease("immich", "2.1.0"); !errors.Is(err, ErrExpiredIndex) {
-		t.Fatalf("cached expired index LookupRelease err = %v, want ErrExpiredIndex", err)
-	}
-	curTime = now
 
 	// Validate settings with defaults, JSON number decoding, and strict rejections.
 	settingsMap, err := DecodeSettingsJSON([]byte(`{"timezone": "Europe/Bucharest", "upload_threads": 8}`))
@@ -200,41 +160,20 @@ func TestVerifyIndexSignatureExpiryRollbackAndBlocklistVariants(t *testing.T) {
 }
 
 func TestCaseFoldedDuplicateJSONKeysAndSequenceZeroRejected(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("GenerateKey: %v", err)
-	}
-	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
-
-	// Case-folded duplicate keys ("sequence" and "SEQUENCE") MUST be rejected!
-	dupPayload := fmt.Appendf(nil, `{"schema_version":1,"sequence":10,"SEQUENCE":1,"issued_at":%q,"expires_at":%q,"apps":[]}`,
-		now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
-	env, err := SignIndex("k1", dupPayload, priv)
-	if err != nil {
-		t.Fatalf("SignIndex: %v", err)
-	}
-	opts := VerifyOptions{
-		TrustedKeys: map[string]ed25519.PublicKey{"k1": pub},
-		Now:         func() time.Time { return now },
-	}
-	if _, err := VerifyIndex(env, opts); !errors.Is(err, ErrDuplicateJSONKey) {
-		t.Fatalf("case-folded duplicate key err = %v, want ErrDuplicateJSONKey", err)
-	}
-
-	// Sequence 0 MUST be rejected even when MinSequence == 0.
-	seqZero := fmt.Appendf(nil, `{"schema_version":1,"sequence":0,"issued_at":%q,"expires_at":%q,"apps":[]}`,
-		now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
-	env0, _ := SignIndex("k1", seqZero, priv)
-	if _, err := VerifyIndex(env0, opts); !errors.Is(err, ErrIndexRollback) {
-		t.Fatalf("sequence 0 err = %v, want ErrIndexRollback", err)
-	}
-
-	// Excessive validity window (> 14 days) MUST be rejected.
-	longValid := fmt.Appendf(nil, `{"schema_version":1,"sequence":1,"issued_at":%q,"expires_at":%q,"apps":[]}`,
-		now.Add(-time.Hour).Format(time.RFC3339), now.Add(365*24*time.Hour).Format(time.RFC3339))
-	envLong, _ := SignIndex("k1", longValid, priv)
-	if _, err := VerifyIndex(envLong, opts); !errors.Is(err, ErrExpiredIndex) {
-		t.Fatalf("365-day validity window err = %v, want ErrExpiredIndex", err)
+	for name, c := range map[string]struct {
+		text string
+		want error
+	}{
+		"nothing":                       {``, ErrInvalidManifest},
+		"keys that differ only in case": {`{"schema_version":1,"sequence":10,"SEQUENCE":1,"apps":[]}`, ErrDuplicateJSONKey},
+		"no number":                     {`{"schema_version":1,"sequence":0,"apps":[]}`, ErrIndexRollback},
+		"another format":                {`{"schema_version":2,"sequence":1,"apps":[]}`, ErrInvalidManifest},
+		"a path instead of an app":      {`{"schema_version":1,"sequence":1,"apps":[{"id":"../x","versions":[]}]}`, ErrInvalidManifest},
+		"too large":                     {strings.Repeat(" ", MaxIndexBytes+1), ErrInvalidManifest},
+	} {
+		if _, err := ReadIndex([]byte(c.text), 0); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", name, err, c.want)
+		}
 	}
 }
 
@@ -357,10 +296,8 @@ func TestDeterministicRolloutDistributionAndSecurityBypass(t *testing.T) {
 }
 
 func TestNewestIsForEverybodyAndNotBlocked(t *testing.T) {
-	now := time.Now()
 	full := func(version string) ReleaseEntry { return ReleaseEntry{Version: version, RolloutStage: StageFull} }
 	v := &VerifiedIndex{
-		expiresAt: now.Add(time.Hour), nowFn: func() time.Time { return now },
 		apps: map[string]map[string]ReleaseEntry{
 			"some-app": {"1.9.0": full("1.9.0"), "1.10.0": full("1.10.0"), "2.0.0": full("2.0.0"), "3.0.0": {Version: "3.0.0", RolloutStage: "canary"}},
 			"bad-app":  {"1.0.0": full("1.0.0")},
@@ -372,9 +309,5 @@ func TestNewestIsForEverybodyAndNotBlocked(t *testing.T) {
 	}
 	if got := v.AllNewest(); len(got) != 1 || got["some-app"] != "1.10.0" {
 		t.Errorf("got %v", got)
-	}
-	now = now.Add(2 * time.Hour)
-	if got := v.AllNewest(); len(got) != 0 {
-		t.Errorf("an old list still offers %v", got)
 	}
 }
