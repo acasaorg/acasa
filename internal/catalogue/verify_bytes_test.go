@@ -34,7 +34,7 @@ func sampleUptimeKumaPayloads(t *testing.T) ([]byte, []byte) {
 	return mRaw, cRaw
 }
 
-func TestVerifyIndexBytesAndStoredRelease(t *testing.T) {
+func TestVerifyIndexBytesAndFiles(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 	mRaw, cRaw := sampleUptimeKumaPayloads(t)
@@ -55,8 +55,6 @@ func TestVerifyIndexBytesAndStoredRelease(t *testing.T) {
 		t.Fatalf("got sequence %d, want 5", idx.Sequence())
 	}
 
-	// VerifyIndexBytes rejects expired catalogues, while VerifyStoredRelease
-	// allows offline restart of an already-installed version.
 	if _, err := catalogue.VerifyIndexBytes(envRaw, catalogue.VerifyOptions{
 		TrustedKeys: testsign.TrustedKeys(),
 		MinSequence: 5,
@@ -65,26 +63,17 @@ func TestVerifyIndexBytesAndStoredRelease(t *testing.T) {
 		t.Fatalf("expected ErrExpiredIndex, got %v", err)
 	}
 
-	manifest, rel, err := catalogue.VerifyStoredRelease(envRaw, mRaw, cRaw, testsign.TrustedKeys(), "uptime-kuma", "2.5.13")
-	if err != nil {
-		t.Fatalf("VerifyStoredRelease: %v", err)
+	rel, ok := idx.Entry("uptime-kuma", "2.5.13")
+	if _, err := rel.Check("uptime-kuma", mRaw, cRaw); !ok || err != nil {
+		t.Errorf("the files of a version: %v, %v", ok, err)
 	}
-	if manifest.ID != "uptime-kuma" || rel.Version != "2.5.13" {
-		t.Fatalf("unexpected result: %s@%s", manifest.ID, rel.Version)
+	if _, err := rel.Check("uptime-kuma", mRaw, append(cRaw, '\n')); !errors.Is(err, catalogue.ErrDigestMismatch) {
+		t.Errorf("another Compose file: %v", err)
 	}
-
-	// Tampered compose must fail digest verification.
-	if _, _, err := catalogue.VerifyStoredRelease(envRaw, mRaw, append(cRaw, '\n'), testsign.TrustedKeys(), "uptime-kuma", "2.5.13"); !errors.Is(err, catalogue.ErrDigestMismatch) {
-		t.Fatalf("expected ErrDigestMismatch, got %v", err)
+	if _, err := rel.Check("photos", mRaw, cRaw); !errors.Is(err, catalogue.ErrInvalidManifest) {
+		t.Errorf("another app: %v", err)
 	}
-
-	// Bad signature must fail before payload parsing (even with invalid payload JSON).
-	badEnv, _ := json.Marshal(catalogue.SignedEnvelope{
-		KeyID:     testsign.KeyID,
-		Payload:   []byte("not-json"),
-		Signature: "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-	})
-	if _, _, err := catalogue.VerifyStoredRelease(badEnv, mRaw, cRaw, testsign.TrustedKeys(), "uptime-kuma", "2.5.13"); !errors.Is(err, catalogue.ErrInvalidSignature) {
-		t.Fatalf("expected ErrInvalidSignature, got %v", err)
+	if _, ok := idx.Entry("uptime-kuma", "9.9.9"); ok {
+		t.Error("an unknown version is in the list")
 	}
 }

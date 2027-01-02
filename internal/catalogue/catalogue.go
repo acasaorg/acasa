@@ -614,34 +614,48 @@ func (v *VerifiedIndex) VerifyReleasePayloads(appID, version string, manifestJSO
 	if err != nil {
 		return AppManifest{}, ReleaseEntry{}, err
 	}
+	manifest, err := rel.Check(appID, manifestJSON, composeYAML)
+	return manifest, rel, err
+}
+
+// Entry returns what the list says about a version, also when it is blocked now. It
+// is for the files of an app that a server has already.
+func (v *VerifiedIndex) Entry(appID, version string) (ReleaseEntry, bool) {
+	rel, ok := v.apps[appID][version]
+	return rel, ok
+}
+
+// Check compares the raw files of this version with their checksums, and then reads
+// the manifest.
+func (rel ReleaseEntry) Check(appID string, manifestJSON, composeYAML []byte) (AppManifest, error) {
 	if len(manifestJSON) == 0 || len(manifestJSON) > maxManifestBytes {
-		return AppManifest{}, ReleaseEntry{}, fmt.Errorf("%w: manifest size out of bounds", ErrInvalidManifest)
+		return AppManifest{}, fmt.Errorf("%w: manifest size out of bounds", ErrInvalidManifest)
 	}
 	if len(composeYAML) == 0 || len(composeYAML) > maxComposeBytes {
-		return AppManifest{}, ReleaseEntry{}, fmt.Errorf("%w: compose size out of bounds", ErrInvalidManifest)
+		return AppManifest{}, fmt.Errorf("%w: compose size out of bounds", ErrInvalidManifest)
 	}
 
 	mSum := sha256.Sum256(manifestJSON)
 	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(mSum[:])), []byte(rel.ManifestSHA256)) != 1 {
-		return AppManifest{}, ReleaseEntry{}, fmt.Errorf("%w: manifest digest mismatch for %s@%s", ErrDigestMismatch, appID, version)
+		return AppManifest{}, fmt.Errorf("%w: manifest digest mismatch for %s@%s", ErrDigestMismatch, appID, rel.Version)
 	}
 	cSum := sha256.Sum256(composeYAML)
 	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(cSum[:])), []byte(rel.ComposeSHA256)) != 1 {
-		return AppManifest{}, ReleaseEntry{}, fmt.Errorf("%w: compose digest mismatch for %s@%s", ErrDigestMismatch, appID, version)
+		return AppManifest{}, fmt.Errorf("%w: compose digest mismatch for %s@%s", ErrDigestMismatch, appID, rel.Version)
 	}
 
 	var manifest AppManifest
 	if err := decodeStrictJSON(manifestJSON, &manifest); err != nil {
-		return AppManifest{}, ReleaseEntry{}, err
+		return AppManifest{}, err
 	}
-	if manifest.ID != appID || manifest.Version != version {
-		return AppManifest{}, ReleaseEntry{}, fmt.Errorf("%w: manifest id/version %s@%s does not match requested %s@%s",
-			ErrInvalidManifest, manifest.ID, manifest.Version, appID, version)
+	if manifest.ID != appID || manifest.Version != rel.Version {
+		return AppManifest{}, fmt.Errorf("%w: manifest id/version %s@%s does not match requested %s@%s",
+			ErrInvalidManifest, manifest.ID, manifest.Version, appID, rel.Version)
 	}
 	if err := ValidateManifest(manifest); err != nil {
-		return AppManifest{}, ReleaseEntry{}, err
+		return AppManifest{}, err
 	}
-	return manifest, rel, nil
+	return manifest, nil
 }
 
 // EvaluateRollout deterministically decides whether a server with serverID

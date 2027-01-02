@@ -117,15 +117,19 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
-	manifest, _, list, err := s.verifyRelease(ctx, cfg, action, req)
+	wanted, err := s.verifyRelease(ctx, cfg, action, req)
 	if err != nil {
 		return nil, err
 	}
+	if !wanted.newest {
+		return nil, errNotNewest()
+	}
+	manifest := wanted.manifest
 	from, err := s.mayUpdate(ctx, cfg, appID, version)
 	if err != nil {
 		return nil, err
 	}
-	old, _, _, err := s.storedRelease(cfg, action, appID, from)
+	old, _, _, err := s.storedRelease(ctx, cfg, action, appID, from)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +156,7 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 	if err != nil {
 		return nil, s.handleCheckRefusal(action, appID, version, err)
 	}
-	if err := storeRelease(dir, version, list, req.GetManifestJson(), req.GetComposeYaml(), cfg.SkipChown); err != nil {
+	if err := storeRelease(dir, version, req.GetManifestJson(), req.GetComposeYaml(), cfg.SkipChown); err != nil {
 		return nil, mapDiskErr(err)
 	}
 	folder := releaseFolder(dir, version)
@@ -483,13 +487,13 @@ func (w *updating) rename(from, to string) error {
 	return syncFolder(w.cfg.AppsDir)
 }
 
-func (w *updating) UseNew(_ context.Context, u appupdate.Update) error {
+func (w *updating) UseNew(ctx context.Context, u appupdate.Update) error {
 	dir := w.app(u)
 	meta, exists, err := readAppMeta(dir)
 	if err != nil || !exists {
 		return refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the stored app metadata cannot be read")
 	}
-	manifest, digests, _, err := w.s.storedRelease(w.cfg, "update-app", u.App, u.To)
+	manifest, digests, _, err := w.s.storedRelease(ctx, w.cfg, "update-app", u.App, u.To)
 	if err != nil {
 		return err
 	}

@@ -663,6 +663,7 @@ var codesOf = map[string]string{
 	"IMAGE_PULL_FAILED":            "app_download_failed",
 	"INTERRUPTED":                  "app_update_interrupted",
 	"NO_APP_PORTS":                 "app_no_port",
+	"NOT_NEWEST":                   "app_not_available",
 	"NOT_APPROVED":                 "app_delete_again",
 	"NO_CATALOGUE_KEY":             "app_not_available",
 	"NO_SPACE":                     "no_space",

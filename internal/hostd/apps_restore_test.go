@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
 )
 
@@ -24,7 +25,7 @@ func newRestoreBench(t *testing.T) *updateBench {
 	b.srv.installLock = filepath.Join(t.TempDir(), "lock")
 	b.must(os.MkdirAll(b.srv.updater, 0o700))
 	b.must(release.Replace(filepath.Join(b.apps, kuma), RestoredApp(b.apps, kuma)))
-	b.must(os.Remove(b.srv.appsStatePath()))
+	b.must(errors.Join(os.Remove(b.srv.appsStatePath()), os.Remove(filepath.Join(b.srv.dir, appChecksumsFile))))
 	b.rt.mu.Lock()
 	clear(b.rt.running)
 	clear(b.rt.exists)
@@ -219,8 +220,8 @@ func TestPreparedAppFolder(t *testing.T) {
 		reason string
 	}{
 		"another compose.yaml":        {change(filepath.Join(signed, "compose.yaml"), write("services: {}")), "DIGEST_MISMATCH"},
-		"another list":                {change(filepath.Join(signed, "envelope.json"), write("{}")), ""},
-		"no signed files":             {change(signed, os.RemoveAll), "APP_DATA_DAMAGED"},
+		"another manifest":            {change(filepath.Join(signed, "manifest.json"), write("{}")), "DIGEST_MISMATCH"},
+		"no files of acasa":           {change(signed, os.RemoveAll), "APP_DATA_DAMAGED"},
 		"a folder of acasa as a link": {change(appMetaDirName, link), "APP_DATA_DAMAGED"},
 		"app.json as a link":          {change(meta, link), "APP_DATA_DAMAGED"},
 		"another app.json":            {change(meta, write(`{"format":1,"app":"photos","version":"2.5.13","ever_finished":true}`)), "APP_DATA_DAMAGED"},
@@ -242,7 +243,7 @@ func TestPreparedAppFolder(t *testing.T) {
 		})
 	}
 
-	// What no signature covers is made anew.
+	// What has no checksum is made anew.
 	b := newRestoreBench(t)
 	for _, name := range []string{appResolvedName, "compose.override.yaml", "catalogue/9.9.9"} {
 		path := filepath.Join(RestoredApp(b.apps, kuma), appMetaDirName, name)
@@ -285,4 +286,48 @@ func TestExpectAppThatIsHere(t *testing.T) {
 	b := newRestoreBench(t)
 	b.must(os.Mkdir(filepath.Join(b.apps, kuma), 0o700))
 	b.refused(b.expect(running), "APP_EXISTS")
+}
+
+// A new server has no list yet. The data is here, and the app waits until GitHub says
+// that its files are right.
+func TestRestoredAppWaitsForTheList(t *testing.T) {
+	compose := func(b *updateBench) string {
+		return filepath.Join(RestoredApp(b.apps, kuma), appMetaDirName, "catalogue", "2.5.13", "compose.yaml")
+	}
+	for what, c := range map[string]struct {
+		prepare func(b *updateBench) error
+		want    hostdv1.AppState
+		calls   int
+	}{
+		"the right files": {func(*updateBench) error { return nil }, running, 2},
+		"somebody changed them": {func(b *updateBench) error {
+			raw, err := os.ReadFile(compose(b))
+			return errors.Join(err, os.WriteFile(compose(b), append(raw, "# evil\n"...), 0o600))
+		}, hostdv1.AppState_APP_STATE_STOPPED, 0},
+	} {
+		t.Run(what, func(t *testing.T) {
+			b := newRestoreBench(t)
+			list, _, err := lists.Apps.Read(b.srv.lists.Folder)
+			b.must(err)
+			b.srv.ConfigureLists(&Lists{Folder: t.TempDir()})
+			b.must(c.prepare(b))
+			b.must(b.expect(running))
+			b.restored("this", true)
+			b.refused(b.srv.finishRestore(t.Context(), kuma), "LIST_MISSING")
+			b.wantState(restoring)
+			if got := b.calls(0); len(got) != 0 {
+				t.Errorf("Docker got %q before anybody knew the files", got)
+			}
+
+			gives(t, b.srv, lists.Apps, list)
+			b.must(b.srv.finishRestore(t.Context(), kuma))
+			b.wantState(c.want)
+			if got := b.calls(0); len(got) != c.calls {
+				t.Errorf("Docker got %q", got)
+			}
+			if raw, err := os.ReadFile(b.marker()); err != nil || string(raw) != "precious" {
+				t.Errorf("the data is %q, %v", raw, err)
+			}
+		})
+	}
 }

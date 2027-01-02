@@ -220,18 +220,27 @@ func (s *Server) trustRestored(ctx context.Context, cfg AppConfig, appID, versio
 	}
 	files := releaseFolder(dir, version)
 	if !isFolder(filepath.Dir(files)) || !isFolder(files) {
-		return bad("the signed files are missing")
+		return bad("the files of the version are missing")
 	}
-	var signed [3][]byte
+	var texts [2][]byte
 	for i, f := range []struct {
 		name string
 		max  int64
-	}{{"envelope.json", maxEnvelopeReqSize}, {"manifest.json", maxManifestReqSize}, {"compose.yaml", maxComposeReqSize}} {
-		if signed[i], err = readPlain(filepath.Join(files, f.name), f.max); err != nil {
+	}{{"manifest.json", maxManifestReqSize}, {"compose.yaml", maxComposeReqSize}} {
+		if texts[i], err = readPlain(filepath.Join(files, f.name), f.max); err != nil {
 			return bad(f.name + " is not as acasa writes it")
 		}
 	}
-	manifest, digests, _, err := s.checkRelease(cfg, "restore-app", appID, version, signed)
+	digests, err := s.checksumsOf(ctx, cfg, "restore-app", appID, version)
+	if withoutList(err) {
+		// The data comes back, and the app waits: makeReady needs the list again.
+		slog.Warn("nobody knows yet whether the files of a restored app are right", "app", appID, "error", err)
+		digests, err = checksumsIn(texts), nil
+	}
+	if err != nil {
+		return err
+	}
+	manifest, err := s.checkFiles("restore-app", appID, version, digests, texts)
 	if err != nil {
 		return err
 	}
@@ -266,7 +275,7 @@ func (s *Server) trustRestored(ctx context.Context, cfg AppConfig, appID, versio
 		err = makeDirOwned(filepath.Join(dir, appMetaDirName), 0o700, cfg.SkipChown)
 	}
 	if err == nil {
-		err = storeRelease(dir, version, signed[0], signed[1], signed[2], cfg.SkipChown)
+		err = storeRelease(dir, version, texts[0], texts[1], cfg.SkipChown)
 	}
 	for _, name := range manifest.Data {
 		if _, statErr := os.Lstat(filepath.Join(dir, name)); err == nil && errors.Is(statErr, fs.ErrNotExist) {
@@ -452,7 +461,7 @@ func (s *Server) adoptApp(ctx context.Context, cfg AppConfig, r appRestore) erro
 	reason := ""
 	if r.State != "removed" { // such an app gets its images when somebody wants it back
 		if err := s.fetchRestored(ctx, cfg, r); err != nil {
-			if again := reasonOf(err); slices.Contains([]string{"DOCKER_UNAVAILABLE", "IMAGE_PULL_FAILED", "NO_SPACE", "FAILED", "CANCELED", ""}, again) {
+			if again := reasonOf(err); slices.Contains([]string{"DOCKER_UNAVAILABLE", "IMAGE_PULL_FAILED", "NO_SPACE", "FAILED", "CANCELED", ""}, again) || withoutList(err) {
 				return err
 			}
 			// Trying again changes nothing. The app is here with its data, and the store

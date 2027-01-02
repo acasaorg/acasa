@@ -25,7 +25,7 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 
 `acasad` closes and opens the door. `acasa-hostd` does everything else, and writes each step into a journal before it does it. So an update ends also when `acasad` stops.
 
-1. **Prepare, while the app runs.** Check the signed files and the free space, and pull the images.
+1. **Prepare, while the app runs.** Compare the files with the list, check the free space, and pull the images.
 2. **Close the door.** Who is still inside has 30 seconds.
 3. **Take the containers down.** They end cleanly (`SIGTERM`), so databases write everything to the disk.
 4. **Copy the whole folder of the app**, with its data, secrets and version. This copy is never written to.

@@ -23,14 +23,12 @@ import (
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
-	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/platform"
 	"github.com/acasaorg/acasa/internal/updates/appupdate"
 )
 
 const (
 	badCatalogue       = "app-catalogue"
-	maxEnvelopeReqSize = 512 << 10
 	maxManifestReqSize = 64 << 10
 	maxComposeReqSize  = 32 << 10
 
@@ -350,102 +348,63 @@ func (s *Server) deleteHostAppRecord(appID string) error {
 	return s.saveHostAppsLocked(st)
 }
 
-// signedFiles are those of one version of an app, as acasad got them.
-type signedFiles interface {
+// filesOfApp are those of one version, as acasad got them.
+type filesOfApp interface {
 	GetAppId() string
 	GetVersion() string
 	GetManifestJson() []byte
 	GetComposeYaml() []byte
 }
 
+// wantedApp is a version that the list from GitHub has.
+type wantedApp struct {
+	manifest catalogue.AppManifest
+	files    appDigests
+	newest   bool // and no older one may come onto the server any more
+}
+
 // verifyRelease trusts nothing that acasad sends, and remembers the newest list.
-func (s *Server) verifyRelease(ctx context.Context, cfg AppConfig, action string, req signedFiles) (manifest catalogue.AppManifest, rel catalogue.ReleaseEntry, list []byte, _ error) {
+func (s *Server) verifyRelease(ctx context.Context, cfg AppConfig, action string, req filesOfApp) (w wantedApp, _ error) {
 	appID, version := req.GetAppId(), req.GetVersion()
-	if len(cfg.CatalogueKeys) == 0 {
-		return manifest, rel, nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
-	}
 	if len(version) == 0 || len(version) > 64 {
-		return manifest, rel, nil, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
+		return w, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
 	}
 	if len(req.GetManifestJson()) == 0 || len(req.GetManifestJson()) > maxManifestReqSize ||
 		len(req.GetComposeYaml()) == 0 || len(req.GetComposeYaml()) > maxComposeReqSize {
-		return manifest, rel, nil, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
+		return w, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
 	}
-
-	list, err := s.newList(ctx, lists.Apps)
+	list, err := s.listOfApps(ctx, cfg, action)
 	if err != nil {
-		return manifest, rel, nil, err
+		return w, err
 	}
-
-	// Verify the list with the persisted anti-rollback sequence.
-	s.mu.Lock()
-	seen, err := s.loadCatalogueSeenLocked()
-	s.mu.Unlock()
+	blocked, err := s.isBlocked(appID, version)
 	if err != nil {
-		return manifest, rel, nil, internal(err)
+		return w, internal(err)
 	}
-
-	idx, err := catalogue.VerifyIndexBytes(list, catalogue.VerifyOptions{
-		TrustedKeys: cfg.CatalogueKeys,
-		MinSequence: seen.MinSequence,
-		Now:         s.now,
-	})
-	if err != nil {
-		reason, code := classifyCatalogueErr(err)
-		s.recordAppRefusal(action, details{"app": appID, "reason": reason})
-		return manifest, rel, nil, refuse(code, reason, "the app catalogue failed verification")
-	}
-
-	// Under s.mu, re-check monotonic sequence (preventing concurrent rollback
-	// TOCTOU), persist newer sequence/blocklist, and check persisted blocklist.
-	s.mu.Lock()
-	seen, err = s.loadCatalogueSeenLocked()
-	var rolledBack, blockedBySeen bool
-	if err == nil {
-		if idx.Sequence() < seen.MinSequence {
-			rolledBack = true
-		} else {
-			changed := false
-			if idx.Sequence() > seen.MinSequence {
-				seen.MinSequence = idx.Sequence()
-				changed = true
-			}
-			if bm := idx.BlockedMap(); len(bm) > 0 {
-				seen.Blocked = catalogue.MergeBlocked(seen.Blocked, bm)
-				changed = true
-			}
-			if changed {
-				err = s.saveCatalogueSeenLocked(seen)
-			}
-			if seen.Blocked[appID] != nil {
-				_, blockedBySeen = seen.Blocked[appID][catalogue.CanonicalVersion(version)]
-			}
-		}
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return manifest, rel, nil, mapDiskErr(err)
-	}
-	if rolledBack {
-		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "CATALOGUE_ROLLBACK"})
-		return manifest, rel, nil, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
-	}
-	if blockedBySeen {
+	if blocked { // perhaps by an older list
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "VERSION_BLOCKED"})
-		return manifest, rel, nil, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
+		return w, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
 	}
-
-	manifest, rel, err = idx.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
+	manifest, rel, err := list.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": reason})
-		return manifest, rel, nil, refuse(code, reason, "the app release payload failed verification")
+		return w, refuse(code, reason, "the app release payload failed verification")
 	}
 	if err := checkManifestPolicy(manifest); err != nil {
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "policy"})
-		return manifest, rel, nil, err
+		return w, err
 	}
-	return manifest, rel, list, nil
+	newest, _ := list.Newest(appID)
+	w = wantedApp{manifest: manifest, files: appDigests{ManifestSHA256: rel.ManifestSHA256, ComposeSHA256: rel.ComposeSHA256}, newest: newest == version}
+	if err := s.learnChecksums(appID, version, w.files); err != nil {
+		return w, mapDiskErr(err)
+	}
+	return w, nil
+}
+
+func errNotNewest() error {
+	return refuse(codes.FailedPrecondition, "NOT_NEWEST", "there is a newer version of this app")
 }
 
 // InstallApp implements the contract.
@@ -459,10 +418,11 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	defer s.releaseAppOp(appID)
 	s.endDeletion(appID) // the app is wanted again
 
-	manifest, rel, list, err := s.verifyRelease(ctx, cfg, "install-app", req)
+	wanted, err := s.verifyRelease(ctx, cfg, "install-app", req)
 	if err != nil {
 		return nil, err
 	}
+	manifest := wanted.manifest
 
 	if err := cfg.Runtime.Ping(ctx); err != nil {
 		return nil, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
@@ -482,6 +442,9 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}
 	if exists && existing.EverFinished && existing.Version != version {
 		return nil, refuse(codes.FailedPrecondition, "VERSION_MISMATCH", "existing app data belongs to another version; use app update instead")
+	}
+	if !wanted.newest && (!exists || !existing.EverFinished) {
+		return nil, errNotNewest()
 	}
 
 	// Pre-flight disk space checks on both /var/lib/acasa/apps and DockerRootDir.
@@ -547,22 +510,19 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 		Version:      version,
 		Secrets:      map[string]string{},
 		EverFinished: exists && existing.EverFinished,
-		Digests: appDigests{
-			ManifestSHA256: rel.ManifestSHA256,
-			ComposeSHA256:  rel.ComposeSHA256,
-		},
+		Digests:      wanted.files,
 	}
 	if exists && existing.Secrets != nil {
 		meta.Secrets = maps.Clone(existing.Secrets)
 	}
 
 	if !exists {
-		if err := stageNewAppDir(cfg.AppsDir, appID, manifest.Data, meta, list, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
+		if err := stageNewAppDir(cfg.AppsDir, appID, manifest.Data, meta, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
 			s.auditAppEnd("install-app", startedAs, false, about)
 			return nil, mapDiskErr(err)
 		}
 	} else {
-		if err := updateExistingAppDir(appDir, manifest.Data, meta, list, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
+		if err := updateExistingAppDir(appDir, manifest.Data, meta, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
 			s.auditAppEnd("install-app", startedAs, false, about)
 			return nil, mapDiskErr(err)
 		}
@@ -661,18 +621,16 @@ func (s *Server) makeReady(ctx context.Context, cfg AppConfig, action, appID str
 	}
 	app.meta = meta
 
-	s.mu.Lock()
-	seen, err := s.loadCatalogueSeenLocked()
-	s.mu.Unlock()
+	blocked, err := s.isBlocked(appID, meta.Version)
 	if err != nil {
 		return app, internal(err)
 	}
-	if _, blocked := seen.Blocked[appID][catalogue.CanonicalVersion(meta.Version)]; blocked && !evenBlocked {
+	if blocked && !evenBlocked {
 		s.recordAppRefusal(action, details{"app": appID, "version": meta.Version, "reason": "VERSION_BLOCKED"})
 		return app, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot start")
 	}
 
-	manifest, _, composeRaw, err := s.storedRelease(cfg, action, appID, meta.Version)
+	manifest, _, composeRaw, err := s.storedRelease(ctx, cfg, action, appID, meta.Version)
 	if err != nil {
 		return app, err
 	}
@@ -701,32 +659,39 @@ func anyRuns(containers []apps.ContainerStatus) bool {
 	return slices.ContainsFunc(containers, func(c apps.ContainerStatus) bool { return c.State == "running" })
 }
 
-// storedRelease checks the signed files that are kept with the app.
-func (s *Server) storedRelease(cfg AppConfig, action, appID, version string) (manifest catalogue.AppManifest, digests appDigests, compose []byte, _ error) {
+// storedRelease checks the files that are kept with the app.
+func (s *Server) storedRelease(ctx context.Context, cfg AppConfig, action, appID, version string) (manifest catalogue.AppManifest, files appDigests, compose []byte, _ error) {
 	folder := releaseFolder(filepath.Join(cfg.AppsDir, appID), version)
-	var files [3][]byte
-	for i, name := range []string{"envelope.json", "manifest.json", "compose.yaml"} {
+	var texts [2][]byte
+	for i, name := range []string{"manifest.json", "compose.yaml"} {
 		raw, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // the ID and the version are checked
 		if err != nil {
-			return manifest, digests, nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored "+name+" is missing")
+			return manifest, files, nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored "+name+" is missing")
 		}
-		files[i] = raw
+		texts[i] = raw
 	}
-	return s.checkRelease(cfg, action, appID, version, files)
+	files, err := s.checksumsOf(ctx, cfg, action, appID, version)
+	if err != nil {
+		return manifest, files, nil, err
+	}
+	manifest, err = s.checkFiles(action, appID, version, files, texts)
+	return manifest, files, texts[1], err
 }
 
-func (s *Server) checkRelease(cfg AppConfig, action, appID, version string, files [3][]byte) (manifest catalogue.AppManifest, digests appDigests, compose []byte, _ error) {
-	manifest, rel, err := catalogue.VerifyStoredRelease(files[0], files[1], files[2], cfg.CatalogueKeys, appID, version)
+// checkFiles compares the manifest and the Compose file with their checksums.
+func (s *Server) checkFiles(action, appID, version string, want appDigests, texts [2][]byte) (catalogue.AppManifest, error) {
+	rel := catalogue.ReleaseEntry{Version: version, ManifestSHA256: want.ManifestSHA256, ComposeSHA256: want.ComposeSHA256}
+	manifest, err := rel.Check(appID, texts[0], texts[1])
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": reason})
-		return manifest, digests, nil, refuse(code, reason, "the stored app release failed verification")
+		return manifest, refuse(code, reason, "the files of the app aren't those of this version")
 	}
 	if err := checkManifestPolicy(manifest); err != nil {
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "policy"})
-		return manifest, digests, nil, err
+		return manifest, err
 	}
-	return manifest, appDigests{ManifestSHA256: rel.ManifestSHA256, ComposeSHA256: rel.ComposeSHA256}, files[2], nil
+	return manifest, nil
 }
 
 // startAnew helps after a power cut. Docker can then hold the port of a container that
