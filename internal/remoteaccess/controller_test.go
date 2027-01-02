@@ -112,7 +112,7 @@ func TestControllerTailscaleAndHeadscaleLifecycle(t *testing.T) {
 	}
 
 	// Disconnect marks disabled and state disconnected.
-	snap, err = ctrl.Disconnect(ctx)
+	snap, err = ctrl.Disconnect(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

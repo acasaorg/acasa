@@ -454,6 +454,11 @@
             "description": "Node hostname on the private network (default acasa)",
             "type": "string"
           },
+          "password": {
+            "description": "Of the admin who asks",
+            "maxLength": 1024,
+            "type": "string"
+          },
           "provider": {
             "description": "Provider ID: tailscale or headscale (netbird and pangolin reserved)",
             "type": "string"
@@ -464,7 +469,8 @@
           }
         },
         "required": [
-          "provider"
+          "provider",
+          "password"
         ],
         "type": "object"
       },
@@ -588,6 +594,19 @@
         "type": "object"
       },
       "Delete-appRequest": {
+        "properties": {
+          "password": {
+            "description": "Of the admin who asks",
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "DisconnectRemoteAccessRequest": {
         "properties": {
           "password": {
             "description": "Of the admin who asks",
@@ -4474,6 +4493,16 @@
     "/api/v1/remote-access/disconnect": {
       "post": {
         "operationId": "disconnect-remote-access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisconnectRemoteAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

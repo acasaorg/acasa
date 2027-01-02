@@ -31,13 +31,20 @@ test("Home shows hardware specs and live Remote Access pill, and the settings co
   await check(page);
 
   // 1. Tailscale interactive sign-in (blank auth key) displays sign-in link.
+  const password = page.getByLabel(texts.passwordLabel, { exact: true });
+  const connect = page.getByRole("button", { name: texts.settingsRemoteConnect, exact: true });
   await page.getByLabel(texts.settingsRemoteHostnameLabel).fill("my-homelab");
-  await page.getByRole("button", { name: texts.settingsRemoteConnect, exact: true }).click();
+  await password.fill("not the right one");
+  await connect.click();
+  await expect(page.getByRole("alert")).toHaveText(texts.errorWrongSignIn);
+  await password.fill(server.owner.password);
+  await connect.click();
   await expect(page.getByRole("link", { name: texts.settingsRemoteOpenSignIn })).toBeVisible();
 
   // 2. Tailscale with transient auth key connects immediately and updates Home pill.
   await page.getByLabel(texts.settingsRemoteAuthKeyLabel).fill("tskey-auth-demo-key");
-  await page.getByRole("button", { name: texts.settingsRemoteConnect, exact: true }).click();
+  await password.fill(server.owner.password);
+  await connect.click();
   await expect(page.getByText("https://my-homelab.tailnet.ts.net")).toBeVisible();
 
   await page.getByRole("link", { name: texts.navHome, exact: true }).click();
@@ -52,12 +59,17 @@ test("Home shows hardware specs and live Remote Access pill, and the settings co
   await expect(page.getByText(texts.settingsRemoteControlPlaneNotice)).toBeVisible();
   await page.getByLabel(texts.settingsRemoteControlUrlLabel).fill("https://hs.example.com");
   await page.getByLabel(texts.settingsRemoteBaseDomainLabel).fill("home.internal");
-  await page.getByRole("button", { name: texts.settingsRemoteConnect, exact: true }).click();
+  await password.fill(server.owner.password);
+  await connect.click();
   await expect(page.getByText("http://my-homelab.home.internal")).toBeVisible();
   await expect(page.getByText("https://hs.example.com")).toBeVisible();
 
   // Disconnect works cleanly.
   await page.getByRole("button", { name: texts.settingsRemoteDisconnect }).click();
+  const question = page.getByRole("dialog");
+  await check(page);
+  await question.getByLabel(texts.passwordLabel, { exact: true }).fill(server.owner.password);
+  await question.getByRole("button", { name: texts.settingsRemoteDisconnect }).click();
   await expect(page.getByText(/Headscale disconnected/)).toBeVisible();
 });
 

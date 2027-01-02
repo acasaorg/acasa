@@ -9,6 +9,7 @@ import {
   type RemoteAccessConfigResponse,
 } from "../../api";
 import { ask, remoteAccessConfig, remoteAccessStatus } from "../../server";
+import { useInside } from "../../shell/inside";
 import { Page } from "../../shell/page";
 import { RemotePill } from "../../shell/remote-pill";
 import { useProblemText } from "../../texts/problems";
@@ -16,9 +17,11 @@ import type { TextId } from "../../texts/texts";
 import { Button, buttonClass } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { CopyChip, SegmentedControl, StatusPill } from "../../ui/controls";
-import { fieldClass } from "../../ui/field";
-import { Problem } from "../../ui/form";
+import { Cancel, Dialog } from "../../ui/dialog";
+import { fieldClass, PasswordField } from "../../ui/field";
+import { Problem, useForm } from "../../ui/form";
 import { Skeleton } from "../../ui/states";
+import { focusTitle } from "../../ui/title";
 import { storeApps } from "../apps/queries";
 
 type ProviderId = "tailscale" | "headscale" | "netbird" | "pangolin";
@@ -30,6 +33,12 @@ const PROVIDER_DESC: Record<string, TextId> = {
   netbird: "settingsRemoteNetbirdDesc",
   pangolin: "settingsRemotePangolinDesc",
 };
+
+const stateProblems = new Map<string, TextId>([
+  ["remote_not_approved", "errorRemoteNotApproved"],
+  ["remote_provider_unavailable", "errorRemoteProviderUnavailable"],
+  ["publish_failed", "errorRemotePublishFailed"],
+]);
 
 export const RemoteAccess = () => (
   <Page title="settingsRemoteTitle" intro="settingsRemoteIntro">
@@ -58,20 +67,19 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
   const intl = useIntl();
   const say = useProblemText();
   const queries = useQueryClient();
+  const { person } = useInside();
 
   const initialProvider: ProviderId = cfg.provider === "headscale" ? "headscale" : "tailscale";
   const [selected, setSelected] = useState<ProviderId>(initialProvider);
   const [role, setRole] = useState<HeadscaleRole>(cfg.headscale_role);
-  const [useServices, setUseServices] = useState(cfg.use_services);
+  const [isLeaving, setLeaving] = useState(false);
   const [headplaneEnabled, setHeadplaneEnabled] = useState(cfg.headplane_enabled);
 
   const hostId = useId();
   const authKeyId = useId();
   const controlUrlId = useId();
   const baseDomainId = useId();
-  const tagsId = useId();
   const headplaneId = useId();
-  const servicesId = useId();
 
   const refresh = async (updated: RemoteAccessConfigResponse) => {
     queries.setQueryData(remoteAccessConfig.queryKey, updated);
@@ -82,12 +90,8 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
   };
 
   const connect = useMutation({
+    gcTime: 0, // it holds a password
     mutationFn: (body: ConnectRemoteAccessRequest) => ask(connectRemoteAccess({ body })),
-    onSuccess: refresh,
-  });
-
-  const disconnect = useMutation({
-    mutationFn: () => ask(disconnectRemoteAccess()),
     onSuccess: refresh,
   });
 
@@ -95,18 +99,11 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
     event.preventDefault();
     if (connect.isPending) return;
     const fd = new FormData(event.currentTarget);
-    const read = (key: string) => {
+    const exactly = (key: string) => {
       const val = fd.get(key);
-      return typeof val === "string" ? val.trim() : "";
+      return typeof val === "string" ? val : "";
     };
-
-    const rawTags = read("advertise_tags");
-    const advertise_tags = rawTags
-      ? rawTags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean)
-      : [];
+    const read = (key: string) => exactly(key).trim();
 
     connect.mutate({
       provider: selected,
@@ -116,14 +113,11 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
       base_domain: selected === "headscale" ? read("base_domain") : "",
       hostname: read("hostname"),
       auth_key: read("auth_key"),
-      use_services: selected === "tailscale" && useServices,
-      advertise_tags: selected === "tailscale" ? advertise_tags : [],
+      password: exactly("password"),
     });
   };
 
-  const canDisconnect =
-    cfg.state === "connected" || cfg.state === "needs_admin" || cfg.state === "connecting";
-  const activeError = connect.error ?? disconnect.error;
+  const problem = cfg.state === "error" && cfg.error_code;
 
   return (
     <div className="grid gap-6">
@@ -138,17 +132,18 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
             )}
           </div>
 
-          {canDisconnect && (
-            <Button
-              look="quiet"
-              busy={disconnect.isPending}
-              onClick={() => disconnect.mutate()}
-              className="text-problem"
-            >
+          {cfg.enabled && (
+            <Button look="quiet" onClick={() => setLeaving(true)} className="text-problem">
               <FormattedMessage id="settingsRemoteDisconnect" />
             </Button>
           )}
         </div>
+
+        {problem && (
+          <Problem>
+            <FormattedMessage id={stateProblems.get(problem) ?? "errorRemoteConnectFailed"} />
+          </Problem>
+        )}
 
         {cfg.state === "needs_admin" && cfg.action_url && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-field bg-surface-container-high p-3.5">
@@ -350,47 +345,17 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
           </div>
         )}
 
-        {selected === "tailscale" && (
-          <div className="grid gap-3 border-t border-outline-variant pt-3">
-            <div className="flex min-h-11 items-start gap-3">
-              <input
-                id={servicesId}
-                type="checkbox"
-                className="mt-0.5 size-5 shrink-0 accent-primary"
-                checked={useServices}
-                onChange={(event) => setUseServices(event.target.checked)}
-              />
-              <label htmlFor={servicesId} className="grid cursor-pointer gap-0.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  <FormattedMessage id="settingsRemoteServicesLabel" />
-                </span>
-                <span className="text-sm text-on-surface-variant">
-                  <FormattedMessage id="settingsRemoteServicesHelp" />
-                </span>
-              </label>
-            </div>
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          value={person.name}
+          readOnly
+          hidden
+        />
+        <PasswordField name="password" label="passwordLabel" autoComplete="current-password" />
 
-            {useServices && (
-              <div className="grid gap-1.5">
-                <label htmlFor={tagsId} className="text-sm font-semibold">
-                  <FormattedMessage id="settingsRemoteTagsLabel" />
-                </label>
-                <input
-                  id={tagsId}
-                  name="advertise_tags"
-                  type="text"
-                  defaultValue={cfg.advertise_tags.join(", ")}
-                  placeholder="tag:acasa"
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  className={`${fieldClass} font-mono`}
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeError && <Problem>{say(activeError)}</Problem>}
+        {connect.error && <Problem>{say(connect.error)}</Problem>}
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <Button busy={connect.isPending}>
@@ -398,6 +363,59 @@ function RemoteAccessPanel({ cfg }: { cfg: RemoteAccessConfigResponse }) {
           </Button>
         </div>
       </form>
+
+      {isLeaving && <Leave onDone={refresh} onClose={() => setLeaving(false)} />}
     </div>
+  );
+}
+
+const ABOUT_PROOF = ["wrong_name_or_password"];
+
+/** Asks for the password before remote access is turned off. */
+function Leave({
+  onDone,
+  onClose,
+}: {
+  onDone: (updated: RemoteAccessConfigResponse) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { person } = useInside();
+  const form = useForm({
+    send: async ({ password = "" }) =>
+      onDone(await ask(disconnectRemoteAccess({ body: { password } }))),
+    changes: [],
+    onDone: onClose,
+  });
+  return (
+    <Dialog
+      title={<FormattedMessage id="settingsRemoteDisconnect" />}
+      text={<FormattedMessage id="settingsRemoteDisconnectText" />}
+      onClose={onClose}
+      focusAfter={focusTitle}
+    >
+      <form className="grid gap-5" onSubmit={form.submit}>
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          value={person.name}
+          readOnly
+          hidden
+        />
+        <PasswordField
+          name="password"
+          label="passwordLabel"
+          autoComplete="current-password"
+          problem={form.about(ABOUT_PROOF)}
+        />
+        {form.rest(ABOUT_PROOF)}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Cancel />
+          <Button type="submit" look="danger" busy={form.isPending}>
+            <FormattedMessage id="settingsRemoteDisconnect" />
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

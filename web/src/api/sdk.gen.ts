@@ -328,7 +328,14 @@ export const connectRemoteAccess = <ThrowOnError extends boolean = false>(option
 /**
  * Disconnect the active remote access provider
  */
-export const disconnectRemoteAccess = <ThrowOnError extends boolean = false>(options?: Options<DisconnectRemoteAccessData, ThrowOnError>): RequestResult<DisconnectRemoteAccessResponses, DisconnectRemoteAccessErrors, ThrowOnError> => (options?.client ?? client).post<DisconnectRemoteAccessResponses, DisconnectRemoteAccessErrors, ThrowOnError>({ url: '/api/v1/remote-access/disconnect', ...options });
+export const disconnectRemoteAccess = <ThrowOnError extends boolean = false>(options: Options<DisconnectRemoteAccessData, ThrowOnError>): RequestResult<DisconnectRemoteAccessResponses, DisconnectRemoteAccessErrors, ThrowOnError> => (options.client ?? client).post<DisconnectRemoteAccessResponses, DisconnectRemoteAccessErrors, ThrowOnError>({
+    url: '/api/v1/remote-access/disconnect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Read remote access connection state and reachable addresses

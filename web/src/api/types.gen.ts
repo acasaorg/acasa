@@ -244,6 +244,10 @@ export type ConnectRemoteAccessRequest = {
      */
     hostname?: string;
     /**
+     * Of the admin who asks
+     */
+    password: string;
+    /**
      * Provider ID: tailscale or headscale (netbird and pangolin reserved)
      */
     provider: string;
@@ -286,6 +290,13 @@ export type CreateCustomAppBody = {
 };
 
 export type DeleteAppRequest = {
+    /**
+     * Of the admin who asks
+     */
+    password: string;
+};
+
+export type DisconnectRemoteAccessRequest = {
     /**
      * Of the admin who asks
      */
@@ -2411,7 +2422,7 @@ export type ConnectRemoteAccessResponses = {
 export type ConnectRemoteAccessResponse = ConnectRemoteAccessResponses[keyof ConnectRemoteAccessResponses];
 
 export type DisconnectRemoteAccessData = {
-    body?: never;
+    body: DisconnectRemoteAccessRequest;
     path?: never;
     query?: never;
     url: '/api/v1/remote-access/disconnect';

@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/metrics"
 	"github.com/acasaorg/acasa/internal/remoteaccess"
 )
@@ -67,6 +68,22 @@ type ConnectRemoteAccessRequest struct {
 	AuthKey          string   `json:"auth_key,omitempty" doc:"Optional transient Tailscale auth key or Headscale pre-auth key (never stored)"`
 	UseServices      bool     `json:"use_services,omitempty" doc:"For tailscale: opt-in Tailscale Services mode"`
 	AdvertiseTags    []string `json:"advertise_tags,omitempty" doc:"For tailscale: optional ACL tags such as tag:acasa"`
+	Password         string   `json:"password" maxLength:"1024" doc:"Of the admin who asks"`
+}
+
+// DisconnectRemoteAccessRequest turns remote access off.
+type DisconnectRemoteAccessRequest struct {
+	Password string `json:"password" maxLength:"1024" doc:"Of the admin who asks"`
+}
+
+// proveRemote brings the plan to acasa-hostd with the password of the admin.
+func (r *routes) proveRemote(ctx context.Context, password string) remoteaccess.Prove {
+	c := callerOf(ctx)
+	return func(ctx context.Context, plan *hostdv1.SetRemoteAccess) error {
+		return r.Accounts.Prove(ctx, c.session, c.address, password, &hostdv1.MakePlanRequest{
+			Action: &hostdv1.MakePlanRequest_SetRemoteAccess{SetRemoteAccess: plan},
+		})
+	}
 }
 
 func toRemoteAccessStatus(snap remoteaccess.Snapshot) RemoteAccessStatus {
@@ -215,6 +232,7 @@ func addRemoteAccessAndSpecs(r *routes) {
 			AuthKey:          in.Body.AuthKey,
 			UseServices:      in.Body.UseServices,
 			AdvertiseTags:    in.Body.AdvertiseTags,
+			Prove:            r.proveRemote(ctx, in.Body.Password),
 		})
 		if err != nil {
 			return nil, problem(err)
@@ -227,11 +245,11 @@ func addRemoteAccessAndSpecs(r *routes) {
 		Method:      http.MethodPost,
 		Path:        "/api/v1/remote-access/disconnect",
 		Summary:     "Disconnect the active remote access provider",
-	}, func(ctx context.Context, _ *none) (*struct{ Body RemoteAccessConfigResponse }, error) {
+	}, func(ctx context.Context, in *struct{ Body DisconnectRemoteAccessRequest }) (*struct{ Body RemoteAccessConfigResponse }, error) {
 		if r.RemoteAccess == nil {
 			return nil, problem(remoteaccess.ErrProviderSocketMissing)
 		}
-		snap, err := r.RemoteAccess.Disconnect(ctx)
+		snap, err := r.RemoteAccess.Disconnect(ctx, r.proveRemote(ctx, in.Body.Password))
 		if err != nil {
 			return nil, problem(err)
 		}

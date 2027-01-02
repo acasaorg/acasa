@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,9 +15,9 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/database"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/remoteaccess/store"
-	v1alpha1 "github.com/acasaorg/acasa/sdk/remoteaccess/v1alpha1"
 )
 
 // Provider IDs known to acasa's remote access registry.
@@ -163,7 +162,14 @@ type ConnectInput struct {
 	AuthKey          string
 	UseServices      bool
 	AdvertiseTags    []string
+	// Prove lets acasa-hostd turn on the program of the provider, with the password
+	// of the admin. Without that, it doesn't run or connects to nothing.
+	Prove Prove
 }
+
+// Prove brings one plan to acasa-hostd. nil is only for --fake and tests, where no
+// program runs.
+type Prove func(context.Context, *hostdv1.SetRemoteAccess) error
 
 // Address is one reachable URL advertised by the active provider.
 type Address struct {
@@ -204,9 +210,10 @@ type ControlPlaneProvisioner func(ctx context.Context, serverURL, baseDomain str
 
 // ControllerOptions configures a remote access Controller.
 type ControllerOptions struct {
-	DB                    *database.DB
-	Hub                   *live.Hub
-	Connector             Connector
+	DB        *database.DB
+	Hub       *live.Hub
+	Connector Connector
+	// nil refuses a Headscale server on this server.
 	ProvisionControlPlane ControlPlaneProvisioner
 	HostTailscaledSockets []string
 	Now                   func() time.Time
@@ -221,6 +228,8 @@ type Controller struct {
 	provisionControlPlane ControlPlaneProvisioner
 	hostSockets           []string
 	now                   func() time.Time
+
+	change sync.Mutex // one Connect or Disconnect at a time
 
 	mu     sync.RWMutex
 	cfg    PersistedConfig
@@ -312,11 +321,23 @@ func (c *Controller) Connect(ctx context.Context, in ConnectInput) (Snapshot, er
 		return Snapshot{}, err
 	}
 
+	if cfg.UseServices && in.Prove != nil || cfg.HeadscaleRole == HeadscaleRoleControlPlane && c.provisionControlPlane == nil {
+		return Snapshot{}, ErrProviderPlanned
+	}
+
+	c.change.Lock()
+	defer c.change.Unlock()
+	if in.Prove != nil {
+		plan := &hostdv1.SetRemoteAccess{Provider: cfg.Provider, Server: cfg.ControlURL, Name: cfg.Hostname, Key: strings.TrimSpace(in.AuthKey)}
+		if err := in.Prove(ctx, plan); err != nil {
+			return Snapshot{}, err
+		}
+		ctx = context.WithoutCancel(ctx) // the program is on, so the rest has to follow
+	}
+
 	if cfg.Provider == ProviderHeadscale && cfg.HeadscaleRole == HeadscaleRoleControlPlane {
-		if c.provisionControlPlane != nil {
-			if err := c.provisionControlPlane(ctx, cfg.ControlURL, cfg.BaseDomain, cfg.HeadplaneEnabled); err != nil {
-				return Snapshot{}, fmt.Errorf("provision headscale control plane: %w", err)
-			}
+		if err := c.provisionControlPlane(ctx, cfg.ControlURL, cfg.BaseDomain, cfg.HeadplaneEnabled); err != nil {
+			return Snapshot{}, fmt.Errorf("provision headscale control plane: %w", err)
 		}
 	}
 
@@ -333,12 +354,7 @@ func (c *Controller) Connect(ctx context.Context, in ConnectInput) (Snapshot, er
 	c.mu.Unlock()
 	c.notifyLive()
 
-	state, err := c.connector.Connect(ctx, cfg, strings.TrimSpace(in.AuthKey), func(next LiveRuntimeState) {
-		c.mu.Lock()
-		c.live = cloneLiveState(next)
-		c.mu.Unlock()
-		c.notifyLive()
-	})
+	state, err := c.connector.Connect(ctx, cfg, strings.TrimSpace(in.AuthKey), c.heard)
 	if err != nil {
 		var re *Error
 		if errors.As(err, &re) {
@@ -355,18 +371,59 @@ func (c *Controller) Connect(ctx context.Context, in ConnectInput) (Snapshot, er
 		return Snapshot{}, err
 	}
 
-	c.mu.Lock()
-	c.live = cloneLiveState(state)
-	c.mu.Unlock()
-	c.notifyLive()
-
+	c.begun(state)
 	return c.Snapshot(ctx)
 }
 
-// Disconnect disconnects the active provider and marks remote access disabled.
-func (c *Controller) Disconnect(ctx context.Context) (Snapshot, error) {
+// heard is what the connector says later.
+func (c *Controller) heard(next LiveRuntimeState) {
+	c.mu.Lock()
+	c.live = cloneLiveState(next)
+	c.mu.Unlock()
+	c.notifyLive()
+}
+
+// begun is what the connector says at once. It may have heard more since.
+func (c *Controller) begun(state LiveRuntimeState) {
+	if state.State != StateConnecting {
+		c.heard(state)
+	}
+}
+
+// Resume goes on with what an admin chose before acasad started.
+func (c *Controller) Resume(ctx context.Context) error {
+	c.change.Lock()
+	defer c.change.Unlock()
+	if err := c.ensureLoaded(ctx); err != nil {
+		return err
+	}
+	c.mu.RLock()
+	cfg := cloneConfig(c.cfg)
+	c.mu.RUnlock()
+	if cfg.Provider == "" || !cfg.Enabled {
+		return nil
+	}
+	c.heard(LiveRuntimeState{State: StateConnecting})
+	state, err := c.connector.Connect(ctx, cfg, "", c.heard)
+	if err == nil {
+		c.begun(state)
+	}
+	return err
+}
+
+// Disconnect turns remote access off. When acasa-hostd can't turn the program off,
+// nothing changes here, so nobody believes that it is off.
+func (c *Controller) Disconnect(ctx context.Context, prove Prove) (Snapshot, error) {
 	if err := c.ensureLoaded(ctx); err != nil {
 		return Snapshot{}, err
+	}
+	c.change.Lock()
+	defer c.change.Unlock()
+	if prove != nil {
+		if err := prove(ctx, &hostdv1.SetRemoteAccess{}); err != nil {
+			return Snapshot{}, err
+		}
+		ctx = context.WithoutCancel(ctx)
 	}
 
 	if err := c.connector.Disconnect(ctx); err != nil {
@@ -686,145 +743,3 @@ func (f *FakeConnector) Disconnect(_ context.Context) error {
 
 // Close is a no-op for FakeConnector.
 func (f *FakeConnector) Close() error { return nil }
-
-// SocketConnector connects to live remote_access.v1alpha1 plugin Unix sockets
-// (e.g. /run/acasa/providers/tailscale.sock or headscale.sock) through Manager.
-type SocketConnector struct {
-	socketDir string
-
-	mu      sync.Mutex
-	manager *Manager
-	cancel  context.CancelFunc
-}
-
-// NewSocketConnector creates a production Connector dialing provider plugins
-// under socketDir (each named "<provider>.sock").
-func NewSocketConnector(socketDir string) *SocketConnector {
-	return &SocketConnector{socketDir: socketDir}
-}
-
-// Connect dials the provider plugin socket, builds its JSON settings payload,
-// calls Connect, and forwards WatchStatus updates via onChange.
-func (s *SocketConnector) Connect(ctx context.Context, cfg PersistedConfig, authKey string, onChange func(LiveRuntimeState)) (LiveRuntimeState, error) {
-	if err := s.Disconnect(ctx); err != nil {
-		return LiveRuntimeState{}, err
-	}
-
-	sockPath := filepath.Join(s.socketDir, cfg.Provider+".sock")
-	if _, err := os.Stat(sockPath); err != nil {
-		return LiveRuntimeState{}, &Error{
-			Code:    ErrProviderSocketMissing.Code,
-			Message: fmt.Sprintf("provider socket %s not found", sockPath),
-		}
-	}
-
-	watchCtx, cancel := context.WithCancel(context.WithoutCancel(ctx)) //nolint:gosec // supervision outlives the HTTP Connect request; canceled by Disconnect/Close
-	mgr, err := Open(watchCtx, Config{
-		Provider:   cfg.Provider,
-		SocketPath: sockPath,
-		OnStatus: func(st StatusSnapshot) {
-			if onChange != nil {
-				onChange(fromManagerStatus(cfg.Provider, st))
-			}
-		},
-	})
-	if err != nil {
-		cancel()
-		return LiveRuntimeState{}, err
-	}
-
-	settingsMap := map[string]any{
-		"hostname": cfg.Hostname,
-	}
-	if authKey != "" {
-		settingsMap["auth_key"] = authKey
-	}
-	switch cfg.Provider {
-	case ProviderTailscale:
-		settingsMap["use_services"] = cfg.UseServices
-		if len(cfg.AdvertiseTags) > 0 {
-			settingsMap["advertise_tags"] = cfg.AdvertiseTags
-		}
-	case ProviderHeadscale:
-		settingsMap["control_url"] = cfg.ControlURL
-	}
-	rawSettings, err := json.Marshal(settingsMap)
-	if err != nil {
-		cancel()
-		_ = mgr.Close()
-		return LiveRuntimeState{}, err
-	}
-
-	if err := mgr.Connect(ctx, string(rawSettings)); err != nil {
-		cancel()
-		_ = mgr.Close()
-		return LiveRuntimeState{}, err
-	}
-
-	s.mu.Lock()
-	s.manager = mgr
-	s.cancel = cancel
-	s.mu.Unlock()
-
-	return fromManagerStatus(cfg.Provider, mgr.Status()), nil
-}
-
-// Disconnect disconnects and stops the supervised provider Manager.
-func (s *SocketConnector) Disconnect(ctx context.Context) error {
-	s.mu.Lock()
-	mgr := s.manager
-	cancel := s.cancel
-	s.manager = nil
-	s.cancel = nil
-	s.mu.Unlock()
-
-	if cancel != nil {
-		cancel()
-	}
-	if mgr == nil {
-		return nil
-	}
-	err := mgr.Disconnect(ctx)
-	_ = mgr.Close()
-	return err
-}
-
-// Close closes any active provider connection.
-func (s *SocketConnector) Close() error {
-	return s.Disconnect(context.Background())
-}
-
-func fromManagerStatus(provider string, st StatusSnapshot) LiveRuntimeState {
-	out := LiveRuntimeState{
-		State:     StateDisconnected,
-		Addresses: []Address{},
-		ActionURL: st.ActionURL,
-		ErrorCode: st.ErrorCode,
-	}
-	switch st.State {
-	case v1alpha1.State_STATE_READY:
-		out.State = StateConnected
-	case v1alpha1.State_STATE_WORKING:
-		out.State = StateConnecting
-	case v1alpha1.State_STATE_NEEDS_ADMIN:
-		out.State = StateNeedsAdmin
-	case v1alpha1.State_STATE_FAILED:
-		out.State = StateError
-	case v1alpha1.State_STATE_OFF, v1alpha1.State_STATE_UNSPECIFIED:
-		out.State = StateDisconnected
-	}
-	label := "Tailscale"
-	if provider == ProviderHeadscale {
-		label = "Headscale"
-	}
-	for _, pub := range st.Publications {
-		for _, u := range pub.URLs {
-			out.Addresses = append(out.Addresses, Address{
-				Label: label,
-				URL:   u,
-				Kind:  "private",
-			})
-		}
-	}
-	return out
-}
