@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases/
 
 **Rules that keep the future ISO possible**
 
-- Changing data lives only in `/var/lib/acasa`. Configuration lives only in `/etc/acasa`.
+- Changing data lives only in `/var/lib/acasa`, except the identity of a server in [a private network](remote-access.md#how-it-works). Configuration lives only in `/etc/acasa`.
 - Never write to `/usr` at runtime.
 - The installer alone may also write acasa's units, the description of its Linux user, one link in `/usr/local/bin`, and a rule for SELinux. The ISO will bring these itself.
 - Every OS difference goes through `internal/platform`. No `if debian` elsewhere.

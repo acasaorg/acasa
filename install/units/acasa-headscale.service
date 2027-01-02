@@ -1,0 +1,48 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: remote access through a Headscale server
+Documentation=https://github.com/acasaorg/acasa
+# See acasa-headscale.socket.
+ConditionPathExists=/var/lib/acasa/hostd/remote/headscale
+Requires=acasa-recover.service acasa-headscale.socket
+After=acasa-recover.service acasa-headscale.socket network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/var/lib/acasa/releases/current/bin/acasa-provider-tailscale --mode headscale --socket systemd
+Restart=always
+RestartSec=5
+
+# It faces a network with other people. So it has a user that nothing else has, and
+# isn't in the group acasa, which would let it talk to acasa-hostd. Its folder has the
+# key of this server in that network, and no backup has a copy.
+DynamicUser=yes
+StateDirectory=acasa-headscale
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: the way to remote access through a Headscale server
+Documentation=https://github.com/acasaorg/acasa
+# acasa-hostd writes this file when an admin turns it on and proves who they are. So
+# everybody else can start this unit as often as they like, and nothing happens.
+ConditionPathExists=/var/lib/acasa/hostd/remote/headscale
+Requires=acasa-recover.service
+After=acasa-recover.service
+StartLimitIntervalSec=0
+
+# Only acasad can open it. The program itself can't, and doesn't have to.
+[Socket]
+ListenStream=/run/acasa-headscale.sock
+SocketUser=acasa
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
