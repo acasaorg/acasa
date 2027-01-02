@@ -8,7 +8,7 @@ Working today, in parts that are now being joined:
 
 - **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp` and `ListApps` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
 - **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It installs, starts, stops and removes signed curated apps through `acasa-hostd`, and shows how each app is.
-- **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it yet (Task 3).
+- **The gateway,** `internal/gateway`, runs in `acasad` and is the only way to an app. The store opens and closes it.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -35,13 +35,15 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 2. An admin presses "Install". That starts a job (`internal/jobs`) with the subject `app:<id>`, so nobody else can change the same app at once. It loads the files of that version, compares them with the signed list, and passes all of it to `acasa-hostd`.
 3. `acasa-hostd` checks everything again itself, writes the resolved file, and reads it again to confirm that it still means the same.
 4. The Compose binary pulls the images and starts them. The interface says what happens, without a number.
-5. The gateway gives the app its port (Task 3).
+5. The gateway gives the app its port and lets people in. At first only admins may open it, until they give it to a member.
 
-**Only `acasa-hostd` knows how an app is.** The store asks `ListApps` each time and saves nothing, so it can't be wrong after a crash. When `acasa-hostd` doesn't answer, the state is `unknown`, and nothing can be installed. The jobs `install-app`, `start-app`, `stop-app` and `remove-app` look first at how the app is, and run again when `acasad` stopped in the middle. While `acasa-hostd` is busy, they wait up to ten minutes.
+**Only `acasa-hostd` knows how an app is.** The store asks `ListApps` each time and saves nothing, so it can't be wrong after a crash. When `acasa-hostd` doesn't answer, the state is `unknown`, and nothing can be installed. The jobs `install-app`, `start-app`, `stop-app`, `remove-app` and `delete-app` look first at how the app is, and run again when `acasad` stopped in the middle. While `acasa-hostd` is busy, they wait up to ten minutes. In the first two minutes after `acasad` starts, they also wait for Docker.
 
-**Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet. So its images stay too.
+**Members see only the apps that they were given,** in the store too. For all others it answers `404`.
 
-**Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers.
+**Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet. So its images stay too. Who may open it ends, and its port stays reserved.
+
+**Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers. `acasa-hostd` keeps the approval only in memory, so after a restart the job ends with `app_delete_again`.
 
 **Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 
@@ -98,7 +100,7 @@ Nothing checks this yet: `Through` doesn't know the published name.
 | Who | Calls |
 | --- | --- |
 | The jobs of the store, in `acasad` | `settle` in `internal/appstore/settle.go` at the end of every job, also one that failed. For an app that runs: `Add` with the address on `127.0.0.1` that `acasa-hostd` chose, and `Open`. For one that is gone: `Remove`. Before an app stops: `Close`, for at most 10 seconds |
-| The start of `acasad` | `settle` for every app, until `acasa-hostd` and Docker have answered |
+| The start of `acasad` | `settle` for every app that `acasa-hostd` or the gateway knows, until `acasa-hostd` and Docker have answered |
 | Update | `Close`, stopping the app only after it returns no error. After the check or rollback, `Open` |
 | [Remote access](remote-access.md) | `Through` is the way in for one provider over its Unix socket |
 
@@ -124,6 +126,7 @@ What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files
 - **Docker is down:** acasa itself still starts and says so.
 - **The signature or the file doesn't pass:** nothing is installed.
 - **An app can't be opened:** the gateway returns `401 signed_out` (or redirects browsers to sign-in), `403 app_not_allowed`, `503 app_closed`, `502 app_unreachable`, or `504 app_too_slow`.
+- **Another program has the port of an app:** the page says so. The gateway tries again every 30 seconds, and at once when somebody presses "Start".
 - **Another program holds an app's port:** `GET /api/v1/apps` reports `no_port`, `acasad` retries every 30s, and sign-in does not redirect to it.
 - **`acasad` restarts:** in-flight app connections have 5 seconds to finish before closing.
 
@@ -145,12 +148,11 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 - `internal/apps/folders_test.go`: links, missing folders, wrong owners and rights on a real disk.
 - `internal/apps/runtime_test.go`, `internal/platform/compose_test.go`, `internal/hostd/apps_test.go`: Unix-socket Docker queries, no-redirect loopback health checks, sanitized Compose invocation, full lifecycle, refusals, offline restarts, blocklist persistence, disk-full handling, unfinished retry, and concurrency.
 - `test/vm/app_neighbours_test.go`: the owners of an app's files after `acasa-hostd` starts again, and a project of somebody else with the name of an app.
+- `internal/appstore/settle_test.go`, `web/e2e/apps-store.spec.ts` and `test/vm/app_store_test.go`: the store and the gateway together, from "Install" to "Delete with its data", the last one with real Docker.
 - `test/vm/app_lifecycle_test.go`: real Docker + bundled `acasa-compose` lifecycle with Uptime Kuma on Debian 13 and Ubuntu 26.04.
 
 ## Not yet
 
-- **Opening an app:** Task 3 connects `internal/gateway` to the apps that run.
-- **Deleting the data of an app** in the interface, with the password of an admin (Task 3). `acasad` never asks for it until then.
 - Progress of a download with a number, and the log of an app.
 - Real catalogue signing keys (Task 6); the store still ships an unsigned starter bundle (`internal/catalogue/starter_bundle.json`) and VM tests sign with the test key.
 - **Custom Compose overrides and step-up proof (v1.1).** The interface has no editor for them; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.

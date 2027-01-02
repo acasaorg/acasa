@@ -8,7 +8,7 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 3: open the app through the gateway, and remove it cleanly.** Stage: design. No code yet.
+**Task 3: open the app through the gateway, and remove it cleanly.** Stage: built, waiting for the review and the proof in a VM.
 
 | | |
 | --- | --- |

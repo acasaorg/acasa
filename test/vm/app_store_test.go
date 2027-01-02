@@ -25,6 +25,34 @@ func (m *machine) storeApp(id string) (out storeApp) {
 	return out
 }
 
+// api sends fields as the person with these cookies, and returns the code and the answer.
+func (m *machine) api(who, method, path string, pairs ...string) (code, answer string) {
+	m.t.Helper()
+	fields := map[string]string{}
+	for i := 0; i < len(pairs); i += 2 {
+		fields[pairs[i]] = pairs[i+1]
+	}
+	body, err := json.Marshal(fields)
+	must(m.t, err)
+	out := m.run("curl -sS --max-time 30 --cookie /root/" + who + " --cookie-jar /root/" + who + " -X " + method +
+		" -H 'Content-Type: application/json' --data " + quote(string(body)) + " -w '\\n%{http_code}' http://127.0.0.1/api/v1/" + path)
+	at := strings.LastIndex(out, "\n")
+	return out[at+1:], out[:max(at, 0)]
+}
+
+// opens waits until the way to Uptime Kuma answers somebody like this.
+func (m *machine) opens(who, want string) {
+	m.t.Helper()
+	var got string
+	for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+		got, _ = m.try("curl -sS --max-time 10 --cookie /root/" + who + " -o /root/answer -w '%{http_code}' http://127.0.0.1:8100/api/entry-page && grep -o 'app_[a-z_]*' /root/answer || true")
+		if got = strings.ReplaceAll(got, "\n", " "); strings.TrimRight(got, " ") == want || want == "200" && strings.HasPrefix(got, "200") {
+			return
+		}
+	}
+	m.t.Errorf("%s gets %q from the app, want %q", who, got, want)
+}
+
 func (m *machine) press(id, action string) {
 	m.t.Helper()
 	m.run("curl -sS --fail-with-body --max-time 30 --cookie /root/cookies -H 'Content-Type: application/json' --data " +
@@ -79,9 +107,41 @@ func TestAppStore(t *testing.T) {
 		m.want(page, "200")
 		m.run("echo precious > " + marker)
 
+		// The way in is the gateway, and only for somebody who may.
+		const cookies, member = "cookies", "ion"
+		m.opens(cookies, "200")
+		m.want("curl -sS --max-time 10 http://127.0.0.1:8100/", `{"code":"signed_out"}`)
+		m.want("curl -sS --max-time 10 -o /dev/null -H 'Accept: text/html' -w '%{http_code} %{redirect_url}' http://127.0.0.1:8100/", "303 http://127.0.0.1/?app=uptime-kuma")
+		m.want("curl -sS --include --http1.1 --max-time 5 --cookie /root/cookies -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' "+
+			"-H \"Sec-WebSocket-Key: $(head -c 16 /dev/urandom | base64)\" -H 'Origin: http://127.0.0.1:8100' --output - 'http://127.0.0.1:8100/socket.io/?EIO=4&transport=websocket' 2>/dev/null | head -1 | tr -d '\\r'", "HTTP/1.1 101 Switching Protocols")
+		const first, second = "a first one for Ion", "another one that Ion chose"
+		code, text := m.api(cookies, "POST", "accounts", "name", "Ion", "password", first)
+		var ion struct{ ID string }
+		if err := json.Unmarshal([]byte(text), &ion); err != nil || code != "201" {
+			t.Fatalf("a member: %s %s %v", code, text, err)
+		}
+		m.api(member, "POST", "session", "name", "Ion", "password", first)
+		if code, text := m.api(member, "POST", "password/change", "old_password", first, "new_password", second); code != "204" {
+			t.Fatalf("the member's own password: %s %s", code, text)
+		}
+		sees := func(want string) {
+			t.Helper()
+			if code, text := m.api(member, "GET", "store/apps/"+kuma); code != want {
+				t.Errorf("the member gets %s %s, want %s", code, text, want)
+			}
+		}
+		m.opens(member, "403 app_not_allowed")
+		sees("404")
+		if code, text := m.api(cookies, "PUT", "apps/"+kuma+"/people/"+ion.ID); code != "204" {
+			t.Fatalf("giving the app: %s %s", code, text)
+		}
+		m.opens(member, "200")
+		sees("200")
+
 		m.press(kuma, "stop")
 		m.ends(kuma, "stopped", "")
 		m.want("docker ps --quiet", "")
+		m.opens(cookies, "503 app_closed")
 		m.press(kuma, "start")
 		m.ends(kuma, "running", "")
 		m.want(page, "200")
@@ -92,6 +152,9 @@ func TestAppStore(t *testing.T) {
 				t.Fatalf("after a restart of the server: %+v", m.storeApp(kuma))
 			}
 		}
+
+		m.opens(cookies, "200")
+		m.opens(member, "200")
 
 		// The data stays, and the app comes back also without the website.
 		m.press(kuma, "remove")
@@ -107,5 +170,25 @@ func TestAppStore(t *testing.T) {
 		if log := m.run("cat " + home + "/hostd/audit.jsonl"); !strings.Contains(log, "remove-app") {
 			t.Error("the audit log doesn't know about it")
 		}
+		m.opens(cookies, "200")
+		m.opens(member, "403 app_not_allowed") // uninstalling took it away
+
+		// Deleting needs the password, also for a taken-over acasad.
+		m.put("../../.dev/appctl-test", "/root/appctl")
+		if out, err := m.try("chmod +x /root/appctl; /root/appctl --delete-data remove " + kuma); err == nil || !strings.Contains(out, "NOT_APPROVED") {
+			t.Errorf("without a password: %q %v", out, err)
+		}
+		if code, text := m.api(cookies, "POST", "store/apps/"+kuma+"/delete", "password", first); code != "403" {
+			t.Errorf("with a wrong password: %s %s", code, text)
+		}
+		m.want("cat "+marker, "precious")
+		m.opens(cookies, "200")
+		m.want("docker images --quiet | wc -l", "1")
+		if code, text := m.api(cookies, "POST", "store/apps/"+kuma+"/delete", "password", phrase); code != "202" {
+			t.Fatalf("deleting: %s %s", code, text)
+		}
+		m.ends(kuma, "not_installed", "")
+		m.want("docker ps --all --quiet; docker images --all --quiet; docker volume ls --quiet; docker network ls --quiet --filter type=custom; ls -A "+home+"/apps", "")
+		m.want("grep -c "+kuma+" "+home+"/hostd/apps.json || true", "0")
 	})
 }
