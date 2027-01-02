@@ -199,7 +199,18 @@ func (f *fakeRuntime) Down(_ context.Context, _, project, _ string, _ bool) erro
 	f.mu.Unlock()
 	return nil
 }
-func (f *fakeRuntime) HealthCheck(context.Context, uint16, string) error { return nil }
+
+// HealthCheck fails for the version of the test website that is broken.
+func (f *fakeRuntime) HealthCheck(ctx context.Context, _ uint16, path string) error {
+	if path != "/upload/broken" {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second): // for everybody who wants to see "Updating"
+	}
+	return apps.ErrHealthCheckFailed
+}
 
 // ensureAppsDirRoot normalizes an existing apps directory to root:root 0700
 // by opening it directly (avoiding mkdir on the read-only ProtectSystem=strict

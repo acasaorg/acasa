@@ -7,7 +7,8 @@
 //	go run ./internal/channel/testsite -folder .dev/site -listen 127.0.0.1:9000
 //
 // -apps signs two apps of the starter list: Uptime Kuma, and Jellyfin with full
-// rights, which every server has to refuse.
+// rights, which every server has to refuse. With -kuma 2.5.12 it is the version before,
+// and -kuma 2.5.99 never passes its check.
 package main
 
 import (
@@ -46,9 +47,10 @@ func run() error {
 	news := flag.String("news", "A version for tests.", "what is new")
 	listen := flag.String("listen", "", "show the website at this address")
 	apps := flag.Bool("apps", false, "make the signed list of apps")
+	kuma := flag.String("kuma", "", "another version of Uptime Kuma")
 	flag.Parse()
 	if *apps {
-		return signApps(*folder, *number)
+		return signApps(*folder, *number, *kuma)
 	}
 	if *listen != "" {
 		return serve(*listen, *folder)
@@ -89,7 +91,12 @@ func run() error {
 	}))
 }
 
-func signApps(folder string, number uint64) error {
+// older is the image of Uptime Kuma 2.5.12.
+const older = "louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a"
+
+var kumaImage = regexp.MustCompile(`louislam/uptime-kuma:\S+`)
+
+func signApps(folder string, number uint64, kuma string) error {
 	if folder == "" {
 		return errors.New("-folder is required")
 	}
@@ -103,6 +110,15 @@ func signApps(folder string, number uint64) error {
 		compose := a.ComposeYAML
 		switch a.App.ID {
 		case "uptime-kuma":
+			switch kuma {
+			case "", a.App.Version:
+			case "2.5.12":
+				a.App.Version, compose = kuma, kumaImage.ReplaceAllString(compose, older)
+			case "2.5.99":
+				a.App.Version, a.App.HealthCheck.Path = kuma, "/upload/broken" // it answers that with 404
+			default:
+				return errors.New("-kuma knows only 2.5.12 and 2.5.99")
+			}
 		case "jellyfin":
 			compose = strings.Replace(compose, "    image:", "    privileged: true\n    image:", 1)
 		default:

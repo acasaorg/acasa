@@ -11,7 +11,7 @@ import (
 
 func TestTheListOfAppsCanBeTrusted(t *testing.T) {
 	folder := t.TempDir()
-	if err := signApps(folder, 1); err != nil {
+	if err := signApps(folder, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	read := func(name string) []byte {

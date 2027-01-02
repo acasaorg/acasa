@@ -12,7 +12,7 @@ import { Site } from "./site";
 const run = promisify(execFile);
 
 /** The website has Uptime Kuma, and Jellyfin with full rights, which must be refused. */
-const withApps = test.extend<{ site: Site }>({
+const withApps = test.extend<{ site: Site; offer: (kuma: string) => Promise<void> }>({
   // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
   site: async ({}, use) => {
     const folder = await mkdtemp(join(tmpdir(), "acasa-site-"));
@@ -23,7 +23,65 @@ const withApps = test.extend<{ site: Site }>({
     await rm(folder, { recursive: true });
   },
   releases: async ({ site }, use) => use(await site.listen()),
+  /** The website has another version of Uptime Kuma now, and acasad asks again. */
+  offer: async ({ site, server }, use) =>
+    use(async (kuma) => {
+      await run(join(testPrograms, "testsite"), ["-folder", site.folder, "-apps", "-kuma", kuma]);
+      await server.switchOff();
+      await server.switchOn();
+    }),
 });
+
+withApps(
+  "an update that doesn't work goes back, and the next one works",
+  async ({ page, server, offer, texts }) => {
+    await server.claim(page);
+    await offer("2.5.12");
+    await page.goto("/apps/uptime-kuma");
+    await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    const state = page.locator("#app-state");
+    await expect(state).toHaveText(texts.appRunning);
+    const version = page.locator("dl").first();
+    await expect(version).toContainText("2.5.12");
+    const address =
+      (await page.getByRole("link", { name: texts.widgetAppsOpen }).getAttribute("href")) ?? "";
+
+    await offer("2.5.99");
+    await page.goto("/apps");
+    const card = page.getByRole("listitem").filter({ hasText: "Uptime Kuma" });
+    await expect(card.getByText(texts.storeUpdateBadge, { exact: true })).toBeVisible();
+    await card.getByRole("link", { name: "Uptime Kuma" }).click();
+    const update = (to: string) =>
+      page.getByRole("button", { name: texts.appUpdateButton.replace("{version}", to) });
+    await expect(update("2.5.99")).toBeVisible();
+    await check(page);
+    await update("2.5.99").click();
+    await expect(state).toHaveText(texts.appUpdating);
+    await expect(update("2.5.99")).toBeHidden();
+    await check(page);
+    await expect.poll(async () => (await page.request.get(address)).status()).toBe(503);
+    await expect(page.getByText(texts.errorAppUpdateFailed)).toBeVisible();
+    await expect(state).toHaveText(texts.appRunning);
+    await expect(version).toContainText("2.5.12");
+    await expect(
+      page.getByText(texts.appUpdateLast.replace("{reason}", texts.errorHealthCheckFailed)),
+    ).toBeVisible();
+    await expect.poll(async () => (await page.request.get(address)).status()).toBe(502);
+    await check(page);
+    await page.goto("/alerts");
+    await expect(
+      page.getByText(texts.alertAppUpdateFailedTitle.replace("{name}", "Uptime Kuma")).first(),
+    ).toBeVisible();
+
+    await offer("2.5.13");
+    await page.goto("/apps/uptime-kuma");
+    await update("2.5.13").click();
+    await expect(page.getByText(texts.appUpdated.replace("{name}", "Uptime Kuma"))).toBeVisible();
+    await expect(version).toContainText("2.5.13");
+    await expect(page.getByText(texts.errorAppUpdateFailed)).toBeHidden();
+    await expect(update("2.5.13")).toBeHidden();
+  },
+);
 
 withApps(
   "the life of an app: install, open, stop, start, uninstall, install again and delete",
