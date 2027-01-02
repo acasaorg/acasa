@@ -135,11 +135,11 @@ func TestAppLifecycle(t *testing.T) {
 		m.want("cat /var/lib/acasa/apps/uptime-kuma/data/acasa-marker.txt", "keep-me-across-restart")
 		checkAppState(t, m, "APP_STATE_REMOVED")
 
-		// 7. RemoveApp(delete_data=true) removes /var/lib/acasa/apps/uptime-kuma cleanly.
-		m.run("/root/appctl --delete-data remove uptime-kuma")
-		m.want("docker ps -a -q", "")
-		m.want("ls -d /var/lib/acasa/apps/uptime-kuma 2>/dev/null || true", "")
-		checkAppState(t, m, "APP_STATE_NOT_INSTALLED")
+		// 7. Nobody deletes the data without the password of an admin. TestAppStore does it with one.
+		if out, err := m.try("/root/appctl --delete-data remove uptime-kuma"); err == nil || !strings.Contains(out, "NOT_APPROVED") {
+			t.Fatalf("expected NOT_APPROVED without a plan, got (%q, %v)", out, err)
+		}
+		m.want("cat /var/lib/acasa/apps/uptime-kuma/data/acasa-marker.txt", "keep-me-across-restart")
 	})
 }
 

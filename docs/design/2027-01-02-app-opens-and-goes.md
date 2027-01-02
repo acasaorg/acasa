@@ -46,7 +46,7 @@ When `acasad` starts, it settles every app in the background, and repeats that u
 
 The images stay after the plain uninstall, because the data belongs to exactly that version. Without the image, an app whose version has left the signed list could never come back.
 
-`acasa-hostd` deletes in this order: containers (`down --volumes`), then it renames the folder, then the images that the renamed folder names and no other app, then the folder, then its own record. An image that can't be deleted stops nothing. What a power cut leaves, it finishes after its next start: in the background, once it answers others, because deleting many files can take longer than systemd waits for a start. Until then the app counts as busy.
+`acasa-hostd` deletes in this order: containers (`down --volumes`), then it renames the folder, then the images that the renamed folder names and no other app, then its own record, then the folder. An image that can't be deleted stops nothing. What a power cut leaves, it finishes after its next start: in the background, once it answers others, because deleting many files can take longer than systemd waits for a start. Until then the app counts as busy.
 
 **Compose's own `down --rmi all`** would be shorter. But it deletes images before the folder is renamed, so a power cut could leave data without its program, and it takes an image that another uninstalled app still needs.
 

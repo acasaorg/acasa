@@ -101,6 +101,7 @@ func run(ctx context.Context, o options) error {
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	service.Ready()
+	go host.CleanUp(ctx)
 	slog.Info("acasa-hostd is ready", "socket", o.socket, "fake", o.fake)
 
 	select {
@@ -190,7 +191,9 @@ func (f *fakeRuntime) Stop(_ context.Context, _, project, _ string) error {
 	return nil
 }
 
-func (f *fakeRuntime) Down(_ context.Context, _, project, _ string) error {
+func (f *fakeRuntime) RemoveImage(context.Context, string) error { return nil }
+
+func (f *fakeRuntime) Down(_ context.Context, _, project, _ string, _ bool) error {
 	f.mu.Lock()
 	delete(f.running, project)
 	f.mu.Unlock()

@@ -110,6 +110,7 @@ message MakePlanRequest {
     ChangePassword change_password = 2;
     RemoveAdmin remove_admin = 3;
     UpdateAcasa update_acasa = 4;
+    DeleteApp delete_app = 5;
   }
 }
 
@@ -120,6 +121,11 @@ message UpdateAcasa {
   bytes releases = 1;
   // The version that the admin has seen.
   string version = 2;
+}
+
+// DeleteApp lets RemoveApp delete the data of one app, once, in the next 15 minutes.
+message DeleteApp {
+  string app_id = 1;
 }
 
 message AddAdmin {
@@ -164,7 +170,7 @@ message GetPlanRequest {
 
 message GetPlanResponse {
   string plan_id = 1;
-  // Such as "add-admin", "change-password", "remove-admin" or "update-acasa".
+  // Such as "add-admin", "change-password", "remove-admin", "approve-update" or "approve-delete-app".
   string action = 2;
   // Non-secret details about the action, such as account or version.
   map<string, string> details = 3;
@@ -302,7 +308,8 @@ message StopAppResponse {
 message RemoveAppRequest {
   string app_id = 1;
   // When false (default), containers and networks are removed and data stays on disk.
-  // When true, /var/lib/acasa/apps/<app_id> is also deleted.
+  // When true, its data, images and record are deleted too. That needs a confirmed
+  // plan with DeleteApp, or it is refused with NOT_APPROVED.
   bool delete_data = 2;
 }
 

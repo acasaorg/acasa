@@ -82,8 +82,9 @@ type Server struct {
 	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
 	newestList  *channel.List               // that acasad has shown. An approval always has one
 	approved    *approval
-	receiving   bool      // somebody sends the archive
-	installing  time.Time // when the update started. Zero when it has ended
+	deletions   map[string]deletion // by app ID
+	receiving   bool                // somebody sends the archive
+	installing  time.Time           // when the update started. Zero when it has ended
 
 	appCfg  AppConfig
 	appBusy map[string]bool // app IDs with an in-flight Docker/disk operation
@@ -115,7 +116,8 @@ func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(con
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{},
-		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
+		deletions: map[string]deletion{},
+		dir:       dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)
@@ -306,6 +308,7 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 	}
 	clear(s.plans)
 	clear(s.wrongs)
+	clear(s.deletions)
 	s.approved = nil
 	return &hostdv1.ResetAdminsResponse{SetupCode: code, AuditIncomplete: !complete, UpdateJournalDamaged: journalDamaged}, nil
 }
@@ -365,10 +368,13 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 			if s.approved != nil && s.approved.provenBy == p.account {
 				s.approved = nil // an update that only they wanted
 			}
+			maps.DeleteFunc(s.deletions, func(_ string, d deletion) bool { return d.provenBy == p.account })
 			return nil
 		}
 	case *hostdv1.MakePlanRequest_UpdateAcasa:
 		return s.planUpdate(a.UpdateAcasa)
+	case *hostdv1.MakePlanRequest_DeleteApp:
+		return s.planDeletion(a.DeleteApp)
 	default: // also an action that only a newer version knows
 		return plan{}, refuse(codes.InvalidArgument, "UNKNOWN_ACTION", "this version doesn't know the action")
 	}

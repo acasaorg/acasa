@@ -23,6 +23,7 @@ const (
 
 	dockerPingTimeout   = 3 * time.Second
 	dockerQueryTimeout  = 10 * time.Second
+	imageRemoveTimeout  = 2 * time.Minute
 	healthReqTimeout    = 5 * time.Second
 	healthPollInterval  = 500 * time.Millisecond
 	maxDockerJSONBytes  = 2 << 20
@@ -51,7 +52,8 @@ type Runtime interface {
 	Pull(ctx context.Context, dir, project, composeFile string) error
 	Up(ctx context.Context, dir, project, composeFile string, pullNever bool) error
 	Stop(ctx context.Context, dir, project, composeFile string) error
-	Down(ctx context.Context, dir, project, composeFile string) error
+	Down(ctx context.Context, dir, project, composeFile string, volumes bool) error
+	RemoveImage(ctx context.Context, name string) error
 	HealthCheck(ctx context.Context, hostPort uint16, path string) error
 }
 
@@ -210,9 +212,38 @@ func (r *DockerRuntime) Stop(ctx context.Context, dir, project, composeFile stri
 	return r.compose(ctx, dir, project, composeFile, "stop")
 }
 
-// Down stops and removes containers and networks belonging to the project.
-func (r *DockerRuntime) Down(ctx context.Context, dir, project, composeFile string) error {
-	return r.compose(ctx, dir, project, composeFile, "down", "--remove-orphans")
+// Down stops and removes containers and networks belonging to the project, and
+// with volumes also what Docker itself keeps for its containers.
+func (r *DockerRuntime) Down(ctx context.Context, dir, project, composeFile string, volumes bool) error {
+	args := []string{"down", "--remove-orphans"}
+	if volumes {
+		args = append(args, "--volumes")
+	}
+	return r.compose(ctx, dir, project, composeFile, args...)
+}
+
+// RemoveImage deletes an image. One that is gone already, or that a container
+// still uses, is no error.
+func (r *DockerRuntime) RemoveImage(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, imageRemoveTimeout)
+	defer cancel()
+	target := url.URL{Scheme: "http", Host: "docker", Path: "/images/" + name}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, target.String(), nil)
+	if err != nil {
+		return err
+	}
+	slow := *r.httpClient
+	slow.Timeout = 0 // ctx ends it
+	res, err := slow.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrDockerUnavailable, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	switch res.StatusCode {
+	case http.StatusOK, http.StatusNotFound, http.StatusConflict:
+		return nil
+	}
+	return fmt.Errorf("docker answered HTTP %d", res.StatusCode)
 }
 
 func (r *DockerRuntime) compose(ctx context.Context, dir, project, composeFile string, args ...string) error {

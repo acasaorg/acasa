@@ -17,9 +17,10 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 - `privileged`, `network_mode` and the Docker socket are refused for every app, also with an exception in `app.yaml`. Allowing one is a change to this boundary that the owner decides. See [apps.md](apps.md).
 - **The list alone is not enough, because an allowed field can hold a dangerous value.** So `internal/apps` checks the values too: an app gets only folders directly in its own data folder, which only root can swap for a link, and no volumes of Docker.
 - **The file must stand on its own.** One YAML document only. No variable without a value, no `env_file`, `label_file`, `extends` or `include`, and no configs or secrets that come from elsewhere. Compose runs with an empty environment, `--env-file /dev/null` and an explicit `-f`, in a folder that only root can write.
-- Disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
+- Deleting an app with its data, disk formatting, pool changes, restores, unsigned plugins and developer mode require fresh step-up verification.
 - `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/state/admin-credentials.json` (`0600`).
 - **`acasa-hostd` keeps the plan, and gives out only a random ID and challenge.** The proof names the plan and can't bring another one. A plan gets one attempt, and expires after minutes. The number of open plans is limited, so that `acasad` can't fill the memory.
+- **`RemoveApp` deletes data only after a confirmed plan with `DeleteApp`** for the same app, at most 15 minutes old. It is used up right before the folder of the app gets another name. Installing or starting the app ends it, and so do a restart of `acasa-hostd` and the end of the rights of the admin who gave it.
 - **After setup, a missing or damaged credentials file is an error,** never a server that isn't set up yet. The file and its folder are flushed to disk with every change.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
@@ -71,4 +72,4 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Not yet
 
-Passkeys, actions for disks, and the password of an admin before `RemoveApp` deletes data (Task 3).
+Passkeys, and actions for disks.

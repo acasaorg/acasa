@@ -39,7 +39,9 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 **Only `acasa-hostd` knows how an app is.** The store asks `ListApps` each time and saves nothing, so it can't be wrong after a crash. When `acasa-hostd` doesn't answer, the state is `unknown`, and nothing can be installed. The jobs `install-app`, `start-app`, `stop-app` and `remove-app` look first at how the app is, and run again when `acasad` stopped in the middle. While `acasa-hostd` is busy, they wait up to ten minutes.
 
-**Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet.
+**Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet. So its images stay too.
+
+**Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers.
 
 **Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 

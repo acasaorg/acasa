@@ -297,60 +297,12 @@ func emptyDeclaredDataFolders(appDir string, dataDirs []string, skipChown bool) 
 	return syncFolder(appDir)
 }
 
-func removeAppDirAtomically(appsDir, appID string) error {
+// setAppAside makes an app disappear at once. sweepApp deletes the rest.
+func setAppAside(appsDir, appID string) error {
 	target := filepath.Join(appsDir, appID)
 	aside := filepath.Join(appsDir, appRemovePrefix+appID+"-"+strings.ToLower(rand.Text()))
 	if err := unix.Renameat2(unix.AT_FDCWD, target, unix.AT_FDCWD, aside, unix.RENAME_NOREPLACE); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if err := syncFolder(appsDir); err != nil {
-		return err
-	}
-	if err := os.RemoveAll(aside); err != nil {
 		return err
 	}
 	return syncFolder(appsDir)
-}
-
-func sweepAppLeftovers(appsDir, appID string) {
-	for _, prefix := range []string{appStagePrefix + appID + "-", appRemovePrefix + appID + "-"} {
-		matches, err := filepath.Glob(filepath.Join(appsDir, prefix+"*"))
-		if err != nil {
-			continue
-		}
-		for _, m := range matches {
-			_ = os.RemoveAll(m)
-		}
-	}
-	if matches, err := filepath.Glob(filepath.Join(appsDir, appID, appEmptyPrefix+"*")); err == nil {
-		for _, m := range matches {
-			_ = os.RemoveAll(m)
-		}
-	}
-}
-
-// sweepAllAppLeftovers removes staging, pending-removal, and pending-empty
-// directories left behind by a power cut before acasa-hostd restarted.
-func sweepAllAppLeftovers(appsDir string) {
-	entries, err := os.ReadDir(appsDir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, appStagePrefix) || strings.HasPrefix(name, appRemovePrefix) {
-			_ = os.RemoveAll(filepath.Join(appsDir, name))
-			continue
-		}
-		if e.IsDir() && validAppID.MatchString(name) {
-			if matches, err := filepath.Glob(filepath.Join(appsDir, name, appEmptyPrefix+"*")); err == nil {
-				for _, m := range matches {
-					_ = os.RemoveAll(m)
-				}
-			}
-		}
-	}
 }

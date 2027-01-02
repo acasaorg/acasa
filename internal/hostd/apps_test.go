@@ -38,6 +38,7 @@ type stubRuntime struct {
 	exists       map[string]bool
 	calls        []string
 	lastPullNev  bool
+	images       []string // deleted ones
 	lastResolved string
 }
 
@@ -126,7 +127,14 @@ func (r *stubRuntime) Stop(_ context.Context, _, project, _ string) error {
 	return nil
 }
 
-func (r *stubRuntime) Down(_ context.Context, _, project, _ string) error {
+func (r *stubRuntime) RemoveImage(_ context.Context, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.images = append(r.images, name)
+	return nil
+}
+
+func (r *stubRuntime) Down(_ context.Context, _, project, _ string, _ bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, "down:"+project)
@@ -336,6 +344,7 @@ func TestAppLifecycleHappyPathAndDataPersistence(t *testing.T) {
 	}
 
 	// RemoveApp(delete_data=true) deletes /var/lib/acasa/apps/uptime-kuma cleanly.
+	approveDeletion(t, srv)
 	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: "uptime-kuma", DeleteData: true}); err != nil {
 		t.Fatalf("RemoveApp(delete_data=true): %v", err)
 	}
@@ -611,6 +620,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 	} else if c, r := errorReason(err); c != codes.FailedPrecondition || r != "APP_DATA_DAMAGED" {
 		t.Fatalf("StopApp missing resolved.yaml got (%v, %q)", c, r)
 	}
+	approveDeletion(t, srv)
 	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: "uptime-kuma", DeleteData: true}); err == nil {
 		t.Fatal("expected APP_DATA_DAMAGED on RemoveApp with missing resolved.yaml")
 	} else if c, r := errorReason(err); c != codes.FailedPrecondition || r != "APP_DATA_DAMAGED" {
@@ -629,7 +639,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv.ConfigureApps(srv.appCfg)
+	srv.CleanUp(t.Context())
 	for _, p := range leftovers {
 		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("startup sweep did not remove %s (err=%v)", p, err)

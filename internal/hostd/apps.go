@@ -85,9 +85,6 @@ func (s *Server) ConfigureApps(cfg AppConfig) {
 		cfg.HealthTimeout = defaultHealthTimeout
 	}
 	s.appCfg = cfg
-	if cfg.AppsDir != "" {
-		sweepAllAppLeftovers(cfg.AppsDir)
-	}
 }
 
 func checkAppID(id string) error {
@@ -310,6 +307,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
+	s.endDeletion(appID) // the app is wanted again
 
 	if len(cfg.CatalogueKeys) == 0 {
 		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
@@ -396,7 +394,9 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 		return nil, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
 	}
 
-	sweepAppLeftovers(cfg.AppsDir, appID)
+	if err := s.sweepApp(ctx, cfg, appID); err != nil {
+		slog.Error("the rest of an app can't be deleted", "app", appID, "error", err)
+	}
 
 	appDir := filepath.Join(cfg.AppsDir, appID)
 	acasaDir := filepath.Join(appDir, appMetaDirName)
@@ -458,7 +458,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if exists && !existing.EverFinished {
 		if _, statErr := os.Lstat(resolvedPath); statErr == nil {
 			downCtx, cancel := context.WithTimeout(ctx, cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath, false)
 			cancel()
 		}
 		if err := emptyDeclaredDataFolders(appDir, manifest.Data, cfg.SkipChown); err != nil {
@@ -516,7 +516,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if err != nil {
 		if !meta.EverFinished {
 			downCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath, false)
 			cancel()
 		}
 		s.auditAppEnd("install-app", startedAs, false, about)
@@ -532,7 +532,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	if err != nil {
 		if !meta.EverFinished {
 			downCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.OpTimeout)
-			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
+			_ = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath, false)
 			cancel()
 		}
 		s.auditAppEnd("install-app", startedAs, false, about)
@@ -567,6 +567,7 @@ func (s *Server) StartApp(ctx context.Context, req *hostdv1.StartAppRequest) (*h
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
+	s.endDeletion(appID) // the app is wanted again
 
 	if len(cfg.CatalogueKeys) == 0 {
 		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
@@ -758,6 +759,11 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
+	if req.GetDeleteData() {
+		if err := s.mayDelete(appID); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := cfg.Runtime.Ping(ctx); err != nil {
 		return nil, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
@@ -792,7 +798,7 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 
 	if _, statErr := os.Lstat(resolvedPath); statErr == nil {
 		downCtx, downCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-		err = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath)
+		err = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath, req.GetDeleteData())
 		downCancel()
 		if err != nil {
 			s.auditAppEnd("remove-app", startedAs, false, about)
@@ -807,13 +813,21 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 	}
 
 	if req.GetDeleteData() {
-		if dirExists {
-			if err := removeAppDirAtomically(cfg.AppsDir, appID); err != nil {
-				s.auditAppEnd("remove-app", startedAs, false, about)
-				return nil, internal(err)
+		err := s.mayDelete(appID) // the admin may have lost their rights since
+		if err == nil && dirExists {
+			if err = setAppAside(cfg.AppsDir, appID); err != nil {
+				err = mapDiskErr(err)
 			}
 		}
-		sweepAppLeftovers(cfg.AppsDir, appID)
+		if err != nil {
+			s.auditAppEnd("remove-app", startedAs, false, about)
+			return nil, err
+		}
+		s.endDeletion(appID)
+		if err := s.sweepApp(ctx, cfg, appID); err != nil {
+			s.auditAppEnd("remove-app", startedAs, false, about)
+			return nil, internal(err)
+		}
 		if err := s.deleteHostAppRecord(appID); err != nil {
 			s.auditAppEnd("remove-app", startedAs, false, about)
 			return nil, mapDiskErr(err)
