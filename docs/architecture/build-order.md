@@ -11,7 +11,7 @@ The steps that lead to the first public release and beyond, and how we know each
 - **[ROADMAP.md](../../ROADMAP.md) decides what comes next.** It splits these steps into four phases and 12 tasks, and may take part of a later step before an earlier one. This page defines what each step covers and when it is done.
 - **One feature at a time.** It goes through every layer, from the screen to the program that does the work, before the next one starts. Fixing what exists comes before adding.
 - Each phase ends in something the owner uses. Don't advance past a task in [ROADMAP.md](../../ROADMAP.md) until its "done when" line is true.
-- Every open technical risk is tested in step 0, except multi-disk storage pools, which move to v1.1 on real 3-disk hardware.
+- Every open technical risk is tested in step 0, except multi-disk storage pools, which get a throwaway test in a VM before Task 10.
 
 ## What works on a server
 
@@ -61,9 +61,9 @@ This comes after step 1 and starts Phase 1 of [ROADMAP.md](../../ROADMAP.md). It
 
 ### Step 2: storage, files and shares
 
-Per-person Linux users and folder rights, socket-activated `acasa-filed` with `tus` uploads, `Range` streaming, thumbnails, file manager, SMART disk health, single-disk ext4/Btrfs format and mount, and SMB shares. Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` wait for step 7 (v1.1) on real 3-disk test hardware.
+Per-person Linux users and folder rights, socket-activated `acasa-filed` with `tus` uploads, `Range` streaming, thumbnails, file manager, SMART disk health, single-disk ext4/Btrfs format and mount, and SMB shares. Then several disks, moving and combining, snapshots, encryption, `mergerfs` and `SnapRAID` (Tasks 10b to 10d, see the [design](../design/2027-01-02-seamless-storage.md)).
 
-**Done when:** every single-disk storage scenario in [storage.md](storage.md) passes in VMs, and a Mac, a Windows PC and a phone can open an SMB share and stream a video from the web file manager.
+**Done when:** every storage scenario in [storage.md](storage.md) passes in VMs, pools pass the power-cut tests on real hardware with three disks, and a Mac, a Windows PC and a phone can open an SMB share and stream a video from the web file manager.
 
 ### Step 3: apps
 
@@ -87,11 +87,11 @@ Daily access and drive companion: QR-code pairing with the certificate fingerpri
 
 **Done when:** you use the Android app daily for two weeks to browse and upload your drive data, check server health and launch apps, both at home and away. **First public release (v1.0).**
 
-### Step 7: v1.1 and beyond — storage pools, custom Compose, more remote providers, SSO and iOS
+### Step 7: v1.1 and beyond — custom Compose, more remote providers, SSO and iOS
 
-Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` on real 3-disk test hardware; opt-in admin custom Compose and `.env` overrides; WireGuard, Pangolin and NetBird providers and stable `remote_access.v1` once Pangolin runs on it; acasa as an OIDC sign-in provider for catalogue apps; and the native iOS companion app (with an iOS File Provider Extension).
+Opt-in admin custom Compose and `.env` overrides; WireGuard, Pangolin and NetBird providers and stable `remote_access.v1` once Pangolin runs on it; acasa as an OIDC sign-in provider for catalogue apps; and the native iOS companion app (with an iOS File Provider Extension).
 
-**Done when:** multi-disk pools pass real-hardware power-cut tests, a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
+**Done when:** a family member signs in to Immich with their acasa account, at least one non-Tailscale remote provider runs cleanly on `remote_access.v1`, and the iOS app matches the Android companion.
 
 ## When it fails
 
@@ -103,7 +103,7 @@ No plan can be 100% right before anything has run. So the open technical risks a
 
 **One app comes before storage,** decided by the owner on 1 January 2027. The first plan had disks, files and shares first. But many parts were written and tested without ever meeting each other, and one app joins most of them: the store, `acasa-hostd`, Docker, the gateway, rollback and backup. It needs no pool.
 
-**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale client access move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, single-disk storage with Samba, HTTPS/TOTP/Passkeys/MCP (plus self-hosted Headscale/Headplane over HTTPS) and the Android app; multi-disk pools (Btrfs, `mergerfs`, `SnapRAID`), custom Compose overrides and extra remote providers move to v1.1.
+**Four-phase v1.0 lock,** decided by the owner on 2 January 2027: Tailscale and Headscale client access move ahead of Files and Storage so the spare PC is reachable during daily dogfooding; v1.0 ships curated-only apps, storage with Samba, HTTPS/TOTP/Passkeys/MCP (plus self-hosted Headscale/Headplane over HTTPS) and the Android app; custom Compose overrides and extra remote providers move to v1.1.
 
 ## Tests
 

@@ -16,7 +16,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 - Only `internal/storage` calls disk tools: `lsblk --json`, `btrfs-progs`, `smartctl --json`, `wipefs`, `sfdisk`, udev events and systemd mount units. Call them with argument lists, using `--` before positional device and path arguments, never through a shell.
 - Btrfs RAID 5/6 is refused, because its developers advise against production use.
 - Existing mdadm, ZFS and Btrfs pools are shown read-only in v1.0.
-- In v1.1, newly created pools stay labelled "Preview" until the 3-disk hardware test below has passed.
+- Newly created pools stay labelled "Preview" until the 3-disk hardware test below has passed.
 - Say clearly in the interface that a mirror is not a backup.
 - A storage change without a VM test for interruption is not finished.
 
@@ -48,7 +48,7 @@ Working today: the page "Storage" and `GET /api/v1/disks` show admins every disk
 3. `Apply` takes `plan_id` and the proof. `acasa-hostd` verifies the proof itself, re-reads the disks, and refuses if anything changed.
 4. Each step goes into the journal before it runs, so a power cut leads to a clear "resume or undo" screen.
 
-**Storage in v1.0 vs v1.1:** v1.0 covers SMART health and single-disk ext4 and Btrfs format and mount. Multi-disk Btrfs pools (`raid1`, `raid1c3`, `raid10`), `mergerfs` and `SnapRAID` move to v1.1 once verified on real 3-disk hardware. Existing mdadm, ZFS and Btrfs pools remain visible read-only.
+**All of it comes before v1.0,** in the order of [ROADMAP.md](../../ROADMAP.md): health and one disk, several disks, moving and combining, then snapshots, encryption, `mergerfs` and `SnapRAID`. The [design](../design/2027-01-02-seamless-storage.md) has the rules. Existing mdadm, ZFS and Btrfs pools remain visible read-only.
 
 **Always on (planned):** monthly scrub, SMART checks, and alerts for disk errors, a missing disk or a full pool.
 
@@ -77,18 +77,18 @@ Confidence in Btrfs pools is medium. Change the decision if the fault tests lose
 
 Storage scenarios that must pass in VMs before anything changes a disk:
 
-- **v1.0 (single-disk ext4 and Btrfs):**
+- **One disk, ext4 and Btrfs:**
   - Disk removed while writing or formatting
   - Power cut at every journal step
   - Disk replaced by another of the same size between plan and apply
   - Device names swapped after reboot
   - Full disk, read errors and slow disks, using device-mapper fault targets
-- **v1.1 (multi-disk pools):**
+- **Several disks:**
   - Disk removed during a pool change
   - Full pool
   - Mirror running with one disk, then repaired
 
-**Real hardware (v1.1, before "Preview" is removed from pools):** a mini PC with at least three disks, one on USB. Pull cables, cut power and run for 30 days. VMs cannot imitate bad cables, USB adapters or faulty drive firmware.
+**Real hardware (before "Preview" is removed from pools):** a mini PC with at least three disks, one on USB. Pull cables, cut power and run for 30 days. VMs cannot imitate bad cables, USB adapters or faulty drive firmware.
 
 ## Not yet
 

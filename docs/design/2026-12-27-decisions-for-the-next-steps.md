@@ -101,7 +101,7 @@ The strict way in the [note](2026-12-25-backup-and-restore.md) stays: admins lin
 | Question | Decision |
 | --- | --- |
 | Order | First SMART and [one disk](2026-12-25-disk-health-and-formatting.md) with Btrfs or ext4, then Btrfs pools, then [mergerfs and SnapRAID](2026-12-26-storage-ext4-mergerfs-snapraid.md) |
-| Disks with files, or wiped ones that aren't empty | Never formatted |
+| Disks with files, or wiped ones that aren't empty | Changed on 2 January 2027: a disk with one known file system that nothing uses may be erased, with proof. All others never. See [the storage design](2027-01-02-seamless-storage.md) |
 | `smartmontools` missing | The page says so. The installer adds nothing by itself |
 | SMART | Read once a day, and when somebody opens the page |
 

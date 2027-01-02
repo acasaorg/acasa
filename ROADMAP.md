@@ -70,7 +70,10 @@ The rule behind it: **first what everything else depends on, then what could los
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
 | 9 | Per-person Linux users, folder rights, and Web Files (`acasa-filed`) | The second core reason to install acasa: private and shared files in the browser | After backups (5) and multi-container apps (8), because personal files are irreplaceable |
-| 10 | Single-disk storage (SMART health, ext4/Btrfs format and mount) and Samba shares | Adds usable extra disks safely and opens folders to Mac, Windows and phones over LAN | After backups (5) and Linux users/files (9). Pools, mergerfs and SnapRAID wait for v1.1 hardware |
+| 10 | Single-disk storage (SMART health, ext4/Btrfs format and mount) and Samba shares | Adds usable extra disks safely and opens folders to Mac, Windows and phones over LAN | After backups (5) and Linux users/files (9). What it writes to a disk must let that disk grow into a pool later, so a throwaway test of 10b in a VM comes first. See [the design](docs/design/2027-01-02-seamless-storage.md) |
+| 10b | Storage with several disks of any size: protected or full capacity, switch between them, add, replace and take out a disk | The choice that people know from other home servers, without having to buy equal disks | Needs 10 and proven backups (5). Labelled "Preview" until the test on a PC with three disks has passed |
+| 10c | Move an app or folder to another storage, and combine two storages | Nobody plans their disks right the first time | Needs 10b. Moving is built first, because combining is made of it |
+| 10d | Snapshots with "Previous versions", encryption, and the media library (`mergerfs` and `SnapRAID`) | What people with more experience expect | Last, because each is useless without 10b, and the media library is a second technology to look after |
 | 11 | HTTPS (CertMagic ACME and mobile-TLS pairing), self-hosted Headscale/Headplane stack, TOTP 2FA, Passkeys (`go-webauthn`), and live MCP admin UI | Safe multi-person servers, public HTTPS for self-hosted Headscale, browser passkeys, phone pairing and AI-assisted diagnostics | Needs running apps, files and disks so MCP diagnoses real faults and HTTPS unlocks self-hosted Headscale and passkeys |
 
 ### Phase 4: Public v1.0 release
@@ -85,7 +88,6 @@ Frozen until public v1.0 ships. Code that exists for these stays, but nobody ext
 
 | What | Why it waits |
 | --- | --- |
-| Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` | High data-loss risk. Wait for v1.1 on real 3-disk test hardware after single-disk storage and backups are proven |
 | Opt-in admin custom Compose and `.env` overrides | Curated-only through v1.0 keeps updates and rollback predictable; re-enable with step-up proof in v1.1 |
 | WireGuard, Pangolin and NetBird providers | Tailscale and Headscale prove the contract first; additional providers and stable `remote_access.v1` follow in v1.1 |
 | OIDC single sign-on for catalogue apps | After v1.0. The account schema already supports it |

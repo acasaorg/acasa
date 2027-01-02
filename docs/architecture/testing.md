@@ -27,7 +27,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
 | **Slower checks** | Every pull request | `make verify`: `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
 | **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 26.04 |
-| **Real hardware** | In v1.1, before "Preview" is removed from multi-disk pools | A mini PC with at least three disks. See [storage.md](storage.md) |
+| **Real hardware** | Before "Preview" is removed from multi-disk pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 
 **`make check-changed`** compares your files with the last common commit of your branch and `origin/main`, also those that aren't committed yet. For Go it takes the changed packages and every package that needs them. When it doesn't know a file, or the file decides how things are checked, it runs all of `make check`. It prints what it runs and what it skips. It never replaces `make check` before a push. The rules are in `tools/check-changed.py`.
 

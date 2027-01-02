@@ -16,7 +16,6 @@ acasa is different in four ways. **If a feature supports none of these four, it 
 ### Not in v1
 
 - Virtual machines
-- Multi-disk Btrfs pool creation, `mergerfs` and `SnapRAID` (deferred to v1.1 on real 3-disk test hardware)
 - ZFS or mdadm creation
 - Btrfs RAID 5/6, which is [closed for good](../non-goals.md)
 - Opt-in admin custom Compose and `.env` overrides (curated-only through v1.0; re-enabled in v1.1)
@@ -40,7 +39,7 @@ The decisions, taken on 23 December 2026:
 | Topic | Decision |
 | --- | --- |
 | Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
-| Storage in v1 | SMART health plus single-disk ext4 and Btrfs. Existing mdadm, ZFS and Btrfs pools are shown read-only. Multi-disk Btrfs pools, `mergerfs` and `SnapRAID` move to v1.1 on real 3-disk test hardware; ZFS pool creation stays post-1.0. See [storage.md](storage.md) |
+| Storage in v1 | SMART health, one disk (ext4 or Btrfs), several disks of any size as protected or full capacity, moving and combining, snapshots, encryption, `mergerfs` and `SnapRAID`. See the [design](../design/2027-01-02-seamless-storage.md). Existing mdadm, ZFS and Btrfs pools are shown read-only; ZFS pool creation stays post-1.0. See [storage.md](storage.md) |
 | Apps | Curated, signed, versioned Docker Compose catalogue only through v1.0 (with upstream GitHub release changelogs in the UI and tested rollback). Opt-in admin Compose overrides move to v1.1. See [apps.md](apps.md) |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
@@ -75,7 +74,8 @@ Decisions changed deliberately since the first plan. Recorded here so an agent n
 | Storage before the first running app | 1 Jan 2027 | One app end-to-end (Uptime Kuma on the system disk) joins the store, `acasa-hostd`, Docker, gateway, rollback and backup before disk pools start. See [build-order.md](build-order.md) and [ROADMAP.md](../../ROADMAP.md) |
 | Floating dock and heavy glass UI experiments | 2 Jan 2027 | Official UI locked permanently to the Material 3 grey-and-pink sidebar and top-bar design in [design-system.md](design-system.md) |
 | Custom Compose overrides in v1.0 | 2 Jan 2027 | Curated-only apps through v1.0 so updates and rollback stay predictable; unwired custom Compose UI hidden in Task 2 and re-enabled in v1.1. See [apps.md](apps.md) |
-| Multi-disk pools in v1.0 and late Tailscale/Headscale | 2 Jan 2027 | Tailscale and Headscale moved up to Phase 2 (Task 7) for daily dogfooding; v1.0 ships SMART plus single-disk ext4/Btrfs and Samba; Btrfs pools, `mergerfs` and `SnapRAID` move to v1.1 on real 3-disk hardware |
+| Multi-disk pools in v1.0 and late Tailscale/Headscale | 2 Jan 2027 | Tailscale and Headscale moved up to Phase 2 (Task 7) for daily dogfooding; pools were to wait for v1.1. The pools came back the same day, see the next line |
+| Pools wait for v1.1 | 2 Jan 2027 | The owner wants all storage features before v1.0, which is months away, so that acasa attracts contributors |
 
 ## When it fails
 
@@ -88,7 +88,7 @@ The open risks, and what to do about each:
 | Community testing needs a community | Until there are testers, the owner is the tester. That limits the number of apps |
 | Other home-server systems already have more features | Compete on tested updates, built-in remote access, modern operability and running on any server, not on feature count |
 | Always using the latest versions brings new bugs and hijacked packages sooner | Three-day wait before automatic merges, VM tests before every merge, exact pins, no beta versions. Rolling back a dependency is one revert |
-| Storage is tested only in VMs | Test single-disk storage on the spare PC in v1.0; buy 3-disk test hardware before multi-disk pools leave Preview in v1.1 |
+| Storage is tested only in VMs | Test single-disk storage on the spare PC in v1.0; buy 3-disk test hardware before multi-disk pools leave Preview |
 
 ## Why this way
 
