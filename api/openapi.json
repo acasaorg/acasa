@@ -2179,12 +2179,13 @@
       "StartAppJobBody": {
         "properties": {
           "action": {
-            "description": "remove keeps the data of the app",
+            "description": "remove keeps the data of the app. update goes back by itself when the new version doesn't work",
             "enum": [
               "install",
               "start",
               "stop",
-              "remove"
+              "remove",
+              "update"
             ],
             "type": "string"
           }
@@ -2301,6 +2302,10 @@
             "$ref": "#/components/schemas/Job",
             "description": "The newest job of this app, for admins"
           },
+          "last_update": {
+            "$ref": "#/components/schemas/StoreAppUpdate",
+            "description": "How its last update ended, for admins"
+          },
           "maintainers": {
             "items": {
               "type": "string"
@@ -2344,7 +2349,11 @@
             "type": "string"
           },
           "state": {
-            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "type": "string"
+          },
+          "update_version": {
+            "description": "To this version it can be updated now, for admins",
             "type": "string"
           },
           "version": {
@@ -2444,10 +2453,11 @@
             "type": "string"
           },
           "state": {
-            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown",
             "type": "string"
           },
           "update_available": {
+            "description": "It can be updated now, for admins",
             "type": "boolean"
           },
           "version": {
@@ -2467,6 +2477,35 @@
           "breaking_update",
           "state",
           "can_install"
+        ],
+        "type": "object"
+      },
+      "StoreAppUpdate": {
+        "properties": {
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it didn't work, as the code of an error",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "worked": {
+            "description": "Else the old version is back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "ended_at",
+          "worked"
         ],
         "type": "object"
       },
@@ -5146,7 +5185,7 @@
             "description": "Error"
           }
         },
-        "summary": "Install, start, stop or remove an app",
+        "summary": "Install, start, stop, remove or update an app",
         "x-audience": "admins"
       }
     },

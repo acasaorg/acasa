@@ -4675,5 +4675,189 @@
       "t": "text",
       "v": "The server restarted before the data was deleted. Delete it once more."
     }
+  ],
+  "appUpdating": [
+    {
+      "t": "text",
+      "v": "Updating…"
+    }
+  ],
+  "appUpdated": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " is updated."
+    }
+  ],
+  "appUpdateStuck": [
+    {
+      "t": "text",
+      "v": "The update is stuck"
+    }
+  ],
+  "appUpdateStuckText": [
+    {
+      "t": "text",
+      "v": "Neither version starts. Nothing is deleted. “Start” tries once more to bring back the old version with its data."
+    }
+  ],
+  "appUpdateTitle": [
+    {
+      "t": "text",
+      "v": "Version "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " is here"
+    }
+  ],
+  "appUpdateText": [
+    {
+      "t": "text",
+      "v": "The app closes for a short time. If the new version doesn't work, the old one comes back by itself with its data."
+    }
+  ],
+  "appUpdateButton": [
+    {
+      "t": "text",
+      "v": "Update to "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "appUpdateLast": [
+    {
+      "t": "text",
+      "v": "Last time it didn't work: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "activityAppUpdate": [
+    {
+      "t": "text",
+      "v": "Update of "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    }
+  ],
+  "errorAppUpdateFailed": [
+    {
+      "t": "text",
+      "v": "The update didn't work. The old version is back with its data."
+    }
+  ],
+  "errorAppUpdateStuck": [
+    {
+      "t": "text",
+      "v": "The update didn't work, and the old version doesn't start either. Nothing is deleted."
+    }
+  ],
+  "errorAppUpdateInterrupted": [
+    {
+      "t": "text",
+      "v": "The server stopped in the middle of it."
+    }
+  ],
+  "errorAppNoUpdate": [
+    {
+      "t": "text",
+      "v": "There is no update that acasa can install for this app right now."
+    }
+  ],
+  "errorAppNotRunning": [
+    {
+      "t": "text",
+      "v": "Start the app first. Only a running app shows whether its update works."
+    }
+  ],
+  "errorAppInUse": [
+    {
+      "t": "text",
+      "v": "Somebody is still using the app, so it wasn't updated. Try again later."
+    }
+  ],
+  "errorAppNotCopyable": [
+    {
+      "t": "text",
+      "v": "This app keeps files with special rights, which acasa can't copy. Without a copy there is no way back, so it isn't updated."
+    }
+  ],
+  "alertAppUpdateFailedTitle": [
+    {
+      "t": "text",
+      "v": "The update of "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " didn't work"
+    }
+  ],
+  "alertAppUpdateFailedBody": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " should have become version "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": ". Version "
+    },
+    {
+      "t": "arg",
+      "n": "old"
+    },
+    {
+      "t": "text",
+      "v": " is back with all data from before the update. You don't have to do anything."
+    }
+  ],
+  "alertAppUpdateStuckTitle": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " doesn't start any more"
+    }
+  ],
+  "alertAppUpdateStuckBody": [
+    {
+      "t": "text",
+      "v": "The update to version "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " didn't work, and the old version doesn't start either. Nothing is deleted. Open the page of the app and press “Start” to try again."
+    }
   ]
 }

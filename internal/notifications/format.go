@@ -40,6 +40,8 @@ var alertCatalog = map[string]alertTextKeys{
 	"memory_ok":                 {title: "alertMemoryOkTitle", body: "alertMemoryOkBody"},
 	"clock_wrong":               {title: "alertClockWrongTitle", body: "alertClockWrongBody"},
 	"clock_ok":                  {title: "alertClockOkTitle", body: "alertClockOkBody"},
+	"app_update_failed":         {title: "alertAppUpdateFailedTitle", body: "alertAppUpdateFailedBody"},
+	"app_update_stuck":          {title: "alertAppUpdateStuckTitle", body: "alertAppUpdateStuckBody"},
 }
 
 // KnownAlertCodes returns every alert code mapped to shared texts, sorted.

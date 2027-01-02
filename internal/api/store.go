@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/mod/semver"
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/apps"
@@ -34,9 +35,9 @@ type StoreAppSummary struct {
 	InstalledMode   string   `json:"installed_mode,omitempty" enum:",curated,override,custom"`
 	InstalledVer    string   `json:"installed_version,omitempty"`
 	AutoUpdate      string   `json:"auto_update,omitempty" enum:",safe,security,manual"`
-	UpdateAvailable bool     `json:"update_available"`
+	UpdateAvailable bool     `json:"update_available" doc:"It can be updated now, for admins"`
 	BreakingUpdate  bool     `json:"breaking_update"`
-	State           string   `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	State           string   `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
 	CanInstall      bool     `json:"can_install" doc:"It can be installed now"`
 	Job             *Job     `json:"job,omitempty" doc:"The newest job of this app, for admins"`
 }
@@ -120,11 +121,22 @@ type StoreAppDetail struct {
 	Changelog           []StoreChangelogEntry `json:"changelog"`
 	PendingChanges      []StoreChangelogEntry `json:"pending_changes"`
 	BreakingUpdate      bool                  `json:"breaking_update"`
+	UpdateVersion       string                `json:"update_version,omitempty" doc:"To this version it can be updated now, for admins"`
+	LastUpdate          *StoreAppUpdate       `json:"last_update,omitempty" doc:"How its last update ended, for admins"`
 	Installed           *InstalledAppConfig   `json:"installed,omitempty"`
-	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
 	CanInstall          bool                  `json:"can_install" doc:"It can be installed now"`
 	Job                 *Job                  `json:"job,omitempty" doc:"The newest job of this app, for admins"`
 	Offers              string                `json:"offers" doc:"Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable, untrusted or expired"`
+}
+
+// StoreAppUpdate is an update that has ended.
+type StoreAppUpdate struct {
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	EndedAt time.Time `json:"ended_at"`
+	Worked  bool      `json:"worked" doc:"Else the old version is back"`
+	Reason  string    `json:"reason,omitempty" doc:"Why it didn't work, as the code of an error"`
 }
 
 // StoreApps is the whole store.
@@ -135,7 +147,7 @@ type StoreApps struct {
 
 // StartAppJobBody says what to do with an app.
 type StartAppJobBody struct {
-	Action string `json:"action" enum:"install,start,stop,remove" doc:"remove keeps the data of the app"`
+	Action string `json:"action" enum:"install,start,stop,remove,update" doc:"remove keeps the data of the app. update goes back by itself when the new version doesn't work"`
 }
 
 // CapabilityWarningBody flags one security-relevant capability requested by a Compose stack.
@@ -242,6 +254,8 @@ func addStore(r *routes) {
 				IconSVG:     a.IconSVG,
 			}
 			now.describe(a.App.ID, &sum)
+			to, news := now.update(a)
+			sum.UpdateAvailable, sum.BreakingUpdate = to != "", breaks(news)
 			out.Apps = append(out.Apps, sum)
 		}
 		for _, id := range slices.Sorted(maps.Keys(now.apps)) {
@@ -315,6 +329,8 @@ func addStore(r *routes) {
 				})
 			}
 			detail.Changelog = toChangelogEntries(cat.Changelog)
+			to, news := now.update(cat)
+			detail.UpdateVersion, detail.PendingChanges, detail.BreakingUpdate = to, toChangelogEntries(news), breaks(news)
 		} else {
 			detail.Name = in.ID
 			detail.Category = "tools"
@@ -325,6 +341,9 @@ func addStore(r *routes) {
 		now.describe(in.ID, &sum)
 		detail.State, detail.CanInstall, detail.Job, detail.Offers = sum.State, sum.CanInstall, sum.Job, string(now.offers)
 
+		if last := inst.LastUpdate; now.mine == nil && last != nil && !last.Ended.IsZero() {
+			detail.LastUpdate = &StoreAppUpdate{From: last.From, To: last.To, EndedAt: last.Ended, Worked: last.Worked, Reason: last.Reason}
+		}
 		if hasInst {
 			detail.Installed = &InstalledAppConfig{
 				Mode: appstore.ModeCurated, Version: inst.Version, AutoUpdate: appstore.AutoUpdateManual,
@@ -338,7 +357,7 @@ func addStore(r *routes) {
 		OperationID:   "start-app-job",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/store/apps/{id}/jobs",
-		Summary:       "Install, start, stop or remove an app",
+		Summary:       "Install, start, stop, remove or update an app",
 		Description:   "Answers at once with the job that does it. Its end comes as an event.",
 		DefaultStatus: http.StatusAccepted,
 	}, func(ctx context.Context, in *struct {
@@ -347,7 +366,7 @@ func addStore(r *routes) {
 	},
 	) (*struct{ Body Job }, error) {
 		kind := map[string]string{
-			"install": appstore.JobInstall, "start": appstore.JobStart, "stop": appstore.JobStop, "remove": appstore.JobRemove,
+			"install": appstore.JobInstall, "start": appstore.JobStart, "stop": appstore.JobStop, "remove": appstore.JobRemove, "update": appstore.JobUpdate,
 		}[in.Body.Action]
 		job, err := r.AppRunner.Do(ctx, kind, in.ID, callerOf(ctx).session.Account.ID)
 		if err != nil {
@@ -582,6 +601,28 @@ func (now appsNow) describe(id string, to *StoreAppSummary) {
 		out := toJob(job)
 		to.Job = &out
 	}
+}
+
+// update returns the version to which an app can be updated now, and what is new.
+func (now appsNow) update(app catalogue.StoreApp) (to string, news []catalogue.ChangelogEntry) {
+	here := now.apps[app.App.ID]
+	// Nobody could keep people out of other ports during the check.
+	if now.mine != nil || len(app.App.Ports) > 0 {
+		return "", nil
+	}
+	if to = here.UpdateTo(now.offered[app.App.ID]); to == "" {
+		return "", nil
+	}
+	for _, entry := range app.Changelog {
+		if semver.Compare("v"+entry.Version, "v"+here.Version) > 0 && semver.Compare("v"+entry.Version, "v"+to) <= 0 {
+			news = append(news, entry)
+		}
+	}
+	return to, news
+}
+
+func breaks(news []catalogue.ChangelogEntry) bool {
+	return slices.ContainsFunc(news, func(entry catalogue.ChangelogEntry) bool { return entry.Breaking })
 }
 
 func toChangelogEntries(in []catalogue.ChangelogEntry) []StoreChangelogEntry {

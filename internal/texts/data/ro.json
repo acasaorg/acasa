@@ -4801,5 +4801,185 @@
       "t": "text",
       "v": "Serverul a repornit înainte ca datele să fie șterse. Mai șterge-le o dată."
     }
+  ],
+  "appUpdating": [
+    {
+      "t": "text",
+      "v": "Se actualizează…"
+    }
+  ],
+  "appUpdated": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " este actualizată."
+    }
+  ],
+  "appUpdateStuck": [
+    {
+      "t": "text",
+      "v": "Actualizarea s-a blocat"
+    }
+  ],
+  "appUpdateStuckText": [
+    {
+      "t": "text",
+      "v": "Nicio versiune nu pornește. Nu s-a șters nimic. „Pornește” mai încearcă o dată să readucă versiunea veche cu datele ei."
+    }
+  ],
+  "appUpdateTitle": [
+    {
+      "t": "text",
+      "v": "A apărut versiunea "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "appUpdateText": [
+    {
+      "t": "text",
+      "v": "Aplicația se închide pentru scurt timp. Dacă versiunea nouă nu merge, cea veche revine singură cu datele ei."
+    }
+  ],
+  "appUpdateButton": [
+    {
+      "t": "text",
+      "v": "Actualizează la "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    }
+  ],
+  "appUpdateLast": [
+    {
+      "t": "text",
+      "v": "Ultima dată nu a mers: "
+    },
+    {
+      "t": "arg",
+      "n": "reason"
+    }
+  ],
+  "activityAppUpdate": [
+    {
+      "t": "text",
+      "v": "Actualizarea aplicației "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    }
+  ],
+  "errorAppUpdateFailed": [
+    {
+      "t": "text",
+      "v": "Actualizarea nu a mers. Versiunea veche a revenit cu datele ei."
+    }
+  ],
+  "errorAppUpdateStuck": [
+    {
+      "t": "text",
+      "v": "Actualizarea nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic."
+    }
+  ],
+  "errorAppUpdateInterrupted": [
+    {
+      "t": "text",
+      "v": "Serverul s-a oprit în timpul ei."
+    }
+  ],
+  "errorAppNoUpdate": [
+    {
+      "t": "text",
+      "v": "Acum nu există o actualizare pe care acasa să o poată instala pentru această aplicație."
+    }
+  ],
+  "errorAppNotRunning": [
+    {
+      "t": "text",
+      "v": "Pornește mai întâi aplicația. Doar când rulează se vede dacă actualizarea merge."
+    }
+  ],
+  "errorAppInUse": [
+    {
+      "t": "text",
+      "v": "Cineva încă folosește aplicația, așa că nu a fost actualizată. Încearcă mai târziu."
+    }
+  ],
+  "errorAppNotCopyable": [
+    {
+      "t": "text",
+      "v": "Această aplicație are fișiere cu drepturi speciale, pe care acasa nu le poate copia. Fără copie nu există cale înapoi, așa că nu se actualizează."
+    }
+  ],
+  "alertAppUpdateFailedTitle": [
+    {
+      "t": "text",
+      "v": "Actualizarea aplicației "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " nu a mers"
+    }
+  ],
+  "alertAppUpdateFailedBody": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " trebuia să treacă la versiunea "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": ". Versiunea "
+    },
+    {
+      "t": "arg",
+      "n": "old"
+    },
+    {
+      "t": "text",
+      "v": " a revenit cu toate datele de dinaintea actualizării. Nu trebuie să faci nimic."
+    }
+  ],
+  "alertAppUpdateStuckTitle": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " nu mai pornește"
+    }
+  ],
+  "alertAppUpdateStuckBody": [
+    {
+      "t": "text",
+      "v": "Actualizarea la versiunea "
+    },
+    {
+      "t": "arg",
+      "n": "version"
+    },
+    {
+      "t": "text",
+      "v": " nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou."
+    }
   ]
 }

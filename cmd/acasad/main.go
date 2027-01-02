@@ -267,9 +267,10 @@ func run(ctx context.Context, o options) (err error) {
 	defer features.Apps.Stop()
 	features.Apps.Start(ctx) // before the jobs, which may update an app
 	features.AppRunner.UseGate(features.Apps)
+	features.AppRunner.UseWarn(warnOfUpdate(features.Store, features.Notifications))
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
-	background.Go(func() { features.AppRunner.Settle(ctx) })
+	background.Go(func() { features.AppRunner.KeepSettled(ctx) })
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
@@ -278,6 +279,23 @@ func run(ctx context.Context, o options) (err error) {
 		o.ready()
 	}
 	return service.ServeHTTP(ctx, ln, routes(features))
+}
+
+// warnOfUpdate tells the admins about an update of an app that didn't work.
+func warnOfUpdate(apps *appstore.Service, alerts *notifications.Service) appstore.Warn {
+	return func(ctx context.Context, id string, last appstore.LastUpdate) {
+		name := id
+		if app, ok := apps.CatalogueApp(id); ok {
+			name = app.App.Name
+		}
+		severity, code := notifications.SeverityWarning, "app_update_failed"
+		if last.Ended.IsZero() {
+			severity, code = notifications.SeverityCritical, "app_update_stuck"
+		}
+		if _, err := alerts.Notify(ctx, "", severity, code, map[string]string{"name": name, "version": last.To, "old": last.From}); err != nil {
+			slog.Error("nobody hears that the update of an app didn't work", "app", id, "error", err)
+		}
+	}
 }
 
 // copyDatabase is for acasa-updater, which has stopped the other acasad. This one

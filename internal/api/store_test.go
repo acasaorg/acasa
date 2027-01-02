@@ -115,3 +115,41 @@ func TestTheSetupOfAppsWaits(t *testing.T) {
 		s.want(s.send(r), http.StatusNotImplemented, "app_setup_unavailable")
 	}
 }
+
+func TestTheOfferOfAnUpdate(t *testing.T) {
+	s, ana, ion, _ := family(t)
+	const kuma = "/api/v1/store/apps/uptime-kuma"
+	s.host.Updated("uptime-kuma", "2.5.0", "2.5.13", hostdv1.AppUpdateResult_APP_UPDATE_RESULT_RETURNED, hostdv1.AppState_APP_STATE_RUNNING)
+	a := s.send(request{method: "GET", path: kuma, token: ana})
+	s.want(a, 200, "")
+	last, _ := a.json["last_update"].(map[string]any)
+	if a.json["update_version"] != "2.5.13" || last["worked"] != false || last["reason"] != "app_unhealthy" || last["to"] != "2.5.13" {
+		t.Errorf("got %s", a.Body)
+	}
+	for _, entry := range a.json["pending_changes"].([]any) {
+		if v := entry.(map[string]any)["version"]; v == "2.5.0" {
+			t.Errorf("version %v isn't new", v)
+		}
+	}
+	list := s.send(request{method: "GET", path: "/api/v1/store/apps", token: ana})
+	if s.want(list, 200, ""); strings.Count(list.Body.String(), `"update_available":true`) != 1 {
+		t.Errorf("got %s", list.Body)
+	}
+
+	me := s.send(request{method: "GET", path: "/api/v1/session", token: ion})
+	s.want(me, 200, "")
+	s.want(s.send(request{method: "POST", path: kuma + "/jobs", token: ana, body: fields("action", "start")}), http.StatusAccepted, "")
+	for end := time.Now().Add(10 * time.Second); s.send(request{method: "PUT", path: "/api/v1/apps/uptime-kuma/people/" + me.json["id"].(string), token: ana}).Code != 204; {
+		if time.Now().After(end) {
+			t.Fatal("the gateway doesn't know the app")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	a = s.send(request{method: "GET", path: kuma, token: ion})
+	if s.want(a, 200, ""); a.json["update_version"] != nil || a.json["last_update"] != nil {
+		t.Errorf("a member sees %s", a.Body)
+	}
+
+	s.host.Updated("uptime-kuma", "2.5.0", "2.5.13", hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UPDATED, hostdv1.AppState_APP_STATE_RUNNING)
+	s.want(s.send(request{method: "POST", path: kuma + "/jobs", token: ana, body: fields("action", "update")}), 409, "app_no_update")
+}

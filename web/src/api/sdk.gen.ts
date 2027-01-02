@@ -475,7 +475,7 @@ export const installStoreApp = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Install, start, stop or remove an app
+ * Install, start, stop, remove or update an app
  *
  * Answers at once with the job that does it. Its end comes as an event.
  */
