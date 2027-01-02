@@ -124,6 +124,8 @@ func prepare(ctx context.Context, before, after string) (accounts []Account, err
 		// could resurrect a phone that was revoked after the backup. The same is
 		// true for the tokens of AI tools. A door could lead to whatever has that
 		// port now, and it opens again when acasa-hostd says that the app runs.
+		// Remote access needs a new approval, because no backup has the identity of
+		// the server in its network.
 		return errors.Join(
 			q.EndSessions(ctx),
 			q.EndDevices(ctx),
@@ -132,6 +134,7 @@ func prepare(ctx context.Context, before, after string) (accounts []Account, err
 			q.UnlinkAdmins(ctx),
 			q.EndMCPTokens(ctx),
 			q.TurnMCPOff(ctx),
+			q.TurnRemoteAccessOff(ctx),
 			q.CloseDoors(ctx),
 		)
 	})

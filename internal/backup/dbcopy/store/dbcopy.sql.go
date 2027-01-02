@@ -106,6 +106,15 @@ func (q *Queries) TurnMCPOff(ctx context.Context) error {
 	return err
 }
 
+const turnRemoteAccessOff = `-- name: TurnRemoteAccessOff :exec
+UPDATE remote_access_config SET enabled = 0
+`
+
+func (q *Queries) TurnRemoteAccessOff(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, turnRemoteAccessOff)
+	return err
+}
+
 const unlinkAdmins = `-- name: UnlinkAdmins :exec
 DELETE FROM identities WHERE provider <> 'password' AND account_id IN (SELECT id FROM accounts WHERE role = 'admin')
 `

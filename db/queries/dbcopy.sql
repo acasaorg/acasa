@@ -22,5 +22,8 @@ DELETE FROM mcp_tokens;
 -- name: TurnMCPOff :exec
 UPDATE mcp_settings SET enabled = 0;
 
+-- name: TurnRemoteAccessOff :exec
+UPDATE remote_access_config SET enabled = 0;
+
 -- name: CloseDoors :exec
 UPDATE apps SET open = 0;
