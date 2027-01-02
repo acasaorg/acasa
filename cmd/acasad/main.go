@@ -257,6 +257,7 @@ func run(ctx context.Context, o options) (err error) {
 		return errors.Join(fmt.Errorf("acasad needs a network address, not %s", ln.Addr()), ln.Close())
 	}
 	features.Apps = gateway.NewService(store, features.Accounts, at)
+	people.OnEnd(features.Apps.Recheck)
 	if err := features.Apps.LoadSealKey(filepath.Join(filepath.Dir(absDB), "gateway-seal.key")); err != nil {
 		return errors.Join(err, ln.Close())
 	}

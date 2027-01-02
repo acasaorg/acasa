@@ -52,18 +52,33 @@ type Service struct {
 	guard *guard
 	now   func() time.Time
 
+	ended func() // see OnEnd
+
 	admins sync.Mutex // held while the admins change here and in acasa-hostd
 }
 
 // New returns a Service that keeps admins in step with acasa-hostd.
 func New(db *database.DB, host hostdv1.HostServiceClient) *Service {
-	s := &Service{db: db, read: store.New(db.Read()), host: host, now: time.Now}
+	s := &Service{db: db, read: store.New(db.Read()), host: host, now: time.Now, ended: func() {}}
 	s.guard = newGuard(func() time.Time { return s.now() })
 	return s
 }
 
 func (s *Service) write(ctx context.Context, fn func(*store.Queries) error) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return fn(store.New(tx)) })
+}
+
+// OnEnd is called after somebody may have lost a session or the way in, so that
+// their open connections end at once. Call it before the first request.
+func (s *Service) OnEnd(ended func()) { s.ended = ended }
+
+// writeAndEnd is write for everything that can end sessions.
+func (s *Service) writeAndEnd(ctx context.Context, fn func(*store.Queries) error) error {
+	err := s.write(ctx, fn)
+	if err == nil {
+		s.ended()
+	}
+	return err
 }
 
 func fromStore(a store.Account) Account {
@@ -169,7 +184,7 @@ func (s *Service) SetFirstPassword(ctx context.Context, id, address, firstPasswo
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		if err := wantMember(ctx, q, id); err != nil {
 			return err
 		}
@@ -183,7 +198,7 @@ func (s *Service) SetFirstPassword(ctx context.Context, id, address, firstPasswo
 // DeleteMember deletes an account, but never its files. Whoever signed in to it
 // through a remote access provider is refused from then on.
 func (s *Service) DeleteMember(ctx context.Context, id string) error {
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		if err := wantMember(ctx, q, id); err != nil {
 			return err
 		}
@@ -243,7 +258,7 @@ func (s *Service) ChangePassword(ctx context.Context, who Session, address, oldP
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		p, err := q.GetPassword(ctx, who.Account.ID)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && p.Secret != oldHash) { // an admin was faster
 			return ErrWrongPassword
@@ -329,7 +344,7 @@ func (s *Service) syncAdminsLocked(ctx context.Context, changed Session) error {
 	for _, a := range res.GetAdmins() {
 		hashes[a.GetAccountId()] = a.GetPasswordHash()
 	}
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		accounts, err := q.ListAccounts(ctx)
 		if err != nil {
 			return err

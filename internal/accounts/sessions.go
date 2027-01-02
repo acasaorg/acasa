@@ -283,7 +283,7 @@ func (s *Service) Sessions(ctx context.Context, account Account) ([]Session, err
 
 // EndSession signs somebody out in one place. It only finds their own sessions.
 func (s *Service) EndSession(ctx context.Context, account Account, id string) error {
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		n, err := q.DeleteSession(ctx, store.DeleteSessionParams{ID: id, AccountID: account.ID})
 		return wantOne(n, err)
 	})
@@ -295,7 +295,7 @@ func (s *Service) EndTokens(ctx context.Context, tokens []string) error {
 	if len(tokens) == 0 {
 		return nil
 	}
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		for _, token := range tokens {
 			if err := q.DeleteSessionByToken(ctx, hashToken(token)); err != nil {
 				return err

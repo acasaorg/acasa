@@ -232,18 +232,41 @@ func TestTakingAnAppEndsOpenConnections(t *testing.T) {
 	h := newHome(t)
 	photos := h.add("photos", testApp(t, echo))
 	h.ok(errors.Join(h.Open(t.Context(), "photos"), h.Give(t.Context(), "photos", "ion")))
-	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", at(photos.Port))
-	h.ok(err)
-	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second)) // far less than a minute
-	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+at(photos.Port)+"\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: acasa_session="+token("ion")+"\r\n\r\n")
-	if _, err := conn.Read(make([]byte, 1)); err != nil {
-		t.Fatal(err)
-	}
+	conn := h.stay(photos.Port, "ion")
 	h.ok(h.Take(t.Context(), "photos", "ion"))
 	if _, err := io.Copy(io.Discard, conn); err != nil {
 		t.Error("the connection stayed open:", err)
 	}
+}
+
+func TestSigningOutEndsOpenConnections(t *testing.T) {
+	h := newHome(t)
+	photos := h.add("photos", testApp(t, echo))
+	h.ok(errors.Join(h.Open(t.Context(), "photos"), h.Give(t.Context(), "photos", "ion")))
+	h.people.OnEnd(h.Recheck)
+	ion, ana := h.stay(photos.Port, "ion"), h.stay(photos.Port, "ana")
+	h.ok(h.people.EndTokens(t.Context(), []string{token("ion")}))
+	if _, err := io.Copy(io.Discard, ion); err != nil {
+		t.Error("the connection stayed open:", err)
+	}
+	_ = ana.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := io.Copy(io.Discard, ana); err == nil {
+		t.Error("the connection of somebody else ended too")
+	}
+}
+
+// stay opens a WebSocket in an app and returns it once the app has answered.
+func (h *home) stay(port uint16, name string) net.Conn {
+	h.t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(h.t.Context(), "tcp", at(port))
+	h.ok(err)
+	h.t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second)) // far less than a minute
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+at(port)+"\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: acasa_session="+token(name)+"\r\n\r\n")
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
+		h.t.Fatal(err)
+	}
+	return conn
 }
 
 func TestAPortThatSomebodyElseHas(t *testing.T) {

@@ -35,6 +35,7 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - Before anything else, `acasad` asks the provider who the visitor is. Devices that belong to nobody, such as those with a tag or from another network, get `403`, also on the sign-in page. A connection that stays open is asked about again every minute.
 - The limit for wrong passwords counts for the device that the provider names, so one visitor can't lock out the others.
 - Whoever opens an app without being signed in comes to the sign-in page on the same name.
+- Whoever is signed out, or loses the account or an app, is out at once, also from a WebSocket that is open.
 - A stop of `acasad` leaves the node connected. Only turning remote access off disconnects it, and that also needs the password.
 
 | Call | What it does |
@@ -103,6 +104,8 @@ Without HTTPS, passkeys and installing the web app don't work, but the tunnel st
 - **`acasad` restarts:** the provider stays connected. Nobody comes in until `acasad` is back, and then everything is as before.
 - **The provider restarts:** it starts without apps, and `acasad` connects and publishes again.
 - **The provider wants to connect with other details than an admin approved:** the page says so and asks for the password again (`remote_not_approved`).
+- **The provider can't start:** `acasa doctor` names the unit that failed.
+- **acasa comes back from a backup:** remote access is off, and an admin turns it on again.
 - **Turning it off fails:** the page doesn't say that it is off until it is.
 - **An app or the provider couldn't be stopped:** the status shows it as failed until it has worked. After a restart, `acasad` no longer knows about it, because it doesn't save this yet.
 - **The provider is down or the internet is off:** acasa works at home as before.

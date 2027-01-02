@@ -261,6 +261,18 @@ func (g *Gateway) Recheck(app string) {
 	}
 }
 
+// RecheckAll is Recheck for every app, after somebody lost a session.
+func (g *Gateway) RecheckAll() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.changes++
+	for _, d := range g.doors {
+		for v := range d.inside {
+			go v.again()
+		}
+	}
+}
+
 // Remove closes the door as Close does, and forgets the app.
 func (g *Gateway) Remove(ctx context.Context, app string) error {
 	err := g.Close(ctx, app)

@@ -442,6 +442,9 @@ func (s *Service) Take(ctx context.Context, app, account string) error {
 	return err
 }
 
+// Recheck asks everybody who is inside an app whether they may still be there.
+func (s *Service) Recheck() { s.gate.RecheckAll() }
+
 // authenticate is asked for every request to an app and returns the
 // authenticated account ID for cookie sealing and account-switch checks.
 func (s *Service) authenticate(r *http.Request, app string) (string, error) {

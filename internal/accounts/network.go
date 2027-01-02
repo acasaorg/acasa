@@ -197,7 +197,7 @@ func (s *Service) SetNetworkProvider(ctx context.Context, want NetworkProvider, 
 		(want.NewPeople != Refuse && want.NewPeople != Ask && want.NewPeople != LetIn) {
 		return ErrBadChoice
 	}
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		before, err := q.GetNetworkProvider(ctx, want.Provider)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -578,7 +578,7 @@ func wantNoPassword(ctx context.Context, q *store.Queries, account string) error
 
 // RefuseVisitor keeps a visitor out until ForgetVisitor or AcceptVisitor.
 func (s *Service) RefuseVisitor(ctx context.Context, provider, id, revision string) error {
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		v, err := seen(ctx, q, provider, id, revision)
 		if err != nil {
 			return err
@@ -675,7 +675,7 @@ func (s *Service) NetworkIdentities(ctx context.Context, account string) ([]Netw
 // but never the last way in. With keepOut, which is for admins, the person is
 // refused from then on. Otherwise they are new again.
 func (s *Service) UnlinkIdentity(ctx context.Context, account, provider, id string, keepOut bool) error {
-	return s.write(ctx, func(q *store.Queries) error {
+	return s.writeAndEnd(ctx, func(q *store.Queries) error {
 		row, err := q.GetNetworkIdentity(ctx, store.GetNetworkIdentityParams{Provider: provider, Subject: id})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
