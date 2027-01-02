@@ -57,6 +57,8 @@ service HostService {
   rpc RemoveApp(RemoveAppRequest) returns (RemoveAppResponse);
   // GetApp returns the current state, port, and live container statuses of one app.
   rpc GetApp(GetAppRequest) returns (GetAppResponse);
+  // ListApps says how every app is, also those of which only the data is left.
+  rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
 }
 
 message GetStatusRequest {}
@@ -320,6 +322,17 @@ message GetAppResponse {
   bool docker_available = 5;
   bool ever_finished = 6;
   repeated AppContainer containers = 7;
+  // Somebody removed the app, and its data is still here. Also true while Docker
+  // is down, when state can't say it.
+  bool removed = 8;
+  // When its files were written, which is when it was installed.
+  google.protobuf.Timestamp installed_at = 9;
+}
+
+message ListAppsRequest {}
+
+message ListAppsResponse {
+  repeated GetAppResponse apps = 1;
 }
 
 enum AppState {
@@ -330,6 +343,8 @@ enum AppState {
   APP_STATE_STOPPED = 4;
   APP_STATE_REMOVED = 5;
   APP_STATE_DOCKER_UNAVAILABLE = 6;
+  // Its files can't be read. Only ListApps says it, and GetApp refuses.
+  APP_STATE_DAMAGED = 7;
 }
 
 message AppContainer {

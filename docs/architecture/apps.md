@@ -6,7 +6,7 @@ Installs apps from the catalogue and opens them through one door, the gateway. U
 
 Working today, in parts that are now being joined:
 
-- **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, and `GetApp` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
+- **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp` and `ListApps` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
 - **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It shows the apps of a small catalogue inside the program, and saves the setup of an app in `acasa.db`: its `.env`, Compose files, version and rule for updates. "Install", "Save", "Go back" and "Uninstall" change only this setup and are not wired to `acasa-hostd` yet (Task 2).
 - **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it yet (Task 3).
 

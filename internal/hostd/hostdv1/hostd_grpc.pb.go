@@ -40,6 +40,7 @@ const (
 	HostService_StopApp_FullMethodName           = "/acasa.hostd.v1.HostService/StopApp"
 	HostService_RemoveApp_FullMethodName         = "/acasa.hostd.v1.HostService/RemoveApp"
 	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
+	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -93,6 +94,8 @@ type HostServiceClient interface {
 	RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*RemoveAppResponse, error)
 	// GetApp returns the current state, port, and live container statuses of one app.
 	GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error)
+	// ListApps says how every app is, also those of which only the data is left.
+	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
 }
 
 type hostServiceClient struct {
@@ -294,6 +297,16 @@ func (c *hostServiceClient) GetApp(ctx context.Context, in *GetAppRequest, opts 
 	return out, nil
 }
 
+func (c *hostServiceClient) ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAppsResponse)
+	err := c.cc.Invoke(ctx, HostService_ListApps_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -345,6 +358,8 @@ type HostServiceServer interface {
 	RemoveApp(context.Context, *RemoveAppRequest) (*RemoveAppResponse, error)
 	// GetApp returns the current state, port, and live container statuses of one app.
 	GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error)
+	// ListApps says how every app is, also those of which only the data is left.
+	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -405,6 +420,9 @@ func (UnimplementedHostServiceServer) RemoveApp(context.Context, *RemoveAppReque
 }
 func (UnimplementedHostServiceServer) GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetApp not implemented")
+}
+func (UnimplementedHostServiceServer) ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListApps not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -708,6 +726,24 @@ func _HostService_GetApp_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_ListApps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAppsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListApps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListApps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListApps(ctx, req.(*ListAppsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -770,6 +806,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetApp",
 			Handler:    _HostService_GetApp_Handler,
+		},
+		{
+			MethodName: "ListApps",
+			Handler:    _HostService_ListApps_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

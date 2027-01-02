@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/catalogue"
@@ -832,73 +833,103 @@ func (s *Server) GetApp(ctx context.Context, req *hostdv1.GetAppRequest) (*hostd
 	if err := checkAppID(appID); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	cfg := s.appCfg
-	st, stErr := s.loadHostAppsLocked()
-	s.mu.Unlock()
-	if cfg.Runtime == nil || cfg.AppsDir == "" {
-		return nil, refuse(codes.FailedPrecondition, "APPS_NOT_CONFIGURED", "app runtime is not configured")
+	cfg, records, err := s.appRecords()
+	if err != nil {
+		return nil, err
 	}
-
-	dockerOK := cfg.Runtime.Ping(ctx) == nil
-	appDir := filepath.Join(cfg.AppsDir, appID)
-	meta, exists, err := readAppMeta(appDir)
+	app, err := lookAtApp(ctx, cfg, appID, records[appID], cfg.Runtime.Ping(ctx) == nil)
 	if err != nil {
 		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the stored app metadata cannot be read")
 	}
+	return app, nil
+}
+
+// ListApps implements the contract. It only reads, like GetApp.
+func (s *Server) ListApps(ctx context.Context, _ *hostdv1.ListAppsRequest) (*hostdv1.ListAppsResponse, error) {
+	cfg, records, err := s.appRecords()
+	if err != nil {
+		return nil, err
+	}
+	folders, err := os.ReadDir(cfg.AppsDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, internal(err)
+	}
+	dockerOK := cfg.Runtime.Ping(ctx) == nil
+	out := &hostdv1.ListAppsResponse{}
+	for _, folder := range folders {
+		appID := folder.Name()
+		if checkAppID(appID) != nil { // such as one that is just being made
+			continue
+		}
+		app, err := lookAtApp(ctx, cfg, appID, records[appID], dockerOK)
+		if err != nil {
+			app = &hostdv1.GetAppResponse{AppId: appID, State: hostdv1.AppState_APP_STATE_DAMAGED, DockerAvailable: dockerOK}
+		}
+		if app.GetState() != hostdv1.AppState_APP_STATE_NOT_INSTALLED { // removed in this moment
+			out.Apps = append(out.Apps, app)
+		}
+	}
+	return out, nil
+}
+
+// appRecords also answers when apps.json is damaged. The apps are then here
+// without their ports.
+func (s *Server) appRecords() (AppConfig, map[string]hostAppRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.appCfg.Runtime == nil || s.appCfg.AppsDir == "" {
+		return AppConfig{}, nil, refuse(codes.FailedPrecondition, "APPS_NOT_CONFIGURED", "app runtime is not configured")
+	}
+	st, err := s.loadHostAppsLocked()
+	if err != nil {
+		slog.Error("the ports of the apps can't be read", "error", err)
+		return s.appCfg, nil, nil
+	}
+	return s.appCfg, st.Apps, nil
+}
+
+func lookAtApp(ctx context.Context, cfg AppConfig, appID string, rec hostAppRecord, dockerOK bool) (*hostdv1.GetAppResponse, error) {
+	out := &hostdv1.GetAppResponse{AppId: appID, DockerAvailable: dockerOK}
+	appDir := filepath.Join(cfg.AppsDir, appID)
+	meta, exists, err := readAppMeta(appDir)
+	if err != nil {
+		return nil, err
+	}
 	if !exists {
-		return &hostdv1.GetAppResponse{
-			AppId:           appID,
-			State:           hostdv1.AppState_APP_STATE_NOT_INSTALLED,
-			DockerAvailable: dockerOK,
-		}, nil
+		out.State = hostdv1.AppState_APP_STATE_NOT_INSTALLED
+		return out, nil
 	}
-
-	var rec hostAppRecord
-	if stErr == nil {
-		rec = st.Apps[appID]
-	}
-
-	resp := &hostdv1.GetAppResponse{
-		AppId:           appID,
-		Version:         meta.Version,
-		HostPort:        uint32(rec.HostPort),
-		DockerAvailable: dockerOK,
-		EverFinished:    meta.EverFinished,
+	out.Version, out.HostPort, out.EverFinished = meta.Version, uint32(rec.HostPort), meta.EverFinished
+	out.Removed = rec.DesiredState == "removed"
+	if info, err := os.Stat(filepath.Join(appDir, appMetaDirName, appMetaFileName)); err == nil {
+		out.InstalledAt = timestamppb.New(info.ModTime())
 	}
 	if !dockerOK {
-		resp.State = hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE
-		return resp, nil
+		out.State = hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE
+		return out, nil
 	}
-
 	cs, err := cfg.Runtime.Containers(ctx, apps.Project(appID))
-	if err == nil {
-		anyRunning := false
-		for _, c := range cs {
-			if c.State == "running" {
-				anyRunning = true
-			}
-			resp.Containers = append(resp.Containers, &hostdv1.AppContainer{
-				Service: c.Service,
-				State:   c.State,
-				Status:  c.Status,
-			})
-		}
-		switch {
-		case anyRunning:
-			resp.State = hostdv1.AppState_APP_STATE_RUNNING
-		case !meta.EverFinished:
-			resp.State = hostdv1.AppState_APP_STATE_UNFINISHED
-		case len(cs) == 0 && rec.DesiredState == "removed":
-			resp.State = hostdv1.AppState_APP_STATE_REMOVED
-		default:
-			resp.State = hostdv1.AppState_APP_STATE_STOPPED
-		}
-		return resp, nil
+	if err != nil {
+		out.DockerAvailable = false
+		out.State = hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE
+		return out, nil //nolint:nilerr // the state says it
 	}
-	resp.DockerAvailable = false
-	resp.State = hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE
-	return resp, nil
+	anyRunning := false
+	for _, c := range cs {
+		anyRunning = anyRunning || c.State == "running"
+		out.Containers = append(out.Containers, &hostdv1.AppContainer{Service: c.Service, State: c.State, Status: c.Status})
+	}
+	switch {
+	case anyRunning:
+		out.State = hostdv1.AppState_APP_STATE_RUNNING
+	case !meta.EverFinished:
+		out.State = hostdv1.AppState_APP_STATE_UNFINISHED
+	case len(cs) == 0 && out.Removed:
+		out.State = hostdv1.AppState_APP_STATE_REMOVED
+	default:
+		out.State = hostdv1.AppState_APP_STATE_STOPPED
+	}
+	return out, nil
 }
 
 func (s *Server) buildAppSpec(m catalogue.AppManifest, appDir string, hostPort uint16, otherAppPorts []uint16, excludeExtraPorts bool) apps.App {

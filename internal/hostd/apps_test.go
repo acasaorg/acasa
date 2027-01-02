@@ -636,3 +636,44 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestListApps(t *testing.T) {
+	srv, rt, appsDir, now := setupAppServer(t)
+	list := func() []*hostdv1.GetAppResponse {
+		t.Helper()
+		out, err := srv.ListApps(t.Context(), &hostdv1.ListAppsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.GetApps()
+	}
+	if got := list(); len(got) != 0 {
+		t.Fatalf("an empty server has %v", got)
+	}
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+		t.Fatal(err)
+	}
+	// One that is just being made isn't an app, and a broken one doesn't hide the others.
+	for _, folder := range []string{".acasa-new-other-x", "broken"} {
+		if err := os.Mkdir(filepath.Join(appsDir, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := list()
+	if len(got) != 2 || got[0].GetAppId() != "broken" || got[0].GetState() != hostdv1.AppState_APP_STATE_DAMAGED {
+		t.Fatalf("got %v", got)
+	}
+	if kuma := got[1]; kuma.GetState() != hostdv1.AppState_APP_STATE_RUNNING || !kuma.GetEverFinished() || kuma.GetRemoved() || kuma.GetInstalledAt() == nil {
+		t.Errorf("got %v", kuma)
+	}
+
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: "uptime-kuma"}); err != nil {
+		t.Fatal(err)
+	}
+	rt.mu.Lock()
+	rt.pingErr = errors.New("down")
+	rt.mu.Unlock()
+	if kuma := list()[1]; !kuma.GetRemoved() || kuma.GetState() != hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE {
+		t.Errorf("without Docker, nobody knows that it was removed: %v", kuma)
+	}
+}
