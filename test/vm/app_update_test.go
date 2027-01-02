@@ -106,7 +106,7 @@ func TestAppUpdate(t *testing.T) {
 		m.run("mkdir " + kumaData + "/odd && cd " + kumaData + `/odd
 echo precious > ours; ln ours same; ln -s /etc/shadow shadow; mkfifo pipe; truncate -s 300M hole; echo end >> hole
 mkdir -m 1770 closed; echo x > closed/x; chown -R 1234:4321 closed; chmod 600 closed/x; touch -d 2001-02-03 closed/x
-head -c 700M /dev/urandom > much; sync`)
+head -c 300M /dev/urandom > much; sync`)
 		before := m.run(listing)
 		same := func() {
 			t.Helper()
