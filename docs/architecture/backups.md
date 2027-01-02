@@ -13,7 +13,7 @@ Encrypted copies of apps, files and acasa itself, and a way back to a working se
 - **An empty folder is an error, except in `Create`.** The disk is probably not connected.
 - **restic never runs with root rights,** and only `internal/platform` starts it. Never `restic restore`: a prepared backup decides there where a file goes.
 - The recovery key is never an argument, an environment variable, or in a log or an error.
-- No program with root rights opens `acasa.db`, neither the live one nor one from a backup.
+- No program with root rights opens `acasa.db` as a database, neither the live one nor one from a backup. `--undo` reads the bytes of the one from before, after it has made sure that it is a normal file, and gives them to `acasad`.
 - **No code deletes a backup.** Only what a stopped restic left is removed: files that are half written and older than a day.
 - A new file in `hostd/state` has to say whether it belongs in a backup. A test fails until it does.
 - The recovery key is shown at setup, and the user must confirm that it was saved.
@@ -54,15 +54,15 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back), `catalogue-
 **`acasa restore`** takes a backup from the folder that is set up, or with `--folder` from any other, with its key:
 
 1. It lists the backups, and reads the chosen one as Test does, into `updater/incoming`. Nothing has changed yet.
-2. It says which accounts come back and disappear, and who can be admin afterwards, and asks.
-3. It opens the journal of the updater, so from now on `acasa-hostd` changes no admin. `acasa-updater` [puts the data in place](../design/2027-01-02-restore-in-the-updater.md), or brings everything back.
+2. It says which accounts come back and disappear, who can be admin afterwards, and whether backups go to another folder from then on. Then it asks, and waits ten minutes at most, because nothing else may change acasa meanwhile, not even the nightly backup.
+3. It opens the journal of the updater, so from now on `acasa-hostd` changes no admin. `acasa-updater` [puts the data in place](../design/2027-01-02-restore-in-the-updater.md), or brings everything back. The updater finishes also when the terminal is gone. So the command shows the setup code before that.
 
 | The admins of this server | Afterwards |
 | --- | --- |
 | One of them is an admin in the backup, too | They stay, with today's passwords |
-| There is none yet, or none is in the backup | The server waits for its owner. The command prints a setup code and the names of the restored admins. Whoever enters the code with one of these names gets that account |
+| There is none yet, or none is in the backup | The server waits for its owner. The command prints a setup code and the names of the restored admins. Whoever enters the code with one of these names gets that account. If the code is lost, `sudo acasa admin reset` makes a new one |
 
-**`acasa restore --undo`** does the same with the data from before, in `backup/before-restore`. If the restore took the admins away, they come back. It can be undone, too. After 30 days, the nightly backup deletes that data.
+**`acasa restore --undo`** does the same with the data from before, in `backup/before-restore`. If the restore took the admins away, they come back, unless their credentials were damaged then. It can be undone, too. After 30 days, the nightly backup deletes that data. A server without nightly backups keeps it.
 
 A server that was restored from another folder makes its own backups there from then on.
 
@@ -85,6 +85,7 @@ A server that was restored from another folder makes its own backups there from 
 
 ## Limits
 
+- **A restore doesn't get rid of somebody who controls `acasad`.** The database is prepared with its rights and in its folder while the live one runs, so that program could change the result. The admin credentials in `acasa-hostd` stay safe. After a break-in, install acasa on a new system and restore there.
 - After a power cut, restic waits up to 30 minutes when another program has the process number of its old lock by chance.
 - After a restore, an admin from the backup who isn't one now can't sign in, and can't get an admin password yet.
 - The list also has backups that failed their test. Only the test says which one is good.

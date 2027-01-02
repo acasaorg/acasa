@@ -30,7 +30,8 @@ type backups struct {
 	in       *bufio.Reader
 	out      io.Writer
 	begin    func(ctx context.Context) (restoring, error)
-	screen   bool // somebody looks at it, and it can be cleared
+	patience time.Duration // with the last question of a restore
+	screen   bool          // somebody looks at it, and it can be cleared
 }
 
 func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -65,7 +66,7 @@ func newBackupsOf(paths release.Paths, stdout io.Writer) (*backups, error) {
 	return &backups{
 		begin:    func(ctx context.Context) (restoring, error) { return installer.BeginRestore(ctx, stdout) },
 		server:   backup.New(paths, filepath.Join(paths.Current, "bin"), brand.Version()),
-		sameDisk: platform.SameDisk, in: bufio.NewReader(os.Stdin), out: stdout,
+		sameDisk: platform.SameDisk, patience: 10 * time.Minute, in: bufio.NewReader(os.Stdin), out: stdout,
 		screen: err == nil && info.Mode()&fs.ModeCharDevice != 0,
 	}, nil
 }
@@ -74,7 +75,7 @@ func newBackupsOf(paths release.Paths, stdout io.Writer) (*backups, error) {
 type restoring interface {
 	Database() string
 	Plan(restored []string, before *release.Before) installer.Admins
-	Run(ctx context.Context, admins installer.Admins, before *release.Before) (code string, err error)
+	Run(ctx context.Context, admins installer.Admins, tell func(code string)) error
 	Close() error
 }
 

@@ -235,6 +235,9 @@ func follow(ctx context.Context, id string) (*release.Result, error) {
 		if _, err := platform.Running(ctx, release.UpdateUnit); err == nil {
 			stopped = 0
 		} else if stopped++; stopped > 10 && ctx.Err() == nil {
+			if j.Step == release.Keep {
+				return nil, errors.New("the updater has stopped after everything worked. Restart the server, and it finishes")
+			}
 			return nil, errors.New("the updater has stopped. Restart the server, and everything from before comes back")
 		}
 		select {

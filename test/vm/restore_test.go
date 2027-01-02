@@ -129,7 +129,7 @@ func TestRestore(t *testing.T) {
 			m.want("ls "+home+"/updater/journal.json 2>/dev/null || true", "")
 			m.want("test -s "+home+"/backup/before-restore/acasa.db && echo there", "there")
 		}
-		if out := m.run("echo yes | acasa restore --undo"); !strings.Contains(out, "acasa runs with the restored data") {
+		if out := m.run("echo yes | acasa restore --undo"); !strings.Contains(out, "acasa has the restored data") {
 			t.Errorf("after the cuts: %s", out)
 		}
 		clean()

@@ -67,9 +67,5 @@ func StateForRestore(dir, kept, to string) (code string, err error) {
 	if kept == "" {
 		return (&vault{dir: to}).newCode()
 	}
-	err = release.CopyFile(filepath.Join(kept, admins), filepath.Join(next, admins), 0o600)
-	if errors.Is(err, fs.ErrNotExist) { // they were lost then, too
-		return "", nil
-	}
-	return "", err
+	return "", release.CopyFile(filepath.Join(kept, admins), filepath.Join(next, admins), 0o600)
 }

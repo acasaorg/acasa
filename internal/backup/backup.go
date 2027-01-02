@@ -179,20 +179,30 @@ func (s *Server) Make(ctx context.Context, p Place) (good Good, err error) {
 	return good, nil
 }
 
+// nothingElse keeps every command away that changes the installation or its data.
+func (s *Server) nothingElse() (unlock func(), err error) {
+	unlock, err = lock(s.Paths.Alone)
+	if errors.Is(err, ErrBusy) {
+		return nil, errors.New("acasa is being installed, updated, restored or removed right now")
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Also a journal that can't be read is an open update.
+	if open, err := release.OpenUpdate(s.Paths.Updater); err != nil || open != nil {
+		unlock()
+		return nil, errors.Join(ErrUpdateOpen, err)
+	}
+	return unlock, nil
+}
+
 // gatherAlone keeps installs and updates away while the set is gathered.
 func (s *Server) gatherAlone(ctx context.Context, folder string) (Set, error) {
-	unlock, err := lock(s.Paths.Alone)
-	if errors.Is(err, ErrBusy) {
-		return Set{}, errors.New("acasa is being installed, updated or removed right now")
-	}
+	unlock, err := s.nothingElse()
 	if err != nil {
 		return Set{}, err
 	}
 	defer unlock()
-	// Also a journal that can't be read is an open update.
-	if open, err := release.OpenUpdate(s.Paths.Updater); err != nil || open != nil {
-		return Set{}, errors.Join(ErrUpdateOpen, err)
-	}
 	server, err := s.serverID()
 	if err != nil {
 		return Set{}, err

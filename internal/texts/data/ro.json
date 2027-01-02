@@ -4731,7 +4731,7 @@
   "appDeleteText": [
     {
       "t": "text",
-      "v": "Tot ce a fost salvat în această aplicație se șterge definitiv. acasa nu are o copie. Parola ta confirmă că vrei asta."
+      "v": "Tot ce a fost salvat în această aplicație se șterge de pe acest server și nu poți anula asta. Backupurile făcute înainte pot să conțină încă datele. Parola ta confirmă că vrei asta."
     }
   ],
   "appDeleteButton": [
@@ -4885,13 +4885,13 @@
   "errorAppUpdateStuck": [
     {
       "t": "text",
-      "v": "Actualizarea nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic."
+      "v": "Actualizarea nu a mers, și nici versiunea veche nu pornește. Nu s-a șters nimic."
     }
   ],
   "errorAppUpdateInterrupted": [
     {
       "t": "text",
-      "v": "Serverul s-a oprit în timpul ei."
+      "v": "Serverul s-a oprit în timpul actualizării."
     }
   ],
   "errorAppNoUpdate": [
@@ -4979,19 +4979,19 @@
     },
     {
       "t": "text",
-      "v": " nu a mers, iar versiunea veche nici ea nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou."
+      "v": " nu a mers, și nici versiunea veche nu pornește. Nu s-a șters nimic. Deschide pagina aplicației și apasă „Pornește” ca să încerci din nou."
     }
   ],
   "alertBackupFailedTitle": [
     {
       "t": "text",
-      "v": "Ultimul backup nu a mers"
+      "v": "Există o problemă cu backupurile"
     }
   ],
   "alertBackupFailedBody": [
     {
       "t": "text",
-      "v": "Backupurile mai vechi există în continuare, iar acasa încearcă din nou la noapte. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
+      "v": "acasa încearcă din nou la noapte. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
     }
   ],
   "alertBackupAppsTitle": [
@@ -5003,7 +5003,7 @@
   "alertBackupAppsBody": [
     {
       "t": "text",
-      "v": "Restul este în el, iar aplicațiile merg ca înainte. Ca să vezi ce aplicație lipsește, rulează „sudo acasa backup status” pe server."
+      "v": "Backupul în sine este bun, dar îi lipsește cel puțin o aplicație. Verifică dacă aplicațiile tale rulează. Ca să vezi care lipsește, rulează „sudo acasa backup status” pe server."
     }
   ],
   "alertBackupLateTitle": [
@@ -5015,7 +5015,7 @@
   "alertBackupLateBody": [
     {
       "t": "text",
-      "v": "Dacă serverul se strică acum, se pierde tot ce e mai nou decât ultimul backup bun. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
+      "v": "Dacă serverul se strică acum, pierzi tot ce nu este într-un backup bun. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
     }
   ],
   "alertBackupOkTitle": [
