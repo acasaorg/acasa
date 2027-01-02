@@ -54,7 +54,7 @@ The rule behind it: **first what everything else depends on, then what could los
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
 | 1 | `acasa-hostd` starts and stops one app (Uptime Kuma) | Apps are why people install acasa, and none runs today | The store, gateway, updates and backups of apps all need a running app. It is also the largest unknown |
-| 2 | "Install" in the store runs it (curated-only; hide unwired custom Compose) | Today the button only saves a setup, and unwired Compose editing breaks "show only what exists" | Needs 1. The signed list and Compose safety check must work before anybody can press Install |
+| 2 | "Install" in the store runs it (curated-only; hide unwired custom Compose) | Today the button only saves a setup, and unwired Compose editing breaks "show only what exists" | Needs 1. The list of apps and the Compose safety check must work before anybody can press Install |
 | 3 | Open the app through the gateway, and remove it cleanly | An app that only runs is of no use. What is left behind fills the disk | Needs 2. The gateway is written, and meets its first real app with sealed cookies and Host checks |
 | 4 | Quiesced app update and automatic rollback | Tested updates with code and data rollback are acasa's first promise | Needs a running app with data. Before backups, because both save app data and rollback is the smaller case |
 | 5 | Backup and restore acasa and app data on an empty machine | Without proven recovery from the recovery key alone, nobody should put real data on acasa | Needs 4. Before real daily use, because afterwards the data is real |
@@ -63,7 +63,7 @@ The rule behind it: **first what everything else depends on, then what could los
 
 | # | Task | Why we need it | Why at this place |
 | --- | --- | --- | --- |
-| 6 | Real signing key, first private release, and a spare PC that stays on | Only daily use on real hardware shows what VMs and `--fake` miss | Needs 1 to 5, otherwise there is nothing real to use |
+| 6 | Releases on GitHub without signing keys, the first private release, and a spare PC that stays on | Only daily use on real hardware shows what VMs and `--fake` miss | Needs 1 to 5, otherwise there is nothing real to use |
 | 7 | Live remote access with Tailscale and Headscale client | Daily dogfooding needs access away from home, using the shared `providers/tailscale` binary (Tailscale or an existing Headscale server) | Right after 6 so the spare PC is reachable away from home during daily use |
 | 8 | Multi-container curated apps (~10 tested apps: Vaultwarden, Jellyfin, Immich, etc.) | Single-container Uptime Kuma does not prove databases, generated secrets or shared folders | Needs 1 to 7 proven first; validates the store for real home-server stacks |
 | 8b | Compose apps of one's own, and changes to the Compose file and `.env` of a catalogue app | People can run what our store doesn't have, and try an app before they bring it to the catalogue | Needs 8, because it is the same work without our signature. The safety check stays, an admin proves who they are, and such an app gets no tested updates |
@@ -102,4 +102,4 @@ One line each. The owner decides when they come up.
 
 - NetBird's libraries have known security problems. Nothing starts that provider. Update them before it is used, because `checks.sh` fails until then.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
-- The starter list names Jellyfin "12.4", which isn't a valid version for the signed list. Task 6 needs "12.4.0" or another rule.
+- The starter list names Jellyfin "12.4", which isn't a valid version for the list. Task 8 needs "12.4.0" or another rule.

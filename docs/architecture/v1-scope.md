@@ -38,7 +38,7 @@ The decisions, taken on 23 December 2026:
 | --- | --- |
 | Licence | AGPL-3.0-or-later for everything: core, plugin SDK, plugins, catalogue, website and mobile apps |
 | Storage in v1 | SMART health, one disk (ext4 or Btrfs), several disks of any size as protected or full capacity, moving and combining, snapshots, encryption, `mergerfs` and `SnapRAID`. See the [design](../design/2027-01-02-seamless-storage.md). Existing mdadm, ZFS and Btrfs pools are shown read-only; ZFS pool creation stays post-1.0. See [storage.md](storage.md) |
-| Apps | Curated, signed, versioned Docker Compose catalogue (with upstream GitHub release changelogs in the UI and tested rollback). Compose apps of one's own and changes to catalogue apps come before v1.0, with proof by an admin and without tested updates. See [apps.md](apps.md) |
+| Apps | Curated, versioned Docker Compose catalogue (with upstream GitHub release changelogs in the UI and tested rollback). Compose apps of one's own and changes to catalogue apps come before v1.0, with proof by an admin and without tested updates. See [apps.md](apps.md) |
 | Urgent security fixes | Ship after automated tests, without waiting for a human tester. Rollback protects the user |
 | Versions | Always the latest stable release of everything, updated by a bot within days. Exceptions are in [held-back.md](../held-back.md) |
 | Plugins in v1 | Only the remote access contract is a public out-of-process gRPC plugin contract (separate systemd unit, no sandbox). It is marked experimental, as `remote_access.v1alpha1`, until a second provider runs on it. Other extension points stay internal Go interfaces until after 1.0. Plugin UI uses declarative JSON Schema |
