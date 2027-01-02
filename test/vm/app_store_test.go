@@ -45,7 +45,7 @@ func (m *machine) opens(who, want string) {
 	m.t.Helper()
 	var got string
 	for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
-		got, _ = m.try("curl -sS --max-time 10 --cookie /root/" + who + " -o /root/answer -w '%{http_code}' http://127.0.0.1:8100/api/entry-page && grep -o 'app_[a-z_]*' /root/answer || true")
+		got, _ = m.try("curl -sS --max-time 10 --cookie /root/" + who + " -o /root/answer -w '%{http_code}\\n' http://127.0.0.1:8100/api/entry-page && grep -o 'app_[a-z_]*' /root/answer || true")
 		if got = strings.ReplaceAll(got, "\n", " "); strings.TrimRight(got, " ") == want || want == "200" && strings.HasPrefix(got, "200") {
 			return
 		}
