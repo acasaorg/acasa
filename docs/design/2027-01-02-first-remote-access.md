@@ -1,6 +1,6 @@
 # Opening acasa from outside, with Tailscale or Headscale
 
-Status: proposed, waits for the owner · 2 January 2027 · Red · [Roadmap Task 7](../../ROADMAP.md)
+Status: being built with the proposed answers, and the owner can still change them · 2 January 2027 · Red · [Roadmap Task 7](../../ROADMAP.md)
 
 The smallest part of the agreed [wiring of remote access](2026-12-29-remote-access-wiring-and-sign-in.md) that is useful every day. The rest of that note stays agreed, for later.
 

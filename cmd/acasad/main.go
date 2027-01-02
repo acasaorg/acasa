@@ -49,6 +49,7 @@ func main() {
 	var o options
 	flag.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address to listen on, unless systemd passes a port")
 	flag.StringVar(&o.database, "database", "", "file with accounts and settings, created when missing")
+	flag.StringVar(&o.fronts, "fronts", "/run/acasad", "folder of acasad for the sockets to which remote access brings visitors")
 	flag.StringVar(&o.hostSocket, "host-socket", "", "Unix socket of acasa-hostd")
 	flag.StringVar(&o.releases, "releases", "", "website to look for new versions, instead of the one that this version knows. For tests")
 	copyTo := flag.String("copy-database", "", "copy the database to this new file, and stop")
@@ -81,10 +82,10 @@ func main() {
 }
 
 type options struct {
-	listen, database, hostSocket, releases string
-	fake                                   bool
-	ready                                  func()                       // for a test
-	monitor                                notifications.MonitorOptions // for a test
+	listen, database, hostSocket, releases, fronts string
+	fake                                           bool
+	ready                                          func()                       // for a test
+	monitor                                        notifications.MonitorOptions // for a test
 }
 
 func run(ctx context.Context, o options) (err error) {
@@ -137,17 +138,14 @@ func run(ctx context.Context, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	var features api.Services
+	pages := sync.OnceValue(func() http.Handler { return routes(features) }) // once they are all there
 	var raConnector remoteaccess.Connector
+	var provision remoteaccess.ControlPlaneProvisioner
 	if o.fake {
 		raConnector = remoteaccess.NewFakeConnector()
-	} else {
-		raConnector = remoteaccess.NewSocketConnector(filepath.Join(filepath.Dir(socket), "providers"))
-	}
-	raCtrl := remoteaccess.NewController(remoteaccess.ControllerOptions{
-		DB:        store,
-		Hub:       hub,
-		Connector: raConnector,
-		ProvisionControlPlane: func(ctx context.Context, serverURL, baseDomain string, headplaneEnabled bool) error {
+		// On a real server, Headscale would need a public address that acasa can't give it yet.
+		provision = func(ctx context.Context, serverURL, baseDomain string, headplaneEnabled bool) error {
 			hp := "false"
 			if headplaneEnabled {
 				hp = "true"
@@ -167,14 +165,25 @@ func run(ctx context.Context, o options) (err error) {
 				return saveErr
 			}
 			return installErr
-		},
+		}
+	} else {
+		raConnector = remoteaccess.NewKeeper(remoteaccess.KeeperOptions{
+			Sockets: filepath.Dir(filepath.Dir(socket)), Fronts: o.fronts,
+			Ways: func(ctx context.Context) ([]remoteaccess.Way, error) { return ways(ctx, features.Apps, pages()) },
+		})
+	}
+	raCtrl := remoteaccess.NewController(remoteaccess.ControllerOptions{
+		DB:                    store,
+		Hub:                   hub,
+		Connector:             raConnector,
+		ProvisionControlPlane: provision,
 	})
 	defer func() { err = errors.Join(err, raCtrl.Close()) }()
 	specsFn := metrics.ReadSpecs
 	if o.fake {
 		specsFn = metrics.FakeSpecs
 	}
-	features := api.Services{
+	features = api.Services{
 		Accounts:      people,
 		BackupsStatus: backupStatus(hostdv1.NewHostServiceClient(host)),
 		Activity:      activity.New(work, hostdv1.NewHostServiceClient(host), hub),
@@ -272,6 +281,9 @@ func run(ctx context.Context, o options) (err error) {
 	defer features.Jobs.Close()
 	features.Jobs.Resume(ctx)
 	background.Go(func() { features.AppRunner.KeepSettled(ctx) })
+	if err := raCtrl.Resume(ctx); err != nil {
+		slog.Error("remote access stays off", "error", err)
+	}
 	background.Go(func() { <-ctx.Done(); hub.Close() }) // or open pages would delay the stop
 
 	service.Ready()
@@ -279,7 +291,32 @@ func run(ctx context.Context, o options) (err error) {
 	if o.ready != nil {
 		o.ready()
 	}
-	return service.ServeHTTP(ctx, ln, routes(features))
+	return service.ServeHTTP(ctx, ln, pages())
+}
+
+// ways are what people can reach through remote access: acasa, and each app on the
+// port that it has at home. So the store finds them in the same way.
+func ways(ctx context.Context, apps *gateway.Service, pages http.Handler) ([]remoteaccess.Way, error) {
+	known, err := apps.List(ctx, accounts.Account{Role: accounts.Admin})
+	if err != nil {
+		return nil, err
+	}
+	out := []remoteaccess.Way{{ID: remoteaccess.Home, Name: remoteaccess.Home, Serve: remoteaccess.WhileKnown(pages)}}
+	for _, app := range known {
+		out = append(out, remoteaccess.Way{
+			ID: "app-" + app.ID, Name: app.ID, Port: uint32(app.Port),
+			Serve: func(w http.ResponseWriter, r *http.Request, v remoteaccess.Visitor) {
+				apps.Through(app.ID, v.Home, func(r *http.Request) (accounts.Peer, error) {
+					peer, err := v.Ask(r.Context())
+					if err != nil && r.Context().Err() == nil {
+						return peer, gateway.ErrNotAllowed
+					}
+					return peer, err
+				}).ServeHTTP(w, r)
+			},
+		})
+	}
+	return out, nil
 }
 
 // backupStatus asks acasa-hostd, because acasad can't see the backups.

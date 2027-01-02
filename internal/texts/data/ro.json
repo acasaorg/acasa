@@ -3975,7 +3975,7 @@
   "settingsRemoteTailscaleDesc": [
     {
       "t": "text",
-      "v": "Connect acasa as a node on your Tailscale tailnet with automatic HTTPS and optional Services."
+      "v": "Connect acasa as a node on your Tailscale tailnet with automatic HTTPS."
     }
   ],
   "settingsRemoteHeadscaleDesc": [
@@ -4062,24 +4062,6 @@
       "v": "Used once to connect and never saved to disk. Leave blank to sign in through a browser link."
     }
   ],
-  "settingsRemoteServicesLabel": [
-    {
-      "t": "text",
-      "v": "Enable Tailscale Services"
-    }
-  ],
-  "settingsRemoteServicesHelp": [
-    {
-      "t": "text",
-      "v": "Give household apps separate Tailscale hostnames using a tagged node."
-    }
-  ],
-  "settingsRemoteTagsLabel": [
-    {
-      "t": "text",
-      "v": "ACL tags (comma-separated)"
-    }
-  ],
   "settingsRemoteConnect": [
     {
       "t": "text",
@@ -4090,6 +4072,12 @@
     {
       "t": "text",
       "v": "Disconnect"
+    }
+  ],
+  "settingsRemoteDisconnectText": [
+    {
+      "t": "text",
+      "v": "Nimeni nu mai poate deschide acasa sau aplicațiile din afara casei, până când un administrator se conectează din nou. Acasă, totul rămâne la fel."
     }
   ],
   "settingsRemoteOpenSignIn": [
@@ -4156,6 +4144,24 @@
     {
       "t": "text",
       "v": "The remote access provider service is not running on this server yet."
+    }
+  ],
+  "errorRemoteNotApproved": [
+    {
+      "t": "text",
+      "v": "Serverul vrea să se conecteze cu alte date decât cele confirmate de un administrator. Introdu parola și conectează din nou."
+    }
+  ],
+  "errorRemoteConnectFailed": [
+    {
+      "t": "text",
+      "v": "Serverul nu a putut intra în rețea. Verifică cheia și adresa. acasa încearcă în continuare."
+    }
+  ],
+  "errorRemotePublishFailed": [
+    {
+      "t": "text",
+      "v": "Serverul este în rețea, dar acasa nu poate fi deschisă acolo încă. La Tailscale, activează certificatele HTTPS în consola de administrare."
     }
   ],
   "homeUp": [
@@ -4794,6 +4800,22 @@
     {
       "t": "text",
       "v": " și a datelor ei"
+    }
+  ],
+  "activityRemoteOn": [
+    {
+      "t": "text",
+      "v": "Accesul de la distanță a fost pornit prin "
+    },
+    {
+      "t": "arg",
+      "n": "provider"
+    }
+  ],
+  "activityRemoteOff": [
+    {
+      "t": "text",
+      "v": "Accesul de la distanță a fost oprit"
     }
   ],
   "errorAppDeleteAgain": [

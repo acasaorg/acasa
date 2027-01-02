@@ -38,7 +38,7 @@ func TestSystemSpecsAndRemoteAccessRoutes(t *testing.T) {
 		method: "POST",
 		path:   "/api/v1/remote-access/connect",
 		token:  ana,
-		body:   `{"provider":"tailscale","hostname":"mybox","auth_key":"tskey-auth-super-secret"}`,
+		body:   `{"provider":"tailscale","hostname":"mybox","auth_key":"tskey-auth-super-secret","password":"` + anaPassword + `"}`,
 	})
 	s.want(a, 200, "")
 	if a.json["state"] != "connected" || strings.Contains(a.Body.String(), "tskey-auth-super-secret") {
@@ -57,7 +57,7 @@ func TestSystemSpecsAndRemoteAccessRoutes(t *testing.T) {
 		method: "POST",
 		path:   "/api/v1/remote-access/connect",
 		token:  ana,
-		body:   `{"provider":"headscale","headscale_role":"control_plane","headplane_enabled":true,"control_url":"https://hs.example.com","base_domain":"home.internal","hostname":"acasa"}`,
+		body:   `{"provider":"headscale","headscale_role":"control_plane","headplane_enabled":true,"control_url":"https://hs.example.com","base_domain":"home.internal","hostname":"acasa","password":"` + anaPassword + `"}`,
 	})
 	s.want(a, 200, "")
 	if a.json["state"] != "connected" || a.json["headscale_role"] != "control_plane" {
@@ -76,11 +76,11 @@ func TestSystemSpecsAndRemoteAccessRoutes(t *testing.T) {
 		method: "POST",
 		path:   "/api/v1/remote-access/connect",
 		token:  ana,
-		body:   `{"provider":"netbird"}`,
+		body:   `{"provider":"netbird","password":"` + anaPassword + `"}`,
 	}), 501, "remote_provider_coming_soon")
 
 	// Disconnect resets state to disconnected.
-	a = s.send(request{method: "POST", path: "/api/v1/remote-access/disconnect", token: ana})
+	a = s.send(request{method: "POST", path: "/api/v1/remote-access/disconnect", token: ana, body: `{"password":"` + anaPassword + `"}`})
 	s.want(a, 200, "")
 	if a.json["state"] != "disconnected" {
 		t.Fatalf("expected disconnected, got %s", a.Body)

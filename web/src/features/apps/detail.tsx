@@ -429,9 +429,15 @@ export function AppDetail() {
   }
   if (
     isAdmin &&
-    ["removed", "unfinished", "damaged", "running", "stopped", "update_stuck", "restoring"].includes(
-      app.state,
-    )
+    [
+      "removed",
+      "unfinished",
+      "damaged",
+      "running",
+      "stopped",
+      "update_stuck",
+      "restoring",
+    ].includes(app.state)
   )
     more.push({
       id: "delete",

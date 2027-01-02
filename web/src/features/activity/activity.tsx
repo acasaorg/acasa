@@ -200,6 +200,12 @@ function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
       break;
     case "restore-acasa":
       return <FormattedMessage id="activityRestore" />;
+    case "turn-on-remote-access": {
+      const provider = details["provider"] === "headscale" ? "Headscale" : "Tailscale";
+      return <FormattedMessage id="activityRemoteOn" values={{ provider }} />;
+    }
+    case "turn-off-remote-access":
+      return <FormattedMessage id="activityRemoteOff" />;
     case "update-acasa": {
       const { from, to } = details;
       if (from && to)
