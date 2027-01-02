@@ -117,3 +117,27 @@ func TestCheckUpdatesJournalAndResult(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckUpdatesWithoutGitHub(t *testing.T) {
+	t.Parallel()
+	folder, now := t.TempDir(), time.Now()
+	cfg := Config{DataDir: t.TempDir(), ListsDir: folder}
+	for _, c := range []struct {
+		days int
+		want string
+	}{{6, "none"}, {7, "list_old"}} {
+		for file, age := range map[string]int{"release.json": c.days, "looked": 0} {
+			at := now.AddDate(0, 0, -age)
+			path := filepath.Join(folder, file)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := checkUpdates(cfg); got.Code != c.want {
+			t.Errorf("after %d days: got %+v, want %s", c.days, got, c.want)
+		}
+	}
+}

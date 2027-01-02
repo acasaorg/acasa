@@ -39,8 +39,8 @@ MODULE := github.com/acasaorg/acasa/internal
 # -s -w leaves out what only a debugger reads, and halves the download.
 programs:
 	mkdir -p $(BIN)
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
-		$(MODULE)/channel.site=$(TEST_SITE))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_VERSION),-X \
+		$(MODULE)/channel.site=$(or $(TEST_SITE),none))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
 # Bundled Docker Compose v5 binary, matching compose-go in go.mod. Built per
 # GOARCH into a cached path under .dev/compose so amd64 and arm64 releases never
@@ -84,10 +84,11 @@ release: build compose restic
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
 		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose acasa-restic) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
-# What the website needs for a first installation: install.sh, and an archive for
-# each processor. Their checksums are in the script, so it fits only to them.
-# They belong at the top of this website.
-SITE := $(or $(TEST_SITE),$(if $(TEST_VERSION),,https://orga.casa))
+# What a first installation needs: install.sh, and an archive for each processor.
+# Their checksums are in the script, so it fits only to them. The script belongs on
+# the branch "releases", and the archives to the release on GitHub.
+SITE := $(or $(TEST_SITE),$(if $(TEST_VERSION),,https://github.com/acasaorg/acasa/releases/download))
+SCRIPT := $(or $(TEST_SITE),https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases)
 SITE_FOLDER := $(RELEASES)/site
 .PHONY: install-script
 install-script:
@@ -95,7 +96,7 @@ install-script:
 	GOARCH=arm64 $(MAKE) release
 	GOARCH=amd64 $(MAKE) release
 	version="$$(cat $(RELEASES)/version)"; mkdir -p "$(SITE_FOLDER)/$$version"; \
-	fill=(-e "s|@VERSION@|$$version|g" -e "s|@SITE@|$(SITE)|g"); \
+	fill=(-e "s|@VERSION@|$$version|g" -e "s|@SITE@|$(SITE)|g" -e "s|@SCRIPT@|$(SCRIPT)|g"); \
 	for processor in amd64 arm64; do \
 		archive="$(SITE_FOLDER)/$$version/acasa-$$version-linux-$$processor.tar.gz"; \
 		cp "$(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$processor.tar.gz" "$$archive"; \

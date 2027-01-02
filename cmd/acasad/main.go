@@ -121,9 +121,9 @@ func run(ctx context.Context, o options) (err error) {
 	if filepath.Base(dataDir) == "core" {
 		dataDir = filepath.Dir(dataDir)
 	}
-	source := channel.Built()
+	source := channel.Built(brand.Version())
 	if o.releases != "" {
-		source.Site = o.releases
+		source = channel.At(o.releases)
 	}
 	people := accounts.New(store, hostdv1.NewHostServiceClient(host))
 	news := selfupdate.New(selfupdate.Options{

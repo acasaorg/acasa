@@ -127,7 +127,7 @@ func run(ctx context.Context, o options) error {
 
 // listsFor is nil when this version looks for nothing.
 func listsFor(o options) (*hostd.Lists, error) {
-	source, name := channel.Built(), channel.Of(brand.Version())
+	source, name := channel.Built(brand.Version()), channel.Of(brand.Version())
 	if !o.fake {
 		if o.releases != "" {
 			return nil, errors.New("--releases needs --fake")
@@ -138,7 +138,7 @@ func listsFor(o options) (*hostd.Lists, error) {
 		return hostd.ListsOnServer(o.dir), nil
 	}
 	if o.releases != "" {
-		source.Site = o.releases
+		source = channel.At(o.releases)
 	}
 	if !source.Known() || name == "" {
 		return nil, nil

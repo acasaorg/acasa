@@ -25,7 +25,7 @@ func TestFetch(t *testing.T) {
 		_, _ = w.Write([]byte(text))
 	}))
 	defer server.Close()
-	from, folder := channel.Source{Site: server.URL}, t.TempDir()
+	from, folder := channel.At(server.URL), t.TempDir()
 	want := func(l List, want string) time.Time {
 		t.Helper()
 		got, loaded, err := l.Read(folder)
@@ -65,6 +65,23 @@ func TestFetch(t *testing.T) {
 	}
 	if loaded := want(Apps, "newer apps"); time.Since(loaded) > time.Minute {
 		t.Errorf("loaded at %s", loaded)
+	}
+}
+
+func TestGitHubIsAskedTooOften(t *testing.T) {
+	asked, answer := 0, http.StatusTooManyRequests
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.WriteHeader(answer)
+	}))
+	defer server.Close()
+	folder := t.TempDir()
+	if err := Fetch(t.Context(), channel.At(server.URL), "beta", folder); err == nil || !Refused(folder) || asked != 1 {
+		t.Errorf("got %v after %d questions", err, asked)
+	}
+	answer = http.StatusInternalServerError
+	if err := Fetch(t.Context(), channel.At(server.URL), "beta", folder); err == nil || Refused(folder) || asked != 3 {
+		t.Errorf("got %v after %d questions", err, asked)
 	}
 }
 

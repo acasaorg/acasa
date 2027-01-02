@@ -84,6 +84,7 @@ type Config struct {
 	SysDir      string
 	EtcDir      string
 	RunDir      string
+	ListsDir    string
 	Network     func(context.Context) (network.Status, error)
 	UnitState   func(ctx context.Context, unit string) (string, error)
 	Now         func() time.Time

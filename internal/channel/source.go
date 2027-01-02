@@ -11,22 +11,57 @@ import (
 	"time"
 )
 
-// site is the website with the releases, such as https://example.com/releases.
-// Only a build for tests has one yet.
+// site is for builds for tests, which look there instead of on GitHub. With "none",
+// they look nowhere.
 var site string
+
+// Only what is in our organisation on GitHub is trusted, so nobody can change these
+// addresses in the settings. docs/architecture/releases.md has the reasons.
+const (
+	branch = "/refs/heads/releases"
+	files  = "https://raw.githubusercontent.com/acasaorg/"
+)
+
+var github = Source{
+	Versions: files + "acasa" + branch,
+	Apps:     files + "acasa-apps" + branch,
+	Archives: "https://github.com/acasaorg/acasa/releases/download",
+}
 
 // ErrUnreachable means that the website didn't send what it should. Perhaps
 // there is no internet.
-var ErrUnreachable = errors.New("the website with the releases can't be reached")
+var ErrUnreachable = errors.New("GitHub can't be reached")
 
-// Source is where the releases of acasa come from.
-type Source struct{ Site string }
+// ErrTooOften is an ErrUnreachable, too. GitHub wants to be asked less often.
+var ErrTooOften = fmt.Errorf("%w: it was asked too often", ErrUnreachable)
 
-// Built is the source that this version was built with.
-func Built() Source { return Source{Site: site} }
+// Source has the addresses where everything comes from.
+type Source struct {
+	Versions string // <channel>/release.json
+	Apps     string // index.json, and <app>/<version>/
+	Archives string // <version>/<archive>
+}
+
+// At is one website for everything, for tests.
+func At(site string) Source {
+	site = strings.TrimSuffix(site, "/")
+	return Source{Versions: site, Apps: site + "/apps", Archives: site}
+}
+
+// Built is the source for a version of acasa. One that somebody built themselves
+// belongs to no channel, so there is none.
+func Built(version string) Source {
+	switch {
+	case Of(version) == "" || site == "none":
+		return Source{}
+	case site != "":
+		return At(site)
+	}
+	return github
+}
 
 // Known says whether there is a source at all.
-func (s Source) Known() bool { return s.Site != "" }
+func (s Source) Known() bool { return s.Versions != "" }
 
 // Processor is the one of this server.
 const Processor = runtime.GOARCH
@@ -40,21 +75,35 @@ const (
 	longRest  = 30 * time.Second
 )
 
-// client follows no redirects. They would tell another website that this server
-// uses acasa, and a Wi-Fi that wants a sign-in first answers with one.
-var client = &http.Client{
-	Transport: func() http.RoundTripper {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.DisableCompression = true
-		return t
-	}(),
+var transport = func() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableCompression = true
+	return t
+}()
+
+// forLists follows no redirects, because a Wi-Fi that wants a sign-in first answers
+// with one.
+var forLists = &http.Client{
+	Transport:     transport,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// forArchives follows GitHub to where it keeps the files of a release. That address
+// ends after some time, so each part of a download begins at the lasting one.
+var forArchives = &http.Client{Transport: transport, CheckRedirect: onlyHTTPS}
+
+func onlyHTTPS(next *http.Request, before []*http.Request) error {
+	if next.URL.Scheme != "https" || len(before) > 3 {
+		return http.ErrUseLastResponse
+	}
+	next.Header.Del("Referer")
+	return nil
 }
 
 // get asks like for any other file. The request says nothing about this server,
 // not even its version.
-func (s Source) get(ctx context.Context, name string, from int64) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.Site, "/")+"/"+name, nil)
+func get(ctx context.Context, client *http.Client, address string, from int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +117,9 @@ func (s Source) get(ctx context.Context, name string, from int64) (*http.Respons
 	}
 	if res.StatusCode != http.StatusOK && (from == 0 || res.StatusCode != http.StatusPartialContent) {
 		_ = res.Body.Close()
+		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w (%s)", ErrTooOften, res.Status)
+		}
 		return nil, fmt.Errorf("%w: %s", ErrUnreachable, res.Status)
 	}
 	return res, nil
@@ -75,15 +127,19 @@ func (s Source) get(ctx context.Context, name string, from int64) (*http.Respons
 
 // File loads the release.json of a channel. Open checks it.
 func (s Source) File(ctx context.Context, channel string) ([]byte, error) {
-	return s.Small(ctx, channel+"/release.json", MaxFile)
+	return small(ctx, s.Versions+"/"+channel+"/release.json", MaxFile)
 }
 
-// Small loads a small file of the website. One that is too large comes back one
-// byte longer than most, and whoever checks the file refuses it.
-func (s Source) Small(ctx context.Context, name string, most int64) ([]byte, error) {
+// AppFile loads a small file about the apps. One that is too large comes back one byte
+// longer than most, and whoever checks the file refuses it.
+func (s Source) AppFile(ctx context.Context, name string, most int64) ([]byte, error) {
+	return small(ctx, s.Apps+"/"+name, most)
+}
+
+func small(ctx context.Context, address string, most int64) ([]byte, error) {
 	ctx, stop := context.WithTimeout(ctx, listTime)
 	defer stop()
-	res, err := s.get(ctx, name, 0)
+	res, err := get(ctx, forLists, address, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +177,8 @@ func (s Source) Archive(ctx context.Context, version string, from, size int64, p
 			last, rest = time.Now(), firstRest
 		case time.Since(last) >= patience:
 			return err
+		case errors.Is(err, ErrTooOften):
+			rest = longRest
 		}
 		select {
 		case <-time.After(rest):
@@ -137,7 +195,7 @@ func (s Source) piece(ctx context.Context, version string, from, size int64, tak
 	defer stop()
 	still := time.AfterFunc(silence, stop)
 	defer still.Stop()
-	res, err := s.get(ctx, version+"/"+ArchiveName(version, Processor), from)
+	res, err := get(ctx, forArchives, s.Archives+"/"+version+"/"+ArchiveName(version, Processor), from)
 	if err != nil {
 		return 0, err
 	}

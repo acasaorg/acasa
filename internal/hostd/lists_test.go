@@ -3,6 +3,8 @@ package hostd
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -67,8 +69,44 @@ func TestGetListsSaysWhatTheLastLookBrought(t *testing.T) {
 	get(false, true)
 	h.server.lists.Load = func(ctx context.Context) error {
 		time.Sleep(20 * time.Millisecond) // the clock of the file system is coarse
-		return lists.Fetch(ctx, channel.Source{Site: "http://127.0.0.1:1"}, "stable", h.server.lists.Folder)
+		return lists.Fetch(ctx, channel.At("http://127.0.0.1:1"), "stable", h.server.lists.Folder)
 	}
 	get(false, true)
 	get(true, false)
+}
+
+func TestWaitingLongerWhenGitHubRefuses(t *testing.T) {
+	h, looks, refuses := claimed(t), 0, true
+	l := h.server.lists
+	l.Pause = time.Minute
+	l.Load = func(context.Context) error {
+		looks++
+		file := filepath.Join(l.Folder, "refused")
+		if refuses {
+			return os.WriteFile(file, nil, 0o600)
+		}
+		return os.Remove(file)
+	}
+	after := func(pause time.Duration, want int) {
+		t.Helper()
+		looks = 0
+		if !l.looked.IsZero() {
+			l.looked = time.Now().Add(-pause)
+		}
+		h.server.look(t.Context())
+		if looks != want {
+			t.Errorf("after %s: %d looks, want %d", pause, looks, want)
+		}
+	}
+	after(0, 1)
+	after(119*time.Second, 0)
+	after(2*time.Minute, 1)
+	after(239*time.Second, 0)
+	for range 10 {
+		after(longestPause, 1)
+	}
+	refuses = false
+	after(59*time.Minute, 0)
+	after(longestPause, 1)
+	after(time.Minute, 1)
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -54,11 +55,17 @@ func Fetch(ctx context.Context, from channel.Source, name, folder string) error 
 	if err := release.WriteFile(filepath.Join(folder, beganFile), nil, 0o600); err != nil {
 		return err
 	}
-	return errors.Join(
-		Versions.fetch(ctx, from, name+"/release.json", folder),
-		Apps.fetch(ctx, from, "apps/index.json", folder),
-		release.WriteFile(filepath.Join(folder, lookedFile), nil, 0o600),
-	)
+	err := Versions.save(folder)(from.File(ctx, name))
+	if !errors.Is(err, channel.ErrTooOften) {
+		err = errors.Join(err, Apps.save(folder)(from.AppFile(ctx, "index.json", Apps.most)))
+	}
+	refused := filepath.Join(folder, refusedFile)
+	if errors.Is(err, channel.ErrTooOften) {
+		err = errors.Join(err, release.WriteFile(refused, nil, 0o600))
+	} else if gone := os.Remove(refused); !errors.Is(gone, fs.ErrNotExist) {
+		err = errors.Join(err, gone)
+	}
+	return errors.Join(err, release.WriteFile(filepath.Join(folder, lookedFile), nil, 0o600))
 }
 
 // The time of these files says when the last look began and when it ended, also
@@ -66,13 +73,27 @@ func Fetch(ctx context.Context, from channel.Source, name, folder string) error 
 const (
 	beganFile  = "began"
 	lookedFile = "looked"
+	// refusedFile is there while GitHub wants to be asked less often.
+	refusedFile = "refused"
 )
+
+// Refused says whether GitHub wants to be asked less often.
+func Refused(folder string) bool { return !changed(folder, refusedFile).IsZero() }
 
 // Began says when the last look began. A list that is older wasn't loaded then.
 func Began(folder string) time.Time { return changed(folder, beganFile) }
 
 // Looked says when the last look ended.
 func Looked(folder string) time.Time { return changed(folder, lookedFile) }
+
+// Silent says for how long GitHub hasn't sent a list although somebody has looked.
+func Silent(folder string) time.Duration {
+	loaded := changed(folder, Versions.file)
+	if loaded.IsZero() {
+		return 0
+	}
+	return Looked(folder).Sub(loaded)
+}
 
 func changed(folder, name string) time.Time {
 	info, err := os.Lstat(filepath.Join(folder, name))
@@ -82,18 +103,19 @@ func changed(folder, name string) time.Time {
 	return info.ModTime()
 }
 
-func (l List) fetch(ctx context.Context, from channel.Source, name, folder string) error {
-	text, err := from.Small(ctx, name, l.most)
-	if err == nil && (len(text) == 0 || int64(len(text)) > l.most) {
-		err = errors.New("it is empty or too large")
+func (l List) save(folder string) func([]byte, error) error {
+	return func(text []byte, err error) error {
+		if err == nil && (len(text) == 0 || int64(len(text)) > l.most) {
+			err = errors.New("it is empty or too large")
+		}
+		if err == nil {
+			err = l.Put(folder, text)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", l.file, err)
+		}
+		return nil
 	}
-	if err == nil {
-		err = l.Put(folder, text)
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	return nil
 }
 
 // Put replaces a list. Tests use it too.

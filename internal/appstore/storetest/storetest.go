@@ -316,7 +316,7 @@ func NewSite(t testing.TB, now time.Time, versions map[string]string) *Site {
 
 // Source is the one that acasad asks.
 func (s *Site) Source() channel.Source {
-	return channel.Source{Site: s.URL}
+	return channel.At(s.URL)
 }
 
 // Set replaces a file, and nil takes it away.
