@@ -4,9 +4,9 @@ Status: Partial · Step 0 · Risk: Yellow · Code: go.mod, web/package.json, mis
 
 What acasa is built with, why, how sure we are of each choice, and how everything stays current.
 
-In use today: Go, Huma, gRPC, SQLite, sqlc, `compose-go` (only to check files), procfs, go-systemd, restic (only in tests), React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, TanStack Query and Router, Tailwind CSS, react-intl, Playwright, Bun, golangci-lint, mise and QEMU. The exact versions are in the lockfiles.
+In use today: Go, Huma, gRPC, SQLite, sqlc, `compose-go` and bundled `acasa-compose` v5.8.1 (`tools/compose`), procfs, go-systemd, restic (only in tests), React with the React Compiler, TypeScript, Vite, `@hey-api/openapi-ts`, oxlint, oxfmt, Vitest, TanStack Query and Router, Tailwind CSS, react-intl, Playwright, Bun, golangci-lint, mise and QEMU. The exact versions are in the lockfiles.
 
-**Planned, and not in the code yet:** the Moby client, the Compose binary, CertMagic, go-webauthn, the MCP SDK, the libraries for HEIC and WebP, FFmpeg, TanStack Virtual, uPlot, xterm.js, CodeMirror and GoReleaser.
+**Planned, and not in the code yet:** the Moby client, CertMagic, go-webauthn, the MCP SDK, the libraries for HEIC and WebP, FFmpeg, TanStack Virtual, uPlot, xterm.js, CodeMirror and GoReleaser.
 
 ## Rules
 

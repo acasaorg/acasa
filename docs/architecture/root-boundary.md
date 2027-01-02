@@ -4,13 +4,13 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, cmd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates. It has no request for disks or apps yet, so every rule about them below is a rule for that code.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, installs/starts/stops/removes signed curated apps through bundled `acasa-compose`, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates; wiring apps into the store and gateway comes next. It has no request for disks yet, so every rule about disks below is a rule for that code.
 
 ## Rules
 
 - `acasad` has no root rights and no access to the Docker socket. Docker access is equivalent to root.
 - `acasa-hostd` is root and never listens on the network. It accepts a fixed list of typed gRPC requests. It has no "run this command" request and never will.
-- `acasad` asks for "install app `immich` version X with these settings". It never sends Compose text, or file paths that `acasa-hostd` would trust.
+- `acasad` asks for "install app `immich` version X with these settings" and may pass raw signed catalogue bytes (mirroring `UpdateAcasa`), which `acasa-hostd` treats as untrusted until verified. `acasad` never sends Compose text or file paths that `acasa-hostd` would trust.
 - `acasa-hostd` loads the app from the catalogue, checks the signature, and validates the Compose YAML through `compose-go` itself. It then writes out the checked, fully resolved result and gives Compose *that* file, never the original. What was checked is exactly what runs.
 - **The written file must mean the same when it is read again.** `compose-go` writes `$$` as `$`, and Compose would then replace variables a second time. So `acasa-hostd` doubles `$` in values, reads its own file again, compares, and runs nothing if anything differs. See the [design note](../design/2026-12-24-one-binary-and-compose.md).
 - **Only Compose fields on a fixed list are accepted, everything else is refused.** Compose has fields that nobody expects: `provider` starts a program on the host, as root. The list lives in `internal/apps/check.go`. Changing it is always a red change.
@@ -71,4 +71,4 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Not yet
 
-Passkeys, actions for disks and apps, and wiring `internal/catalogue` and `internal/apps` into `acasa-hostd`.
+Passkeys, actions for disks, and wiring `acasad`'s store and gateway to `acasa-hostd`'s app RPCs.

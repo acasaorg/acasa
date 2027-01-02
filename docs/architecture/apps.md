@@ -4,11 +4,11 @@ Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/app
 
 Installs apps from the catalogue and opens them through one door, the gateway. Updating and rolling back is in [app-updates.md](app-updates.md).
 
-Working today, in three parts that **don't work together yet, so no app runs on a server**:
+Working today, in parts that are now being joined:
 
-- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It shows the apps of a small catalogue inside the program, and saves the setup of an app in `acasa.db`: its `.env`, Compose files, version and rule for updates. "Install", "Save", "Go back" and "Uninstall" change only this setup. Nothing pulls an image or starts a container.
-- **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it.
-- **The check of a Compose file,** `Check` and `CheckFolders` in `internal/apps`, and the signed catalogue in `internal/catalogue`. No program calls them.
+- **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, and `GetApp` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
+- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It shows the apps of a small catalogue inside the program, and saves the setup of an app in `acasa.db`: its `.env`, Compose files, version and rule for updates. "Install", "Save", "Go back" and "Uninstall" change only this setup and are not wired to `acasa-hostd` yet (Task 2).
+- **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it yet (Task 3).
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
 
@@ -16,7 +16,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
 - acasa installs curated, signed, versioned Docker Compose apps from our catalogue through all of v1.0 (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). Unwired custom Compose editing is hidden in the UI in Task 2 so no dead controls appear; opt-in admin Compose overrides with step-up verification return in v1.1 (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
-- `acasad` sends app IDs, versions and settings. `acasa-hostd` loads the app from the catalogue itself, checks the signature, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
+- `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) raw signed catalogue bytes mirroring `UpdateAcasa`. `acasa-hostd` verifies the catalogue signature and payload digests itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
 - **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. None may have one in the first release, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
 - **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
@@ -132,13 +132,13 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 - `internal/apps/limits_test.go`: a small file that would take hours, and the largest file that passes.
 - `internal/apps/net_test.go`: rules that lie behind another rule, called directly.
 - `internal/apps/folders_test.go`: links, missing folders, wrong owners and rights on a real disk.
-
-Nothing has been tried with Docker except in spike 1.
+- `internal/apps/runtime_test.go`, `internal/platform/compose_test.go`, `internal/hostd/apps_test.go`: Unix-socket Docker queries, no-redirect loopback health checks, sanitized Compose invocation, full lifecycle, refusals, offline restarts, blocklist persistence, disk-full handling, unfinished retry, and concurrency.
+- `test/vm/app_lifecycle_test.go`: real Docker + bundled `acasa-compose` lifecycle with Uptime Kuma on Debian 13 and Ubuntu 26.04.
 
 ## Not yet
 
-- **Running an app:** `internal/catalogue` and `internal/apps` in `acasa-hostd`, the folders of apps, the Compose binary and the Moby client. Then also starting, stopping and restarting an app, and the progress of an installation.
-- The signed catalogue. The store has a few apps inside the program (`internal/catalogue/starter_bundle.json`), without a signature.
+- **Wiring the store and gateway to `acasa-hostd`:** Tasks 2 and 3 connect `internal/appstore` and `internal/gateway` to `acasa-hostd`'s app RPCs, plus installation progress streaming and Moby container log/event reads.
+- Real catalogue signing keys (Task 6); the store still ships an unsigned starter bundle (`internal/catalogue/starter_bundle.json`) and VM tests sign with the test key.
 - **Custom Compose overrides and step-up proof (v1.1).** Unwired custom Compose editing is hidden in the UI in Task 2 so v1.0 stays curated-only; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.
 - Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
 - The page that the gateway shows during an update.

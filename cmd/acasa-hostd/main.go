@@ -11,13 +11,17 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
+	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -29,6 +33,8 @@ func main() {
 	socket := flag.String("socket", "", "Unix socket to listen on")
 	fake := flag.Bool("fake", false, "development mode: needs no root and never touches this computer")
 	dir := flag.String("dir", "", "folder for credentials and the audit log")
+	appsDir := flag.String("apps-dir", "", "folder for installed app data (default /var/lib/acasa/apps, or <dir>/apps in --fake)")
+	composeBin := flag.String("compose", "", "path to bundled acasa-compose binary (default sibling of acasa-hostd)")
 	newCode := flag.Bool("new-setup-code", false, "print the code that claims a fresh server, and stop")
 	flag.Parse()
 
@@ -38,7 +44,14 @@ func main() {
 	if *newCode {
 		err = printSetupCode(os.Stdout, *dir)
 	} else {
-		err = run(ctx, options{socket: *socket, dir: *dir, fake: *fake, uid: os.Geteuid()})
+		err = run(ctx, options{
+			socket:     *socket,
+			dir:        *dir,
+			appsDir:    *appsDir,
+			composeBin: *composeBin,
+			fake:       *fake,
+			uid:        os.Geteuid(),
+		})
 	}
 	if err != nil {
 		slog.Error("acasa-hostd stopped", "error", err)
@@ -47,9 +60,9 @@ func main() {
 }
 
 type options struct {
-	socket, dir string
-	fake        bool
-	uid         int
+	socket, dir, appsDir, composeBin string
+	fake                             bool
+	uid                              int
 }
 
 func run(ctx context.Context, o options) error {
@@ -72,6 +85,8 @@ func run(ctx context.Context, o options) error {
 		}
 	}
 	host := hostd.New(o.dir, brand.Version(), channel.OfflineKey(), startUpdate)
+	configureApps(host, o)
+
 	ln, err := service.ListenUnix(ctx, o.socket, 0o660) // the group is how acasad reaches it
 	if err != nil {
 		return err
@@ -99,6 +114,83 @@ func run(ctx context.Context, o options) error {
 	srv.GracefulStop()
 	return nil
 }
+
+func configureApps(host *hostd.Server, o options) {
+	appsDir := o.appsDir
+	if appsDir == "" {
+		if o.fake {
+			appsDir = filepath.Join(o.dir, "apps")
+			_ = os.MkdirAll(appsDir, 0o700)
+		} else {
+			appsDir = release.At("/").Apps
+		}
+	}
+	if o.fake {
+		host.ConfigureApps(hostd.AppConfig{
+			AppsDir:       appsDir,
+			Runtime:       &fakeRuntime{running: map[string]bool{}},
+			CatalogueKeys: catalogue.TrustedKeys(),
+			CheckFolders:  func(apps.App) error { return nil },
+			SkipChown:     true,
+		})
+		return
+	}
+	compose := o.composeBin
+	if compose == "" {
+		if self, err := os.Executable(); err == nil {
+			compose = filepath.Join(filepath.Dir(self), "acasa-compose")
+		}
+	}
+	host.ConfigureApps(hostd.AppConfig{
+		AppsDir:       appsDir,
+		Runtime:       apps.NewDockerRuntime(compose, apps.DefaultDockerSocket),
+		CatalogueKeys: catalogue.TrustedKeys(),
+	})
+}
+
+// fakeRuntime keeps --fake mode completely isolated from host Docker.
+type fakeRuntime struct {
+	mu      sync.Mutex
+	running map[string]bool
+}
+
+func (f *fakeRuntime) Ping(context.Context) error               { return nil }
+func (f *fakeRuntime) DataRoot(context.Context) (string, error) { return "", nil }
+func (f *fakeRuntime) Containers(_ context.Context, project string) ([]apps.ContainerStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	running, ok := f.running[project]
+	if !ok {
+		return nil, nil
+	}
+	state := "exited"
+	if running {
+		state = "running"
+	}
+	return []apps.ContainerStatus{{Service: project, State: state, Status: state}}, nil
+}
+func (f *fakeRuntime) Pull(context.Context, string, string, string) error { return nil }
+func (f *fakeRuntime) Up(_ context.Context, _, project, _ string, _ bool) error {
+	f.mu.Lock()
+	f.running[project] = true
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeRuntime) Stop(_ context.Context, _, project, _ string) error {
+	f.mu.Lock()
+	f.running[project] = false
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeRuntime) Down(_ context.Context, _, project, _ string) error {
+	f.mu.Lock()
+	delete(f.running, project)
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeRuntime) HealthCheck(context.Context, uint16, string) error { return nil }
 
 // printSetupCode is for the installer, which has made the folder.
 func printSetupCode(w io.Writer, dir string) error {

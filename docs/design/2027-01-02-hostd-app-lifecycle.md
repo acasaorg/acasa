@@ -90,7 +90,7 @@ Server-local state (directly in `/var/lib/acasa/hostd/`, **outside** `hostd/stat
 
 - Add `18000–18999` directly to `internal/apps/ports.go:taken()` (1 line, avoiding a 1,000-element `ServerPorts` slice).
 - Allocate loopback `host_port` in `20000–20999` (matching `internal/apps/check_test.go`).
-- Build `ServerPorts` using `github.com/prometheus/procfs` (already in `go.mod`) filtering strictly TCP `LISTEN` (`st == 0x0A`) and bound UDP sockets, plus `release.At("/").Port()` (fallback `80`), `22`, `51820`, and other apps' assigned `host_port`s — excluding this app's own `host_port` and declared `manifest.Ports`.
+- Build `ServerPorts` by reading `/proc/net/{tcp,tcp6,udp,udp6}` filtering strictly TCP `LISTEN` (`st == 0A`) and bound UDP sockets, plus `release.At("/").Port()` (fallback `80`), `22`, `51820`, and other apps' assigned `host_port`s — excluding this app's own `host_port` and declared `manifest.Ports`.
 
 **Offline `StartApp` verification:**
 
