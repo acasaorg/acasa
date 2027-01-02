@@ -19,10 +19,14 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/api"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/notifications"
 )
 
@@ -255,6 +259,33 @@ func TestSaysThatItIsFake(t *testing.T) {
 		stop()
 		if want := fmt.Sprintf("fake=%v", fake); err != nil || !strings.Contains(log.String(), want) {
 			t.Errorf("no %s in %s, %v", want, log.String(), err)
+		}
+	}
+}
+
+// backups is an acasa-hostd that only knows how the backups are doing.
+type backups struct {
+	hostdv1.HostServiceClient
+	status *hostdv1.GetBackupStatusResponse
+}
+
+func (b backups) GetBackupStatus(context.Context, *hostdv1.GetBackupStatusRequest, ...grpc.CallOption) (*hostdv1.GetBackupStatusResponse, error) {
+	return b.status, nil
+}
+
+func TestBackupStatus(t *testing.T) {
+	for _, c := range []struct {
+		status *hostdv1.GetBackupStatusResponse
+		want   string
+	}{
+		{&hostdv1.GetBackupStatusResponse{}, "not_configured"},
+		{&hostdv1.GetBackupStatusResponse{SetUp: true, Good: 3, LastGood: timestamppb.Now()}, "healthy"},
+		{&hostdv1.GetBackupStatusResponse{SetUp: true, Late: true}, "warning"},
+		{&hostdv1.GetBackupStatusResponse{SetUp: true, Late: true, Problem: "full"}, "failed"},
+	} {
+		got, err := backupStatus(backups{status: c.status})(t.Context())
+		if err != nil || got.State != c.want || got.SnapshotCount != int(c.status.GetGood()) || (got.LastVerifiedAt != nil) != (c.status.GetLastGood() != nil) {
+			t.Errorf("%v: %+v, %v", c.status, got, err)
 		}
 	}
 }

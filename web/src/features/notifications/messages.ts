@@ -79,6 +79,9 @@ const catalog = new Map<string, AlertKeys>([
       params: ["name", "version", "old"],
     },
   ],
+  ["backup_failed", { title: "alertBackupFailedTitle", body: "alertBackupFailedBody" }],
+  ["backup_late", { title: "alertBackupLateTitle", body: "alertBackupLateBody" }],
+  ["backup_ok", { title: "alertBackupOkTitle", body: "alertBackupOkBody" }],
   [
     "app_update_stuck",
     {

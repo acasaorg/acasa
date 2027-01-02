@@ -164,7 +164,7 @@ func result(name, status, code, summary string, details map[string]string) Check
 func Run(ctx context.Context, cfg Config) Report {
 	return RunChecks(ctx, cfg,
 		"acasad", "hostd", "installation", "storage", "database",
-		"network", "system", "btrfs", "systemd", "updates",
+		"network", "system", "btrfs", "systemd", "updates", "backups",
 	)
 }
 
@@ -213,6 +213,8 @@ func RunChecks(ctx context.Context, cfg Config, names ...string) Report {
 			checks = append(checks, checkSystemd(ctx, cfg))
 		case "updates":
 			checks = append(checks, checkUpdates(cfg))
+		case "backups":
+			checks = append(checks, checkBackups(ctx, cfg))
 		}
 	}
 

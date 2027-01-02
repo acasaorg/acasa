@@ -158,12 +158,15 @@ export function Backups() {
             }
             text={
               isReady ? (
-                data.last_verified_at && (
-                  <FormattedMessage
-                    id="widgetBackupsLastVerified"
-                    values={{ ago: <Ago since={data.last_verified_at} /> }}
-                  />
-                )
+                <>
+                  {data.last_verified_at && (
+                    <FormattedMessage
+                      id="widgetBackupsLastVerified"
+                      values={{ ago: <Ago since={data.last_verified_at} /> }}
+                    />
+                  )}{" "}
+                  {data.state !== "healthy" && <FormattedMessage id="widgetBackupsProblemText" />}
+                </>
               ) : (
                 <FormattedMessage id="widgetBackupsNotConfiguredText" />
               )

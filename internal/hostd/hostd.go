@@ -88,9 +88,10 @@ type Server struct {
 	installing  time.Time           // when the update started. Zero when it has ended
 
 	appCfg      AppConfig
-	appBusy     map[string]bool    // app IDs with an in-flight Docker/disk operation
-	openUpdates []appupdate.Update // from before the start of acasa-hostd
-	giveUp      time.Duration      // on an app that can't go back. Shorter in a test
+	appBusy     map[string]bool      // app IDs with an in-flight Docker/disk operation
+	openUpdates []appupdate.Update   // from before the start of acasa-hostd
+	uptime      func() time.Duration // of the whole server
+	giveUp      time.Duration        // on an app that can't go back. Shorter in a test
 }
 
 // plan is one action that waits for proof.
@@ -119,8 +120,8 @@ func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(con
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{}, giveUp: giveUpAfter,
-		deletions: map[string]deletion{},
-		dir:       dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
+		deletions: map[string]deletion{}, uptime: uptime,
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)

@@ -566,3 +566,34 @@ func TestMonitorRecoveryAlertReachesReportingChannels(t *testing.T) {
 		}
 	})
 }
+
+func TestMonitorBackups(t *testing.T) {
+	now := time.Date(2027, 1, 2, 8, 0, 0, 0, time.UTC)
+	svc, _ := openTestServiceWithClock(t, &now)
+	var code string
+	mon := NewMonitor(svc, doctor.Config{}, MonitorOptions{
+		Now: func() time.Time { return now },
+		RunDoctor: func(context.Context) doctor.Report {
+			return doctor.Report{Checks: []doctor.Check{{Name: "backups", Code: code}}}
+		},
+	})
+	for _, c := range []struct {
+		code string
+		want []string
+	}{
+		{"not_set_up", nil},
+		{"unreachable", nil},
+		{"backup_failed", []string{"backup_failed"}},
+		{"unreachable", []string{"backup_failed"}},
+		{"backup_late", []string{"backup_failed", "backup_late"}},
+		{"backup_failed", []string{"backup_failed", "backup_late"}},
+		{"ok", []string{"backup_failed", "backup_late", "backup_ok"}},
+	} {
+		code = c.code
+		for range 3 {
+			now = now.Add(5 * time.Minute)
+			mon.Step(t.Context())
+		}
+		assertCodeSet(t, svc, c.want...)
+	}
+}

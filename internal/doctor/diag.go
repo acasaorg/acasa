@@ -62,6 +62,7 @@ var allowedDoctorDetails = map[string]map[string]bool{
 	"system":       {"year": true, "clock_synchronized": true, "memory_available_bytes": true, "memory_total_bytes": true},
 	"btrfs":        {"filesystems": true, "missing_devices": true, "readonly_mounts": true, "reason": true},
 	"systemd":      {"systemd": true, "active_units": true, "failed_units": true, "inactive_units": true, "units": true, "reason": true},
+	"backups":      {"good": true, "problem": true, "reason": true},
 	"updates":      {"open_update": true, "step": true, "last_worked": true, "from": true, "to": true, "reason": true},
 }
 

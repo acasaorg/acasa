@@ -281,7 +281,7 @@ func TestTheUsualIntervals(t *testing.T) {
 	if m.startupDelay != 30*time.Second || m.interval != 5*time.Minute || m.cooldown != 30*time.Minute || m.patience != time.Minute {
 		t.Errorf("%+v", m)
 	}
-	if !slices.Contains(backgroundDoctorChecks, "btrfs") || len(backgroundDoctorChecks) != 5 {
+	if !slices.Contains(backgroundDoctorChecks, "btrfs") || len(backgroundDoctorChecks) != 6 {
 		t.Error(backgroundDoctorChecks)
 	}
 }

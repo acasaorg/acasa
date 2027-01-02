@@ -26,7 +26,7 @@ Alerts go out by email, ntfy and webhook, and to an alert inbox inside acasa (`a
 - URLs for `ntfy` and `webhook` must use `http` or `https` without embedded credentials, redirects are not followed, link-local addresses such as 169.254.169.254 are refused after the name was looked up, and header values are stripped of control characters. Webhooks sign payloads with `X-Acasa-Signature-256` when a secret is set.
 - SMTP supports `starttls` (default, or `tls` on port 465), `tls`, and explicit `none` (minimum TLS 1.2 when encrypted). The certificate of the mail server is checked. It can answer with 64 KB at most.
 - Email and ntfy channels render localized titles and bodies from the shared `acasa-translations` catalog via `internal/texts` using each channel's configured `language` (defaulting to `en`; the form starts with the language of the interface). Untrusted parameter values are stripped of control/bidi characters, HTML angle brackets and link schemes before formatting; email subjects use RFC 2047 encoding. Webhooks continue sending structured `code` and `params` JSON without translated sentences.
-- **Alerts from `acasa doctor`** (`internal/notifications/monitor.go`): `acasad` runs the checks that need no root (`storage`, `btrfs`, `hostd`, `database`, `system`) every 5 minutes, first 30 seconds after its start. It says when a problem begins, gets worse and ends, not that it goes on. What it last said is in the table `monitor_states`, so neither a restart nor deleting alerts changes what comes next. The limits and why they are so are in the [design note](../design/2026-12-26-alerts-from-doctor.md).
+- **Alerts from `acasa doctor`** (`internal/notifications/monitor.go`): `acasad` runs the checks that need no root (`storage`, `btrfs`, `hostd`, `database`, `system`, `backups`) every 5 minutes, first 30 seconds after its start. It says when a problem begins, gets worse and ends, not that it goes on. What it last said is in the table `monitor_states`, so neither a restart nor deleting alerts changes what comes next. The limits and why they are so are in the [design note](../design/2026-12-26-alerts-from-doctor.md).
 - **UnifiedPush** comes with the Android app, in step 6.
 - **Pushover** comes later.
 - **A stateless push relay** is an option after 1.0, only if push on iOS becomes essential.
@@ -56,4 +56,4 @@ No reason against a relay was recorded. One would see who gets which alert, and 
 
 ## Not yet
 
-- UnifiedPush, Pushover, and letting further features (backups, SMART, updates) raise alerts.
+- UnifiedPush, Pushover, and letting further features (SMART, updates) raise alerts.

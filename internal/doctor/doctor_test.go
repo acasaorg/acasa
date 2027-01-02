@@ -37,8 +37,8 @@ func TestRunHealthyServer(t *testing.T) {
 	if report.Status != StatusOK {
 		t.Fatalf("overall status = %q, want ok; checks = %+v", report.Status, report.Checks)
 	}
-	if len(report.Checks) != 10 {
-		t.Fatalf("len(Checks) = %d, want 10", len(report.Checks))
+	if len(report.Checks) != 11 {
+		t.Fatalf("len(Checks) = %d, want 11", len(report.Checks))
 	}
 	for _, c := range report.Checks {
 		if c.Status != StatusOK {

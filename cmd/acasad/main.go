@@ -175,8 +175,9 @@ func run(ctx context.Context, o options) (err error) {
 		specsFn = metrics.FakeSpecs
 	}
 	features := api.Services{
-		Accounts: people,
-		Activity: activity.New(work, hostdv1.NewHostServiceClient(host), hub),
+		Accounts:      people,
+		BackupsStatus: backupStatus(hostdv1.NewHostServiceClient(host)),
+		Activity:      activity.New(work, hostdv1.NewHostServiceClient(host), hub),
 		Doctor: doctor.Config{
 			DataDir:      dataDir,
 			DatabasePath: absDB,
@@ -279,6 +280,28 @@ func run(ctx context.Context, o options) (err error) {
 		o.ready()
 	}
 	return service.ServeHTTP(ctx, ln, routes(features))
+}
+
+// backupStatus asks acasa-hostd, because acasad can't see the backups.
+func backupStatus(host hostdv1.HostServiceClient) func(context.Context) (api.BackupStatus, error) {
+	return func(ctx context.Context) (api.BackupStatus, error) {
+		got, err := host.GetBackupStatus(ctx, &hostdv1.GetBackupStatusRequest{})
+		if err != nil || !got.GetSetUp() {
+			return api.BackupStatus{State: "not_configured"}, err
+		}
+		out := api.BackupStatus{State: "healthy", DestinationKind: "local", SnapshotCount: int(got.GetGood())}
+		if at := got.GetLastGood(); at != nil {
+			last := at.AsTime()
+			out.LastVerifiedAt = &last
+		}
+		switch {
+		case got.GetProblem() != "":
+			out.State = "failed"
+		case got.GetLate():
+			out.State = "warning"
+		}
+		return out, nil
+	}
 }
 
 // warnOfUpdate tells the admins about an update of an app that didn't work.

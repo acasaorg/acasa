@@ -43,6 +43,7 @@ const (
 	HostService_UpdateApp_FullMethodName         = "/acasa.hostd.v1.HostService/UpdateApp"
 	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
 	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
+	HostService_GetBackupStatus_FullMethodName   = "/acasa.hostd.v1.HostService/GetBackupStatus"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -105,6 +106,9 @@ type HostServiceClient interface {
 	GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
 	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
+	// GetBackupStatus says how the last backups went. Only root can start one, with
+	// the command.
+	GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error)
 }
 
 type hostServiceClient struct {
@@ -336,6 +340,16 @@ func (c *hostServiceClient) ListApps(ctx context.Context, in *ListAppsRequest, o
 	return out, nil
 }
 
+func (c *hostServiceClient) GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetBackupStatusResponse)
+	err := c.cc.Invoke(ctx, HostService_GetBackupStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -396,6 +410,9 @@ type HostServiceServer interface {
 	GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
 	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
+	// GetBackupStatus says how the last backups went. Only root can start one, with
+	// the command.
+	GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -465,6 +482,9 @@ func (UnimplementedHostServiceServer) GetApp(context.Context, *GetAppRequest) (*
 }
 func (UnimplementedHostServiceServer) ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListApps not implemented")
+}
+func (UnimplementedHostServiceServer) GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetBackupStatus not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -822,6 +842,24 @@ func _HostService_ListApps_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_GetBackupStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetBackupStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetBackupStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetBackupStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetBackupStatus(ctx, req.(*GetBackupStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -896,6 +934,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListApps",
 			Handler:    _HostService_ListApps_Handler,
+		},
+		{
+			MethodName: "GetBackupStatus",
+			Handler:    _HostService_GetBackupStatus_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

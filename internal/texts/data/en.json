@@ -3135,7 +3135,7 @@
   "widgetBackupsNotConfiguredText": [
     {
       "t": "text",
-      "v": "Set up encrypted backups with verified restore checks before storing irreplaceable files."
+      "v": "Connect a second disk, then run “sudo acasa backup setup” on the server. Every backup is encrypted and read back."
     }
   ],
   "widgetBackupsHealthy": [
@@ -4858,6 +4858,48 @@
     {
       "t": "text",
       "v": " didn't work, and the old version doesn't start either. Nothing is deleted. Open the page of the app and press “Start” to try again."
+    }
+  ],
+  "alertBackupFailedTitle": [
+    {
+      "t": "text",
+      "v": "The last backup didn't work"
+    }
+  ],
+  "alertBackupFailedBody": [
+    {
+      "t": "text",
+      "v": "Your older backups are still there, and acasa tries again tonight. To see what is wrong, run “sudo acasa backup status” on the server."
+    }
+  ],
+  "alertBackupLateTitle": [
+    {
+      "t": "text",
+      "v": "No good backup for two days"
+    }
+  ],
+  "alertBackupLateBody": [
+    {
+      "t": "text",
+      "v": "If the server breaks now, everything since the last good backup is lost. To see what is wrong, run “sudo acasa backup status” on the server."
+    }
+  ],
+  "alertBackupOkTitle": [
+    {
+      "t": "text",
+      "v": "Backups work again"
+    }
+  ],
+  "alertBackupOkBody": [
+    {
+      "t": "text",
+      "v": "The last backup was read back, and it is good."
+    }
+  ],
+  "widgetBackupsProblemText": [
+    {
+      "t": "text",
+      "v": "To see what is wrong, run “sudo acasa backup status” on the server."
     }
   ]
 }
