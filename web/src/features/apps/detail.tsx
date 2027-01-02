@@ -11,8 +11,9 @@ import { type Action, stateOf, useAct, workText } from "./act";
 import { AppIcon } from "./icon";
 import { Access } from "./access";
 import { useLanding } from "./fly";
+import { DeleteApp } from "./delete";
 import { Offers } from "./offers";
-import { AppActions, AppState, FactCard, useRunning } from "./open";
+import { AppActions, AppState, FactCard, useRunning, whyShut } from "./open";
 import { storeApp, storeApps } from "./queries";
 import { useInside } from "../../shell/inside";
 import { pageClass } from "../../shell/page";
@@ -200,10 +201,12 @@ function ChangelogTimeline({
 /** How the app is, for everybody. */
 function StoreState({ app }: { app: StoreAppDetail }) {
   const work = workText(app.job);
+  const running = useRunning(app.id);
+  const shut = app.state === "running" ? whyShut(running) : undefined;
   const text =
     work ??
     (app.installed
-      ? stateOf(app.state)
+      ? (shut ?? stateOf(app.state))
       : app.state === "removed"
         ? "appDataKept"
         : app.state === "unfinished"
@@ -217,7 +220,7 @@ function StoreState({ app }: { app: StoreAppDetail }) {
         <>
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${app.state === "running" && !work ? "bg-good" : "bg-outline"}`}
+            className={`size-2 rounded-full ${app.state === "running" && !work && !shut ? "bg-good" : "bg-outline"}`}
           />
           <FormattedMessage id={text} />
         </>
@@ -236,12 +239,12 @@ function MainAction({
   isWorking: boolean;
   act: (action: Action) => void;
 }) {
+  // An app that runs has "Open" here. If nobody can open it, starting does what is missing.
+  const running = useRunning(app.id);
   const [action, text]: [Action, TextId] | [] = app.installed
-    ? app.state === "running"
-      ? ["stop", "appStopButton"]
-      : app.state === "stopped"
-        ? ["start", "appStartButton"]
-        : []
+    ? (app.state === "running" && whyShut(running)) || app.state === "stopped"
+      ? ["start", "appStartButton"]
+      : []
     : app.can_install
       ? ["install", "storeInstallButton"]
       : [];
@@ -249,7 +252,6 @@ function MainAction({
     action && (
       <Button
         type="button"
-        look={action === "stop" ? "tonal" : "main"}
         busy={isWorking}
         aria-describedby="app-state"
         className="[--grow:3]"
@@ -281,6 +283,7 @@ export function AppDetail() {
   const { person } = useInside();
   const say = useProblemText();
   const [isRemoving, setRemoving] = useState(false);
+  const [isDeleting, setDeleting] = useState(false);
 
   const isAdmin = person.role === "admin";
 
@@ -318,7 +321,7 @@ export function AppDetail() {
     text: known?.description,
   };
 
-  const { act, isStarting, problem } = useAct(app);
+  const { act, follow, isStarting, problem } = useAct(app);
 
   if (isPending) {
     return (
@@ -358,7 +361,7 @@ export function AppDetail() {
   const isWorking = isStarting || job?.state === "running";
   const more: MenuItem[] = [];
   if (isAdmin && installed) {
-    if (app.state === "running" && running)
+    if (app.state === "running")
       more.push({
         id: "stop",
         icon: "stop",
@@ -373,6 +376,14 @@ export function AppDetail() {
       onSelect: () => setRemoving(true),
     });
   }
+  if (isAdmin && ["removed", "unfinished", "damaged", "running", "stopped"].includes(app.state))
+    more.push({
+      id: "delete",
+      icon: "delete",
+      name: <FormattedMessage id="appDeleteItem" />,
+      isDangerous: true,
+      onSelect: () => setDeleting(true),
+    });
 
   return (
     <main className={pageClass}>
@@ -416,6 +427,7 @@ export function AppDetail() {
           </div>
         </Dialog>
       )}
+      {isDeleting && <DeleteApp app={app} onBegun={follow} onClose={() => setDeleting(false)} />}
 
       <dl className="grid grid-cols-2 gap-2.5 wide:grid-cols-3 wide:gap-3 two:grid-cols-6">
         <FactCard name={<FormattedMessage id="storeMetaVersion" />}>

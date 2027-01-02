@@ -801,7 +801,7 @@
   "appRemoveText": [
     {
       "t": "text",
-      "v": "Aplicația se oprește și dispare din acasa. Datele ei rămân pe server, așa că o poți instala din nou mai târziu și continui de unde ai rămas."
+      "v": "Aplicația se oprește și dispare din acasa. Datele ei rămân pe server, așa că o poți instala din nou mai târziu și continui de unde ai rămas. Atunci alegi din nou cine o poate deschide."
     }
   ],
   "appWhoTitle": [
@@ -3341,7 +3341,7 @@
   "widgetAppsClosed": [
     {
       "t": "text",
-      "v": "Updating"
+      "v": "Închisă acum"
     }
   ],
   "widgetAppsNoPort": [
@@ -4706,6 +4706,100 @@
     {
       "t": "arg",
       "n": "app"
+    }
+  ],
+  "appDeleteItem": [
+    {
+      "t": "text",
+      "v": "Șterge cu datele ei…"
+    }
+  ],
+  "appDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Ștergi "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " și datele ei?"
+    }
+  ],
+  "appDeleteText": [
+    {
+      "t": "text",
+      "v": "Tot ce a fost salvat în această aplicație se șterge definitiv. acasa nu are o copie. Parola ta confirmă că vrei asta."
+    }
+  ],
+  "appDeleteButton": [
+    {
+      "t": "text",
+      "v": "Șterge datele"
+    }
+  ],
+  "appDeleting": [
+    {
+      "t": "text",
+      "v": "Se șterge…"
+    }
+  ],
+  "appDeleted": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " și datele ei au fost șterse."
+    }
+  ],
+  "appCantOpen": [
+    {
+      "t": "text",
+      "v": "Rulează, dar încă nu poate fi deschisă"
+    }
+  ],
+  "appPortTaken": [
+    {
+      "t": "text",
+      "v": "Rulează, dar alt program îi folosește portul"
+    }
+  ],
+  "activityAppDelete": [
+    {
+      "t": "text",
+      "v": "Ștergerea aplicației "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    },
+    {
+      "t": "text",
+      "v": " și a datelor ei"
+    }
+  ],
+  "activityAppDeleteApproved": [
+    {
+      "t": "text",
+      "v": "Parolă dată pentru ștergerea aplicației "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    },
+    {
+      "t": "text",
+      "v": " și a datelor ei"
+    }
+  ],
+  "errorAppDeleteAgain": [
+    {
+      "t": "text",
+      "v": "Serverul a repornit înainte ca datele să fie șterse. Mai șterge-le o dată."
     }
   ]
 }

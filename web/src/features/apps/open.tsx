@@ -18,10 +18,16 @@ export const stateText = (app: App | undefined) => {
   return app.state === "no_port" ? "widgetAppsNoPort" : "widgetAppsClosed";
 };
 
+/** Why nobody can open an app that runs. A new answer may already say that they can. */
+export const whyShut = ({ app, isFetching }: ReturnType<typeof useRunning>) => {
+  if (app?.state === "no_port") return "appPortTaken";
+  return app?.state === "open" || isFetching ? undefined : "appCantOpen";
+};
+
 /** The app as the gateway knows it. Nothing before the server has answered. */
 export function useRunning(id: string) {
-  const { data } = useQuery(appsList);
-  return { isKnown: data !== undefined, app: data?.find((one) => one.id === id) };
+  const { data, isFetching } = useQuery(appsList);
+  return { isKnown: data !== undefined, isFetching, app: data?.find((one) => one.id === id) };
 }
 
 /** Can it be opened? In words, and with a dot. */

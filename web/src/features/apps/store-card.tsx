@@ -12,7 +12,7 @@ import { Wave } from "../../ui/wave";
 import { stateOf, useAct, workText } from "./act";
 import { leaveFrom } from "./fly";
 import { AppIcon } from "./icon";
-import { addressOf, stateText, useRunning } from "./open";
+import { addressOf, stateText, useRunning, whyShut } from "./open";
 import { categoryTextId } from "./shared";
 
 const tints = ["bg-tint-rose", "bg-tint-sand", "bg-tint-leaf", "bg-tint-sky", "bg-tint-plum"];
@@ -100,7 +100,9 @@ export function StoreCard({ app, isAdmin }: { app: StoreAppSummary; isAdmin: boo
 }
 
 function Installed({ app, describedBy }: { app: StoreAppSummary; describedBy: string }) {
-  const { app: known } = useRunning(app.id);
+  const running = useRunning(app.id);
+  const known = running.app;
+  const shut = app.state === "running" ? whyShut(running) : undefined;
   if (known && !stateText(known) && app.state === "running")
     return (
       <a
@@ -115,7 +117,7 @@ function Installed({ app, describedBy }: { app: StoreAppSummary; describedBy: st
     <p className="text-sm font-medium text-on-surface-variant">
       <FormattedMessage id="storeInstalledBadge" />
       {" · "}
-      <FormattedMessage id={stateOf(app.state)} />
+      <FormattedMessage id={shut ?? stateOf(app.state)} />
     </p>
   );
 }

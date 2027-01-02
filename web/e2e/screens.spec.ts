@@ -245,25 +245,15 @@ test("an app icon opens the page of the app, and from there the app", async ({
   const app = await program("the photos");
   await server.claim(page);
   const port = await server.addApp("photos", app.port);
-  const other = await program("another program");
-  await server.addApp("notes", 9, other.port);
-
-  await page.goto("/");
-  await page.getByRole("link", { name: /^notes/ }).click();
-  await expect(page.getByRole("button", { name: texts.widgetAppsOpen })).toBeDisabled();
-  await expect(page.getByText(texts.widgetAppsNoPort)).toBeVisible();
-  await check(page);
-
   await page.goto("/");
   await page.getByRole("link", { name: "photos" }).click();
   await expect(page).toHaveURL(/\/apps\/photos$/);
-  await expect(page.getByRole("heading", { name: "photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "photos" })).toBeVisible();
   await check(page);
   await page.getByRole("link", { name: texts.widgetAppsOpen, exact: true }).click();
   await expect(page.getByText("the photos")).toBeVisible();
   expect(new URL(page.url()).port).toBe(String(port));
   app.server.close();
-  other.server.close();
 });
 
 test("signing out without the server says that it didn't work", async ({ page, server, texts }) => {

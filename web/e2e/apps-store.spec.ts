@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -24,7 +26,7 @@ const withApps = test.extend<{ site: Site }>({
 });
 
 withApps(
-  "the life of an app: install, stop, start, uninstall and install again",
+  "the life of an app: install, open, stop, start, uninstall, install again and delete",
   async ({ page, server, site, texts }) => {
     await server.claim(page);
     await page.goto("/apps");
@@ -44,7 +46,7 @@ withApps(
     await expect(card.getByRole("status")).toHaveText(texts.appInstalling);
     await check(page);
     wait.resolve(undefined);
-    await expect(card.getByText(texts.appRunning)).toBeVisible();
+    await expect(card.getByRole("link", { name: texts.widgetAppsOpen })).toBeVisible();
     await check(page);
 
     await card.getByRole("link", { name: "Uptime Kuma" }).click();
@@ -52,21 +54,37 @@ withApps(
     const state = page.locator("#app-state");
     await expect(state).toHaveText(texts.appRunning);
     await check(page);
-    await page.getByRole("button", { name: texts.appStopButton, exact: true }).click();
+
+    // The way to the app is open, and only for somebody who is signed in. Nothing
+    // answers behind it here, because --fake runs no containers.
+    const open = page.getByRole("link", { name: texts.widgetAppsOpen });
+    const address = (await open.getAttribute("href")) ?? "";
+    expect(Number(new URL(address).port)).toBeGreaterThanOrEqual(8100);
+    expect((await page.request.get(address)).status()).toBe(502);
+    expect((await fetch(address)).status).toBe(401);
+
+    const more = page.getByRole("button", { name: texts.appMore });
+    await more.click();
+    await page.getByRole("menuitem", { name: texts.appStopButton }).click();
     await expect(state).toHaveText(texts.appStateStopped);
+    await expect(open).toBeHidden();
+    expect((await page.request.get(address)).status()).toBe(503);
     await expect(page.getByText(texts.appStopped.replace("{name}", "Uptime Kuma"))).toBeVisible();
     await page.getByRole("button", { name: texts.appStartButton, exact: true }).click();
     await expect(state).toHaveText(texts.appRunning);
+    await expect(open).toHaveAttribute("href", address);
 
     // Uninstalling asks first, and the menu works with the keyboard.
-    const more = page.getByRole("button", { name: texts.appMore });
     await more.focus();
     await page.keyboard.press("Enter");
     const remove = page.getByRole("menuitem", { name: texts.storeUninstallButton });
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(remove).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(more).toBeFocused();
     await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     const question = page.getByRole("dialog");
     await expect(question.getByText(texts.appRemoveText)).toBeVisible();
@@ -81,7 +99,57 @@ withApps(
     await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
     await expect(state).toHaveText(texts.appRunning);
     await page.getByRole("link", { name: texts.navHome, exact: true }).click();
-    await expect(page.locator("main").getByRole("link", { name: /Uptime Kuma/ })).toBeVisible();
+    const icon = page.locator("main").getByRole("link", { name: /Uptime Kuma/ });
+    await icon.click();
+
+    // Its data goes only with the password.
+    await more.click();
+    await page.getByRole("menuitem", { name: texts.appDeleteItem }).click();
+    await expect(question.getByText(texts.appDeleteText)).toBeVisible();
+    await check(page);
+    const password = question.getByLabel(texts.passwordLabel, { exact: true });
+    await password.fill("not the right one");
+    await question.getByRole("button", { name: texts.appDeleteButton }).click();
+    await expect(question.getByRole("alert")).toBeVisible();
+    await password.fill(server.owner.password);
+    await question.getByRole("button", { name: texts.appDeleteButton }).click();
+    await expect(question).toBeHidden();
+    await expect(page.getByText(texts.appDeleted.replace("{name}", "Uptime Kuma"))).toBeVisible();
+    await expect(state).toBeEmpty();
+    await expect(more).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: texts.storeInstallButton, exact: true }),
+    ).toBeVisible();
+  },
+);
+
+withApps(
+  "an app that runs says when another program has its port",
+  async ({ page, server, texts }) => {
+    await server.claim(page);
+    await page.goto("/apps/uptime-kuma");
+    await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    const open = page.getByRole("link", { name: texts.widgetAppsOpen });
+    const { port } = new URL((await open.getAttribute("href")) ?? "");
+
+    await server.switchOff();
+    const other = createServer().listen(Number(port), "0.0.0.0");
+    // The server of the test beside this one can be faster, and that is as good.
+    await once(other, "listening").catch(() => {});
+    await server.switchOn();
+    await page.reload();
+    const state = page.locator("#app-state");
+    await expect(state).toHaveText(texts.appPortTaken);
+    await expect(open).toBeHidden();
+    await check(page);
+
+    await new Promise((closed) => other.close(closed));
+    const start = page.getByRole("button", { name: texts.appStartButton, exact: true });
+    await expect(async () => {
+      if (await start.isVisible()) await start.click();
+      await expect(open).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(state).toHaveText(texts.appRunning);
   },
 );
 
@@ -97,27 +165,37 @@ withApps(
   },
 );
 
-withApps("a member sees how an app is, and can't change it", async ({ page, server, texts }) => {
-  await server.claim(page);
-  await page.goto("/apps/uptime-kuma");
-  await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
-  await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
-  await server.addMember();
-  await signOut(page, texts);
-  const answer = await page.request.post("/api/v1/session", { data: server.member });
-  expect(answer.ok()).toBe(true);
+withApps(
+  "a member sees only an app that they were given, and can't change it",
+  async ({ page, server, texts }) => {
+    await server.claim(page);
+    await page.goto("/apps/uptime-kuma");
+    await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
+    await server.addMember();
+    await page.reload();
+    const ion = page.getByRole("switch", { name: server.member.name });
+    const saved = page.waitForResponse((r) => r.request().method() === "PUT");
+    await ion.click();
+    expect((await saved).ok()).toBe(true);
+    await signOut(page, texts);
+    const answer = await page.request.post("/api/v1/session", { data: server.member });
+    expect(answer.ok()).toBe(true);
 
-  await page.goto("/apps/uptime-kuma");
-  await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
-  await expect(page.getByRole("button", { name: texts.appStopButton, exact: true })).toBeHidden();
-  await expect(page.getByRole("button", { name: texts.appMore })).toBeHidden();
-  await page.goto("/apps/jellyfin");
-  await expect(page.getByRole("heading", { level: 1, name: "Jellyfin" })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: texts.storeInstallButton, exact: true }),
-  ).toBeHidden();
-  await check(page);
-});
+    await page.goto("/apps/uptime-kuma");
+    await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
+    await expect(page.getByRole("button", { name: texts.appStopButton, exact: true })).toBeHidden();
+    await expect(page.getByRole("button", { name: texts.appMore })).toBeHidden();
+    await expect(page.getByRole("link", { name: texts.widgetAppsOpen })).toBeVisible();
+    await check(page);
+    await page.goto("/apps/jellyfin");
+    await expect(page.getByRole("alert")).toHaveText(texts.errorAppNotFound);
+    await page.goto("/apps");
+    await expect(page.getByRole("link", { name: "Uptime Kuma" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Jellyfin" })).toBeHidden();
+    await check(page);
+  },
+);
 
 withApps(
   "without the website, the store says why nothing can be installed",
@@ -187,7 +265,7 @@ test("the icon moves to the page of the app, which takes clicks at once", async 
   await server.addApp("photos", 9);
   await page.goto("/");
   await page.getByRole("link", { name: "photos" }).click();
-  await expect(page.getByRole("heading", { name: "photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "photos" })).toBeVisible();
   const [time = 0] = await page.evaluate(() =>
     document
       .getAnimations()
@@ -206,7 +284,7 @@ test("the icon moves to the page of the app, which takes clicks at once", async 
   });
   await page.goto("/");
   await page.getByRole("link", { name: "photos" }).click();
-  await expect(page.getByRole("heading", { name: "photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "photos" })).toBeVisible();
   const moving = await page.evaluate(
     () =>
       document

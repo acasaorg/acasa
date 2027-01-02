@@ -29,7 +29,7 @@ const remoteConfigKey = ["remote-access-config"] as const;
 const storeKey = ["store-apps"] as const;
 const storeAppKey = ["store-app"] as const;
 const appsKey = ["apps"] as const;
-const appJobs = new Set(["install-app", "start-app", "stop-app", "remove-app"]);
+const appJobs = new Set(["install-app", "start-app", "stop-app", "remove-app", "delete-app"]);
 
 /** Short breaks are normal, for example while the server restarts. */
 const PATIENCE = 4000;

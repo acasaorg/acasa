@@ -210,7 +210,8 @@ function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
       break;
     }
     default: {
-      const title = appTitles.get(action);
+      const isDeleting = action === "remove-app" && details["delete_data"] === "true";
+      const title = appTitles.get(isDeleting ? "delete-app" : action);
       const app = details["app"];
       if (title && app) return <FormattedMessage id={title} values={{ app: harmless(app) }} />;
     }
@@ -270,6 +271,8 @@ const appTitles = new Map<string, TextId>([
   ["start-app", "activityAppStart"],
   ["stop-app", "activityAppStop"],
   ["remove-app", "activityAppRemove"],
+  ["delete-app", "activityAppDelete"],
+  ["approve-delete-app", "activityAppDeleteApproved"],
 ]);
 
 // Each kind of task brings its own words.

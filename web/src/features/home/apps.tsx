@@ -19,10 +19,15 @@ const iconSize = "size-[54px] text-lg wide:size-15";
 
 /** Every app that is installed, as icons. Each leads to its page in acasa. */
 export function Apps({ isAdmin }: { isAdmin: boolean }) {
-  const { data: running, isPending: isRunningPending } = useQuery(appsList);
+  const { data: running, isPending: isRunningPending, isFetching } = useQuery(appsList);
   const { data: store, isPending: isStorePending } = useQuery(storeApps);
   const installed = (store ?? []).filter((app) => app.installed);
   const others = (running ?? []).filter(({ id }) => !installed.some((app) => app.id === id));
+  /** The answer about the store can be there before the one about the ways to the apps. */
+  const reasonOf = (id: string) => {
+    const known = running?.find((app) => app.id === id);
+    return isFetching && known?.state !== "no_port" ? undefined : stateText(known);
+  };
   const isWaiting = (isRunningPending || isStorePending) && installed.length + others.length === 0;
   const isEmpty = running && store && installed.length + others.length === 0;
 
@@ -56,7 +61,7 @@ export function Apps({ isAdmin }: { isAdmin: boolean }) {
             id={app.id}
             name={app.name}
             icon={app.icon_svg}
-            reason={app.state === "running" ? undefined : stateOf(app.state)}
+            reason={app.state !== "running" ? stateOf(app.state) : reasonOf(app.id)}
           />
         ))}
         {others.map((app) => (

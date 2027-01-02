@@ -792,7 +792,7 @@
   "appRemoveText": [
     {
       "t": "text",
-      "v": "The app stops and disappears from acasa. Its data stays on the server, so you can install it again later and go on where you stopped."
+      "v": "The app stops and disappears from acasa. Its data stays on the server, so you can install it again later and go on where you stopped. Then you choose again who may open it."
     }
   ],
   "appWhoTitle": [
@@ -3249,7 +3249,7 @@
   "widgetAppsClosed": [
     {
       "t": "text",
-      "v": "Updating"
+      "v": "Closed right now"
     }
   ],
   "widgetAppsNoPort": [
@@ -4580,6 +4580,100 @@
     {
       "t": "arg",
       "n": "app"
+    }
+  ],
+  "appDeleteItem": [
+    {
+      "t": "text",
+      "v": "Delete with its data…"
+    }
+  ],
+  "appDeleteTitle": [
+    {
+      "t": "text",
+      "v": "Delete "
+    },
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " and its data?"
+    }
+  ],
+  "appDeleteText": [
+    {
+      "t": "text",
+      "v": "Everything that was saved in this app is deleted for good. acasa has no copy of it. Your password confirms that you want this."
+    }
+  ],
+  "appDeleteButton": [
+    {
+      "t": "text",
+      "v": "Delete data"
+    }
+  ],
+  "appDeleting": [
+    {
+      "t": "text",
+      "v": "Deleting…"
+    }
+  ],
+  "appDeleted": [
+    {
+      "t": "arg",
+      "n": "name"
+    },
+    {
+      "t": "text",
+      "v": " and its data are deleted."
+    }
+  ],
+  "appCantOpen": [
+    {
+      "t": "text",
+      "v": "Running, but it can't be opened yet"
+    }
+  ],
+  "appPortTaken": [
+    {
+      "t": "text",
+      "v": "Running, but another program uses its port"
+    }
+  ],
+  "activityAppDelete": [
+    {
+      "t": "text",
+      "v": "Deletion of "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    },
+    {
+      "t": "text",
+      "v": " with its data"
+    }
+  ],
+  "activityAppDeleteApproved": [
+    {
+      "t": "text",
+      "v": "Password given to delete "
+    },
+    {
+      "t": "arg",
+      "n": "app"
+    },
+    {
+      "t": "text",
+      "v": " with its data"
+    }
+  ],
+  "errorAppDeleteAgain": [
+    {
+      "t": "text",
+      "v": "The server restarted before the data was deleted. Delete it once more."
     }
   ]
 }

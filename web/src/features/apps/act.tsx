@@ -14,6 +14,7 @@ const words = new Map<string, { now: TextId; done: TextId }>([
   ["start-app", { now: "appStarting", done: "appStarted" }],
   ["stop-app", { now: "appStopping", done: "appStopped" }],
   ["remove-app", { now: "appRemoving", done: "appRemoved" }],
+  ["delete-app", { now: "appDeleting", done: "appDeleted" }],
 ]);
 
 /** What is done with an app right now, by anybody. */
@@ -34,14 +35,16 @@ export const stateOf = (state: string): TextId => states.get(state) ?? "appStatu
 export function useAct(app: Pick<StoreAppSummary, "id" | "name" | "job"> | undefined) {
   const queries = useQueryClient();
   const [mine, setMine] = useState<string>();
+  /** Follows a job of this app that the person has just started. */
+  const follow = (begun: Job) => {
+    setMine(begun.id);
+    showAppJob(queries, begun);
+  };
   const start = useMutation({
     mutationFn: (action: Action) =>
       ask(startAppJob({ path: { id: app?.id ?? "" }, body: { action } })),
     onMutate: () => setMine(undefined),
-    onSuccess: (job) => {
-      setMine(job.id);
-      showAppJob(queries, job);
-    },
+    onSuccess: follow,
   });
 
   const job = app?.job;
@@ -55,6 +58,7 @@ export function useAct(app: Pick<StoreAppSummary, "id" | "name" | "job"> | undef
     act: (action: Action) => {
       if (!start.isPending && job?.state !== "running") start.mutate(action);
     },
+    follow,
     isStarting: start.isPending,
     /** Why it can't be done, or why the last task failed. */
     problem:
