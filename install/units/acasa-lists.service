@@ -1,0 +1,41 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: looks for new versions of acasa and its apps
+Documentation=https://github.com/acasaorg/acasa
+Requires=acasa-recover.service
+After=acasa-recover.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/acasa/releases/current/bin/acasa fetch-lists
+# No internet is no problem of this server. acasa-hostd sees how old the lists are.
+SuccessExitStatus=1
+TimeoutStartSec=3min
+
+# It talks to the internet, so it has no rights, and a user that nothing else has.
+# acasa-hostd reads the folder, and believes only what it can check.
+DynamicUser=yes
+CacheDirectory=acasa-lists
+CacheDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

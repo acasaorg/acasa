@@ -39,7 +39,7 @@ The price: whoever takes over the organisation can update every server. So every
 
 Today `acasad` loads the lists and hands them to `acasa-hostd`, which believes nothing but the signature. Without it, somebody who has taken over `acasad`, the part that faces the network, could invent a list and get root. `acasa-hostd` may not talk to the internet itself, and that stays.
 
-- **Proposed: a small program that only loads the two lists,** `acasa-fetch`. systemd starts it once a day, and when `acasa-hostd` writes a file that asks for it, as it does for an update. It has a Linux user of its own, no rights and no parameters, asks only GitHub over HTTPS, and writes into a folder of its own. `acasa-hostd` reads from there only plain files with a limit on their size, because whoever takes over that program could also put a link there.
+- **Proposed: a small program that only loads the two lists,** started by `acasa-lists.service`. `acasa-hostd` asks for it once a day at a random time, and when an admin wants to look. It can't start units, so it writes a file that systemd watches, as for an update. The program is `acasa fetch-lists` in a unit with `DynamicUser=`: a Linux user that nothing else has, no rights and no parameters. It asks only GitHub over HTTPS, and writes into a folder of its own. `acasa-hostd` reads from there only plain files with a limit on their size, because whoever takes over that program could also put a link there.
 - `acasad` gets both lists from `acasa-hostd`. So what the page shows is what counts.
 - **`acasa-hostd` loads them:** one part less, but then the program with root rights talks to the internet. `acasa-get-update` can't do it either, because it runs as root and may write units.
 - **Believe `acasad`:** the least work, and it gives up the border that protects root.
@@ -60,7 +60,7 @@ One command on the owner's computer, `make publish`. It builds the archives from
 
 ## Thinnest version
 
-1. `acasa-fetch`, its timer and its folder. `acasa-hostd` believes only what is there, and gives `acasad` the lists.
+1. `acasa-lists.service` and its folder. `acasa-hostd` believes only what is there, and gives `acasad` the lists.
 2. The checksums of installed apps, and the restore that waits for a list.
 3. The signatures go away, and so do the test keys. Tests use a website of their own on `http://127.0.0.1`, which only a build with a test version can have.
 4. `make publish`, tried with a test repository.

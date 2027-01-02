@@ -1,0 +1,14 @@
+# Managed by acasa.
+[Unit]
+Description=acasa: waits until somebody asks for new versions
+Documentation=https://github.com/acasaorg/acasa
+# acasa-hostd may not talk to systemd. It writes this file instead.
+Requires=acasa-recover.service
+After=acasa-recover.service
+StartLimitIntervalSec=0
+
+[Path]
+PathChanged=/var/lib/acasa/hostd/look-for-lists
+
+[Install]
+WantedBy=multi-user.target
