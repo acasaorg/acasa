@@ -29,6 +29,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/live"
 	"github.com/acasaorg/acasa/internal/service"
 )
@@ -105,7 +106,13 @@ func start(t *testing.T) *server {
 	s.ok(err)
 	srv := grpc.NewServer(hostd.ServerOptions()...)
 	offline := testsign.Offline().Public().(ed25519.PublicKey)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(hostDir, installed, offline, func(context.Context) error { s.updates.Add(1); return nil }))
+	host := hostd.New(hostDir, installed, offline, func(context.Context) error { s.updates.Add(1); return nil })
+	site := httptest.NewServer(http.HandlerFunc(s.website))
+	t.Cleanup(site.Close)
+	source := channel.Source{Site: site.URL, Key: offline}
+	folder := t.TempDir()
+	host.ConfigureLists(&hostd.Lists{Folder: folder, Load: func(ctx context.Context) error { return lists.Fetch(ctx, source, "stable", folder) }})
+	hostdv1.RegisterHostServiceServer(srv, host)
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -115,8 +122,6 @@ func start(t *testing.T) *server {
 	d, err := database.Open(t.Context(), filepath.Join(s.root, "acasa.db"), db.Migrations())
 	s.ok(err)
 	t.Cleanup(func() { _ = d.Close() })
-	site := httptest.NewServer(http.HandlerFunc(s.website))
-	t.Cleanup(site.Close)
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
 	token, err := people.Claim(t.Context(), code, "Ana", password, "a test")
 	s.ok(err)
@@ -124,7 +129,7 @@ func start(t *testing.T) *server {
 	s.ok(err)
 	s.Service = New(Options{
 		DB: d, Hub: &live.Hub{}, Host: hostdv1.NewHostServiceClient(conn), Accounts: people,
-		Source: channel.Source{Site: site.URL, Key: offline}, Installed: installed, Folder: s.root,
+		Source: source, Installed: installed, Folder: s.root,
 	})
 	s.now = func() time.Time { return s.clock }
 	s.space = func() (int64, int64, error) { return 1 << 40, 500, nil }

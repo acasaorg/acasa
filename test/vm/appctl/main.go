@@ -19,6 +19,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 )
 
 func main() {
@@ -85,12 +86,15 @@ func run(args []string) error {
 				return err
 			}
 		}
+		// As if GitHub had this list. Only root can write there.
+		if err := errors.Join(os.MkdirAll(lists.Folder, 0o700), lists.Apps.Put(lists.Folder, envRaw)); err != nil {
+			return err
+		}
 		res, err := client.InstallApp(ctx, &hostdv1.InstallAppRequest{
-			AppId:             appID,
-			Version:           version,
-			CatalogueEnvelope: envRaw,
-			ManifestJson:      mRaw,
-			ComposeYaml:       cRaw,
+			AppId:        appID,
+			Version:      version,
+			ManifestJson: mRaw,
+			ComposeYaml:  cRaw,
 		})
 		if err != nil {
 			return formatRPCError(err)

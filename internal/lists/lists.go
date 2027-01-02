@@ -46,10 +46,35 @@ func Fetch(ctx context.Context, from channel.Source, name, folder string) error 
 	if err := release.RemoveNewFiles(folder); err != nil {
 		return err
 	}
+	if err := release.WriteFile(filepath.Join(folder, beganFile), nil, 0o600); err != nil {
+		return err
+	}
 	return errors.Join(
 		Versions.fetch(ctx, from, name+"/release.json", folder),
 		Apps.fetch(ctx, from, "apps/index.json", folder),
+		release.WriteFile(filepath.Join(folder, lookedFile), nil, 0o600),
 	)
+}
+
+// The time of these files says when the last look began and when it ended, also
+// when it has brought nothing.
+const (
+	beganFile  = "began"
+	lookedFile = "looked"
+)
+
+// Began says when the last look began. A list that is older wasn't loaded then.
+func Began(folder string) time.Time { return changed(folder, beganFile) }
+
+// Looked says when the last look ended.
+func Looked(folder string) time.Time { return changed(folder, lookedFile) }
+
+func changed(folder, name string) time.Time {
+	info, err := os.Lstat(filepath.Join(folder, name))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 func (l List) fetch(ctx context.Context, from channel.Source, name, folder string) error {
@@ -58,12 +83,17 @@ func (l List) fetch(ctx context.Context, from channel.Source, name, folder strin
 		err = errors.New("it is empty or too large")
 	}
 	if err == nil {
-		err = release.WriteFile(filepath.Join(folder, l.file), text, 0o600)
+		err = l.Put(folder, text)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
+}
+
+// Put replaces a list. Tests use it too.
+func (l List) Put(folder string, text []byte) error {
+	return release.WriteFile(filepath.Join(folder, l.file), text, 0o600)
 }
 
 // Read returns a list, and when it was loaded. Whoever takes over the program that

@@ -48,7 +48,7 @@ func TestDataGoesOnlyWithAPassword(t *testing.T) {
 	srv, rt, appsDir, now := setupAppServer(t)
 	install := func() {
 		t.Helper()
-		if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+		if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,7 +130,7 @@ func TestDataGoesOnlyWithAPassword(t *testing.T) {
 
 func TestAnotherAppKeepsItsImage(t *testing.T) {
 	srv, rt, appsDir, now := setupAppServer(t)
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 	// It is uninstalled, so no container uses the image.
@@ -159,7 +159,7 @@ func TestAnotherAppKeepsItsImage(t *testing.T) {
 // the images as soon as Docker is there.
 func TestTheImagesWaitForDocker(t *testing.T) {
 	srv, rt, appsDir, now := setupAppServer(t)
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 	approveDeletion(t, srv)
@@ -193,7 +193,7 @@ func TestTheImagesWaitForDocker(t *testing.T) {
 // The power goes right after the folder got its new name.
 func TestTheNextStartFinishesADeletion(t *testing.T) {
 	srv, rt, appsDir, now := setupAppServer(t)
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 	if err := setAppAside(appsDir, kuma); err != nil {
@@ -238,7 +238,7 @@ func TestPlanDeletionIgnoresWorkingDirWhenAppsDirEmpty(t *testing.T) {
 
 func TestResetAdminsRevokesDeletionAndDamagedAppDeletesCleanly(t *testing.T) {
 	srv, _, appsDir, now := setupAppServer(t)
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -51,9 +51,12 @@ func (a *approval) about() details { return details{"version": a.version, "sha25
 
 func (s *Server) seenFile() string { return filepath.Join(s.dir, channel.SeenFile) }
 
-// planUpdate believes nothing that acasad says: the version, the size and the
-// checksum come from the signed list.
-func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
+// hasChannel says whether there can be a newer version for this one at all.
+func (s *Server) hasChannel() bool { return channel.Of(s.version) != "" && s.releaseKey != nil }
+
+// planUpdate believes nothing that acasad says: the size and the checksum come from
+// the list that acasa-hostd has from our GitHub.
+func (s *Server) planUpdate(version string, versions []byte) (plan, error) {
 	if s.isInstalling() {
 		return plan{}, errUpdateOpen()
 	}
@@ -61,14 +64,14 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 		return plan{}, refuse(codes.FailedPrecondition, "APP_BUSY", "an app operation is currently running")
 	}
 	name := channel.Of(s.version)
-	if name == "" || s.releaseKey == nil {
+	if !s.hasChannel() {
 		return plan{}, refuse(codes.FailedPrecondition, "NO_CHANNEL", "this version belongs to no channel, or knows no key")
 	}
 	seen, err := channel.LoadSeen(s.seenFile())
 	if err != nil {
 		return plan{}, internal(err)
 	}
-	l, err := channel.Open(req.GetReleases(), s.releaseKey, name, seen, s.now())
+	l, err := channel.Open(versions, s.releaseKey, name, seen, s.now())
 	if err != nil {
 		s.recordRefusal(badList, actionApprove, details{"problem": err.Error()})
 		return plan{}, errList(err)
@@ -79,7 +82,7 @@ func (s *Server) planUpdate(req *hostdv1.UpdateAcasa) (plan, error) {
 		}
 	}
 	s.newestList = l // it can end an approval that is older
-	r := l.Offers(req.GetVersion(), s.version, channel.Processor)
+	r := l.Offers(version, s.version, channel.Processor)
 	if r == nil {
 		return plan{}, errNotOffered()
 	}

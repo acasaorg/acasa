@@ -23,6 +23,7 @@ import (
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/platform"
 	"github.com/acasaorg/acasa/internal/updates/appupdate"
 )
@@ -353,35 +354,38 @@ func (s *Server) deleteHostAppRecord(appID string) error {
 type signedFiles interface {
 	GetAppId() string
 	GetVersion() string
-	GetCatalogueEnvelope() []byte
 	GetManifestJson() []byte
 	GetComposeYaml() []byte
 }
 
 // verifyRelease trusts nothing that acasad sends, and remembers the newest list.
-func (s *Server) verifyRelease(cfg AppConfig, action string, req signedFiles) (manifest catalogue.AppManifest, rel catalogue.ReleaseEntry, _ error) {
+func (s *Server) verifyRelease(ctx context.Context, cfg AppConfig, action string, req signedFiles) (manifest catalogue.AppManifest, rel catalogue.ReleaseEntry, list []byte, _ error) {
 	appID, version := req.GetAppId(), req.GetVersion()
 	if len(cfg.CatalogueKeys) == 0 {
-		return manifest, rel, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
+		return manifest, rel, nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
 	}
 	if len(version) == 0 || len(version) > 64 {
-		return manifest, rel, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
+		return manifest, rel, nil, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
 	}
-	if len(req.GetCatalogueEnvelope()) == 0 || len(req.GetCatalogueEnvelope()) > maxEnvelopeReqSize ||
-		len(req.GetManifestJson()) == 0 || len(req.GetManifestJson()) > maxManifestReqSize ||
+	if len(req.GetManifestJson()) == 0 || len(req.GetManifestJson()) > maxManifestReqSize ||
 		len(req.GetComposeYaml()) == 0 || len(req.GetComposeYaml()) > maxComposeReqSize {
-		return manifest, rel, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
+		return manifest, rel, nil, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
 	}
 
-	// Verify signed catalogue envelope with persisted anti-rollback sequence.
+	list, err := s.newList(ctx, lists.Apps)
+	if err != nil {
+		return manifest, rel, nil, err
+	}
+
+	// Verify the list with the persisted anti-rollback sequence.
 	s.mu.Lock()
 	seen, err := s.loadCatalogueSeenLocked()
 	s.mu.Unlock()
 	if err != nil {
-		return manifest, rel, internal(err)
+		return manifest, rel, nil, internal(err)
 	}
 
-	idx, err := catalogue.VerifyIndexBytes(req.GetCatalogueEnvelope(), catalogue.VerifyOptions{
+	idx, err := catalogue.VerifyIndexBytes(list, catalogue.VerifyOptions{
 		TrustedKeys: cfg.CatalogueKeys,
 		MinSequence: seen.MinSequence,
 		Now:         s.now,
@@ -389,7 +393,7 @@ func (s *Server) verifyRelease(cfg AppConfig, action string, req signedFiles) (m
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
 		s.recordAppRefusal(action, details{"app": appID, "reason": reason})
-		return manifest, rel, refuse(code, reason, "the app catalogue failed verification")
+		return manifest, rel, nil, refuse(code, reason, "the app catalogue failed verification")
 	}
 
 	// Under s.mu, re-check monotonic sequence (preventing concurrent rollback
@@ -420,28 +424,28 @@ func (s *Server) verifyRelease(cfg AppConfig, action string, req signedFiles) (m
 	}
 	s.mu.Unlock()
 	if err != nil {
-		return manifest, rel, mapDiskErr(err)
+		return manifest, rel, nil, mapDiskErr(err)
 	}
 	if rolledBack {
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "CATALOGUE_ROLLBACK"})
-		return manifest, rel, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
+		return manifest, rel, nil, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
 	}
 	if blockedBySeen {
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "VERSION_BLOCKED"})
-		return manifest, rel, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
+		return manifest, rel, nil, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
 	}
 
 	manifest, rel, err = idx.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": reason})
-		return manifest, rel, refuse(code, reason, "the app release payload failed verification")
+		return manifest, rel, nil, refuse(code, reason, "the app release payload failed verification")
 	}
 	if err := checkManifestPolicy(manifest); err != nil {
 		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "policy"})
-		return manifest, rel, err
+		return manifest, rel, nil, err
 	}
-	return manifest, rel, nil
+	return manifest, rel, list, nil
 }
 
 // InstallApp implements the contract.
@@ -455,7 +459,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	defer s.releaseAppOp(appID)
 	s.endDeletion(appID) // the app is wanted again
 
-	manifest, rel, err := s.verifyRelease(cfg, "install-app", req)
+	manifest, rel, list, err := s.verifyRelease(ctx, cfg, "install-app", req)
 	if err != nil {
 		return nil, err
 	}
@@ -553,12 +557,12 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}
 
 	if !exists {
-		if err := stageNewAppDir(cfg.AppsDir, appID, manifest.Data, meta, req.GetCatalogueEnvelope(), req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
+		if err := stageNewAppDir(cfg.AppsDir, appID, manifest.Data, meta, list, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
 			s.auditAppEnd("install-app", startedAs, false, about)
 			return nil, mapDiskErr(err)
 		}
 	} else {
-		if err := updateExistingAppDir(appDir, manifest.Data, meta, req.GetCatalogueEnvelope(), req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
+		if err := updateExistingAppDir(appDir, manifest.Data, meta, list, req.GetManifestJson(), req.GetComposeYaml(), resolvedYAML, cfg.SkipChown); err != nil {
 			s.auditAppEnd("install-app", startedAs, false, about)
 			return nil, mapDiskErr(err)
 		}
