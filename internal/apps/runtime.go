@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -207,7 +208,7 @@ func (r *DockerRuntime) RemoveImage(ctx context.Context, name string) error {
 
 // composeIn is for everything that touches containers.
 func (r *DockerRuntime) composeIn(ctx context.Context, dir, project, composeFile string, args ...string) error {
-	project, err := r.settle(ctx, project)
+	project, err := r.settle(ctx, project, slices.Contains(args, "--volumes"))
 	if err != nil {
 		return err
 	}

@@ -51,6 +51,10 @@ func (h *haunted) docker(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method != http.MethodGet:
 		h.did = append(h.did, r.Method+" "+r.URL.Path)
+		if strings.HasPrefix(parts[2], "broken") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		if r.Method == http.MethodDelete && parts[1] == "containers" {
 			for name, ids := range h.all {
 				h.all[name] = slices.DeleteFunc(ids, func(id string) bool { return id == parts[2] })
@@ -145,6 +149,10 @@ func TestContainersThatDockerDoesNotKnow(t *testing.T) {
 
 	broken := newHaunted(t, map[string][]string{"acasa-app": {"broken"}})
 	broken.wants("acasa-app")
+	// It stands beside a ghost, and doesn't hold up the app.
+	broken.all = map[string][]string{"acasa-app": {"ghost", "broken", "up-web"}}
+	broken.wants("acasa-app_2", "POST /containers/broken/stop", "DELETE /containers/broken",
+		"POST /containers/up-web/stop", "DELETE /containers/up-web", "DELETE /networks/net-acasa-app")
 
 	gone := newHaunted(t, map[string][]string{"acasa-app": {"old"}})
 	gone.passes = "old"
