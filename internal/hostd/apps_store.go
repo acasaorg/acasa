@@ -189,7 +189,7 @@ func makeDirOwned(path string, mode fs.FileMode, skipChown bool) error {
 	return errors.Join(f.Chmod(mode), f.Close())
 }
 
-func stageNewAppDir(appsDir, appID string, dataDirs []string, meta appMeta, envRaw, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
+func stageNewAppDir(appsDir, appID string, dataDirs []string, meta appMeta, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
 	stage := filepath.Join(appsDir, appStagePrefix+appID+"-"+strings.ToLower(rand.Text()))
 	if err := makeDirOwned(stage, 0o700, skipChown); err != nil {
 		return err
@@ -201,7 +201,7 @@ func stageNewAppDir(appsDir, appID string, dataDirs []string, meta appMeta, envR
 		}
 	}()
 
-	if err := populateAppDir(stage, dataDirs, meta, envRaw, manifestRaw, composeRaw, resolvedYAML, skipChown); err != nil {
+	if err := populateAppDir(stage, dataDirs, meta, manifestRaw, composeRaw, resolvedYAML, skipChown); err != nil {
 		return err
 	}
 	if err := syncFolder(stage); err != nil {
@@ -216,22 +216,22 @@ func stageNewAppDir(appsDir, appID string, dataDirs []string, meta appMeta, envR
 	return syncFolder(appsDir)
 }
 
-func updateExistingAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
+func updateExistingAppDir(appDir string, dataDirs []string, meta appMeta, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
 	if err := makeDirOwned(appDir, 0o700, skipChown); err != nil {
 		return err
 	}
-	if err := populateAppDir(appDir, dataDirs, meta, envRaw, manifestRaw, composeRaw, resolvedYAML, skipChown); err != nil {
+	if err := populateAppDir(appDir, dataDirs, meta, manifestRaw, composeRaw, resolvedYAML, skipChown); err != nil {
 		return err
 	}
 	return syncFolder(appDir)
 }
 
-func populateAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
+func populateAppDir(appDir string, dataDirs []string, meta appMeta, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
 	acasaDir := filepath.Join(appDir, appMetaDirName)
 	if err := makeDirOwned(acasaDir, 0o700, skipChown); err != nil {
 		return err
 	}
-	if err := storeRelease(appDir, meta.Version, envRaw, manifestRaw, composeRaw, skipChown); err != nil {
+	if err := storeRelease(appDir, meta.Version, manifestRaw, composeRaw, skipChown); err != nil {
 		return err
 	}
 	if err := writeRootFile(filepath.Join(acasaDir, appResolvedName), resolvedYAML, 0o600, skipChown); err != nil {
@@ -249,14 +249,14 @@ func populateAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, mani
 	return nil
 }
 
-// releaseFolder is where the signed files of a version are, in the folder of its app.
+// releaseFolder is where the files of a version are, in the folder of its app.
 func releaseFolder(appDir, version string) string {
 	return filepath.Join(appDir, appMetaDirName, "catalogue", version)
 }
 
-// storeRelease keeps the signed files byte for byte, so every start can check them
+// storeRelease keeps the files byte for byte, so every start can check them
 // again without the internet.
-func storeRelease(appDir, version string, envRaw, manifestRaw, composeRaw []byte, skipChown bool) error {
+func storeRelease(appDir, version string, manifestRaw, composeRaw []byte, skipChown bool) error {
 	folder := releaseFolder(appDir, version)
 	for _, d := range []string{filepath.Dir(folder), folder} {
 		if err := makeDirOwned(d, 0o700, skipChown); err != nil {
@@ -266,7 +266,7 @@ func storeRelease(appDir, version string, envRaw, manifestRaw, composeRaw []byte
 	for _, file := range []struct {
 		name string
 		data []byte
-	}{{"envelope.json", envRaw}, {"manifest.json", manifestRaw}, {"compose.yaml", composeRaw}} {
+	}{{"manifest.json", manifestRaw}, {"compose.yaml", composeRaw}} {
 		if err := writeRootFile(filepath.Join(folder, file.name), file.data, 0o600, skipChown); err != nil {
 			return err
 		}

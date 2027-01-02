@@ -90,8 +90,8 @@ A server that was restored from another folder makes its own backups there from 
 | The disk isn't connected | The backup fails, nothing is written into the empty folder, and the alert comes |
 | The command is killed, or the power goes | The report stays as it was. After two days without a good backup, the alert comes |
 | acasa doesn't work with the restored data, or the power goes | The data from before is back, with its admins or its setup code |
-| There is no Docker or no internet after a restore | The app waits, and the store says so. `acasa-hostd` goes on trying, also after a restart |
-| The signature of an app doesn't fit, or somebody prepared its files | The command names it and asks whether to go on without it. A version that was blocked before the backup comes back with its data, but doesn't start |
+| There is no Docker, no internet or no list of apps after a restore | The app waits, and the store says so. `acasa-hostd` goes on trying, also after a restart |
+| The files of an app aren't those in the list, or somebody prepared its files | The command names it and asks whether to go on without it. A version that was blocked before the backup comes back with its data, but doesn't start |
 | The disk fills up while unpacking | Nothing has changed, and what was unpacked is deleted |
 | The recovery key is lost with the server | Nobody can read the backup |
 | Somebody puts an older state of the folder back | acasa can't notice |
