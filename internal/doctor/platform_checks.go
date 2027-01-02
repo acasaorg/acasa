@@ -25,6 +25,9 @@ var coreSystemdUnits = []struct {
 	{name: "acasa-hostd.service"},
 }
 
+// Only those that an admin turned on run, so only a failure counts.
+var remoteUnits = []string{"acasa-tailscale.service", "acasa-headscale.service", "acasa-remote.service"}
+
 func checkBtrfs(cfg Config) Check {
 	mountPath := filepath.Join(cfg.ProcDir, "self", "mountinfo")
 	mountedCount, readonlyMounts, mountErr := inspectBtrfsMounts(mountPath)
@@ -197,6 +200,13 @@ func checkSystemd(ctx context.Context, cfg Config) Check {
 		}
 	}
 
+	var remoteFailed []string
+	for _, name := range remoteUnits {
+		if state, err := unitState(ctx, name); err == nil && strings.TrimSpace(state) == "failed" {
+			remoteFailed = append(remoteFailed, name)
+		}
+	}
+
 	details := map[string]string{
 		"systemd":        "true",
 		"active_units":   strconv.Itoa(activeCount),
@@ -216,6 +226,10 @@ func checkSystemd(ctx context.Context, cfg Config) Check {
 		details["units"] = strings.Join(transitioning, ", ")
 		return result("systemd", StatusWarn, "unit_transitioning",
 			fmt.Sprintf("core systemd unit(s) are still starting or reloading: %s", strings.Join(transitioning, ", ")), details)
+	case len(remoteFailed) > 0:
+		details["units"] = strings.Join(remoteFailed, ", ")
+		return result("systemd", StatusWarn, "remote_access_failed",
+			fmt.Sprintf("remote access doesn't work, because these units failed: %s", strings.Join(remoteFailed, ", ")), details)
 	default:
 		return result("systemd", StatusOK, "ok", "core acasa systemd units are active", details)
 	}

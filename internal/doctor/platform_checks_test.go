@@ -119,6 +119,19 @@ func TestCheckSystemdActiveSocketIdleFailedAndNotSystemd(t *testing.T) {
 		t.Fatalf("inactive hostd got %+v, want warn/unit_inactive", c)
 	}
 
+	// Remote access is off for most people, and a failure is no reason to worry about the rest.
+	for state, want := range map[string]string{"inactive": "ok", "failed": "remote_access_failed"} {
+		c = checkSystemd(ctx, Config{UnitState: func(_ context.Context, unit string) (string, error) {
+			if unit == "acasa-tailscale.service" {
+				return state, nil
+			}
+			return "active", nil
+		}})
+		if c.Code != want || c.Status == StatusFail {
+			t.Errorf("remote access is %s: %+v", state, c)
+		}
+	}
+
 	// 3. Failed unit -> fail/unit_failed.
 	cfgFail := Config{
 		UnitState: func(_ context.Context, unit string) (string, error) {
