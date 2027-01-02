@@ -73,6 +73,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		default:
 			err = errUsage
 		}
+	case "fetch-lists": // for acasa-lists.service
+		if len(args) != 1 {
+			err = errUsage
+			break
+		}
+		err = fetchLists(ctx)
 	case "uninstall":
 		if len(args) != 1 {
 			err = errUsage
