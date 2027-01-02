@@ -15,6 +15,8 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 ## Rules
 
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
+- **The Compose project of an app is called `acasa-<app>`,** see `Project` in `internal/apps`. With the plain name, Compose would delete the containers of somebody's own project called `uptime-kuma`.
+- **Nothing but an app itself changes the owner of its data.** So the service of `acasa-hostd` never uses `StateDirectory=` for `/var/lib/acasa/apps`.
 - acasa installs curated, signed, versioned Docker Compose apps from our catalogue through all of v1.0 (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). Unwired custom Compose editing is hidden in the UI in Task 2 so no dead controls appear; opt-in admin Compose overrides with step-up verification return in v1.1 (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
 - `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) raw signed catalogue bytes mirroring `UpdateAcasa`. `acasa-hostd` verifies the catalogue signature and payload digests itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
@@ -133,6 +135,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 - `internal/apps/net_test.go`: rules that lie behind another rule, called directly.
 - `internal/apps/folders_test.go`: links, missing folders, wrong owners and rights on a real disk.
 - `internal/apps/runtime_test.go`, `internal/platform/compose_test.go`, `internal/hostd/apps_test.go`: Unix-socket Docker queries, no-redirect loopback health checks, sanitized Compose invocation, full lifecycle, refusals, offline restarts, blocklist persistence, disk-full handling, unfinished retry, and concurrency.
+- `test/vm/app_neighbours_test.go`: the owners of an app's files after `acasa-hostd` starts again, and a project of somebody else with the name of an app.
 - `test/vm/app_lifecycle_test.go`: real Docker + bundled `acasa-compose` lifecycle with Uptime Kuma on Debian 13 and Ubuntu 26.04.
 
 ## Not yet

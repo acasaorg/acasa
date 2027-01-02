@@ -10,6 +10,9 @@ StartLimitIntervalSec=0
 [Service]
 Type=notify
 TimeoutStartSec=120
+# Never StateDirectory=: at each start, it would give everything in the folder to
+# the group below, also the files of apps.
+ExecStartPre=+/bin/mkdir -p -m 700 /var/lib/acasa/apps
 ExecStart=/var/lib/acasa/releases/current/bin/acasa-hostd --socket /run/acasa/hostd.sock --dir /var/lib/acasa/hostd
 Restart=always
 RestartSec=2
@@ -19,14 +22,12 @@ RuntimeDirectory=acasa
 RuntimeDirectoryMode=0750
 UMask=0077
 
-# Root rights are added per feature. Apps need /var/lib/acasa/apps (created by
-# StateDirectory even on upgrades from older updaters), chown to root:root
+# Root rights are added per feature. Apps need /var/lib/acasa/apps (created
+# above, also on upgrades from older updaters), chown to root:root
 # despite Group=acasa, cleanup of container-owned files, and loopback access for
 # Docker socket and app health checks (no LAN or internet egress).
 ProtectSystem=strict
-ReadWritePaths=/var/lib/acasa/hostd
-StateDirectory=acasa/apps
-StateDirectoryMode=0700
+ReadWritePaths=/var/lib/acasa/hostd -/var/lib/acasa/apps
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

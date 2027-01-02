@@ -142,8 +142,7 @@ func configureApps(host *hostd.Server, o options) {
 			compose = filepath.Join(filepath.Dir(self), "acasa-compose")
 		}
 	}
-	// StateDirectory=acasa/apps creates /var/lib/acasa/apps with Group=acasa;
-	// normalize ownership to root:root 0700 so CheckFolders always passes.
+	// The service file or the installer made it. CheckFolders wants root:root 0700.
 	if err := ensureAppsDirRoot(appsDir); err != nil {
 		slog.Error("failed to normalize apps directory ownership", "dir", appsDir, "error", err)
 	}
