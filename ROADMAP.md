@@ -8,16 +8,16 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 3: open the app through the gateway, and remove it cleanly.** Stage: built, waiting for the review and the proof in a VM.
+**Task 4: quiesced app update and automatic rollback.** Stage: design.
 
 | | |
 | --- | --- |
-| **Goal** | "Open" leads to an installed app on its own port, only for people who may use it. Whoever uninstalls an app can also delete its data, with the password of an admin, and nothing is left on the disk |
-| **Write first** | [2027-01-02-app-opens-and-goes.md](docs/design/2027-01-02-app-opens-and-goes.md): who tells the gateway about an app, what uninstalling keeps, and how `acasa-hostd` checks the password |
-| **Read** | [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), [design-system.md](docs/architecture/design-system.md), then `internal/gateway`, `internal/appstore/runner.go`, `internal/hostd` and `web/src/features/apps` |
-| **Leave alone** | App updates and rollback (Task 4), backups (Task 5), and apps through a remote access provider (Task 7) |
-| **Risk** | Red (deletes data, and changes what `acasa-hostd` asks a password for) |
-| **Done when** | The steps under "Done when" in the note pass in a VM with real Docker, and in `make e2e` with `--fake` |
+| **Goal** | An admin updates an installed app from the store; `acasa-hostd` pulls the new image, closes the gateway door, snapshots the app's data, starts the new version, runs the health check, and automatically rolls back both code and data if the new version fails — surviving power cuts at every step |
+| **Write first** | A dated note in `docs/design/`: how `acasad`, `acasa-hostd` and `internal/updates/appupdate` wire together, how Btrfs snapshots vs ext4 restic backups are chosen, and how power cuts recover |
+| **Read** | [app-updates.md](docs/architecture/app-updates.md), [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), then `internal/updates/appupdate`, `internal/hostd/apps.go`, `internal/appstore/runner.go` and `internal/gateway` |
+| **Leave alone** | Full server backups (Task 5), real release signing key (Task 6), and remote access providers (Task 7) |
+| **Risk** | Red (stops running apps, snapshots and restores user data, and changes `acasa-hostd`) |
+| **Done when** | In a VM with real Docker (on ext4 and Btrfs), updating Uptime Kuma succeeds with data kept, a deliberately broken update automatically restores the previous version and data while rejecting writes during the health check, and `make e2e` passes with `--fake` |
 
 ## Every feature goes this way
 
