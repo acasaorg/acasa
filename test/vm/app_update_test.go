@@ -139,7 +139,9 @@ head -c 300M /dev/urandom > much; sync`)
 
 		// The disk fills up while the folder is copied.
 		m.press(kumaID, "update")
-		m.reaches("stopping", "fallocate -l $(($(df --output=avail -B1M "+home+" | tail -1) - 200))M "+home+"/fill") // at once, before the copy is complete
+		// At once, before the copy is complete, and after the copies of the last update are
+		// gone. Root may also use what the disk keeps back, so almost nothing is left.
+		m.reaches("stopping", fmt.Sprintf(part, "back")+".part && fallocate -l $(($(df --output=avail -B1M "+home+" | tail -1) - 8))M "+home+"/fill")
 		m.wentBack("no_space")
 		m.run("rm " + home + "/fill")
 		same()
