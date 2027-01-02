@@ -77,6 +77,7 @@ func newServer(t *testing.T) *Server {
 	addAccount(t, s, "Ana")
 	must(t, os.WriteFile(filepath.Join(paths.Hostd, auditFile), []byte("{\"n\":1}\n{\"n\":2}\n{\"half"), 0o600))
 	must(t, os.WriteFile(filepath.Join(paths.Hostd, "state/admin-credentials.json"), []byte("CREDENTIALS"), 0o600))
+	s.hostd = func() (host, func() error, error) { return &fakeHost{}, func() error { return nil }, nil }
 	return s
 }
 

@@ -4,7 +4,7 @@ Status: Partial · Step 4 · Risk: Red · Code: internal/backup, internal/platfo
 
 Encrypted copies of apps, files and acasa itself, and a way back to a working server from nothing but the recovery key.
 
-**Working today, for acasa's own data only:** `sudo acasa backup setup`, `run`, `status` and `key`, a backup every night that is read back, a check of the whole folder every week, an alert when that doesn't work, and `sudo acasa restore` with a way back for 30 days. Apps and people's files aren't in a backup yet. The [agreed design](../design/2026-12-25-backup-and-restore.md) has the whole plan and the reasons.
+**Working today:** `sudo acasa backup setup`, `run`, `status` and `key`, a backup every night that is read back, a check of the whole folder every week, an alert when that doesn't work, and `sudo acasa restore` with a way back for 30 days. A backup has acasa's own data and the apps with their data. **A restore can't bring the apps back yet,** and people's files aren't in a backup yet. The reasons are in the design notes for [acasa's own data](../design/2026-12-25-backup-and-restore.md) and for [the apps](../design/2027-01-02-backup-with-apps.md).
 
 ## Rules
 
@@ -23,17 +23,19 @@ Encrypted copies of apps, files and acasa itself, and a way back to a working se
 
 ## How it works
 
-One set is `acasa.db`, `audit.jsonl` (only to read, never put back) and `set.json` with their sizes and SHA-256.
+One set is `acasa.db`, `audit.jsonl` (only to read, never put back), `catalogue-seen.json` (which versions of apps are blocked), `app-<id>.tar` for each app, and `set.json` with their sizes and SHA-256. For each app, `set.json` also has the version, its port on `127.0.0.1`, and whether it ran, was stopped, or was uninstalled with its data kept.
 
 **Make** a backup:
 
 1. Look at the folder, the key, and whether the ID is the one from before.
-2. Hold the lock of `install`, `update` and `uninstall`, refuse when an update is open, and gather the set in `/var/lib/acasa/backup/work`. `acasad --send-copy` runs as its own user and writes the copy to its output. The lock is free again after that.
+2. Hold the lock of `install`, `update` and `uninstall`, refuse when an update is open, and gather the set in `/var/lib/acasa/backup/work`. `acasad --send-copy` runs as its own user and writes the copy to its output. Then `acasa-hostd` stops one app after the other for some seconds and [packs it](apps.md) with `PackApp`. The lock is free again after that.
 3. `restic backup`, then flush the disk and ask Linux to forget the files.
-4. **Test:** read each file back and compare it with `set.json`. `acasad --prepare-copy` brings the database up to date, checks it, and compares its tables with the migrations, because a trigger from somebody else would run with acasa's own changes.
+4. **Test:** read each file back and compare it with `set.json`. The files of apps are only read, not written to the disk. `acasad --prepare-copy` brings the database up to date, checks it, and compares its tables with the migrations, because a trigger from somebody else would run with acasa's own changes.
 5. Only now `Make` returns without an error, and `work` is deleted.
 
 **Test** and **Fetch** do step 4 with any backup. Fetch also leaves the prepared database in a new file. In it, all sessions have ended, running jobs are interrupted, admins have no links to [remote access providers](network-identity.md), and [MCP](mcp.md) is off and has no tokens, or one that was revoked would work again. The door of each app is closed until `acasa-hostd` says that the app runs.
+
+**An app that can't be packed doesn't stop the backup.** It is missing in the set, with a code for the reason, and the alert names the command that says which app it is. An app that is being changed gets ten minutes. An app whose installation never finished isn't in a backup.
 
 **CheckAll** reads the whole folder with `restic check --read-data`.
 
@@ -69,7 +71,9 @@ A server that was restored from another folder makes its own backups there from 
 | Failure | What happens |
 | --- | --- |
 | Power cut, or restic is stopped | restic writes the entry last, so half a backup isn't in the list. The next run removes its old lock |
-| A disk is full | 128 MB always stay free. The backup fails, and the older ones stay |
+| The backup disk is full | 128 MB always stay free, also while restic writes. The backup fails, and the older ones stay |
+| The server has no space to pack an app | The backup is made without this app, and the alert comes |
+| `acasa-hostd` doesn't answer | The backup has no apps, and the alert comes |
 | The folder is damaged, or a prepared one | `ErrDamaged`. Nothing changes on the server |
 | The key is wrong | `ErrWrongKey`. When restic's own files for the key have changed, it is `ErrDamaged` |
 | A newer acasa made it | `ErrNewer`. Its database or format decides, not the name of the version |
@@ -88,6 +92,7 @@ A server that was restored from another folder makes its own backups there from 
 ## Tests
 
 - `internal/backup` uses the real restic: each file in the folder changed, shortened and missing, prepared sets, pipes and links, a wrong and a damaged key, a missing disk, and a stop at 12 moments, and a disk that loses what was just written.
+- `internal/backup/apps_test.go` and `internal/hostd/apps_pack_test.go`: an app that is busy, missing or doesn't start again, a power cut while it is stopped, and sets with prepared apps.
 - `internal/backup/dbcopy`: copies while acasad writes, databases of every older version, newer, damaged and prepared ones.
 - `test/vm` `TestBackup`: the limits of restic as root, the key in the list of processes and the log, power cuts, both disks full, a disk that is gone, and acasa running on a database from a backup.
 - `internal/updates/restore_test.go`: a stop after every change to the disk, and another one during the repair.
@@ -98,5 +103,5 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 ## Not yet
 
 - **The list of Linux users,** `hostd/state/linux-users.json`. Nothing writes it yet. Before something does, it has to be in the backup, or restored files belong to nobody.
-- Apps and people's files: run the dump hook, snapshot or stop, back up, start again. Every month, restore one random app into a temporary folder and check it.
+- Apps in a restore, and people's files. Every month, restore one random app into a temporary folder and check it.
 - SFTP, S3 and another acasa server. Rules for old backups.

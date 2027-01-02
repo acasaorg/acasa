@@ -597,3 +597,13 @@ func TestMonitorBackups(t *testing.T) {
 		assertCodeSet(t, svc, c.want...)
 	}
 }
+
+func TestBackupWithoutApps(t *testing.T) {
+	got := observeBackups(doctor.Check{Name: "backups", Code: "backup_without_apps"})
+	if got.kind != obsProblem || got.severity != SeverityWarning {
+		t.Errorf("got %+v", got)
+	}
+	if text := alertCatalog[got.code]; text.title == "" || text.body == "" {
+		t.Error("it has no text")
+	}
+}

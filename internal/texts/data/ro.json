@@ -4994,6 +4994,18 @@
       "v": "Backupurile mai vechi există în continuare, iar acasa încearcă din nou la noapte. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
     }
   ],
+  "alertBackupAppsTitle": [
+    {
+      "t": "text",
+      "v": "Ultimul backup nu are toate aplicațiile"
+    }
+  ],
+  "alertBackupAppsBody": [
+    {
+      "t": "text",
+      "v": "Restul este în el, iar aplicațiile merg ca înainte. Ca să vezi ce aplicație lipsește, rulează „sudo acasa backup status” pe server."
+    }
+  ],
   "alertBackupLateTitle": [
     {
       "t": "text",

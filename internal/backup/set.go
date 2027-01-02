@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -22,11 +23,12 @@ import (
 const (
 	databaseFile = "acasa.db"
 	auditFile    = "audit.jsonl" // only to read, never put back
+	seenFile     = "catalogue-seen.json"
 	setFile      = "set.json"
 )
 
 const (
-	format     = 1
+	format     = 2 // 1 had no apps
 	maxSetFile = 1 << 20
 )
 
@@ -38,6 +40,7 @@ type Set struct {
 	Version string    `json:"version"` // of acasa
 	Server  string    `json:"server"`  // a random ID
 	Files   []File    `json:"files"`
+	Apps    []App     `json:"apps"`
 }
 
 // File is one of the other files of a set.
@@ -72,7 +75,7 @@ func parseSet(text []byte) (Set, error) {
 	}
 	seen := map[string]bool{}
 	for _, f := range s.Files {
-		if (f.Name != databaseFile && f.Name != auditFile) || seen[f.Name] || f.Size < 0 || !hash.MatchString(f.SHA256) {
+		if (f.Name != databaseFile && f.Name != auditFile && f.Name != seenFile && !isAppFile(f.Name)) || seen[f.Name] || f.Size < 0 || !hash.MatchString(f.SHA256) {
 			return Set{}, fmt.Errorf("%w: %s lists something that doesn't belong there", ErrDamaged, setFile)
 		}
 		seen[f.Name] = true
@@ -80,11 +83,14 @@ func parseSet(text []byte) (Set, error) {
 	if !seen[databaseFile] || s.ID == "" {
 		return Set{}, fmt.Errorf("%w: %s has no database", ErrDamaged, setFile)
 	}
+	if !checkApps(s, seen) {
+		return Set{}, fmt.Errorf("%w: the apps in %s don't fit to its files", ErrDamaged, setFile)
+	}
 	return s, nil
 }
 
 // gather puts a new set into folder. acasa keeps running: the database is a copy
-// of one moment, and nothing else in the set has to fit to it.
+// of one moment. Nobody can install or update acasa until the last app is packed too.
 func (s *Server) gather(ctx context.Context, folder string, set Set) (Set, error) {
 	files := []struct {
 		name string
@@ -103,6 +109,15 @@ func (s *Server) gather(ctx context.Context, folder string, set Set) (Set, error
 		}
 		set.Files = append(set.Files, made)
 	}
+	seen, err := s.gatherSeen(folder)
+	if err != nil {
+		return Set{}, fmt.Errorf("gather %s: %w", seenFile, err)
+	}
+	apps, packed, err := s.gatherApps(ctx, folder)
+	if err != nil {
+		return Set{}, fmt.Errorf("gather the apps: %w", err)
+	}
+	set.Apps, set.Files = apps, slices.Concat(set.Files, seen, packed)
 	text, err := json.MarshalIndent(set, "", "  ")
 	if err != nil {
 		return Set{}, err

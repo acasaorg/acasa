@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,13 +31,16 @@ type Server struct {
 	Restic  string // the program
 	Version string // of acasa
 
+	busy   time.Duration // to wait for an app that is being changed
+	hostd  func() (h host, hangUp func() error, err error)
 	acasad func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error
 }
 
 // New describes a server. programs is the folder with acasad and acasa-restic.
 func New(paths release.Paths, programs, version string) *Server {
 	return &Server{
-		Paths: paths, Restic: filepath.Join(programs, "acasa-restic"), Version: version,
+		Paths: paths, Restic: filepath.Join(programs, "acasa-restic"), Version: version, busy: busyTime,
+		hostd: func() (host, func() error, error) { return dial(paths.HostSocket) },
 		acasad: func(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
 			return platform.PipeAs(ctx, release.Account, in, out, filepath.Join(programs, "acasad"), args...)
 		},
@@ -136,14 +141,22 @@ func (s *Server) Make(ctx context.Context, p Place) (good Good, err error) {
 		if err != nil {
 			return err
 		}
-		size, names := int64(0), []string{setFile}
+		names := []string{setFile}
 		for _, f := range set.Files {
-			size, names = size+f.Size, append(names, f.Name)
+			names = append(names, f.Name)
 		}
-		if err := space.Need(p.Folder, size+size/8); err != nil {
+		last, err := s.history(p)
+		if err != nil {
+			last = history{} // then it needs more space than it has to
+		}
+		if err := space.Need(p.Folder, grows(set.Files, last.Apps)); err != nil {
 			return err
 		}
-		snapshot, err := s.save(ctx, p, files, names)
+		watched, stop := space.Watch(ctx, p.Folder)
+		snapshot, err := s.save(watched, p, files, names)
+		if full := stop(); full != nil {
+			err = full
+		}
 		if err != nil {
 			return fmt.Errorf("make the backup: %w", err)
 		}
@@ -295,6 +308,16 @@ func (s *Server) test(ctx context.Context, p Place, snapshot string, want []byte
 		return Good{}, err
 	}
 	for _, f := range set.Files {
+		if isAppFile(f.Name) { // too large to write it once more
+			got, err := s.readSum(ctx, p, snapshot, f)
+			if err != nil {
+				return Good{}, damaged(f.Name, err)
+			}
+			if got != f {
+				return Good{}, fmt.Errorf("%w: %s isn't the file that was backed up", ErrDamaged, f.Name)
+			}
+			continue
+		}
 		if err := space.Need(back, f.Size); err != nil {
 			return Good{}, err
 		}
@@ -313,6 +336,13 @@ func (s *Server) test(ctx context.Context, p Place, snapshot string, want []byte
 		err = fmt.Errorf("%w: acasa %s", err, set.Version)
 	}
 	return Good{snapshot, set, accounts}, err
+}
+
+// readSum reads a file of a backup and says what is in it.
+func (s *Server) readSum(ctx context.Context, p Place, snapshot string, f File) (File, error) {
+	sum, count := sha256.New(), &counter{}
+	err := s.read(ctx, p, snapshot, f.Name, io.MultiWriter(sum, count), f.Size)
+	return File{f.Name, count.n, hex.EncodeToString(sum.Sum(nil))}, err
 }
 
 // damaged marks what restic couldn't read. A full disk here, a wrong key, or a

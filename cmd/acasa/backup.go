@@ -284,6 +284,13 @@ func (b *backups) status(now time.Time) error {
 	} else {
 		b.say("Last good backup: %s", when(r.LastGood))
 	}
+	if r.Problem == report.Apps {
+		names := strings.Join(r.MissingApps, ", ")
+		if names == "*" {
+			names = "all of them, because acasa-hostd didn't answer"
+		}
+		return fmt.Errorf("since %s, backups are good but without some apps: %s. This says why: journalctl -u acasa-backup", when(r.Since), names)
+	}
 	if r.Problem != "" {
 		return fmt.Errorf("backups haven't worked since %s: %s", when(r.Since), reasons[r.Problem])
 	}

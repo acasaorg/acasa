@@ -3,10 +3,12 @@
 package space
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -58,4 +60,32 @@ func (w *Writer) Write(p []byte) (int, error) {
 		w.checked = step
 	}
 	return w.File.Write(p)
+}
+
+// Watch ends ctx when a disk gets too full while another program writes to it. stop
+// returns ErrFull then.
+func Watch(ctx context.Context, folder string) (_ context.Context, stop func() error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+				if err := Need(folder, 0); errors.Is(err, ErrFull) {
+					cancel(err)
+				}
+			}
+		}
+	}()
+	return ctx, func() error {
+		cancel(nil)
+		<-ended
+		if err := context.Cause(ctx); errors.Is(err, ErrFull) {
+			return err
+		}
+		return nil
+	}
 }

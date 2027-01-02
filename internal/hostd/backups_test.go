@@ -41,7 +41,12 @@ func TestBackupStatus(t *testing.T) {
 	if got := status(); got.GetGood() != 7 || got.GetLate() || got.GetProblem() != "" || !got.GetLastGood().AsTime().Equal(r.LastGood) {
 		t.Errorf("a good one tonight: %v", got)
 	}
-	r.LastGood, r.Problem = now.Add(-49*time.Hour), report.Missing
+	r.Problem, r.MissingApps = report.Apps, []string{"photos"}
+	save(r)
+	if got := status(); got.GetProblem() != "apps" || got.GetLate() || len(got.GetMissingApps()) != 1 {
+		t.Errorf("without an app: %v", got)
+	}
+	r.LastGood, r.Problem, r.MissingApps = now.Add(-49*time.Hour), report.Missing, nil
 	save(r)
 	if got := status(); !got.GetLate() || got.GetProblem() != "missing" {
 		t.Errorf("none for two days: %v", got)

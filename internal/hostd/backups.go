@@ -28,6 +28,7 @@ func (s *Server) GetBackupStatus(context.Context, *hostdv1.GetBackupStatusReques
 	}
 	out := &hostdv1.GetBackupStatusResponse{
 		SetUp: true, Good: int64(r.Good), Problem: string(r.Problem), Late: r.IsLate(s.now()) && s.uptime() > catchUp,
+		MissingApps: r.MissingApps,
 	}
 	if !r.LastGood.IsZero() {
 		out.LastGood = timestamppb.New(r.LastGood)

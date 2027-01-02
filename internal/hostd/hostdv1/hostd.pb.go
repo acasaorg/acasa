@@ -3053,10 +3053,13 @@ type GetBackupStatusResponse struct {
 	Good int64 `protobuf:"varint,2,opt,name=good,proto3" json:"good,omitempty"`
 	// Missing when none did.
 	LastGood *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_good,json=lastGood,proto3" json:"last_good,omitempty"`
-	// Why the last one failed: missing, full, damaged, wrong_key or other.
+	// Why the last one failed: missing, full, damaged, wrong_key, apps or other. With
+	// apps, it is good, but some of them are missing in it.
 	Problem string `protobuf:"bytes,4,opt,name=problem,proto3" json:"problem,omitempty"`
 	// There has been no good backup for two days.
-	Late          bool `protobuf:"varint,5,opt,name=late,proto3" json:"late,omitempty"`
+	Late bool `protobuf:"varint,5,opt,name=late,proto3" json:"late,omitempty"`
+	// IDs of apps that the last good backup doesn't have, or "*" for all of them.
+	MissingApps   []string `protobuf:"bytes,6,rep,name=missing_apps,json=missingApps,proto3" json:"missing_apps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3124,6 +3127,13 @@ func (x *GetBackupStatusResponse) GetLate() bool {
 		return x.Late
 	}
 	return false
+}
+
+func (x *GetBackupStatusResponse) GetMissingApps() []string {
+	if x != nil {
+		return x.MissingApps
+	}
+	return nil
 }
 
 type ListAppsRequest struct {
@@ -3456,13 +3466,14 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1b\n" +
 	"\thost_port\x18\x02 \x01(\rR\bhostPort\x12.\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x18.acasa.hostd.v1.AppStateR\x05state\"\x18\n" +
-	"\x16GetBackupStatusRequest\"\xab\x01\n" +
+	"\x16GetBackupStatusRequest\"\xce\x01\n" +
 	"\x17GetBackupStatusResponse\x12\x15\n" +
 	"\x06set_up\x18\x01 \x01(\bR\x05setUp\x12\x12\n" +
 	"\x04good\x18\x02 \x01(\x03R\x04good\x127\n" +
 	"\tlast_good\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\blastGood\x12\x18\n" +
 	"\aproblem\x18\x04 \x01(\tR\aproblem\x12\x12\n" +
-	"\x04late\x18\x05 \x01(\bR\x04late\"\x11\n" +
+	"\x04late\x18\x05 \x01(\bR\x04late\x12!\n" +
+	"\fmissing_apps\x18\x06 \x03(\tR\vmissingApps\"\x11\n" +
 	"\x0fListAppsRequest\"F\n" +
 	"\x10ListAppsResponse\x122\n" +
 	"\x04apps\x18\x01 \x03(\v2\x1e.acasa.hostd.v1.GetAppResponseR\x04apps\"V\n" +

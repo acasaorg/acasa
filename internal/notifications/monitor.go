@@ -589,6 +589,8 @@ func observeBackups(c doctor.Check) observation {
 	switch c.Code {
 	case "backup_late":
 		return observation{kind: obsProblem, code: "backup_late", severity: SeverityCritical}
+	case "backup_without_apps":
+		return observation{kind: obsProblem, code: "backup_without_apps", severity: SeverityWarning}
 	case "backup_failed":
 		return observation{kind: obsProblem, code: "backup_failed", severity: SeverityWarning}
 	case "ok":
