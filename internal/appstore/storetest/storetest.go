@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/catalogue"
@@ -35,7 +36,8 @@ const Port = 20000
 // Host keeps apps in memory, and nothing runs.
 type Host struct {
 	hostdv1.HostServiceClient
-	Slow time.Duration // how long InstallApp takes
+	Slow     time.Duration // how long InstallApp takes
+	OnUpdate func(from, to string) error
 
 	mu    sync.Mutex
 	apps  map[string]*hostdv1.GetAppResponse
@@ -119,6 +121,40 @@ func (h *Host) InstallApp(_ context.Context, in *hostdv1.InstallAppRequest, _ ..
 	return &hostdv1.InstallAppResponse{}, nil
 }
 
+// PrepareAppUpdate implements the contract.
+func (h *Host) PrepareAppUpdate(context.Context, *hostdv1.PrepareAppUpdateRequest, ...grpc.CallOption) (*hostdv1.PrepareAppUpdateResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return &hostdv1.PrepareAppUpdateResponse{}, h.next("prepare")
+}
+
+// UpdateApp implements the contract. OnUpdate says how it ends.
+func (h *Host) UpdateApp(_ context.Context, in *hostdv1.UpdateAppRequest, _ ...grpc.CallOption) (*hostdv1.UpdateAppResponse, error) {
+	h.mu.Lock()
+	err := h.next("update")
+	app := h.apps[in.GetAppId()]
+	h.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return &hostdv1.UpdateAppResponse{}, h.OnUpdate(app.GetVersion(), in.GetVersion())
+}
+
+// Updated puts an app as it is after an update.
+func (h *Host) Updated(id, from, to string, result hostdv1.AppUpdateResult, state hostdv1.AppState) {
+	app := &hostdv1.GetAppResponse{AppId: id, Version: from, EverFinished: true, State: state, HostPort: Port, LastUpdate: &hostdv1.AppUpdate{
+		Id: from + to, FromVersion: from, ToVersion: to, Result: result, EndedAt: timestamppb.Now(),
+	}}
+	switch result {
+	case hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UPDATED:
+		app.Version = to
+	case hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UNSPECIFIED:
+	default:
+		app.LastUpdate.Reason = "HEALTH_CHECK_FAILED"
+	}
+	h.Put(app)
+}
+
 // StartApp implements the contract.
 func (h *Host) StartApp(_ context.Context, in *hostdv1.StartAppRequest, _ ...grpc.CallOption) (*hostdv1.StartAppResponse, error) {
 	return &hostdv1.StartAppResponse{}, h.change("start", in.GetAppId(), hostdv1.AppState_APP_STATE_RUNNING, false)
@@ -159,6 +195,7 @@ type Gate struct {
 	mu     sync.Mutex
 	doors  map[string]bool
 	Err    error // for Add and Remove
+	Stays  error // for Close, when somebody is still inside
 	NoPort bool  // List reports gateway.NoPort even while the door is open
 }
 
@@ -182,7 +219,9 @@ func (g *Gate) Add(_ context.Context, app string, target netip.AddrPort) (gatewa
 func (g *Gate) Open(_ context.Context, app string) error { return g.turn(app, true) }
 
 // Close implements appstore.Gate.
-func (g *Gate) Close(_ context.Context, app string, _ time.Duration) error { return g.turn(app, false) }
+func (g *Gate) Close(_ context.Context, app string, _ time.Duration) error {
+	return errors.Join(g.turn(app, false), g.Stays)
+}
 
 // Remove implements appstore.Gate.
 func (g *Gate) Remove(_ context.Context, app string, _ time.Duration) error {
