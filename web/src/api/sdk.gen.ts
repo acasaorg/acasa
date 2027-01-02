@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimDevicePairingData, ClaimDevicePairingErrors, ClaimDevicePairingResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, ConnectRemoteAccessData, ConnectRemoteAccessErrors, ConnectRemoteAccessResponses, CreateCustomAppData, CreateCustomAppErrors, CreateCustomAppResponses, CreateMcpTokenData, CreateMcpTokenErrors, CreateMcpTokenResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, DisconnectRemoteAccessData, DisconnectRemoteAccessErrors, DisconnectRemoteAccessResponses, EndSessionData, EndSessionErrors, EndSessionResponses, ExportAppConfigsData, ExportAppConfigsErrors, ExportAppConfigsResponses, GetBackupsStatusData, GetBackupsStatusErrors, GetBackupsStatusResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetHttpsData, GetHttpsErrors, GetHttpsResponses, GetMcpData, GetMcpErrors, GetMcpResponses, GetMeData, GetMeErrors, GetMeResponses, GetMyPreferencesData, GetMyPreferencesErrors, GetMyPreferencesResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetRemoteAccessConfigData, GetRemoteAccessConfigErrors, GetRemoteAccessConfigResponses, GetRemoteAccessStatusData, GetRemoteAccessStatusErrors, GetRemoteAccessStatusResponses, GetServerSettingsData, GetServerSettingsErrors, GetServerSettingsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, GetStoreAppData, GetStoreAppErrors, GetStoreAppResponses, GetSystemSpecsData, GetSystemSpecsErrors, GetSystemSpecsResponses, GetUpdatesData, GetUpdatesErrors, GetUpdatesResponses, GiveAppData, GiveAppErrors, GiveAppResponses, ImportAppConfigsData, ImportAppConfigsErrors, ImportAppConfigsResponses, InspectAppComposeData, InspectAppComposeErrors, InspectAppComposeResponses, InstallStoreAppData, InstallStoreAppErrors, InstallStoreAppResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListAppPeopleData, ListAppPeopleErrors, ListAppPeopleResponses, ListAppsData, ListAppsErrors, ListAppsResponses, ListDevicesData, ListDevicesErrors, ListDevicesResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListStoreAppsData, ListStoreAppsErrors, ListStoreAppsResponses, LookForUpdatesData, LookForUpdatesErrors, LookForUpdatesResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, PollDevicePairingData, PollDevicePairingErrors, PollDevicePairingResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, RevokeDeviceData, RevokeDeviceErrors, RevokeDeviceResponses, RevokeMcpTokenData, RevokeMcpTokenErrors, RevokeMcpTokenResponses, RollbackAppData, RollbackAppErrors, RollbackAppResponses, SaveAppConfigData, SaveAppConfigErrors, SaveAppConfigResponses, SaveMyPreferencesData, SaveMyPreferencesErrors, SaveMyPreferencesResponses, SawUpdateResultData, SawUpdateResultErrors, SawUpdateResultResponses, SetMcpData, SetMcpErrors, SetMcpResponses, SetUpdateSettingsData, SetUpdateSettingsErrors, SetUpdateSettingsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, StartDevicePairingData, StartDevicePairingErrors, StartDevicePairingResponses, StartUpdateData, StartUpdateErrors, StartUpdateResponses, StopUpdateData, StopUpdateErrors, StopUpdateResponses, TakeAppData, TakeAppErrors, TakeAppResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UninstallAppData, UninstallAppErrors, UninstallAppResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, UpdateServerSettingsData, UpdateServerSettingsErrors, UpdateServerSettingsResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ClaimDevicePairingData, ClaimDevicePairingErrors, ClaimDevicePairingResponses, ClaimServerData, ClaimServerErrors, ClaimServerResponses, ConnectRemoteAccessData, ConnectRemoteAccessErrors, ConnectRemoteAccessResponses, CreateCustomAppData, CreateCustomAppErrors, CreateCustomAppResponses, CreateMcpTokenData, CreateMcpTokenErrors, CreateMcpTokenResponses, CreateMemberData, CreateMemberErrors, CreateMemberResponses, CreateNotificationChannelData, CreateNotificationChannelErrors, CreateNotificationChannelResponses, DeleteAlertData, DeleteAlertErrors, DeleteAlertResponses, DeleteMemberData, DeleteMemberErrors, DeleteMemberResponses, DeleteNotificationChannelData, DeleteNotificationChannelErrors, DeleteNotificationChannelResponses, DisconnectRemoteAccessData, DisconnectRemoteAccessErrors, DisconnectRemoteAccessResponses, EndSessionData, EndSessionErrors, EndSessionResponses, ExportAppConfigsData, ExportAppConfigsErrors, ExportAppConfigsResponses, GetBackupsStatusData, GetBackupsStatusErrors, GetBackupsStatusResponses, GetDiagData, GetDiagErrors, GetDiagResponses, GetDoctorData, GetDoctorErrors, GetDoctorResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetHostNetworkData, GetHostNetworkErrors, GetHostNetworkResponses, GetHttpsData, GetHttpsErrors, GetHttpsResponses, GetMcpData, GetMcpErrors, GetMcpResponses, GetMeData, GetMeErrors, GetMeResponses, GetMyPreferencesData, GetMyPreferencesErrors, GetMyPreferencesResponses, GetPastMetricsData, GetPastMetricsErrors, GetPastMetricsResponses, GetRemoteAccessConfigData, GetRemoteAccessConfigErrors, GetRemoteAccessConfigResponses, GetRemoteAccessStatusData, GetRemoteAccessStatusErrors, GetRemoteAccessStatusResponses, GetServerSettingsData, GetServerSettingsErrors, GetServerSettingsResponses, GetSetupData, GetSetupErrors, GetSetupResponses, GetStoreAppData, GetStoreAppErrors, GetStoreAppResponses, GetSystemSpecsData, GetSystemSpecsErrors, GetSystemSpecsResponses, GetUpdatesData, GetUpdatesErrors, GetUpdatesResponses, GiveAppData, GiveAppErrors, GiveAppResponses, ImportAppConfigsData, ImportAppConfigsErrors, ImportAppConfigsResponses, InspectAppComposeData, InspectAppComposeErrors, InspectAppComposeResponses, InstallStoreAppData, InstallStoreAppErrors, InstallStoreAppResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivityData, ListActivityErrors, ListActivityResponses, ListAlertDeliveriesData, ListAlertDeliveriesErrors, ListAlertDeliveriesResponses, ListAlertsData, ListAlertsErrors, ListAlertsResponses, ListAppPeopleData, ListAppPeopleErrors, ListAppPeopleResponses, ListAppsData, ListAppsErrors, ListAppsResponses, ListDevicesData, ListDevicesErrors, ListDevicesResponses, ListDisksData, ListDisksErrors, ListDisksResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListNotificationChannelsData, ListNotificationChannelsErrors, ListNotificationChannelsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListStoreAppsData, ListStoreAppsErrors, ListStoreAppsResponses, LookForUpdatesData, LookForUpdatesErrors, LookForUpdatesResponses, MarkAlertReadData, MarkAlertReadErrors, MarkAlertReadResponses, MarkAllAlertsReadData, MarkAllAlertsReadErrors, MarkAllAlertsReadResponses, PollDevicePairingData, PollDevicePairingErrors, PollDevicePairingResponses, RenameAccountData, RenameAccountErrors, RenameAccountResponses, ResetMemberData, ResetMemberErrors, ResetMemberResponses, RevokeDeviceData, RevokeDeviceErrors, RevokeDeviceResponses, RevokeMcpTokenData, RevokeMcpTokenErrors, RevokeMcpTokenResponses, RollbackAppData, RollbackAppErrors, RollbackAppResponses, SaveAppConfigData, SaveAppConfigErrors, SaveAppConfigResponses, SaveMyPreferencesData, SaveMyPreferencesErrors, SaveMyPreferencesResponses, SawUpdateResultData, SawUpdateResultErrors, SawUpdateResultResponses, SetMcpData, SetMcpErrors, SetMcpResponses, SetUpdateSettingsData, SetUpdateSettingsErrors, SetUpdateSettingsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, StartAppJobData, StartAppJobErrors, StartAppJobResponses, StartDevicePairingData, StartDevicePairingErrors, StartDevicePairingResponses, StartUpdateData, StartUpdateErrors, StartUpdateResponses, StopUpdateData, StopUpdateErrors, StopUpdateResponses, TakeAppData, TakeAppErrors, TakeAppResponses, TestNotificationChannelData, TestNotificationChannelErrors, TestNotificationChannelResponses, UninstallAppData, UninstallAppErrors, UninstallAppResponses, UpdateNotificationChannelData, UpdateNotificationChannelErrors, UpdateNotificationChannelResponses, UpdateServerSettingsData, UpdateServerSettingsErrors, UpdateServerSettingsResponses, WatchEventsData, WatchEventsErrors, WatchEventsResponse, WatchEventsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -402,12 +402,14 @@ export const claimServer = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
- * List curated catalogue apps and installed custom apps
+ * List the apps of the catalogue and everything that is installed
  */
 export const listStoreApps = <ThrowOnError extends boolean = false>(options?: Options<ListStoreAppsData, ThrowOnError>): RequestResult<ListStoreAppsResponses, ListStoreAppsErrors, ThrowOnError> => (options?.client ?? client).get<ListStoreAppsResponses, ListStoreAppsErrors, ThrowOnError>({ url: '/api/v1/store/apps', ...options });
 
 /**
  * Uninstall an app stack
+ *
+ * @deprecated
  */
 export const uninstallApp = <ThrowOnError extends boolean = false>(options: Options<UninstallAppData, ThrowOnError>): RequestResult<UninstallAppResponses, UninstallAppErrors, ThrowOnError> => (options.client ?? client).delete<UninstallAppResponses, UninstallAppErrors, ThrowOnError>({ url: '/api/v1/store/apps/{id}', ...options });
 
@@ -418,6 +420,8 @@ export const getStoreApp = <ThrowOnError extends boolean = false>(options: Optio
 
 /**
  * Save an installed app's .env, Compose layers, and auto-update policy
+ *
+ * @deprecated
  */
 export const saveAppConfig = <ThrowOnError extends boolean = false>(options: Options<SaveAppConfigData, ThrowOnError>): RequestResult<SaveAppConfigResponses, SaveAppConfigErrors, ThrowOnError> => (options.client ?? client).put<SaveAppConfigResponses, SaveAppConfigErrors, ThrowOnError>({
     url: '/api/v1/store/apps/{id}/config',
@@ -430,6 +434,8 @@ export const saveAppConfig = <ThrowOnError extends boolean = false>(options: Opt
 
 /**
  * Validate multi-file Compose and .env and return a Capability Diff
+ *
+ * @deprecated
  */
 export const inspectAppCompose = <ThrowOnError extends boolean = false>(options: Options<InspectAppComposeData, ThrowOnError>): RequestResult<InspectAppComposeResponses, InspectAppComposeErrors, ThrowOnError> => (options.client ?? client).post<InspectAppComposeResponses, InspectAppComposeErrors, ThrowOnError>({
     url: '/api/v1/store/apps/{id}/inspect',
@@ -442,6 +448,8 @@ export const inspectAppCompose = <ThrowOnError extends boolean = false>(options:
 
 /**
  * Install an app from the curated catalogue
+ *
+ * @deprecated
  */
 export const installStoreApp = <ThrowOnError extends boolean = false>(options: Options<InstallStoreAppData, ThrowOnError>): RequestResult<InstallStoreAppResponses, InstallStoreAppErrors, ThrowOnError> => (options.client ?? client).post<InstallStoreAppResponses, InstallStoreAppErrors, ThrowOnError>({
     url: '/api/v1/store/apps/{id}/install',
@@ -453,12 +461,30 @@ export const installStoreApp = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Install, start, stop or remove an app
+ *
+ * Answers at once with the job that does it. Its end comes as an event.
+ */
+export const startAppJob = <ThrowOnError extends boolean = false>(options: Options<StartAppJobData, ThrowOnError>): RequestResult<StartAppJobResponses, StartAppJobErrors, ThrowOnError> => (options.client ?? client).post<StartAppJobResponses, StartAppJobErrors, ThrowOnError>({
+    url: '/api/v1/store/apps/{id}/jobs',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Roll an installed app back to its previous .env, Compose, and version
+ *
+ * @deprecated
  */
 export const rollbackApp = <ThrowOnError extends boolean = false>(options: Options<RollbackAppData, ThrowOnError>): RequestResult<RollbackAppResponses, RollbackAppErrors, ThrowOnError> => (options.client ?? client).post<RollbackAppResponses, RollbackAppErrors, ThrowOnError>({ url: '/api/v1/store/apps/{id}/rollback', ...options });
 
 /**
  * Install a standalone custom multi-file Docker Compose app
+ *
+ * @deprecated
  */
 export const createCustomApp = <ThrowOnError extends boolean = false>(options: Options<CreateCustomAppData, ThrowOnError>): RequestResult<CreateCustomAppResponses, CreateCustomAppErrors, ThrowOnError> => (options.client ?? client).post<CreateCustomAppResponses, CreateCustomAppErrors, ThrowOnError>({
     url: '/api/v1/store/custom',
@@ -476,6 +502,8 @@ export const exportAppConfigs = <ThrowOnError extends boolean = false>(options?:
 
 /**
  * Import an exported app configs bundle (.env and Compose files)
+ *
+ * @deprecated
  */
 export const importAppConfigs = <ThrowOnError extends boolean = false>(options: Options<ImportAppConfigsData, ThrowOnError>): RequestResult<ImportAppConfigsResponses, ImportAppConfigsErrors, ThrowOnError> => (options.client ?? client).post<ImportAppConfigsResponses, ImportAppConfigsErrors, ThrowOnError>({
     url: '/api/v1/store/import',

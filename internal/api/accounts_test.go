@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"google.golang.org/grpc"
@@ -25,6 +26,8 @@ import (
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/activity"
 	"github.com/acasaorg/acasa/internal/appstore"
+	"github.com/acasaorg/acasa/internal/appstore/storetest"
+	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
 	"github.com/acasaorg/acasa/internal/gateway"
@@ -54,6 +57,7 @@ type server struct {
 	notifications *notifications.Service
 	hub           *live.Hub
 	db            *database.DB
+	host          *storetest.Host // of the apps
 	code          string
 }
 
@@ -88,7 +92,10 @@ func newServer(t *testing.T) *server {
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
 	hub := &live.Hub{}
 	news := selfupdate.New(selfupdate.Options{DB: d, Hub: hub, Host: hostdv1.NewHostServiceClient(conn), Accounts: people, Installed: "1.0.0", Folder: t.TempDir()})
-	work := jobs.New(d, hub, testJob, news.Kind())
+	appHost := &storetest.Host{}
+	runner := appstore.NewRunner(appHost, storetest.NewSite(t, time.Now(), map[string]string{"uptime-kuma": "2.5.13"}).Source(), testsign.TrustedKeys(), hub)
+	work := jobs.New(d, hub, append(runner.Kinds(), testJob, news.Kind())...)
+	runner.UseJobs(work)
 	news.UseJobs(work)
 	t.Cleanup(work.Close)
 	numbers := metrics.New(t.Context(), filepath.Join(t.TempDir(), "metrics.db"), hub)
@@ -146,16 +153,17 @@ func newServer(t *testing.T) *server {
 				return err
 			},
 		}),
-		Settings: settings.New(d),
-		Specs:    metrics.FakeSpecs,
-		Store:    storeSvc,
-		Updates:  news,
+		Settings:  settings.New(d),
+		Specs:     metrics.FakeSpecs,
+		Store:     storeSvc,
+		AppRunner: runner,
+		Updates:   news,
 	}
 	Register(mux, services)
 	root := http.NewServeMux()
 	root.Handle("/mcp", mcpSrv)
 	root.Handle("/", Protect(mux))
-	return &server{t: t, handler: root, routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d}
+	return &server{t: t, handler: root, routes: &routes{Services: services}, code: code, jobs: work, notifications: alerts, hub: hub, db: d, host: appHost}
 }
 
 // request is one call. What isn't set stays out of it.
@@ -424,7 +432,7 @@ func TestTheAudienceOfEveryRoute(t *testing.T) {
 		change-password:first-password claim-device-pairing:everybody claim-server:everybody connect-remote-access:admins create-custom-app:admins create-mcp-token:admins create-member:admins create-notification-channel:admins delete-alert:signed-in delete-member:admins delete-notification-channel:admins disconnect-remote-access:admins
 		end-session:signed-in export-app-configs:admins get-backups-status:admins get-diag:admins get-doctor:admins get-health:everybody get-host-network:admins get-https:everybody get-mcp:admins get-me:first-password get-my-preferences:signed-in get-past-metrics:admins get-remote-access-config:admins get-remote-access-status:signed-in get-server-settings:signed-in get-setup:everybody get-store-app:signed-in get-system-specs:signed-in get-updates:admins give-app:admins import-app-configs:admins inspect-app-compose:admins install-store-app:admins
 		list-accounts:admins list-activity:admins list-alert-deliveries:admins list-alerts:signed-in list-app-people:admins list-apps:signed-in list-devices:signed-in list-disks:admins list-jobs:signed-in list-notification-channels:admins list-sessions:signed-in list-store-apps:signed-in look-for-updates:admins mark-alert-read:signed-in mark-all-alerts-read:signed-in poll-device-pairing:signed-in rename-account:admins reset-member:admins revoke-device:signed-in revoke-mcp-token:admins rollback-app:admins
-		save-app-config:admins save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins uninstall-app:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)
+		save-app-config:admins save-my-preferences:signed-in saw-update-result:admins set-mcp:admins set-update-settings:admins sign-in:everybody sign-out:everybody start-app-job:admins start-device-pairing:signed-in start-update:admins stop-update:admins take-app:admins test-notification-channel:admins uninstall-app:admins update-notification-channel:admins update-server-settings:admins watch-events:signed-in`)
 	var got []string
 	for _, item := range Register(http.NewServeMux(), Services{}).Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {

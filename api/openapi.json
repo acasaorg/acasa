@@ -790,7 +790,7 @@
             "$ref": "#/components/schemas/Metrics"
           },
           "type": {
-            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value",
+            "description": "ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. apps: an app was installed, started, stopped or removed, so ask for the apps and the store again. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value",
             "type": "string"
           },
           "updates": {
@@ -1183,20 +1183,6 @@
           "done",
           "total",
           "created_at"
-        ],
-        "type": "object"
-      },
-      "List-store-appsResponse": {
-        "properties": {
-          "apps": {
-            "items": {
-              "$ref": "#/components/schemas/StoreAppSummary"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "apps"
         ],
         "type": "object"
       },
@@ -2177,6 +2163,24 @@
         ],
         "type": "object"
       },
+      "StartAppJobBody": {
+        "properties": {
+          "action": {
+            "description": "remove keeps the data of the app",
+            "enum": [
+              "install",
+              "start",
+              "stop",
+              "remove"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "StartDevicePairingRequest": {
         "properties": {
           "local_url": {
@@ -2228,6 +2232,10 @@
           "breaking_update": {
             "type": "boolean"
           },
+          "can_install": {
+            "description": "It can be installed now",
+            "type": "boolean"
+          },
           "category": {
             "type": "string"
           },
@@ -2276,6 +2284,10 @@
           "installed": {
             "$ref": "#/components/schemas/InstalledAppConfig"
           },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The newest job of this app, for admins"
+          },
           "maintainers": {
             "items": {
               "type": "string"
@@ -2290,6 +2302,10 @@
             "type": "integer"
           },
           "name": {
+            "type": "string"
+          },
+          "offers": {
+            "description": "Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted",
             "type": "string"
           },
           "pending_changes": {
@@ -2314,6 +2330,10 @@
           "source_url": {
             "type": "string"
           },
+          "state": {
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "type": "string"
+          },
           "version": {
             "type": "string"
           }
@@ -2332,7 +2352,10 @@
           "env_defaults",
           "changelog",
           "pending_changes",
-          "breaking_update"
+          "breaking_update",
+          "state",
+          "can_install",
+          "offers"
         ],
         "type": "object"
       },
@@ -2348,6 +2371,10 @@
             "type": "string"
           },
           "breaking_update": {
+            "type": "boolean"
+          },
+          "can_install": {
+            "description": "It can be installed now",
             "type": "boolean"
           },
           "category": {
@@ -2380,6 +2407,10 @@
           "installed_version": {
             "type": "string"
           },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The newest job of this app, for admins"
+          },
           "maintainers": {
             "items": {
               "type": "string"
@@ -2399,6 +2430,10 @@
           "source_url": {
             "type": "string"
           },
+          "state": {
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "type": "string"
+          },
           "update_available": {
             "type": "boolean"
           },
@@ -2416,7 +2451,28 @@
           "maintainers",
           "installed",
           "update_available",
-          "breaking_update"
+          "breaking_update",
+          "state",
+          "can_install"
+        ],
+        "type": "object"
+      },
+      "StoreApps": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/StoreAppSummary"
+            },
+            "type": "array"
+          },
+          "offers": {
+            "description": "The same as in the detail of an app",
+            "type": "string"
+          }
+        },
+        "required": [
+          "apps",
+          "offers"
         ],
         "type": "object"
       },
@@ -4733,7 +4789,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/List-store-appsResponse"
+                  "$ref": "#/components/schemas/StoreApps"
                 }
               }
             },
@@ -4750,12 +4806,13 @@
             "description": "Error"
           }
         },
-        "summary": "List curated catalogue apps and installed custom apps",
+        "summary": "List the apps of the catalogue and everything that is installed",
         "x-audience": "signed-in"
       }
     },
     "/api/v1/store/apps/{id}": {
       "delete": {
+        "deprecated": true,
         "operationId": "uninstall-app",
         "parameters": [
           {
@@ -4827,6 +4884,7 @@
     },
     "/api/v1/store/apps/{id}/config": {
       "put": {
+        "deprecated": true,
         "operationId": "save-app-config",
         "parameters": [
           {
@@ -4877,6 +4935,7 @@
     },
     "/api/v1/store/apps/{id}/inspect": {
       "post": {
+        "deprecated": true,
         "operationId": "inspect-app-compose",
         "parameters": [
           {
@@ -4927,6 +4986,7 @@
     },
     "/api/v1/store/apps/{id}/install": {
       "post": {
+        "deprecated": true,
         "operationId": "install-store-app",
         "parameters": [
           {
@@ -4975,8 +5035,60 @@
         "x-audience": "admins"
       }
     },
+    "/api/v1/store/apps/{id}/jobs": {
+      "post": {
+        "description": "Answers at once with the job that does it. Its end comes as an event.",
+        "operationId": "start-app-job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAppJobBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Install, start, stop or remove an app",
+        "x-audience": "admins"
+      }
+    },
     "/api/v1/store/apps/{id}/rollback": {
       "post": {
+        "deprecated": true,
         "operationId": "rollback-app",
         "parameters": [
           {
@@ -5017,6 +5129,7 @@
     },
     "/api/v1/store/custom": {
       "post": {
+        "deprecated": true,
         "operationId": "create-custom-app",
         "requestBody": {
           "content": {
@@ -5085,6 +5198,7 @@
     },
     "/api/v1/store/import": {
       "post": {
+        "deprecated": true,
         "operationId": "import-app-configs",
         "requestBody": {
           "content": {

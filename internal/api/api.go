@@ -71,6 +71,7 @@ type Services struct {
 	Settings           *settings.Service
 	Specs              func() metrics.Specs
 	Store              *appstore.Service
+	AppRunner          *appstore.Runner
 	Updates            *selfupdate.Service
 }
 

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-hostd, cmd/acasad, cmd
 
 How acasa keeps the part that faces the network away from the part that can change the server. It protects the owner of the server when `acasad` has a bug or is taken over.
 
-Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, installs/starts/stops/removes signed curated apps through bundled `acasa-compose`, and keeps the audit log. `acasad` uses it for the setup, for admin passwords and for updates; wiring apps into the store and gateway comes next. It has no request for disks yet, so every rule about disks below is a rule for that code.
+Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start without root unless it runs with `--fake`. It accepts the first admin with the setup code, changes admins with proof, resets admins via `sudo acasa admin reset`, inspects open plans via `sudo acasa plan show <id>`, approves an update of acasa with proof, installs/starts/stops/removes signed curated apps through bundled `acasa-compose`, and keeps the audit log. `acasad` uses it for the setup, for admin passwords, for updates and for the apps of the store. It has no request for disks yet, so every rule about disks below is a rule for that code.
 
 ## Rules
 
@@ -71,4 +71,4 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Not yet
 
-Passkeys, actions for disks, and wiring `acasad`'s store and gateway to `acasa-hostd`'s app RPCs.
+Passkeys, actions for disks, and the password of an admin before `RemoveApp` deletes data (Task 3).

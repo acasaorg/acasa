@@ -64,11 +64,11 @@ func TestSystemSpecsAndRemoteAccessRoutes(t *testing.T) {
 		t.Fatalf("unexpected headscale control plane response: %s", a.Body)
 	}
 
-	// Verify headscale stack was provisioned in App Store with the configured URL.
-	a = s.send(request{method: "GET", path: "/api/v1/store/apps/headscale", token: ana})
+	// Its setup is saved with the configured URL.
+	a = s.send(request{method: "GET", path: "/api/v1/store/export", token: ana})
 	s.want(a, 200, "")
 	if !strings.Contains(a.Body.String(), "https://hs.example.com") {
-		t.Fatalf("expected provisioned headscale env in store detail: %s", a.Body)
+		t.Fatalf("expected the saved headscale env: %s", a.Body)
 	}
 
 	// Planned providers return 501 with clear code.

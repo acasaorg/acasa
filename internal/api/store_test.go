@@ -1,82 +1,82 @@
 package api
 
 import (
-	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 )
 
-func TestStoreInstallConfigRollbackAndMemberIsolation(t *testing.T) {
+func TestTheStore(t *testing.T) {
 	s, ana, ion, _ := family(t)
+	const kuma = "/api/v1/store/apps/uptime-kuma"
+	look := func(token string) map[string]any {
+		t.Helper()
+		a := s.send(request{method: "GET", path: kuma, token: token})
+		s.want(a, 200, "")
+		return a.json
+	}
+	do := func(action, state string) {
+		t.Helper()
+		a := s.send(request{method: "POST", path: kuma + "/jobs", token: ana, body: fields("action", action)})
+		s.want(a, http.StatusAccepted, "")
+		if a.json["subject"] != "app:uptime-kuma" {
+			t.Errorf("got %s", a.Body)
+		}
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			now := look(ana)
+			if job, _ := now["job"].(map[string]any); job["id"] == a.json["id"] && job["state"] == "done" {
+				if now["state"] != state {
+					t.Errorf("after %s: got %v, want %s", action, now["state"], state)
+				}
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s doesn't end: %v", action, now)
+			}
+		}
+	}
 
-	// Store lists curated starter apps.
-	a := s.send(request{method: "GET", path: "/api/v1/store/apps", token: ana})
+	if now := look(ana); now["state"] != "not_installed" || now["can_install"] != true || now["offers"] != "ready" || now["installed"] != nil {
+		t.Errorf("got %v", now)
+	}
+	s.want(s.send(request{method: "POST", path: kuma + "/jobs", token: ion, body: fields("action", "install")}), 403, "admins_only")
+	s.want(s.send(request{method: "POST", path: kuma + "/jobs", token: ana, body: fields("action", "burn")}), 422, "bad_request")
+	s.want(s.send(request{method: "POST", path: "/api/v1/store/apps/jellyfin/jobs", token: ana, body: fields("action", "install")}), 409, "app_not_available")
+
+	do("install", "running")
+	if now := look(ion); now["state"] != "running" || now["job"] != nil || now["installed"] == nil {
+		t.Errorf("a member sees %v", now)
+	}
+	do("stop", "stopped")
+	do("start", "running")
+	do("remove", "removed")
+	if now := look(ana); now["can_install"] != true || now["installed"] != nil {
+		t.Errorf("got %v", now)
+	}
+
+	// Something that the list doesn't know anymore can still be seen and removed.
+	s.host.Put(&hostdv1.GetAppResponse{AppId: "old-app", Version: "1.0.0", EverFinished: true, State: hostdv1.AppState_APP_STATE_RUNNING})
+	a := s.send(request{method: "GET", path: "/api/v1/store/apps", token: ion})
 	s.want(a, 200, "")
-	if !strings.Contains(a.Body.String(), `"jellyfin"`) || !strings.Contains(a.Body.String(), `"uptime-kuma"`) {
-		t.Fatalf("expected starter catalogue apps, got %s", a.Body)
+	if !strings.Contains(a.Body.String(), `"old-app"`) || !strings.Contains(a.Body.String(), `"jellyfin"`) {
+		t.Errorf("got %s", a.Body)
 	}
+	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/old-app", token: ion}), 200, "")
+	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/no-such-app", token: ion}), 404, "app_not_found")
+}
 
-	// Members cannot install apps.
-	s.want(s.send(request{
-		method: "POST",
-		path:   "/api/v1/store/apps/jellyfin/install",
-		token:  ion,
-		body:   `{}`,
-	}), 403, "admins_only")
-
-	// Admin installs Jellyfin with a custom .env entry.
-	a = s.send(request{
-		method: "POST",
-		path:   "/api/v1/store/apps/jellyfin/install",
-		token:  ana,
-		body:   `{"env_text":"TZ=Europe/Bucharest\nAPI_KEY=secret-test-val\n"}`,
-	})
-	s.want(a, 200, "")
-	if a.json["mode"] != "curated" {
-		t.Fatalf("expected curated mode, got %s", a.Body)
-	}
-
-	// Admin sees .env and Compose files in detail; member NEVER sees .env or Compose files.
-	a = s.send(request{method: "GET", path: "/api/v1/store/apps/jellyfin", token: ana})
-	s.want(a, 200, "")
-	if !strings.Contains(a.Body.String(), "secret-test-val") {
-		t.Fatalf("expected admin to see .env values, got %s", a.Body)
-	}
-	a = s.send(request{method: "GET", path: "/api/v1/store/apps/jellyfin", token: ion})
-	s.want(a, 200, "")
-	if strings.Contains(a.Body.String(), "secret-test-val") {
-		t.Fatalf("member must never receive admin .env values: %s", a.Body)
-	}
-
-	// Admin saves an override Compose file + updated .env, then rolls back.
-	var detail StoreAppDetail
-	a = s.send(request{method: "GET", path: "/api/v1/store/apps/jellyfin", token: ana})
-	if err := json.Unmarshal(a.Body.Bytes(), &detail); err != nil {
-		t.Fatal(err)
-	}
-	saveBody, _ := json.Marshal(SaveAppConfigBody{
-		EnvText: "TZ=UTC\n",
-		ComposeFiles: []ComposeFileBody{
-			{Name: "compose.yaml", Content: detail.ComposeYAML},
-			{Name: "compose.override.yaml", Content: "services:\n  jellyfin:\n    environment:\n      TZ: UTC\n"},
-		},
-		AutoUpdate: "manual",
-	})
-	a = s.send(request{method: "PUT", path: "/api/v1/store/apps/jellyfin/config", token: ana, body: string(saveBody)})
-	s.want(a, 200, "")
-	if !strings.Contains(a.Body.String(), `"mode":"override"`) {
-		t.Fatalf("expected override mode, got %s", a.Body)
-	}
-
-	// Export & rollback work cleanly.
-	exp := s.send(request{method: "GET", path: "/api/v1/store/export", token: ana})
-	s.want(exp, 200, "")
-	if !strings.Contains(exp.Body.String(), "compose.override.yaml") {
-		t.Fatalf("expected override file in export, got %s", exp.Body)
-	}
-	rb := s.send(request{method: "POST", path: "/api/v1/store/apps/jellyfin/rollback", token: ana})
-	s.want(rb, 200, "")
-	if rb.json["mode"] != "curated" {
-		t.Fatalf("expected rollback to curated mode, got %s", rb.Body)
+// They only changed rows of the database, and nothing ever ran.
+func TestTheSetupOfAppsWaits(t *testing.T) {
+	s, ana, _, _ := family(t)
+	for _, r := range []request{
+		{method: "POST", path: "/api/v1/store/apps/jellyfin/install", body: `{}`},
+		{method: "POST", path: "/api/v1/store/apps/jellyfin/rollback"},
+		{method: "DELETE", path: "/api/v1/store/apps/jellyfin"},
+	} {
+		r.token = ana
+		s.want(s.send(r), http.StatusNotImplemented, "app_setup_unavailable")
 	}
 }

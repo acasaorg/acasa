@@ -393,7 +393,7 @@ export type Event = {
     job?: Job;
     metrics?: Metrics;
     /**
-     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value
+     * ready: the connection is new or missed something, so ask for everything on screen again. job: this job has a new state. metrics: how busy the server is, for admins. alert: this alert has a new state. activity: a new entry of the timeline, for admins. Without an entry in it, ask for the timeline again. updates: what is known about new versions of acasa, for admins. apps: an app was installed, started, stopped or removed, so ask for the apps and the store again. updating: acasa is replaced, and can't be reached for some seconds. Ask for /api/v1/health until it answers, and load the page again. Ignore an unknown value
      */
     type: string;
     updates?: Updates;
@@ -565,10 +565,6 @@ export type Job = {
      * 0 when nobody knows
      */
     total: number;
-};
-
-export type ListStoreAppsResponse = {
-    apps: Array<StoreAppSummary>;
 };
 
 export type McpCreatedToken = {
@@ -971,6 +967,13 @@ export type SignedIn = {
     token?: string;
 };
 
+export type StartAppJobBody = {
+    /**
+     * remove keeps the data of the app
+     */
+    action: 'install' | 'start' | 'stop' | 'remove';
+};
+
 export type StartDevicePairingRequest = {
     /**
      * Server HTTPS address on the home network
@@ -1000,6 +1003,10 @@ export type StartUpdateInputBody = {
 export type StoreAppDetail = {
     about?: string;
     breaking_update: boolean;
+    /**
+     * It can be installed now
+     */
+    can_install: boolean;
     category: string;
     changelog: Array<StoreChangelogEntry>;
     compose_yaml?: string;
@@ -1012,20 +1019,36 @@ export type StoreAppDetail = {
     icon_svg?: string;
     id: string;
     installed?: InstalledAppConfig;
+    /**
+     * The newest job of this app, for admins
+     */
+    job?: Job;
     maintainers: Array<string>;
     minimum_acasa_version?: string;
     minimum_memory_mb?: number;
     name: string;
+    /**
+     * Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted
+     */
+    offers: string;
     pending_changes: Array<StoreChangelogEntry>;
     ports: Array<StorePort>;
     source: 'catalogue' | 'custom';
     source_url?: string;
+    /**
+     * not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     */
+    state: string;
     version: string;
 };
 
 export type StoreAppSummary = {
     auto_update?: '' | 'safe' | 'security' | 'manual';
     breaking_update: boolean;
+    /**
+     * It can be installed now
+     */
+    can_install: boolean;
     category: string;
     description: string;
     developer?: string;
@@ -1034,12 +1057,28 @@ export type StoreAppSummary = {
     installed: boolean;
     installed_mode?: '' | 'curated' | 'override' | 'custom';
     installed_version?: string;
+    /**
+     * The newest job of this app, for admins
+     */
+    job?: Job;
     maintainers: Array<string>;
     name: string;
     source: 'catalogue' | 'custom';
     source_url?: string;
+    /**
+     * not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     */
+    state: string;
     update_available: boolean;
     version: string;
+};
+
+export type StoreApps = {
+    apps: Array<StoreAppSummary>;
+    /**
+     * The same as in the detail of an app
+     */
+    offers: string;
 };
 
 export type StoreChangelogEntry = {
@@ -2636,10 +2675,10 @@ export type ListStoreAppsResponses = {
     /**
      * OK
      */
-    200: ListStoreAppsResponse;
+    200: StoreApps;
 };
 
-export type ListStoreAppsResponse2 = ListStoreAppsResponses[keyof ListStoreAppsResponses];
+export type ListStoreAppsResponse = ListStoreAppsResponses[keyof ListStoreAppsResponses];
 
 export type UninstallAppData = {
     body?: never;
@@ -2775,6 +2814,33 @@ export type InstallStoreAppResponses = {
 };
 
 export type InstallStoreAppResponse = InstallStoreAppResponses[keyof InstallStoreAppResponses];
+
+export type StartAppJobData = {
+    body: StartAppJobBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/store/apps/{id}/jobs';
+};
+
+export type StartAppJobErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartAppJobError = StartAppJobErrors[keyof StartAppJobErrors];
+
+export type StartAppJobResponses = {
+    /**
+     * Accepted
+     */
+    202: Job;
+};
+
+export type StartAppJobResponse = StartAppJobResponses[keyof StartAppJobResponses];
 
 export type RollbackAppData = {
     body?: never;

@@ -25,6 +25,7 @@ import (
 	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/backup/dbcopy"
 	"github.com/acasaorg/acasa/internal/brand"
+	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/doctor"
@@ -129,7 +130,9 @@ func run(ctx context.Context, o options) (err error) {
 		DB: store, Hub: hub, Host: hostdv1.NewHostServiceClient(host), Accounts: people,
 		Source: source, Installed: brand.Version(), Folder: filepath.Dir(o.database),
 	})
-	work := jobs.New(store, hub, news.Kind())
+	runner := appstore.NewRunner(hostdv1.NewHostServiceClient(host), source, catalogue.TrustedKeys(), hub)
+	work := jobs.New(store, hub, append(runner.Kinds(), news.Kind())...)
+	runner.UseJobs(work)
 	storeSvc, err := appstore.New(store)
 	if err != nil {
 		return err
@@ -190,6 +193,7 @@ func run(ctx context.Context, o options) (err error) {
 		Settings:      settings.New(store),
 		Specs:         specsFn,
 		Store:         storeSvc,
+		AppRunner:     runner,
 		Updates:       news,
 	}
 	if o.fake {

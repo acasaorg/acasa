@@ -262,6 +262,7 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 			if !wait {
 				var code *Error
 				if err = known(err); errors.As(err, &code) {
+					slog.Warn("something with an app failed", "app", in.App, "error", err) // with the reason of acasa-hostd
 					return &jobs.Error{Code: code.Code}
 				}
 				return err
@@ -470,11 +471,11 @@ var codesOf = map[string]string{
 	"AUDIT_LOG_BROKEN":             "audit_log_broken",
 	"BUSY":                         "app_busy",
 	"CANCELED":                     "host_unavailable",
-	"CATALOGUE_EXPIRED":            "app_list_untrusted",
+	"CATALOGUE_EXPIRED":            "app_list_expired",
 	"CATALOGUE_INVALID":            "app_list_untrusted",
-	"CATALOGUE_ROLLBACK":           "app_list_untrusted",
+	"CATALOGUE_ROLLBACK":           "app_list_old",
 	"CATALOGUE_UNTRUSTED":          "app_list_untrusted",
-	"CONTAINER_REMOVE_FAILED":      "app_stop_failed",
+	"CONTAINER_REMOVE_FAILED":      "app_remove_failed",
 	"CONTAINER_START_FAILED":       "app_start_failed",
 	"CONTAINER_STOP_FAILED":        "app_stop_failed",
 	"CREDENTIALS_DAMAGED":          "credentials_damaged",
@@ -516,7 +517,7 @@ func known(err error) error {
 	case errors.Is(err, catalogue.ErrAppNotFound):
 		code = ErrNotAvailable.Code
 	case errors.Is(err, catalogue.ErrExpiredIndex):
-		code = ErrListUntrusted.Code
+		code = "app_list_expired"
 	case errors.Is(err, catalogue.ErrDigestMismatch), errors.Is(err, catalogue.ErrInvalidManifest):
 		code = "app_untrusted"
 	default:

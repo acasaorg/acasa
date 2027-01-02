@@ -108,8 +108,12 @@ func signApps(folder string, number uint64) error {
 		default:
 			continue
 		}
+		version := a.App.Version
+		if strings.Count(version, ".") == 1 { // Jellyfin has two numbers, and the list wants three
+			version += ".0"
+		}
 		m := catalogue.AppManifest{
-			ID: a.App.ID, Name: a.App.Name, Description: a.App.Description, Category: a.App.Category, Version: a.App.Version,
+			ID: a.App.ID, Name: a.App.Name, Description: a.App.Description, Category: a.App.Category, Version: version,
 			Source: a.App.Source, Maintainers: a.App.Maintainers, Web: a.App.Web, Ports: a.App.Ports, HealthCheck: a.App.HealthCheck,
 			Data: a.App.Data, MinimumMemoryMB: a.App.MinimumMemoryMB, GPU: a.App.GPU, NetworkIdentity: a.App.NetworkIdentity,
 		}

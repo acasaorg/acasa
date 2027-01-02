@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
-	"errors"
+	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -12,6 +14,7 @@ import (
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/appstore"
 	"github.com/acasaorg/acasa/internal/catalogue"
+	"github.com/acasaorg/acasa/internal/jobs"
 )
 
 // StoreAppSummary is one card in the App Store grid (catalogue or installed custom app).
@@ -32,6 +35,9 @@ type StoreAppSummary struct {
 	AutoUpdate      string   `json:"auto_update,omitempty" enum:",safe,security,manual"`
 	UpdateAvailable bool     `json:"update_available"`
 	BreakingUpdate  bool     `json:"breaking_update"`
+	State           string   `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	CanInstall      bool     `json:"can_install" doc:"It can be installed now"`
+	Job             *Job     `json:"job,omitempty" doc:"The newest job of this app, for admins"`
 }
 
 // StoreChangelogEntry is one release in an app's version timeline.
@@ -114,6 +120,21 @@ type StoreAppDetail struct {
 	PendingChanges      []StoreChangelogEntry `json:"pending_changes"`
 	BreakingUpdate      bool                  `json:"breaking_update"`
 	Installed           *InstalledAppConfig   `json:"installed,omitempty"`
+	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	CanInstall          bool                  `json:"can_install" doc:"It can be installed now"`
+	Job                 *Job                  `json:"job,omitempty" doc:"The newest job of this app, for admins"`
+	Offers              string                `json:"offers" doc:"Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable or untrusted"`
+}
+
+// StoreApps is the whole store.
+type StoreApps struct {
+	Apps   []StoreAppSummary `json:"apps"`
+	Offers string            `json:"offers" doc:"The same as in the detail of an app"`
+}
+
+// StartAppJobBody says what to do with an app.
+type StartAppJobBody struct {
+	Action string `json:"action" enum:"install,start,stop,remove" doc:"remove keeps the data of the app"`
 }
 
 // CapabilityWarningBody flags one security-relevant capability requested by a Compose stack.
@@ -196,38 +217,14 @@ func addStore(r *routes) {
 		OperationID: "list-store-apps",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/store/apps",
-		Summary:     "List curated catalogue apps and installed custom apps",
-	}, func(ctx context.Context, _ *none) (*struct {
-		Body struct {
-			Apps []StoreAppSummary `json:"apps"`
-		}
-	}, error,
-	) {
-		if s == nil {
-			return &struct {
-				Body struct {
-					Apps []StoreAppSummary `json:"apps"`
-				}
-			}{
-				Body: struct {
-					Apps []StoreAppSummary `json:"apps"`
-				}{Apps: []StoreAppSummary{}},
-			}, nil
-		}
-		installedList, err := s.ListInstalled(ctx)
+		Summary:     "List the apps of the catalogue and everything that is installed",
+	}, func(ctx context.Context, _ *none) (*struct{ Body StoreApps }, error) {
+		now, err := r.appsNow(ctx)
 		if err != nil {
 			return nil, err
 		}
-		installedByID := make(map[string]appstore.InstalledStack, len(installedList))
-		for _, inst := range installedList {
-			installedByID[inst.ID] = inst
-		}
-
-		catApps := s.CatalogueApps()
-		out := make([]StoreAppSummary, 0, len(catApps)+len(installedList))
-		seen := make(map[string]bool, len(catApps))
-		for _, a := range catApps {
-			seen[a.App.ID] = true
+		out := StoreApps{Apps: []StoreAppSummary{}, Offers: string(now.offers)}
+		for _, a := range s.CatalogueApps() {
 			sum := StoreAppSummary{
 				ID:          a.App.ID,
 				Name:        a.App.Name,
@@ -240,46 +237,18 @@ func addStore(r *routes) {
 				Maintainers: a.App.Maintainers,
 				IconSVG:     a.IconSVG,
 			}
-			if inst, ok := installedByID[a.App.ID]; ok {
-				sum.Installed = true
-				sum.InstalledMode = inst.Mode
-				sum.InstalledVer = inst.Version
-				sum.AutoUpdate = inst.AutoUpdate
-				if inst.Version != a.App.Version {
-					sum.UpdateAvailable = true
-					sum.BreakingUpdate = catalogue.HasBreakingChanges(catalogue.ChangesSince(a.Changelog, inst.Version))
-				}
-			}
-			out = append(out, sum)
+			now.describe(a.App.ID, &sum)
+			out.Apps = append(out.Apps, sum)
 		}
-		for _, inst := range installedList {
-			if seen[inst.ID] {
+		for _, id := range slices.Sorted(maps.Keys(now.apps)) {
+			if _, ok := s.CatalogueApp(id); ok || !now.apps[id].Installed() {
 				continue
 			}
-			out = append(out, StoreAppSummary{
-				ID:            inst.ID,
-				Name:          inst.Name,
-				Description:   "Custom Docker Compose app",
-				Category:      "tools",
-				Version:       inst.Version,
-				Source:        appstore.SourceCustom,
-				SourceURL:     inst.GitHubRepo,
-				Maintainers:   []string{},
-				Installed:     true,
-				InstalledMode: inst.Mode,
-				InstalledVer:  inst.Version,
-				AutoUpdate:    inst.AutoUpdate,
-			})
+			sum := StoreAppSummary{ID: id, Name: id, Category: "tools", Version: now.apps[id].Version, Source: appstore.SourceCatalogue, Maintainers: []string{}}
+			now.describe(id, &sum)
+			out.Apps = append(out.Apps, sum)
 		}
-		return &struct {
-			Body struct {
-				Apps []StoreAppSummary `json:"apps"`
-			}
-		}{
-			Body: struct {
-				Apps []StoreAppSummary `json:"apps"`
-			}{Apps: out},
-		}, nil
+		return &struct{ Body StoreApps }{out}, nil
 	})
 
 	add(r, signedIn, huma.Operation{
@@ -288,15 +257,12 @@ func addStore(r *routes) {
 		Path:        "/api/v1/store/apps/{id}",
 		Summary:     "Read full App Store detail, version changelog timeline, and admin config",
 	}, func(ctx context.Context, in *idInput) (*struct{ Body StoreAppDetail }, error) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
+		now, err := r.appsNow(ctx)
+		if err != nil {
+			return nil, err
 		}
-		isAdmin := callerOf(ctx).session.Account.Role == accounts.Admin
-		inst, instErr := s.GetInstalled(ctx, in.ID)
-		hasInst := instErr == nil
-		if instErr != nil && !errors.Is(instErr, appstore.ErrNotFound) {
-			return nil, instErr
-		}
+		inst := now.apps[in.ID]
+		hasInst := inst.Installed()
 		cat, hasCat := s.CatalogueApp(in.ID)
 		if !hasCat && !hasInst {
 			return nil, appstore.ErrNotFound
@@ -345,133 +311,98 @@ func addStore(r *routes) {
 			}
 			detail.Changelog = toChangelogEntries(cat.Changelog)
 		} else {
-			detail.Name = inst.Name
-			detail.Description = "Custom Docker Compose app"
+			detail.Name = in.ID
 			detail.Category = "tools"
 			detail.Version = inst.Version
-			detail.Source = appstore.SourceCustom
-			detail.SourceURL = inst.GitHubRepo
+			detail.Source = appstore.SourceCatalogue
 		}
+		var sum StoreAppSummary
+		now.describe(in.ID, &sum)
+		detail.State, detail.CanInstall, detail.Job, detail.Offers = sum.State, sum.CanInstall, sum.Job, string(now.offers)
 
 		if hasInst {
-			cfg := &InstalledAppConfig{
-				Mode:            inst.Mode,
-				Version:         inst.Version,
-				AutoUpdate:      inst.AutoUpdate,
-				ComposeFiles:    []ComposeFileBody{},
-				PreviousVersion: inst.PreviousVersion,
-				HasRollback:     inst.HasRollback,
-				InstalledAt:     inst.InstalledAt,
-				UpdatedAt:       inst.UpdatedAt,
-			}
-			// Only admins may read .env and Compose files.
-			if isAdmin {
-				cfg.EnvText = inst.EnvText
-				cfg.ComposeFiles = toComposeFileBodies(inst.ComposeFiles)
-			}
-			detail.Installed = cfg
-			if hasCat && inst.Version != cat.App.Version {
-				pending := catalogue.ChangesSince(cat.Changelog, inst.Version)
-				detail.PendingChanges = toChangelogEntries(pending)
-				detail.BreakingUpdate = catalogue.HasBreakingChanges(pending)
+			detail.Installed = &InstalledAppConfig{
+				Mode: appstore.ModeCurated, Version: inst.Version, AutoUpdate: appstore.AutoUpdateManual,
+				ComposeFiles: []ComposeFileBody{}, InstalledAt: inst.InstalledAt, UpdatedAt: inst.InstalledAt,
 			}
 		}
 		return &struct{ Body StoreAppDetail }{Body: detail}, nil
 	})
 
 	add(r, admins, huma.Operation{
+		OperationID:   "start-app-job",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/store/apps/{id}/jobs",
+		Summary:       "Install, start, stop or remove an app",
+		Description:   "Answers at once with the job that does it. Its end comes as an event.",
+		DefaultStatus: http.StatusAccepted,
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" maxLength:"64"`
+		Body StartAppJobBody
+	},
+	) (*struct{ Body Job }, error) {
+		kind := map[string]string{
+			"install": appstore.JobInstall, "start": appstore.JobStart, "stop": appstore.JobStop, "remove": appstore.JobRemove,
+		}[in.Body.Action]
+		job, err := r.AppRunner.Do(ctx, kind, in.ID, callerOf(ctx).session.Account.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body Job }{toJob(job)}, nil
+	})
+
+	// What changes a setup that nothing uses yet. The routes stay for v1.1.
+	add(r, admins, huma.Operation{
 		OperationID: "install-store-app",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/store/apps/{id}/install",
+		Deprecated:  true,
 		Summary:     "Install an app from the curated catalogue",
-	}, func(ctx context.Context, in *struct {
+	}, func(_ context.Context, _ *struct {
 		ID   string `path:"id" maxLength:"64"`
 		Body InstallStoreAppBody
 	},
 	) (*struct{ Body InstalledAppConfig }, error) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		inst, err := s.InstallFromCatalogue(ctx, in.ID, appstore.InstallInput{
-			EnvText:      in.Body.EnvText,
-			ComposeFiles: fromComposeFileBodies(in.Body.ComposeFiles),
-			AutoUpdate:   in.Body.AutoUpdate,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return &struct{ Body InstalledAppConfig }{Body: toInstalledConfig(inst)}, nil
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "create-custom-app",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/store/custom",
+		Deprecated:  true,
 		Summary:     "Install a standalone custom multi-file Docker Compose app",
-	}, func(ctx context.Context, in *struct{ Body CreateCustomAppBody }) (*struct {
+	}, func(_ context.Context, _ *struct{ Body CreateCustomAppBody }) (*struct {
 		Body struct {
 			Installed    InstalledAppConfig   `json:"installed"`
 			Capabilities CapabilityReportBody `json:"capabilities"`
 		}
 	}, error,
 	) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		inst, report, err := s.CreateCustomApp(ctx, appstore.CustomAppInput{
-			ID:                  in.Body.ID,
-			Name:                in.Body.Name,
-			EnvText:             in.Body.EnvText,
-			ComposeFiles:        fromComposeFileBodies(in.Body.ComposeFiles),
-			AutoUpdate:          in.Body.AutoUpdate,
-			GitHubRepo:          in.Body.GitHubRepo,
-			ConfirmCapabilities: in.Body.ConfirmCapabilities,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return &struct {
-			Body struct {
-				Installed    InstalledAppConfig   `json:"installed"`
-				Capabilities CapabilityReportBody `json:"capabilities"`
-			}
-		}{
-			Body: struct {
-				Installed    InstalledAppConfig   `json:"installed"`
-				Capabilities CapabilityReportBody `json:"capabilities"`
-			}{
-				Installed:    toInstalledConfig(inst),
-				Capabilities: toCapabilityReport(report),
-			},
-		}, nil
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "inspect-app-compose",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/store/apps/{id}/inspect",
+		Deprecated:  true,
 		Summary:     "Validate multi-file Compose and .env and return a Capability Diff",
-	}, func(ctx context.Context, in *struct {
+	}, func(_ context.Context, _ *struct {
 		ID   string `path:"id" maxLength:"64"`
 		Body InspectAppComposeBody
 	},
 	) (*struct{ Body CapabilityReportBody }, error) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		report, err := s.InspectCompose(ctx, in.ID, fromComposeFileBodies(in.Body.ComposeFiles), in.Body.EnvText)
-		if err != nil {
-			return nil, err
-		}
-		return &struct{ Body CapabilityReportBody }{Body: toCapabilityReport(report)}, nil
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "save-app-config",
 		Method:      http.MethodPut,
 		Path:        "/api/v1/store/apps/{id}/config",
+		Deprecated:  true,
 		Summary:     "Save an installed app's .env, Compose layers, and auto-update policy",
-	}, func(ctx context.Context, in *struct {
+	}, func(_ context.Context, _ *struct {
 		ID   string `path:"id" maxLength:"64"`
 		Body SaveAppConfigBody
 	}) (*struct {
@@ -481,61 +412,27 @@ func addStore(r *routes) {
 		}
 	}, error,
 	) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		inst, report, err := s.SaveConfig(ctx, in.ID, appstore.ConfigInput{
-			EnvText:             in.Body.EnvText,
-			ComposeFiles:        fromComposeFileBodies(in.Body.ComposeFiles),
-			AutoUpdate:          in.Body.AutoUpdate,
-			ConfirmCapabilities: in.Body.ConfirmCapabilities,
-			ResetToCurated:      in.Body.ResetToCurated,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return &struct {
-			Body struct {
-				Installed    InstalledAppConfig   `json:"installed"`
-				Capabilities CapabilityReportBody `json:"capabilities"`
-			}
-		}{
-			Body: struct {
-				Installed    InstalledAppConfig   `json:"installed"`
-				Capabilities CapabilityReportBody `json:"capabilities"`
-			}{
-				Installed:    toInstalledConfig(inst),
-				Capabilities: toCapabilityReport(report),
-			},
-		}, nil
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "rollback-app",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/store/apps/{id}/rollback",
+		Deprecated:  true,
 		Summary:     "Roll an installed app back to its previous .env, Compose, and version",
-	}, func(ctx context.Context, in *idInput) (*struct{ Body InstalledAppConfig }, error) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		inst, err := s.Rollback(ctx, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		return &struct{ Body InstalledAppConfig }{Body: toInstalledConfig(inst)}, nil
+	}, func(_ context.Context, _ *idInput) (*struct{ Body InstalledAppConfig }, error) {
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "uninstall-app",
 		Method:      http.MethodDelete,
 		Path:        "/api/v1/store/apps/{id}",
+		Deprecated:  true,
 		Summary:     "Uninstall an app stack",
-	}, func(ctx context.Context, in *idInput) (*none, error) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		return nil, s.Uninstall(ctx, in.ID)
+	}, func(_ context.Context, _ *idInput) (*none, error) {
+		return nil, appstore.ErrSetupUnavailable
 	})
 
 	add(r, admins, huma.Operation{
@@ -578,48 +475,70 @@ func addStore(r *routes) {
 		OperationID: "import-app-configs",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/store/import",
+		Deprecated:  true,
 		Summary:     "Import an exported app configs bundle (.env and Compose files)",
-	}, func(ctx context.Context, in *struct{ Body ImportAppConfigsBody }) (*struct {
+	}, func(_ context.Context, _ *struct{ Body ImportAppConfigsBody }) (*struct {
 		Body struct {
 			Imported int `json:"imported"`
 		}
 	}, error,
 	) {
-		if s == nil {
-			return nil, appstore.ErrNotFound
-		}
-		stacks := make([]appstore.InstalledStack, len(in.Body.Bundle.Apps))
-		for i, a := range in.Body.Bundle.Apps {
-			stacks[i] = appstore.InstalledStack{
-				ID:           a.ID,
-				Name:         a.Name,
-				Source:       a.Source,
-				Mode:         a.Mode,
-				Version:      a.Version,
-				AutoUpdate:   a.AutoUpdate,
-				EnvText:      a.EnvText,
-				ComposeFiles: fromComposeFileBodies(a.ComposeFiles),
-				GitHubRepo:   a.GitHubRepo,
-			}
-		}
-		count, err := s.ImportConfigs(ctx, appstore.ExportBundle{
-			Format:     in.Body.Bundle.Format,
-			ExportedAt: in.Body.Bundle.ExportedAt,
-			Apps:       stacks,
-		}, in.Body.ConfirmCapabilities)
-		if err != nil {
-			return nil, err
-		}
-		return &struct {
-			Body struct {
-				Imported int `json:"imported"`
-			}
-		}{
-			Body: struct {
-				Imported int `json:"imported"`
-			}{Imported: count},
-		}, nil
+		return nil, appstore.ErrSetupUnavailable
 	})
+}
+
+// appsNow is how all apps are in this moment.
+type appsNow struct {
+	apps    map[string]appstore.App
+	known   bool // acasa-hostd answered
+	offered map[string]string
+	offers  appstore.Offers
+	jobs    map[string]jobs.Job // only for admins
+}
+
+func (r *routes) appsNow(ctx context.Context) (appsNow, error) {
+	var now appsNow
+	admin := callerOf(ctx).session.Account.Role == accounts.Admin
+	var wait time.Duration
+	if admin { // nobody else can install something
+		wait = 300 * time.Millisecond // the home page waits for this too
+	}
+	var err error
+	if admin {
+		if now.jobs, err = r.AppRunner.Jobs(ctx); err != nil {
+			return now, err
+		}
+	}
+	now.offered, now.offers = r.AppRunner.Offered(ctx, wait)
+	// The newest, after everything that may take time.
+	if now.apps, err = r.AppRunner.Apps(ctx); err != nil {
+		slog.Warn("acasa-hostd doesn't say how the apps are", "error", err)
+	}
+	now.known = err == nil
+	return now, nil
+}
+
+// describe adds to an app of the store what is true on this server.
+func (now appsNow) describe(id string, to *StoreAppSummary) {
+	app, ok := now.apps[id]
+	switch {
+	case ok:
+		to.State = string(app.State)
+	case now.known:
+		to.State = string(appstore.StateNotInstalled)
+	default:
+		to.State = string(appstore.StateUnknown)
+	}
+	if app.Installed() {
+		to.Installed, to.InstalledMode, to.InstalledVer, to.AutoUpdate = true, appstore.ModeCurated, app.Version, appstore.AutoUpdateManual
+	}
+	_, offered := now.offered[id]
+	// The files of an app that was healthy once are still here.
+	to.CanInstall = now.known && !to.Installed && (offered || app.EverFinished)
+	if job, ok := now.jobs[id]; ok {
+		out := toJob(job)
+		to.Job = &out
+	}
 }
 
 func toChangelogEntries(in []catalogue.ChangelogEntry) []StoreChangelogEntry {
@@ -644,38 +563,4 @@ func toComposeFileBodies(in []apps.ComposeFile) []ComposeFileBody {
 		out[i] = ComposeFileBody{Name: f.Name, Content: f.Content}
 	}
 	return out
-}
-
-func fromComposeFileBodies(in []ComposeFileBody) []apps.ComposeFile {
-	out := make([]apps.ComposeFile, len(in))
-	for i, f := range in {
-		out[i] = apps.ComposeFile{Name: f.Name, Content: f.Content}
-	}
-	return out
-}
-
-func toInstalledConfig(inst appstore.InstalledStack) InstalledAppConfig {
-	return InstalledAppConfig{
-		Mode:            inst.Mode,
-		Version:         inst.Version,
-		AutoUpdate:      inst.AutoUpdate,
-		EnvText:         inst.EnvText,
-		ComposeFiles:    toComposeFileBodies(inst.ComposeFiles),
-		PreviousVersion: inst.PreviousVersion,
-		HasRollback:     inst.HasRollback,
-		InstalledAt:     inst.InstalledAt,
-		UpdatedAt:       inst.UpdatedAt,
-	}
-}
-
-func toCapabilityReport(r apps.CapabilityReport) CapabilityReportBody {
-	warnings := make([]CapabilityWarningBody, len(r.Warnings))
-	for i, w := range r.Warnings {
-		warnings[i] = CapabilityWarningBody{Service: w.Service, Kind: w.Kind, Detail: w.Detail}
-	}
-	return CapabilityReportBody{
-		Services: r.Services,
-		Images:   r.Images,
-		Warnings: warnings,
-	}
 }

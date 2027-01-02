@@ -7,7 +7,7 @@ Installs apps from the catalogue and opens them through one door, the gateway. U
 Working today, in parts that are now being joined:
 
 - **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp` and `ListApps` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
-- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It shows the apps of a small catalogue inside the program, and saves the setup of an app in `acasa.db`: its `.env`, Compose files, version and rule for updates. "Install", "Save", "Go back" and "Uninstall" change only this setup and are not wired to `acasa-hostd` yet (Task 2).
+- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It installs, starts, stops and removes signed curated apps through `acasa-hostd`, and shows how each app is.
 - **The gateway,** `internal/gateway`, runs in `acasad` and is tested with pretended apps. Nothing adds a real app to it yet (Task 3).
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
@@ -17,7 +17,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
 - **The Compose project of an app is called `acasa-<app>`,** see `Project` in `internal/apps`. With the plain name, Compose would delete the containers of somebody's own project called `uptime-kuma`.
 - **Nothing but an app itself changes the owner of its data.** So the service of `acasa-hostd` never uses `StateDirectory=` for `/var/lib/acasa/apps`.
-- acasa installs curated, signed, versioned Docker Compose apps from our catalogue through all of v1.0 (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). Unwired custom Compose editing is hidden in the UI in Task 2 so no dead controls appear; opt-in admin Compose overrides with step-up verification return in v1.1 (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
+- acasa installs curated, signed, versioned Docker Compose apps from our catalogue through all of v1.0 (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). The interface has no custom Compose editing; opt-in admin Compose overrides with step-up verification return in v1.1 (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
 - `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) raw signed catalogue bytes mirroring `UpdateAcasa`. `acasa-hostd` verifies the catalogue signature and payload digests itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
 - **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. None may have one in the first release, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
@@ -31,11 +31,17 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 ## How it works
 
-1. The user picks an app and fills in its settings, which `app.yaml` describes as a JSON Schema.
-2. `acasad` asks `acasa-hostd` to install that app in that version with those settings.
-3. `acasa-hostd` checks everything, writes the resolved file, and reads it again to confirm that it still means the same.
-4. The Compose binary pulls the images and starts them, with `--progress json`. The interface shows real progress: downloaded size, current step and time left.
-5. The gateway gives the app its port.
+1. `acasad` loads the signed list of apps from the website with the releases when an admin opens the store, at most every ten minutes, and keeps it in memory. Only the newest version that everybody may have and that isn't blocked can be installed. A build without the key of the list offers nothing.
+2. An admin presses "Install". That starts a job (`internal/jobs`) with the subject `app:<id>`, so nobody else can change the same app at once. It loads the files of that version, compares them with the signed list, and passes all of it to `acasa-hostd`.
+3. `acasa-hostd` checks everything again itself, writes the resolved file, and reads it again to confirm that it still means the same.
+4. The Compose binary pulls the images and starts them. The interface says what happens, without a number.
+5. The gateway gives the app its port (Task 3).
+
+**Only `acasa-hostd` knows how an app is.** The store asks `ListApps` each time and saves nothing, so it can't be wrong after a crash. When `acasa-hostd` doesn't answer, the state is `unknown`, and nothing can be installed. The jobs `install-app`, `start-app`, `stop-app` and `remove-app` look first at how the app is, and run again when `acasad` stopped in the middle. While `acasa-hostd` is busy, they wait up to ten minutes.
+
+**Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet.
+
+**Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 
 **The gateway** is `internal/gateway`. Each app has a port between 8100 and 8999, on the address where `acasad` itself listens. For each request the gateway:
 
@@ -140,9 +146,11 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 
 ## Not yet
 
-- **Wiring the store and gateway to `acasa-hostd`:** Tasks 2 and 3 connect `internal/appstore` and `internal/gateway` to `acasa-hostd`'s app RPCs, plus installation progress streaming and Moby container log/event reads.
+- **Opening an app:** Task 3 connects `internal/gateway` to the apps that run.
+- **Deleting the data of an app** in the interface, with the password of an admin (Task 3). `acasad` never asks for it until then.
+- Progress of a download with a number, and the log of an app.
 - Real catalogue signing keys (Task 6); the store still ships an unsigned starter bundle (`internal/catalogue/starter_bundle.json`) and VM tests sign with the test key.
-- **Custom Compose overrides and step-up proof (v1.1).** Unwired custom Compose editing is hidden in the UI in Task 2 so v1.0 stays curated-only; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.
+- **Custom Compose overrides and step-up proof (v1.1).** The interface has no editor for them; step-up verification for admin-edited Compose files will be wired when overrides return in v1.1.
 - Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
 - The page that the gateway shows during an update.
 
