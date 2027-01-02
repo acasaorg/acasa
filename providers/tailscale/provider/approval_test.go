@@ -48,6 +48,20 @@ func TestConnectsOnlyAsApproved(t *testing.T) {
 	}
 }
 
+func TestAnAppGetsNoNodeOfItsOwn(t *testing.T) {
+	p, err := New(Config{Mode: ModeTailscale, Backend: NewFakeBackend(ModeTailscale), Approval: &Approval{ID: "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	if _, err := p.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: "app", Name: "app", SharedOutside: true,
+		Protocol: v1alpha1.Protocol_PROTOCOL_HTTP, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("an app can join another network: %v", err)
+	}
+}
+
 func TestNoApprovalIsNoPermission(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "approval")
 	for _, text := range []string{"", "{}", `{"id":"1","server":"https://net.example.org"}`, `{"server":"https://net.example.org","name":"home"}`} {

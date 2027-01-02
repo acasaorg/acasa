@@ -42,6 +42,11 @@ func (p *Provider) Publish(ctx context.Context, req *v1alpha1.PublishRequest) (*
 	if p.mode == ModeHeadscale && req.GetSharedOutside() {
 		return nil, status.Error(codes.InvalidArgument, "headscale does not support sharing with another network")
 	}
+	// It would need a node of its own, and its page to sign in would let somebody who has
+	// taken over acasad use their own account. The approval is only for the main node.
+	if p.approval != nil && req.GetSharedOutside() {
+		return nil, status.Error(codes.PermissionDenied, "no admin has approved a node for one app")
+	}
 	name := strings.TrimSpace(strings.ToLower(req.GetName()))
 	if name == "" || !hostnameRe.MatchString(name) {
 		return nil, status.Error(codes.InvalidArgument, "invalid publication name")

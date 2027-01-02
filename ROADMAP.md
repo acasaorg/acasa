@@ -104,4 +104,5 @@ One line each. The owner decides when they come up.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
 - The starter list names Jellyfin "12.4", which isn't a valid version for the list. Task 8 needs "12.4.0" or another rule.
 - The changelogs in `acasa-apps`, and so the starter list, have dates, tags and texts that don't match the real releases. Vaultwarden 1.38.0 is listed with the tag 1.32.7. Task 8 replaces or removes them first.
+- Remote access, small: when signing in again fails for a moment, the page can stay on "needs sign-in" (`RejoinMain`). It can show the hint about approving the server before the link is there. A power cut right after joining can ask for a new sign-in (`joined.go`).
 - Since Task 7, turning remote access on or off needs a password in the request, so `make check-contracts` fails against a version before that. Nothing has been released yet, so no client breaks.
