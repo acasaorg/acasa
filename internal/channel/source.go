@@ -2,7 +2,6 @@ package channel
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,7 @@ import (
 )
 
 // site is the website with the releases, such as https://example.com/releases.
-// There is none yet, see offlineKey.
+// Only a build for tests has one yet.
 var site string
 
 // ErrUnreachable means that the website didn't send what it should. Perhaps
@@ -21,16 +20,13 @@ var site string
 var ErrUnreachable = errors.New("the website with the releases can't be reached")
 
 // Source is where the releases of acasa come from.
-type Source struct {
-	Site string
-	Key  ed25519.PublicKey // nobody else may sign
-}
+type Source struct{ Site string }
 
 // Built is the source that this version was built with.
-func Built() Source { return Source{Site: site, Key: OfflineKey()} }
+func Built() Source { return Source{Site: site} }
 
 // Known says whether there is a source at all.
-func (s Source) Known() bool { return s.Site != "" && s.Key != nil }
+func (s Source) Known() bool { return s.Site != "" }
 
 // Processor is the one of this server.
 const Processor = runtime.GOARCH
@@ -105,7 +101,7 @@ type refused struct{ error }
 func (r refused) Unwrap() error { return r.error }
 
 // Archive passes on the bytes of an archive after the first ones, up to the
-// signed size and never more. When the connection breaks, it goes on where it
+// size in the list and never more. When the connection breaks, it goes on where it
 // was, until nothing has arrived for as long as patience. Nobody has compared
 // the checksum yet.
 func (s Source) Archive(ctx context.Context, version string, from, size int64, patience time.Duration, take func([]byte) error) error {

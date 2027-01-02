@@ -106,7 +106,7 @@ func TestPlanShowEndToEndAgainstRealHostd(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil, nil))
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil))
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 

@@ -35,6 +35,8 @@ var (
 	ErrChanged   = &accounts.Error{Code: "update_changed"} // it isn't offered any more
 	ErrNoSpace   = &accounts.Error{Code: "no_space"}
 	ErrUntrusted = &accounts.Error{Code: "update_untrusted"}
+	// ErrUnreachable means that acasa-hostd has no list that is new enough.
+	ErrUnreachable = &accounts.Error{Code: "update_unreachable"}
 )
 
 // Why a job ended.
@@ -87,7 +89,9 @@ func (s *Service) Start(ctx context.Context, who accounts.Session, address, text
 			return Status{}, ErrChanged
 		case "NO_SPACE":
 			return Status{}, ErrNoSpace
-		case "LIST_UNTRUSTED", "LIST_ENDED", "LIST_CLOCK", "LIST_MISSING":
+		case "LIST_ENDED", "LIST_MISSING", "LIST_OLD":
+			return Status{}, ErrUnreachable
+		case "LIST_UNTRUSTED", "LIST_CLOCK":
 			return Status{}, ErrUntrusted
 		}
 		return Status{}, err
@@ -252,7 +256,7 @@ func (s *Service) run(ctx context.Context, w *jobs.Work) (err error) {
 }
 
 // download passes the archive on to acasa-hostd, which has its size and its
-// checksum from the signed list.
+// checksum from the list.
 func (s *Service) download(ctx context.Context, w *jobs.Work, now *hostdv1.GetUpdateResponse) error {
 	ctx, stop := context.WithDeadline(ctx, now.GetExpiresAt().AsTime())
 	defer stop()

@@ -933,7 +933,7 @@ func startTestHostd(t *testing.T, dir, version string) string {
 		t.Fatalf("ListenUnix: %v", err)
 	}
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, version, nil, nil))
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, version, nil))
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 	return socket

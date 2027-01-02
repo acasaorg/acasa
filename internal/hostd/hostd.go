@@ -5,7 +5,6 @@ package hostd
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"log/slog"
@@ -82,7 +81,6 @@ type Server struct {
 
 	dir         string
 	lists       *Lists                      // or nil
-	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil
 	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
 	newestList  *channel.List               // that acasad has shown. An approval always has one
 	approved    *approval
@@ -119,14 +117,14 @@ type wrong struct {
 const strangers = ""
 
 // New reads the files in dir. When they are damaged, the server refuses every
-// change, but still starts and says what is wrong. Only releaseKey may say which
-// versions there are. startUpdate runs once an approved archive is there.
-func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
+// change, but still starts and says what is wrong. ConfigureLists says
+// where the lists from GitHub are. startUpdate runs once an approved archive is there.
+func New(dir, version string, startUpdate func(context.Context) error) *Server {
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{}, giveUp: giveUpAfter,
 		deletions: map[string]deletion{}, uptime: uptime,
-		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock, installLock: release.At("/").Alone, restores: make(chan struct{}, 1),
+		dir: dir, startUpdate: startUpdate, updateLock: release.At("/").Lock, installLock: release.At("/").Alone, restores: make(chan struct{}, 1),
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)

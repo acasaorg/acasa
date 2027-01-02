@@ -52,7 +52,7 @@ func (a *approval) about() details { return details{"version": a.version, "sha25
 func (s *Server) seenFile() string { return filepath.Join(s.dir, channel.SeenFile) }
 
 // hasChannel says whether there can be a newer version for this one at all.
-func (s *Server) hasChannel() bool { return channel.Of(s.version) != "" && s.releaseKey != nil }
+func (s *Server) hasChannel() bool { return channel.Of(s.version) != "" && s.lists != nil }
 
 // planUpdate believes nothing that acasad says: the size and the checksum come from
 // the list that acasa-hostd has from our GitHub.
@@ -65,19 +65,22 @@ func (s *Server) planUpdate(version string, versions []byte) (plan, error) {
 	}
 	name := channel.Of(s.version)
 	if !s.hasChannel() {
-		return plan{}, refuse(codes.FailedPrecondition, "NO_CHANNEL", "this version belongs to no channel, or knows no key")
+		return plan{}, refuse(codes.FailedPrecondition, "NO_CHANNEL", "this version belongs to no channel, or looks for no other")
 	}
 	seen, err := channel.LoadSeen(s.seenFile())
 	if err != nil {
 		return plan{}, internal(err)
 	}
-	l, err := channel.Open(versions, s.releaseKey, name, seen, s.now())
+	l, err := channel.Open(versions, name, seen, s.now())
+	if errors.Is(err, channel.ErrOld) {
+		return plan{}, refuse(codes.Unavailable, "LIST_OLD", "GitHub still shows an older list, which takes some minutes")
+	}
 	if err != nil {
 		s.recordRefusal(badList, actionApprove, details{"problem": err.Error()})
 		return plan{}, errList(err)
 	}
-	if l.Seen() != seen {
-		if err := l.Seen().Save(s.seenFile()); err != nil {
+	if l.Number != seen {
+		if err := channel.SaveSeen(s.seenFile(), l.Number); err != nil {
 			return plan{}, internal(err)
 		}
 	}
@@ -96,9 +99,6 @@ func (s *Server) planUpdate(version string, versions []byte) (plan, error) {
 		allowed: func(string) error {
 			if s.isInstalling() {
 				return errUpdateOpen()
-			}
-			if err := l.Current(s.now()); err != nil {
-				return errList(err)
 			}
 			if !s.isOffered(a) {
 				return errNotOffered()
@@ -129,10 +129,7 @@ func (s *Server) isOffered(a *approval) bool {
 
 func errList(err error) error {
 	reason := "LIST_UNTRUSTED"
-	switch {
-	case errors.Is(err, channel.ErrEnded):
-		reason = "LIST_ENDED"
-	case errors.Is(err, channel.ErrClock):
+	if errors.Is(err, channel.ErrClock) {
 		reason = "LIST_CLOCK"
 	}
 	return refuse(codes.FailedPrecondition, reason, err.Error())
@@ -267,7 +264,7 @@ func (s *Server) SendRelease(stream grpc.ClientStreamingServer[hostdv1.SendRelea
 			return refuse(codes.OutOfRange, "WRONG_OFFSET", fmt.Sprintf("%d bytes are here", have))
 		}
 		if have+int64(len(req.GetData())) > a.size {
-			return s.refuseArchive(a, "TOO_LONG", "it is longer than what was signed")
+			return s.refuseArchive(a, "TOO_LONG", "it is longer than the list says")
 		}
 		n, err := f.Write(req.GetData())
 		have += int64(n)
@@ -289,7 +286,7 @@ func (s *Server) SendRelease(stream grpc.ClientStreamingServer[hostdv1.SendRelea
 		return internal(err)
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != a.checksum {
-		return s.refuseArchive(a, "WRONG_CHECKSUM", "it isn't what was signed")
+		return s.refuseArchive(a, "WRONG_CHECKSUM", "it isn't what the list says")
 	}
 	if err := s.install(a); err != nil {
 		return err

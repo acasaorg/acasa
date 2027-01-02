@@ -14,26 +14,30 @@ import (
 // update brings back, so going back doesn't make an old list good again.
 const SeenFile = "releases.json"
 
-// LoadSeen reads the numbers that Save wrote. A damaged file is an error, because
-// forgetting them would let somebody show an old list again.
-func LoadSeen(path string) (Seen, error) {
-	text, err := os.ReadFile(path) //nolint:gosec // our own path
-	if errors.Is(err, fs.ErrNotExist) {
-		return Seen{}, nil
-	}
-	if err != nil {
-		return Seen{}, err
-	}
-	var s Seen
-	if err := json.Unmarshal(text, &s); err != nil {
-		return Seen{}, fmt.Errorf("%s is damaged: %w", path, err)
-	}
-	return s, nil
+type seenFile struct {
+	List uint64 `json:"list"`
 }
 
-// Save replaces the file as a whole, for root alone.
-func (s Seen) Save(path string) error {
-	text, err := json.Marshal(s)
+// LoadSeen reads the number that SaveSeen wrote. A damaged file is an error, because
+// forgetting it would let somebody show an old list again.
+func LoadSeen(path string) (uint64, error) {
+	text, err := os.ReadFile(path) //nolint:gosec // our own path
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var s seenFile
+	if err := json.Unmarshal(text, &s); err != nil {
+		return 0, fmt.Errorf("%s is damaged: %w", path, err)
+	}
+	return s.List, nil
+}
+
+// SaveSeen replaces the file as a whole, for root alone.
+func SaveSeen(path string, number uint64) error {
+	text, err := json.Marshal(seenFile{List: number})
 	if err != nil {
 		return err
 	}

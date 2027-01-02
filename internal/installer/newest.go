@@ -50,7 +50,7 @@ func UpdateNewest(ctx context.Context, out io.Writer) error {
 	return err
 }
 
-// newest checks the list like acasa-hostd does, and remembers the same numbers.
+// newest checks the list like acasa-hostd does, and remembers the same number.
 func newest(ctx context.Context, source channel.Source, installed string) (*channel.Release, error) {
 	name := channel.Of(installed)
 	if !source.Known() || name == "" {
@@ -60,22 +60,22 @@ func newest(ctx context.Context, source channel.Source, installed string) (*chan
 	if err != nil {
 		return nil, err
 	}
-	// Only now, because acasa-hostd may have saved newer numbers meanwhile.
+	// Only now, because acasa-hostd may have saved a newer number meanwhile.
 	path := filepath.Join(at.Hostd, channel.SeenFile)
 	seen, err := channel.LoadSeen(path)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	l, err := channel.Open(file, source.Key, name, seen, now)
-	if errors.Is(err, channel.ErrEnded) || errors.Is(err, channel.ErrClock) {
+	l, err := channel.Open(file, name, seen, now)
+	if errors.Is(err, channel.ErrClock) {
 		err = fmt.Errorf("%w. This server thinks that it is %s", err, now.Format(time.DateTime))
 	}
 	if err != nil {
 		return nil, err
 	}
-	if l.Seen() != seen {
-		if err := l.Seen().Save(path); err != nil {
+	if l.Number != seen {
+		if err := channel.SaveSeen(path, l.Number); err != nil {
 			return nil, err
 		}
 	}
@@ -143,7 +143,7 @@ func download(ctx context.Context, source channel.Source, r *channel.Release, sa
 		return "", err
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != archive.SHA256 {
-		return "", errors.Join(errors.New("the download isn't what acasa has signed, so it is deleted. Nothing has changed"), release.Remove(path))
+		return "", errors.Join(errors.New("the download isn't what the list says, so it is deleted. Nothing has changed"), release.Remove(path))
 	}
 	return path, nil
 }

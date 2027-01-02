@@ -1,5 +1,4 @@
-// Command testsite makes a website with releases for tests, signed with the test
-// key. Without archives, it prints the public half of that key for a build.
+// Command testsite makes a website with releases for tests.
 //
 //	make release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
 //	go run ./internal/channel/testsite -folder .dev/site -version v99.0.0 .dev/releases/acasa-v99.0.0-linux-amd64.tar.gz
@@ -27,7 +26,7 @@ import (
 	"github.com/acasaorg/acasa/internal/catalogue"
 	catsign "github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/channel"
-	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/channel/testlist"
 )
 
 func main() {
@@ -43,7 +42,6 @@ func run() error {
 	folder := flag.String("folder", "", "where the website is")
 	version := flag.String("version", "", "version of these archives")
 	number := flag.Uint64("number", uint64(time.Now().Unix()), "number of the list") //nolint:gosec // after 1970
-	days := flag.Int("days", 30, "when the list ends")
 	news := flag.String("news", "A version for tests.", "what is new")
 	listen := flag.String("listen", "", "show the website at this address")
 	apps := flag.Bool("apps", false, "make the signed list of apps")
@@ -55,13 +53,9 @@ func run() error {
 	if *listen != "" {
 		return serve(*listen, *folder)
 	}
-	if flag.NArg() == 0 {
-		fmt.Println(testsign.Public())
-		return nil
-	}
 	name := channel.Of(*version)
-	if name == "" || *folder == "" {
-		return errors.New("-folder and a -version such as v99.0.0 are required")
+	if name == "" || *folder == "" || flag.NArg() == 0 {
+		return errors.New("-folder, a -version such as v99.0.0 and archives are required")
 	}
 	now := time.Now().UTC()
 	r := channel.Release{Version: *version, Date: now, Archives: map[string]channel.Archive{}, News: map[string]string{"en": *news}}
@@ -73,7 +67,7 @@ func run() error {
 		if found == nil {
 			return fmt.Errorf("%s doesn't end like an archive of acasa", path)
 		}
-		a, err := testsign.Archive(path)
+		a, err := testlist.Archive(path)
 		if err != nil {
 			return err
 		}
@@ -86,8 +80,8 @@ func run() error {
 			return err
 		}
 	}
-	return testsign.Publish(*folder, name, testsign.File(1, channel.List{
-		Number: *number, Channel: name, Made: now, Ends: now.Add(time.Duration(*days) * 24 * time.Hour), Releases: []channel.Release{r},
+	return testlist.Publish(*folder, name, testlist.File(channel.List{
+		Number: *number, Channel: name, Made: now, Releases: []channel.Release{r},
 	}))
 }
 

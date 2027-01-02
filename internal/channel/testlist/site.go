@@ -1,4 +1,4 @@
-package testsign
+package testlist
 
 import (
 	"crypto/sha256"

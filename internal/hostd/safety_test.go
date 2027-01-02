@@ -49,7 +49,7 @@ func TestAllowDestructive(t *testing.T) {
 		if err := env.allowDestructive("v1.0.0"); err != nil {
 			t.Fatalf("release build should be allowed: %v", err)
 		}
-		srv := New(t.TempDir(), "v1.0.0", nil, nil)
+		srv := New(t.TempDir(), "v1.0.0", nil)
 		if err := srv.AllowDestructive(); err != nil {
 			t.Fatalf("Server.AllowDestructive(v1.0.0) = %v", err)
 		}

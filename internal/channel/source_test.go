@@ -18,7 +18,7 @@ func website(t *testing.T, handler http.HandlerFunc) channel.Source {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return channel.Source{Site: srv.URL + "/", Key: offline}
+	return channel.Source{Site: srv.URL + "/"}
 }
 
 func TestTheRequestSaysNothing(t *testing.T) {

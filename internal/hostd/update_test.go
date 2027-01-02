@@ -87,7 +87,7 @@ func TestAResetWithADamagedJournal(t *testing.T) {
 // acasa-updater uses release.At("/") too. A lock somewhere else would never be held,
 // so the reset would run in the middle of an update with a damaged journal.
 func TestTheLockIsTheOneOfTheUpdater(t *testing.T) {
-	s := New(t.TempDir(), "v1.0.0", nil, nil)
+	s := New(t.TempDir(), "v1.0.0", nil)
 	if want := release.At("/").Lock; s.updateLock != want || want != "/run/acasa-updater.lock" {
 		t.Errorf("acasa-hostd looks at %q, the updater holds %q", s.updateLock, want)
 	}

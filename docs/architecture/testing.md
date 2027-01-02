@@ -40,7 +40,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 - acasa isn't supported on the systems in `OTHERS` of the `Makefile`, but it installs there. `make vm-test T='TestScript|TestUpdate$$' VM='$(OTHERS)'` shows whether it still does. It downloads another 3.4 GB, and `make verify` doesn't run it.
 - Every image and its checksum is pinned in `systems.json`, and checked before every test. A test never changes the image, so each one starts with a fresh system.
 - `powerCut` stops the machine at once, like pulling the plug. What the system had not written to its disk is lost. What it had written without a flush is not lost, unlike with a real disk, so a missing flush can go unnoticed.
-- `internal/channel/testsite` signs with the test key and plays the website, inside the machine. It can stop a download in the middle.
+- `internal/channel/testsite` makes the lists and plays the website, inside the machine. It can stop a download in the middle.
 - When a test fails, the text from the machine's screen is in `.dev/vm`.
 
 ### Update scenarios that must pass

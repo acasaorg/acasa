@@ -20,9 +20,8 @@ func plan(t *testing.T, env []string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// Everybody can calculate the test key, so a build that trusts it must never look
-// like a real release.
-func TestABuildWithTheTestKey(t *testing.T) {
+// A build that looks for new versions somewhere else must never look like a real one.
+func TestABuildForTests(t *testing.T) {
 	const site, version = "TEST_SITE=http://127.0.0.1:9000", "TEST_VERSION=v99.0.0"
 	for _, target := range []string{"release", "programs", "build"} {
 		for name, run := range map[string]func() (string, error){
