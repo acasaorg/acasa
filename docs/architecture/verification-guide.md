@@ -50,7 +50,7 @@ Pick every section that your change can affect, exercise the happy path, and tri
 
 ### Self-update and installer
 
-- Run `make vm-test` on Debian 13 and Ubuntu 26.04: fresh install, `acasa doctor` green, deliberately broken update with a schema migration rolling back cleanly (including when the new `acasa-hostd` fails to start), and uninstall keeping user data.
+- Run `make vm-test` on Debian 13, and before a release also on Ubuntu 26.04: fresh install, `acasa doctor` green, deliberately broken update with a schema migration rolling back cleanly (including when the new `acasa-hostd` fails to start), and uninstall keeping user data.
 
 ### Web interface
 

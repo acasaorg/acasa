@@ -15,7 +15,7 @@ curl -fsSL https://orga.casa/install.sh | sh -s -- --port 8080
 
 ## Rules
 
-- **Supported in v1:** Debian 13 and Ubuntu 26.04, on amd64 and arm64. Every version is tested there.
+- **Supported in v1:** Debian 13 and Ubuntu 26.04, on amd64 and arm64. Every version is tested there before its release. Until then, tests run on Debian 13 alone.
 - **Allowed everywhere else,** if the server has what acasa needs. The installer says that the system isn't tested, and goes on. It looks for abilities and never for the name of a distribution. The list is in the [design note](../design/2026-12-28-install-on-any-distribution.md).
 - Never change a firewall or switch SELinux off. Print the command, or bring the rule that acasa needs.
 - `install.sh` stays small. All real logic lives in Go, where it can be tested.

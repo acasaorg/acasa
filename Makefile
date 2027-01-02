@@ -151,10 +151,12 @@ texts:
 # ---- Virtual machines ----
 
 # One scenario on one system: make vm-test T=TestMachine VM=debian-13
-# Two systems run at the same time. Each needs 1 GB of memory.
-# acasa supports those in VM. It installs on the OTHERS too, and this shows
-# whether it still does: make vm-test T='TestScript|TestUpdate$$' VM='$(OTHERS)'
-VM := debian-13 ubuntu-26.04
+# Tests run on Debian 13 alone. Before a release also on the other supported
+# system: make vm-test VM='$(SUPPORTED)'. Two run at the same time, and each
+# needs 1 GB of memory. acasa installs on the OTHERS too, and this shows whether
+# it still does: make vm-test T='TestScript|TestUpdate$$' VM='$(OTHERS)'
+VM := debian-13
+SUPPORTED := debian-13 ubuntu-26.04
 OTHERS := debian-12 ubuntu-24.04 fedora-44 almalinux-9 almalinux-10 opensuse-16 arch
 T := .
 .PHONY: vm-test

@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Yellow · Code: Makefile, test/vm
 
 Which tests exist, where they run and which situations acasa must survive.
 
-Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs, updates and removes acasa on both systems, also with broken versions and power cuts, looks at extra disks, tries the file worker with two Linux users, checks the gateway, reads the timeline, and makes backups on a second disk.
+Working today: `make check`, `make race`, `make e2e`, and the fake host for setup and admin passwords. `make vm-test` installs, updates and removes acasa on Debian 13, also with broken versions and power cuts, looks at extra disks, tries the file worker with two Linux users, checks the gateway, reads the timeline, and makes backups on a second disk.
 
 ## Rules
 
@@ -26,7 +26,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 | **While working** | As often as you like | `make check-changed`: only the checks that your changes can affect |
 | **Fast checks** | Every change, under one minute | `make check`: formatting, linting, `go test ./...`, web tests, and that generated files (`openapi.json`, web client, Protobuf, sqlc) are current |
 | **Slower checks** | Every pull request | `make verify`: `go test -race ./...` (needs a C compiler), Playwright, and the limits in [performance.md](performance.md) |
-| **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13 and Ubuntu 26.04 |
+| **VM tests** | Pull requests that change files about the system, also through `make verify` | QEMU virtual machines with extra virtual disks, on Debian 13. Before a release also on Ubuntu 26.04 |
 | **Real hardware** | Before "Preview" is removed from multi-disk pools | A mini PC with at least three disks. See [storage.md](storage.md) |
 
 **`make check-changed`** compares your files with the last common commit of your branch and `origin/main`, also those that aren't committed yet. For Go it takes the changed packages and every package that needs them. When it doesn't know a file, or the file decides how things are checked, it runs all of `make check`. It prints what it runs and what it skips. It never replaces `make check` before a push. The rules are in `tools/check-changed.py`.
@@ -35,6 +35,7 @@ Working today: `make check`, `make race`, `make e2e`, and the fake host for setu
 
 **VM tests** are Go tests in `test/vm`. `make vm-test T=<name> VM=debian-13` runs one scenario on one system.
 
+- **They run on Debian 13 alone,** decided by the owner on 2 January 2027, because a later ISO will most likely be built on it. Ubuntu 26.04 stays supported and is tested before each release, with `make vm-test VM='$(SUPPORTED)'`.
 - They start QEMU as a normal user. They need `qemu-system-x86_64`, `/dev/kvm`, and once about 1.2 GB of system images.
 - acasa isn't supported on the systems in `OTHERS` of the `Makefile`, but it installs there. `make vm-test T='TestScript|TestUpdate$$' VM='$(OTHERS)'` shows whether it still does. It downloads another 3.4 GB, and `make verify` doesn't run it.
 - Every image and its checksum is pinned in `systems.json`, and checked before every test. A test never changes the image, so each one starts with a fresh system.
