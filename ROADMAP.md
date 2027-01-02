@@ -8,16 +8,16 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 5: back up and restore acasa and its apps on an empty machine.** Stage: built, waiting for the review and the proof in a VM. Task 4, app updates with a way back, is built and waits for the same proof.
+**Task 7: reach acasa and its apps from outside, with Tailscale or Headscale.** Stage: built, waiting for the review and the proof in a VM. Tasks 4 to 6 are on `main` and wait for their last VM tests.
 
 | | |
 | --- | --- |
-| **Goal** | A server burns down. On a new one, `sudo acasa restore` brings back the accounts and every app with its data, with nothing but the backup disk and the recovery key |
-| **Write first** | [2027-01-02-backup-with-apps.md](docs/design/2027-01-02-backup-with-apps.md): what a backup holds, how an app stops for it, and why nothing in a backup is trusted |
-| **Read** | [backups.md](docs/architecture/backups.md), [apps.md](docs/architecture/apps.md), then `internal/backup`, `internal/hostd/apps_pack.go`, `internal/hostd/apps_restore.go` and `cmd/acasa/restore.go` |
-| **Leave alone** | Buttons for it, places on the network, rules for old backups, and people's files (Task 9) |
-| **Risk** | Red (data of apps, and files from a disk that somebody may have prepared) |
-| **Done when** | The steps under "Done when" in the note pass in a VM with real Docker |
+| **Goal** | The owner isn't at home. With Tailscale on their phone, they open acasa and their apps in the browser as at home |
+| **Write first** | [2027-01-02-first-remote-access.md](docs/design/2027-01-02-first-remote-access.md): who may turn it on, what is reachable, and how it comes back after every restart |
+| **Read** | [remote-access.md](docs/architecture/remote-access.md), [root-boundary.md](docs/architecture/root-boundary.md), then `internal/remoteaccess/keeper.go` and `front.go`, `internal/hostd/remote.go` and `install/units/acasa-tailscale.*` |
+| **Leave alone** | Signing in without a password, sharing with somebody outside the household, Tailscale Services, a Headscale server on acasa (Task 11), and other providers (Task 11b) |
+| **Risk** | Red (a way in from outside, and a new right for `acasa-hostd`) |
+| **Done when** | `make vm-test T='TestRemoteAccess$'` passes, and the owner opens an app on their phone without Wi-Fi |
 
 **Task 6 needs the owner:** there are no signing keys, because our GitHub is trusted. Only the owner publishes, and the spare PC has to be there.
 
