@@ -123,10 +123,12 @@ func (b *backups) ask(ctx context.Context, question string) (string, error) {
 	}
 }
 
+var errUnchanged = errors.New("nothing has changed")
+
 func (b *backups) agrees(ctx context.Context, question string) error {
 	answer, err := b.ask(ctx, question+" Type yes to go on:")
 	if err == nil && !strings.EqualFold(answer, "yes") {
-		err = errors.New("nothing has changed")
+		err = errUnchanged
 	}
 	return err
 }
