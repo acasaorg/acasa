@@ -70,7 +70,7 @@ func TestRestoreApps(t *testing.T) {
 		const (
 			listing = "cd " + kumaData + "/odd && find . -printf '%P %y %U %G %m %s %n %l %T@\\n' | sort && stat -c %b hole && cat ours"
 			folder  = backups + "/acasa"
-			left    = "ls -A " + home + "/hostd/app-restores 2>/dev/null; ls -A " + home + "/apps | grep '^[.]acasa' || true"
+			left    = "ls -A " + home + "/hostd/app-restores 2>/dev/null || true; ls -A " + home + "/apps | grep '^[.]acasa' || true"
 			restore = "(cat /root/key; echo; echo yes) | acasa restore --folder '" + folder + "'"
 			another = "another one that Ion chose"
 		)

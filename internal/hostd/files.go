@@ -54,6 +54,9 @@ func removeFile(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if _, err := os.Lstat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing was ever written there
+	}
 	flushFolder(filepath.Dir(path))
 	return nil
 }
