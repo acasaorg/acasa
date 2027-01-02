@@ -137,3 +137,46 @@ func TestTheDoorOpensLater(t *testing.T) {
 	}
 	b.door("open")
 }
+
+// The new version restarts itself after its check, or Docker goes away. The door is
+// open again when the app is.
+func TestTheDoorOpensAfterEveryUpdate(t *testing.T) {
+	for _, state := range []hostdv1.AppState{hostdv1.AppState_APP_STATE_STOPPED, hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE} {
+		b, _ := offered(t)
+		b.host.OnUpdate = func(from, to string) error { b.host.Updated(kuma, from, to, worked, state); return nil }
+		b.want("", "prepare", "update")(b.do(JobUpdate))
+		b.door("open")
+	}
+	b, _ := offered(t)
+	b.host.OnUpdate = func(_, _ string) error {
+		b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, State: hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE})
+		return storetest.Refuse("NO_SPACE")
+	}
+	b.want("no_space", "prepare", "update")(b.do(JobUpdate))
+	b.door("open")
+}
+
+// The job is gone when the update ends. The admins hear of it all the same, and only once.
+func TestTheWarningComesLater(t *testing.T) {
+	b, warned := offered(t)
+	b.hostGone = 0
+	gone := status.Error(codes.Unavailable, "gone")
+	b.host.OnUpdate = func(from, to string) error {
+		b.host.Updated(kuma, from, to, open, stuck)
+		b.host.Fail("list", gone, gone, gone)
+		return gone
+	}
+	b.want("host_unavailable", "prepare", "update")(b.do(JobUpdate))
+	for range 2 {
+		b.settleAll(t.Context())
+		b.door("closed")
+	}
+	b.host.Updated(kuma, "2.5.13", "2.6.0", returned, running)
+	if !b.settleAll(t.Context()) {
+		t.Error("still not ready")
+	}
+	b.door("open")
+	if len(*warned) != 1 {
+		t.Errorf("the alerts are %+v", *warned)
+	}
+}

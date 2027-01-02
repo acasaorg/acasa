@@ -129,6 +129,10 @@ type Runner struct {
 
 	pause, patience, hostGone, dockerLate time.Duration // shorter in a test
 
+	// By app, while the door is closed for an update: the last update of which the
+	// admins know already. Both need the lock of the app.
+	updates map[string]string
+
 	mu       sync.Mutex
 	starting map[string]bool // by app: Do or Delete is starting a job
 	loading  chan struct{}   // closed when the list that is loaded now is here
@@ -159,7 +163,7 @@ func NewRunner(host hostdv1.HostServiceClient, source channel.Source, keys map[s
 	return &Runner{
 		host: host, source: source, keys: keys, hub: hub, now: time.Now,
 		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute, dockerLate: 2 * time.Minute,
-		born: time.Now(), busy: map[string]*sync.Mutex{}, starting: map[string]bool{},
+		born: time.Now(), busy: map[string]*sync.Mutex{}, starting: map[string]bool{}, updates: map[string]string{},
 		again: make(chan struct{}, 1), warn: func(context.Context, string, LastUpdate) {},
 	}
 }

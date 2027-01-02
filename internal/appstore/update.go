@@ -60,6 +60,7 @@ func (r *Runner) UseWarn(w Warn) { r.warn = w }
 // update never tries a second time by itself: when a newer update than the one before
 // this job has ended, that was ours. acasa-hostd ends it also without acasad.
 func (r *Runner) update(ctx context.Context, in input) error {
+	r.told(in.App, in.Before)
 	app, err := r.endOfUpdate(ctx, in.App)
 	if err != nil {
 		return err
@@ -110,10 +111,44 @@ func (r *Runner) updated(ctx context.Context, app App, in input) (ended bool, _ 
 		return true, nil
 	}
 	r.warn(ctx, in.App, *last)
+	r.told(in.App, last.ID)
 	if app.State == StateUpdateStuck {
 		return true, ErrUpdateStuck
 	}
 	return true, ErrUpdateFailed
+}
+
+func (r *Runner) told(app, update string) {
+	r.mu.Lock()
+	r.updates[app] = update
+	r.mu.Unlock()
+}
+
+// afterUpdate opens the door that an update has closed, however the app is now: it
+// may be starting again, or Docker may be away. And it warns when the job couldn't.
+func (r *Runner) afterUpdate(ctx context.Context, app App) error {
+	r.mu.Lock()
+	known, ours := r.updates[app.ID]
+	r.mu.Unlock()
+	if !ours {
+		return nil
+	}
+	if last := app.LastUpdate; last != nil && last.ID != known && !last.Worked {
+		r.warn(ctx, app.ID, *last)
+		r.told(app.ID, last.ID)
+	}
+	if app.State == StateUpdateStuck {
+		return nil
+	}
+	if app.Installed() {
+		if err := r.gate.Open(ctx, app.ID); err != nil && !errors.Is(err, accounts.ErrNotFound) {
+			return err
+		}
+	}
+	r.mu.Lock()
+	delete(r.updates, app.ID)
+	r.mu.Unlock()
+	return nil
 }
 
 // endOfUpdate waits while acasa-hostd updates an app. That can take as long as its

@@ -42,14 +42,20 @@ func (r *Runner) settle(ctx context.Context, id string) error {
 		if _, err := r.gate.Add(ctx, id, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), app.Port)); err != nil {
 			return err
 		}
-		return r.gate.Open(ctx, id)
-	case app.State == StateUpdating || app.State == StateUpdateStuck:
-		if err := r.gate.Close(ctx, id, leaveWithin); !errors.Is(err, accounts.ErrNotFound) {
+		if err := r.gate.Open(ctx, id); err != nil {
 			return err
+		}
+	case app.State == StateUpdating || app.State == StateUpdateStuck:
+		r.settleAgain() // it opens when acasa-hostd is ready
+		if err := r.gate.Close(ctx, id, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
+			return err
+		}
+		if app.State == StateUpdating {
+			return nil
 		}
 	}
 	// An app that only stopped keeps its door, so it is back as soon as it runs.
-	return nil
+	return r.afterUpdate(ctx, app)
 }
 
 // behindDoor lets the people in an app finish before it stops. The admin wants it
@@ -127,7 +133,7 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 			ready = false
 			continue
 		}
-		if app.State == StateUpdating {
+		if app.State == StateUpdating || app.State == StateUpdateStuck {
 			ready = false // it opens when that has ended
 		}
 		lock := r.lockOf(id)
