@@ -21,11 +21,12 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 - `acasa-hostd` is the only verifier of step-up. It checks either a WebAuthn passkey assertion (`userVerification: "required"`) or the admin's Argon2id password against its own root-only `/var/lib/acasa/hostd/state/admin-credentials.json` (`0600`).
 - **`acasa-hostd` keeps the plan, and gives out only a random ID and challenge.** The proof names the plan and can't bring another one. A plan gets one attempt, and expires after minutes. The number of open plans is limited, so that `acasad` can't fill the memory.
 - **`RemoveApp` deletes data only after a confirmed plan with `DeleteApp`** for the same app, at most 15 minutes old. It is used up right before the folder of the app gets another name. Installing or starting the app ends it, and so do a restart of `acasa-hostd` and the end of the rights of the admin who gave it.
+- **Remote access turns on, off or to another network only after a confirmed plan** with `SetRemoteAccess`. It names the provider, its server, the name of this server there and the key. `acasa-hostd` writes that down, with only the SHA-256 of the key, and the program of the provider refuses anything else. So somebody who has taken over `acasad` can't bring this server into a network of their own. They can end the connection.
 - **After setup, a missing or damaged credentials file is an error,** never a server that isn't set up yet. The file and its folder are flushed to disk with every change.
 - **`acasad` can never set or replace an admin credential by itself.** `acasa-hostd` accepts a change only with proof of an existing credential.
 - `acasa-hostd` keeps its own append-only audit log.
 - **An archive for an update comes as bytes, never as a path,** and only after an admin has approved its version. `acasa-hostd` takes no byte more than the signed size.
-- `acasa-hostd` can't start units. For an update, it changes one file that systemd watches.
+- `acasa-hostd` can't start units. For an update and for remote access, it changes a file that systemd watches.
 
 ## How it works
 
@@ -65,6 +66,7 @@ Confidence is high. In [spike 4](../design/2026-12-24-files-and-proof.md), a cli
 
 ## Tests
 
+- `internal/hostd/remote_test.go`: remote access needs a password, only one provider is on, and no key is written down.
 - `cmd/acasa-hostd/main_test.go`: refuses to start without root unless `--fake` is given.
 - `cmd/acasa/admin_test.go`: `acasa admin reset` prints the new setup code, warns when `audit_incomplete` is set or the journal of an update is damaged, changes nothing during an update, and reports non-root refusal, stale/missing socket, and stdout write failures.
 - `cmd/acasa/plan_test.go`: `acasa plan show` prints the real action, details, and expiry of an open plan without secrets or consuming it, strips terminal control/bidi characters, and reports non-root refusal or expired plans.

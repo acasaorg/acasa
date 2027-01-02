@@ -75,6 +75,10 @@ func (p *Provider) Connect(ctx context.Context, req *v1alpha1.ConnectRequest) (*
 		return nil, status.Error(codes.InvalidArgument, "invalid hostname")
 	}
 
+	if err := p.approval.allows(controlURL, hostname, authKey); err != nil {
+		return nil, err
+	}
+
 	p.lifecycleMu.Lock()
 	if err := ctx.Err(); err != nil {
 		p.lifecycleMu.Unlock()

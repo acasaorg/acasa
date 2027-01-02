@@ -11,7 +11,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
-ExecStart=/var/lib/acasa/releases/current/bin/acasa-provider-tailscale --mode tailscale --socket systemd
+ExecStart=/var/lib/acasa/releases/current/bin/acasa-provider-tailscale --mode tailscale --socket systemd --approval %d/approval
+# What the admin has proven. systemd reads it, because the program may not.
+LoadCredential=approval:/var/lib/acasa/hostd/remote/tailscale
 Restart=always
 RestartSec=5
 
