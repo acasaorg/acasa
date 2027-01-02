@@ -13,7 +13,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -122,12 +121,9 @@ func makeApps(folder string, number uint64, kuma string) error {
 		if strings.Count(version, ".") == 1 { // Jellyfin has two numbers, and the list wants three
 			version += ".0"
 		}
-		m := catalogue.AppManifest{
-			ID: a.App.ID, Name: a.App.Name, Description: a.App.Description, Category: a.App.Category, Version: version,
-			Source: a.App.Source, Maintainers: a.App.Maintainers, Web: a.App.Web, Ports: a.App.Ports, HealthCheck: a.App.HealthCheck,
-			Data: a.App.Data, MinimumMemoryMB: a.App.MinimumMemoryMB, GPU: a.App.GPU, NetworkIdentity: a.App.NetworkIdentity,
-		}
-		manifest, err := json.Marshal(m)
+		a.App.Version = version
+		m := a.App
+		manifest, err := a.Manifest()
 		if err != nil {
 			return err
 		}

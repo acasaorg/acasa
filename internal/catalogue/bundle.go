@@ -3,6 +3,7 @@ package catalogue
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -66,6 +67,19 @@ type StoreApp struct {
 	ComposeYAML string           `json:"composeYaml"`
 	Changelog   []ChangelogEntry `json:"changelog"`
 	IconSVG     string           `json:"iconSvg"`
+}
+
+// Manifest returns the manifest.json that servers get for this version.
+func (a StoreApp) Manifest() ([]byte, error) {
+	s := a.App
+	if len(s.AutoSecrets) > 0 || slices.ContainsFunc(s.EnvDefaults, func(e EnvDefault) bool { return e.Required }) {
+		return nil, errors.New("secrets and required settings of an app in the store don't reach servers yet")
+	}
+	return json.Marshal(AppManifest{
+		ID: s.ID, Name: s.Name, Description: s.Description, Category: s.Category, Version: s.Version,
+		Source: s.Source, Maintainers: s.Maintainers, Web: s.Web, Ports: s.Ports, HealthCheck: s.HealthCheck,
+		Data: s.Data, MinimumMemoryMB: s.MinimumMemoryMB, GPU: s.GPU, NetworkIdentity: s.NetworkIdentity, Exceptions: s.Exceptions,
+	})
 }
 
 // StoreBundle is the compiled bundle produced by `acasa-apps` (`make index`).

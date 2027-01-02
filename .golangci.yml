@@ -37,10 +37,10 @@ linters:
             - pkg: modernc.org/sqlite
               desc: only internal/database opens database files
         programs-only-in-platform:
-          files: ["!**/internal/platform/**", "!**/test/vm/**"]
+          files: ["!**/internal/platform/**", "!**/test/vm/**", "!**/internal/publish/tool/**"]
           deny:
             - pkg: os/exec
-              desc: only internal/platform starts the system's programs, and the VM tests start QEMU
+              desc: only internal/platform starts the system's programs, the VM tests start QEMU, and the tool that publishes runs git and gh
         small-updater:
           files: ["**/cmd/acasa-updater/**", "**/internal/updates/**", "**/internal/release/**", "**/internal/platform/**"]
           list-mode: strict

@@ -63,6 +63,7 @@ main() {
 	aarch64 | arm64) processor=arm64 sha256=$sha256_arm64 ;;
 	*) fail "there is no acasa for this processor ($(uname -m)), only for amd64 and arm64." ;;
 	esac
+	[ -n "$sha256" ] || fail "there is no acasa for this processor ($processor) yet."
 	# "acasa install" checks everything else. This only saves a useless download.
 	[ -d /run/systemd/system ] || fail "systemd isn't running this server, and acasa can't start without it."
 	for tool in tar gzip sha256sum mktemp; do
