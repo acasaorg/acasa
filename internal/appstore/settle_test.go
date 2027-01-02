@@ -1,6 +1,7 @@
 package appstore
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"strings"
@@ -179,6 +180,62 @@ func TestNoProofWhileSomethingRuns(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	b.end()
+}
+
+// While Delete is confirming the admin password, no other job may start for
+// the same app and strand a live 15-minute deletion approval in acasa-hostd.
+func TestDeleteSerializesWithConcurrentJob(t *testing.T) {
+	b := newBench(t)
+	b.want("", "install")(b.do(JobInstall))
+	inProve := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.Delete(t.Context(), kuma, "", func(*hostdv1.MakePlanRequest) error {
+			close(inProve)
+			<-release
+			return nil
+		})
+		done <- err
+	}()
+	<-inProve
+	if _, err := b.Do(t.Context(), JobStop, kuma, ""); !errors.Is(err, ErrBusy) {
+		t.Errorf("concurrent Do during Delete prove: got %v, want ErrBusy", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("Delete returned %v", err)
+	}
+	b.want("", "delete")(b.end())
+	b.door("none")
+}
+
+// When acasad stops in the middle of stopping or removing an app, behindDoor
+// must keep the door closed in SQLite so a restart does not let visitors back in.
+func TestBehindDoorStaysClosedOnCancel(t *testing.T) {
+	b := newBench(t)
+	b.want("", "install")(b.do(JobInstall))
+	ctx, cancel := context.WithCancel(t.Context())
+	err := b.behindDoor(ctx, kuma, func() error {
+		cancel()
+		return context.Canceled
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	b.door("closed")
+}
+
+// If another program temporarily holds the app's port (NoPort) while its door
+// is open in SQLite, a failed stop must keep the door open in SQLite.
+func TestBehindDoorRestoresOpenWhenPortTaken(t *testing.T) {
+	b := newBench(t)
+	b.want("", "install")(b.do(JobInstall))
+	b.gate.NoPort = true
+	b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, State: hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE})
+	b.host.Fail("stop", storetest.Refuse("DOCKER_UNAVAILABLE"))
+	b.want("docker_unavailable", "stop")(b.do(JobStop))
+	b.door("open")
 }
 
 // end waits for the newest job and returns its error code.

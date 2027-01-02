@@ -156,9 +156,10 @@ func (h *Host) change(call, id string, state hostdv1.AppState, removed bool) err
 
 // Gate writes down what the store tells the gateway.
 type Gate struct {
-	mu    sync.Mutex
-	doors map[string]bool
-	Err   error // for Add and Remove
+	mu     sync.Mutex
+	doors  map[string]bool
+	Err    error // for Add and Remove
+	NoPort bool  // List reports gateway.NoPort even while the door is open
 }
 
 // Add implements appstore.Gate.
@@ -203,8 +204,10 @@ func (g *Gate) List(context.Context, accounts.Account) ([]gateway.App, error) {
 	defer g.mu.Unlock()
 	apps := make([]gateway.App, 0, len(g.doors))
 	for _, id := range slices.Sorted(maps.Keys(g.doors)) {
-		app := gateway.App{ID: id, State: gateway.Closed}
-		if g.doors[id] {
+		app := gateway.App{ID: id, State: gateway.Closed, Open: g.doors[id]}
+		if g.NoPort {
+			app.State = gateway.NoPort
+		} else if g.doors[id] {
 			app.State = gateway.Open
 		}
 		apps = append(apps, app)

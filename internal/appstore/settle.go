@@ -55,12 +55,12 @@ func (r *Runner) behindDoor(ctx context.Context, id string, stop func() error) e
 	if err != nil {
 		return err
 	}
-	wasOpen := slices.ContainsFunc(known, func(app gateway.App) bool { return app.ID == id && app.State == gateway.Open })
+	wasOpen := slices.ContainsFunc(known, func(app gateway.App) bool { return app.ID == id && app.Open })
 	if err := r.gate.Close(ctx, id, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
 		slog.Warn("an app stops, and somebody may still be inside", "app", id, "error", err)
 	}
 	err = stop()
-	if err != nil && wasOpen {
+	if err != nil && wasOpen && ctx.Err() == nil {
 		return errors.Join(err, r.gate.Open(context.WithoutCancel(ctx), id))
 	}
 	return err

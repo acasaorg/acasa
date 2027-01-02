@@ -50,6 +50,7 @@ type App struct {
 	ID    string // its name in the catalogue
 	Port  uint16
 	State State
+	Open  bool // whether the door is open in the database, even when State is NoPort
 }
 
 // Service remembers the apps, opens a port for each and knows who may use it.
@@ -413,7 +414,7 @@ func (s *Service) List(ctx context.Context, who accounts.Account) ([]App, error)
 }
 
 func (s *Service) toApp(row store.App) App {
-	app := App{ID: row.ID, Port: uint16(row.Port), State: Closed} //nolint:gosec // only Add writes it
+	app := App{ID: row.ID, Port: uint16(row.Port), State: Closed, Open: row.Open == 1} //nolint:gosec // only Add writes it
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch p := s.ports[row.ID]; {

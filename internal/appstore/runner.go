@@ -117,11 +117,12 @@ type Runner struct {
 
 	pause, patience, hostGone, dockerLate time.Duration // shorter in a test
 
-	mu      sync.Mutex
-	loading chan struct{} // closed when the list that is loaded now is here
-	tried   time.Time
-	problem Offers
-	signed  *signedList
+	mu       sync.Mutex
+	starting map[string]bool // by app: Do or Delete is starting a job
+	loading  chan struct{}   // closed when the list that is loaded now is here
+	tried    time.Time
+	problem  Offers
+	signed   *signedList
 }
 
 type signedList struct {
@@ -146,7 +147,7 @@ func NewRunner(host hostdv1.HostServiceClient, source channel.Source, keys map[s
 	return &Runner{
 		host: host, source: source, keys: keys, hub: hub, now: time.Now,
 		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute, dockerLate: 2 * time.Minute,
-		born: time.Now(), busy: map[string]*sync.Mutex{},
+		born: time.Now(), busy: map[string]*sync.Mutex{}, starting: map[string]bool{},
 	}
 }
 
@@ -225,11 +226,31 @@ type input struct {
 	Version string `json:"version,omitempty"`
 }
 
+func (r *Runner) tryReserve(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.starting[id] {
+		return false
+	}
+	r.starting[id] = true
+	return true
+}
+
+func (r *Runner) releaseReserve(id string) {
+	r.mu.Lock()
+	delete(r.starting, id)
+	r.mu.Unlock()
+}
+
 // Do starts a job for an app. Its name says what to do.
 func (r *Runner) Do(ctx context.Context, kind, id, account string) (jobs.Job, error) {
 	if len(id) > 64 || !validAppID.MatchString(id) {
 		return jobs.Job{}, ErrNotFound
 	}
+	if !r.tryReserve(id) {
+		return jobs.Job{}, ErrBusy
+	}
+	defer r.releaseReserve(id)
 	in := input{App: id}
 	if kind == JobInstall {
 		app, err := r.app(ctx, id)
@@ -252,6 +273,10 @@ func (r *Runner) Delete(ctx context.Context, id, account string, prove func(*hos
 	if len(id) > 64 || !validAppID.MatchString(id) {
 		return jobs.Job{}, ErrNotFound
 	}
+	if !r.tryReserve(id) {
+		return jobs.Job{}, ErrBusy
+	}
+	defer r.releaseReserve(id)
 	newest, err := r.Jobs(ctx)
 	if err != nil {
 		return jobs.Job{}, err
