@@ -8,16 +8,18 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 4: quiesced app update and automatic rollback.** Stage: design.
+**Task 5: back up and restore acasa and its apps on an empty machine.** Stage: built, waiting for the review and the proof in a VM. Task 4, app updates with a way back, is built and waits for the same proof.
 
 | | |
 | --- | --- |
-| **Goal** | An admin updates an installed app from the store; `acasa-hostd` pulls the new image, closes the gateway door, snapshots the app's data, starts the new version, runs the health check, and automatically rolls back both code and data if the new version fails — surviving power cuts at every step |
-| **Write first** | A dated note in `docs/design/`: how `acasad`, `acasa-hostd` and `internal/updates/appupdate` wire together, how Btrfs snapshots vs ext4 restic backups are chosen, and how power cuts recover |
-| **Read** | [app-updates.md](docs/architecture/app-updates.md), [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), then `internal/updates/appupdate`, `internal/hostd/apps.go`, `internal/appstore/runner.go` and `internal/gateway` |
-| **Leave alone** | Full server backups (Task 5), real release signing key (Task 6), and remote access providers (Task 7) |
-| **Risk** | Red (stops running apps, snapshots and restores user data, and changes `acasa-hostd`) |
-| **Done when** | In a VM with real Docker (on ext4 and Btrfs), updating Uptime Kuma succeeds with data kept, a deliberately broken update automatically restores the previous version and data while rejecting writes during the health check, and `make e2e` passes with `--fake` |
+| **Goal** | A server burns down. On a new one, `sudo acasa restore` brings back the accounts and every app with its data, with nothing but the backup disk and the recovery key |
+| **Write first** | [2027-01-02-backup-with-apps.md](docs/design/2027-01-02-backup-with-apps.md): what a backup holds, how an app stops for it, and why nothing in a backup is trusted |
+| **Read** | [backups.md](docs/architecture/backups.md), [apps.md](docs/architecture/apps.md), then `internal/backup`, `internal/hostd/apps_pack.go`, `internal/hostd/apps_restore.go` and `cmd/acasa/restore.go` |
+| **Leave alone** | Buttons for it, places on the network, rules for old backups, and people's files (Task 9) |
+| **Risk** | Red (data of apps, and files from a disk that somebody may have prepared) |
+| **Done when** | The steps under "Done when" in the note pass in a VM with real Docker |
+
+**Task 6 needs the owner:** there are no signing keys, because our GitHub is trusted. Only the owner publishes, and the spare PC has to be there.
 
 ## Every feature goes this way
 
@@ -99,7 +101,5 @@ Frozen until public v1.0 ships. Code that exists for these stays, but nobody ext
 One line each. The owner decides when they come up.
 
 - NetBird's libraries have known security problems. Nothing starts that provider. Update them before it is used, because `checks.sh` fails until then.
-- A backup holds `acasa.db`, but neither `gateway-seal.key` nor `pairing-certs` next to it. Task 5 decides whether they belong to it.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
 - The starter list names Jellyfin "12.4", which isn't a valid version for the signed list. Task 6 needs "12.4.0" or another rule.
-- Many Romanian texts of the store are missing in `acasa-translations`, such as "Install", so they show in English.
