@@ -1,6 +1,6 @@
 # A restore in the updater
 
-Status: built, before its review · 2 January 2027 · Red · Part of [Roadmap Task 5](../../ROADMAP.md)
+Status: built and reviewed · 2 January 2027 · Red · Part of [Roadmap Task 5](../../ROADMAP.md)
 
 The [design of the restore](2026-12-25-backup-and-restore.md#restoring) gives the last step to `acasa-updater`: acasa stays at its version and gets other data. This note says how.
 
@@ -12,7 +12,7 @@ The journal gets the field `restore`. With it, both versions must be the same, a
 
 ## Only moves, no copies
 
-The command puts the new data into `updater/incoming`: `acasa.db`, and `state` when the server has to wait for its owner or gets back its earlier admins.
+The command puts the new data into `updater/incoming`: `acasa.db`, and, when the server has to wait for its owner or gets back its earlier admins, `state` and `setup.json` of `acasa-hostd`.
 
 | Step | What is true on the disk |
 | --- | --- |
@@ -26,8 +26,10 @@ The command puts the new data into `updater/incoming`: `acasa.db`, and `state` w
 - **Every move is one rename on one disk,** so a file is always whole and in one of two places. The updater checks first that the folders are on one disk.
 - **Chosen instead of second names (hard links),** which the first design wanted. A link needs the same steps back, and while both names exist, SQLite could write through one into the other. Like links, moves need no space, and a damaged old database comes back as it was.
 - **The old `-wal` and `-journal` go with the old database,** because they hold changes that aren't in it yet. Going back first deletes what the new database has next to it. Then the old database comes, and then its files, so that a second run never deletes them.
-- The journal says from `switch` on whether there was a database and a state. When one that was there is missing in `aside`, the updater changes nothing.
-- **The data from an earlier restore is replaced only after the new one works.**
+- **`setup.json` moves together with `state`.** `acasa-hostd` deletes the setup code as soon as it finds an admin. Without this, a failed restore of admins would leave a server that nobody can claim.
+- **When saving the step `switch` fails, going back begins there, not at `copy`.** The step can be on the disk although its flush failed.
+- The journal says from `switch` on whether there was a database, a state and a setup code. When one that was there is missing in `aside`, the updater changes nothing.
+- **The data from an earlier restore is replaced only after the new one works.** What a power cut leaves of it is deleted at the next end, because it has password hashes.
 - `metrics.db`, the key of the gateway, the certificates for phones and the audit log stay in their place.
 
 The trial is the one of an update: closed to visitors, and `acasad` must answer and say about the admins what the journal expects. That is the same as before, or `waiting` when the command took the admins away.
@@ -44,4 +46,4 @@ The trial is the one of an update: closed to visitors, and `acasad` must answer 
 
 ## Tests
 
-`internal/updates/restore_test.go` stops after every change to the disk, forwards and back, and again after every change of the repair: with and without a database, files next to it and admins, with data that works and data that doesn't. A virtual machine comes with the command.
+`internal/updates/restore_test.go` stops after every change to the disk, forwards and back, and again after every change of the repair, also when a flush fails: with and without a database, files next to it and admins, with data that works and data that doesn't. `TestRestore` in `test/vm` does it with the command and a real power cut.

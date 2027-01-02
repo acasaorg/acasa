@@ -10,7 +10,8 @@ import (
 // docs/design/2027-01-02-restore-in-the-updater.md has what is true on the disk in
 // each step.
 type Restore struct {
-	// NewState says that the state of acasa-hostd is replaced, too.
+	// NewState says that the admins of acasa-hostd are replaced, too: its folder
+	// state, and setup.json, which has the code for a server without an owner.
 	NewState bool `json:"new_state,omitempty"`
 	// Admins is what acasa-hostd must say about the admins afterwards. Empty means
 	// the same as before.
@@ -18,6 +19,7 @@ type Restore struct {
 	// What was there before, known from the step Switch on.
 	HadDatabase bool `json:"had_database,omitempty"`
 	HadState    bool `json:"had_state,omitempty"`
+	HadSetup    bool `json:"had_setup,omitempty"`
 	// What acasa-hostd said about the admins before.
 	Before string `json:"before,omitempty"`
 }
@@ -34,7 +36,9 @@ type Before struct {
 const beforeFile = "before.json"
 
 // Incoming is where the new data waits for the updater: acasa.db and maybe
-// acasa.db-wal, as the user of acasad, and with NewState the folder state.
+// acasa.db-wal, as the user of acasad, and with NewState the folder state and
+// maybe setup.json. acasa-hostd deletes a code as soon as it finds an admin, so it
+// can't wait in its own place.
 func (p Paths) Incoming() string { return filepath.Join(p.Updater, "incoming") }
 
 // Aside is where the updater keeps the data from before until the new one works.
