@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +43,9 @@ const (
 	AppRemoved = "removed" // and its data kept
 )
 
+// ErrRestoring means that half a restored server would become the newest backup.
+var ErrRestoring = errors.New("an app is still coming back from a backup, and there is no new backup before that")
+
 // allApps stands for the apps of a server that didn't say which ones it has.
 const allApps = "*"
 
@@ -63,6 +68,9 @@ var (
 	appVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 	reasonCode = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 )
+
+// IsNamed is false for the one that stands for all apps.
+func (a App) IsNamed() bool { return a.ID != allApps }
 
 func appFile(id string) string { return "app-" + id + ".tar" }
 
@@ -114,6 +122,7 @@ func (s Set) Missing() (apps []App) {
 // host is the part of acasa-hostd that knows the apps.
 type host interface {
 	ListApps(ctx context.Context, in *hostdv1.ListAppsRequest, opts ...grpc.CallOption) (*hostdv1.ListAppsResponse, error)
+	ExpectApp(ctx context.Context, in *hostdv1.ExpectAppRequest, opts ...grpc.CallOption) (*hostdv1.ExpectAppResponse, error)
 	PackApp(ctx context.Context, in *hostdv1.PackAppRequest, opts ...grpc.CallOption) (*hostdv1.PackAppResponse, error)
 }
 
@@ -148,6 +157,9 @@ func (s *Server) gatherApps(ctx context.Context, folder string) (apps []App, fil
 		return []App{{ID: allApps, Missing: codeOf(err)}}, nil, nil
 	}
 	for _, known := range list.GetApps() {
+		if known.GetState() == hostdv1.AppState_APP_STATE_RESTORING {
+			return nil, nil, fmt.Errorf("%w: %s", ErrRestoring, known.GetAppId())
+		}
 		if !known.GetEverFinished() && known.GetState() != hostdv1.AppState_APP_STATE_DAMAGED {
 			continue // nobody has used it yet
 		}
@@ -250,6 +262,28 @@ func (s *Server) gatherSeen(folder string) ([]File, error) {
 		return err
 	})
 	return []File{file}, err
+}
+
+// blockedIn reads what gatherSeen has added. Whoever has the key can write it.
+func blockedIn(path string) (map[string][]string, error) {
+	text, err := os.ReadFile(path) //nolint:gosec // our own path
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var seen struct {
+		Blocked map[string]map[string]string `json:"blocked"`
+	}
+	if err := json.Unmarshal(text, &seen); err != nil {
+		return nil, fmt.Errorf("%w: %s can't be read", ErrDamaged, seenFile)
+	}
+	blocked := map[string][]string{}
+	for id, versions := range seen.Blocked {
+		blocked[id] = slices.Sorted(maps.Keys(versions))
+	}
+	return blocked, nil
 }
 
 // grows is about how much a set adds to the backups. restic stores only the pieces of

@@ -43,7 +43,7 @@ func (s *Server) forgetBefore(now time.Time) error {
 		return err
 	}
 	defer unlock()
-	if err := release.RemoveOld(s.own()); err != nil { // after a power cut
+	if err := errors.Join(release.RemoveOld(s.own()), s.forgetUnpacked()); err != nil { // after a power cut
 		return err
 	}
 	before, err := release.LoadBefore(s.Paths.BeforeRestore())

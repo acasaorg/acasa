@@ -31,6 +31,8 @@ type fakeHost struct {
 	packed  map[string][]byte
 	fails   map[string][]error // one for each try
 	tries   int
+
+	expected []*hostdv1.ExpectAppRequest
 }
 
 func (h *fakeHost) ListApps(context.Context, *hostdv1.ListAppsRequest, ...grpc.CallOption) (*hostdv1.ListAppsResponse, error) {
@@ -47,6 +49,18 @@ func (h *fakeHost) PackApp(_ context.Context, in *hostdv1.PackAppRequest, _ ...g
 	to := hostd.PackedApp(h.paths, id)
 	err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o700), os.WriteFile(to, h.packed[id], 0o600))
 	return &hostdv1.PackAppResponse{Version: "2.5.13", HostPort: 20001, State: hostdv1.AppState_APP_STATE_RUNNING}, err
+}
+
+// ExpectApp writes the record, as acasa-hostd does.
+func (h *fakeHost) ExpectApp(_ context.Context, in *hostdv1.ExpectAppRequest, _ ...grpc.CallOption) (*hostdv1.ExpectAppResponse, error) {
+	if errs := h.fails[in.GetAppId()]; len(errs) > 0 {
+		h.fails[in.GetAppId()] = errs[1:]
+		return nil, errs[0]
+	}
+	h.expected = append(h.expected, in)
+	to := hostd.RestoreRecord(h.paths, in.GetAppId())
+	return &hostdv1.ExpectAppResponse{}, errors.Join(os.MkdirAll(filepath.Dir(to), 0o700),
+		os.WriteFile(to, []byte(`{"app":"`+in.GetAppId()+`","version":"`+in.GetVersion()+`"}`), 0o600))
 }
 
 func refusal(reason string) error {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/backup"
 	"github.com/acasaorg/acasa/internal/backup/dbcopy"
+	"github.com/acasaorg/acasa/internal/backup/space"
 	"github.com/acasaorg/acasa/internal/installer"
 	"github.com/acasaorg/acasa/internal/release"
 )
@@ -25,6 +26,7 @@ type fakeRestore struct {
 	ran, closed bool
 }
 
+func (f *fakeRestore) ID() string       { return "this" }
 func (f *fakeRestore) Database() string { return f.file }
 
 func (f *fakeRestore) Plan([]string, *release.Before) installer.Admins { return f.admins }
@@ -61,27 +63,38 @@ func TestTheQuestionBeforeARestore(t *testing.T) {
 		answer string
 		f      fakeRestore
 		fetch  error
+		bring  error
 		says   string
 		err    string
 		ran    bool
 	}{
-		"yes":             {"yes\n", fakeRestore{}, nil, "acasa has the restored data", "", true},
-		"no":              {"no\n", fakeRestore{}, nil, `"Ana", "Ion\x1b[2J"`, "nothing has changed", false},
-		"no answer":       {"", fakeRestore{}, nil, "", "nothing has changed", false},
-		"a bad backup":    {"yes\n", fakeRestore{}, backup.ErrDamaged, "", "nothing has changed", false},
-		"a new owner":     {"yes\n", fakeRestore{admins: installer.Leave, code: "K7QF"}, nil, "NONE OF THEM", "", true},
-		"the code":        {"yes\n", fakeRestore{admins: installer.NewCode, code: "K7QF"}, nil, "enter the setup code K7QF\nThen type one of these names with a new password, and you have that account again: \"Ana\"", "", true},
-		"it didn't work":  {"yes\n", fakeRestore{err: errors.New("it hangs")}, nil, "", "it hangs", true},
-		"nobody knows":    {"yes\n", fakeRestore{code: "K7QF", err: errors.New("it hangs")}, nil, "If the restore works, acasa waits for its owner with this setup code:\n\n  K7QF", "it hangs", true},
-		"no answer after": {"yes\n", fakeRestore{err: fmt.Errorf("%w, but nothing answers", installer.ErrRestored)}, nil, "acasa has the restored data", "nothing answers", true},
-		"the admins back": {"yes\n", fakeRestore{admins: installer.Return}, nil, "The admins from before the restore come back", "", true},
+		"yes":             {"yes\n", fakeRestore{}, nil, nil, "acasa has the restored data", "", true},
+		"no":              {"no\n", fakeRestore{}, nil, nil, `"Ana", "Ion\x1b[2J"`, "nothing has changed", false},
+		"no answer":       {"", fakeRestore{}, nil, nil, "", "nothing has changed", false},
+		"a bad backup":    {"yes\n", fakeRestore{}, backup.ErrDamaged, nil, "", "nothing has changed", false},
+		"no space":        {"yes\n", fakeRestore{}, nil, space.ErrFull, "", "nothing has changed: the disk has too little", false},
+		"a new owner":     {"yes\n", fakeRestore{admins: installer.Leave, code: "K7QF"}, nil, nil, "NONE OF THEM", "", true},
+		"the code":        {"yes\n", fakeRestore{admins: installer.NewCode, code: "K7QF"}, nil, nil, "enter the setup code K7QF\nThen type one of these names with a new password, and you have that account again: \"Ana\"", "", true},
+		"it didn't work":  {"yes\n", fakeRestore{err: errors.New("it hangs")}, nil, nil, "", "it hangs", true},
+		"nobody knows":    {"yes\n", fakeRestore{code: "K7QF", err: errors.New("it hangs")}, nil, nil, "If the restore works, acasa waits for its owner with this setup code:\n\n  K7QF", "it hangs", true},
+		"no answer after": {"yes\n", fakeRestore{err: fmt.Errorf("%w, but nothing answers", installer.ErrRestored)}, nil, nil, "acasa has the restored data", "nothing answers", true},
+		"the admins back": {"yes\n", fakeRestore{admins: installer.Return}, nil, nil, "The admins from before the restore come back", "", true},
 	} {
 		b := newBackups(t)
 		b.begin = func(context.Context) (restoring, error) { return &c.f, nil }
 		worked := false
 		said, err := b.talk(t, c.answer, func(ctx context.Context) error {
-			return b.replace(ctx, nil, "", func(string) ([]dbcopy.Account, error) { return []dbcopy.Account{ana, ion}, c.fetch },
-				func() error { worked = true; return nil })
+			return b.replace(ctx, change{
+				fetch: func(string) ([]dbcopy.Account, error) { return []dbcopy.Account{ana, ion}, c.fetch },
+				apps:  func() (string, error) { return "", nil },
+				bring: func(_ context.Context, id string) error {
+					if id != "this" || c.f.ran {
+						t.Error("the apps come too late, or for something else")
+					}
+					return c.bring
+				},
+				worked: func() error { worked = true; return nil },
+			})
 		})
 		if (err == nil) != (c.err == "") || err != nil && !strings.Contains(err.Error(), c.err) || !strings.Contains(said, c.says) {
 			t.Errorf("%s: %v\n%s", name, err, said)
@@ -120,5 +133,30 @@ func TestChooseABackup(t *testing.T) {
 		if err := runRestore(t.Context(), args, io.Discard, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestWhatHappensToTheApps(t *testing.T) {
+	t.Parallel()
+	kuma := backup.App{ID: "uptime-kuma", Version: "2.5.13", State: backup.AppRuns}
+	got := appsText([]backup.App{kuma}, []backup.App{{ID: "notes"}}, []backup.App{{ID: "photos", Missing: "NO_SPACE"}})
+	for _, want := range []string{"that day: uptime-kuma 2.5.13\n", "stay as they are: notes\n", "don't come back: photos (NO_SPACE)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q isn't in:\n%s", want, got)
+		}
+	}
+	if got := appsText(nil, nil, []backup.App{{ID: "*", Missing: "FAILED"}}); !strings.Contains(got, "HAS NO APPS") || strings.Contains(got, "*") {
+		t.Errorf("without acasa-hostd:\n%s", got)
+	}
+	if got := appsText(nil, nil, nil); got != "" {
+		t.Errorf("no apps:\n%s", got)
+	}
+
+	// Nobody answers here. The command ends all the same.
+	b := newBackups(t)
+	b.watch = 50 * time.Millisecond
+	said, _ := b.talk(t, "", func(ctx context.Context) error { b.follow(ctx, []backup.App{kuma}); return nil })
+	if !strings.Contains(said, "still wait") {
+		t.Errorf("it said:\n%s", said)
 	}
 }
