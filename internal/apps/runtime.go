@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -147,52 +146,6 @@ func (r *DockerRuntime) DataRoot(ctx context.Context) (string, error) {
 	return info.DockerRootDir, nil
 }
 
-// Containers returns live container status for a Compose project via GET
-// /containers/json without spawning a Compose subprocess.
-func (r *DockerRuntime) Containers(ctx context.Context, project string) ([]ContainerStatus, error) {
-	ctx, cancel := context.WithTimeout(ctx, dockerQueryTimeout)
-	defer cancel()
-	filters, err := json.Marshal(map[string][]string{
-		"label": {"com.docker.compose.project=" + project},
-	})
-	if err != nil {
-		return nil, err
-	}
-	endpoint := "http://docker/containers/json?all=1&filters=" + url.QueryEscape(string(filters))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrDockerUnavailable, err)
-	}
-	res, err := r.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrDockerUnavailable, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: containers returned HTTP %d", ErrDockerUnavailable, res.StatusCode)
-	}
-	var raw []struct {
-		State  string            `json:"State"`
-		Status string            `json:"Status"`
-		Labels map[string]string `json:"Labels"`
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxDockerJSONBytes)).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("decode docker containers: %w", err)
-	}
-	out := make([]ContainerStatus, 0, len(raw))
-	for _, c := range raw {
-		out = append(out, ContainerStatus{
-			Service: c.Labels["com.docker.compose.service"],
-			State:   c.State,
-			Status:  c.Status,
-		})
-	}
-	slices.SortFunc(out, func(a, b ContainerStatus) int {
-		return strings.Compare(a.Service, b.Service)
-	})
-	return out, nil
-}
-
 // Pull fetches the pinned images declared in composeFile.
 func (r *DockerRuntime) Pull(ctx context.Context, dir, project, composeFile string) error {
 	return r.compose(ctx, dir, project, composeFile, "pull", "--quiet")
@@ -205,17 +158,17 @@ func (r *DockerRuntime) Up(ctx context.Context, dir, project, composeFile string
 	if pullNever {
 		args = append(args, "--pull", "never")
 	}
-	return r.compose(ctx, dir, project, composeFile, args...)
+	return r.composeIn(ctx, dir, project, composeFile, args...)
 }
 
 // Stop stops running containers without removing them or their networks.
 func (r *DockerRuntime) Stop(ctx context.Context, dir, project, composeFile string) error {
-	return r.compose(ctx, dir, project, composeFile, "stop")
+	return r.composeIn(ctx, dir, project, composeFile, "stop")
 }
 
 // Start starts the containers that are there, and makes none.
 func (r *DockerRuntime) Start(ctx context.Context, dir, project, composeFile string) error {
-	return r.compose(ctx, dir, project, composeFile, "start")
+	return r.composeIn(ctx, dir, project, composeFile, "start")
 }
 
 // Down stops and removes containers and networks belonging to the project, and
@@ -225,7 +178,7 @@ func (r *DockerRuntime) Down(ctx context.Context, dir, project, composeFile stri
 	if volumes {
 		args = append(args, "--volumes")
 	}
-	return r.compose(ctx, dir, project, composeFile, args...)
+	return r.composeIn(ctx, dir, project, composeFile, args...)
 }
 
 // RemoveImage deletes an image. One that is gone already, or that a container
@@ -250,6 +203,15 @@ func (r *DockerRuntime) RemoveImage(ctx context.Context, name string) error {
 		return nil
 	}
 	return fmt.Errorf("docker answered HTTP %d", res.StatusCode)
+}
+
+// composeIn is for everything that touches containers.
+func (r *DockerRuntime) composeIn(ctx context.Context, dir, project, composeFile string, args ...string) error {
+	project, err := r.settle(ctx, project)
+	if err != nil {
+		return err
+	}
+	return r.compose(ctx, dir, project, composeFile, args...)
 }
 
 func (r *DockerRuntime) compose(ctx context.Context, dir, project, composeFile string, args ...string) error {
