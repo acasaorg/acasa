@@ -5,7 +5,8 @@ Documentation=https://github.com/acasaorg/acasa
 # Without a folder for backups there is nothing to do.
 ConditionPathExists=/var/lib/acasa/backup/place.json
 Requires=acasa-recover.service
-After=acasa-recover.service local-fs.target
+# The backup asks acasa-hostd for the apps.
+After=acasa-recover.service local-fs.target acasa-hostd.service
 
 [Service]
 Type=oneshot

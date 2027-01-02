@@ -25,6 +25,8 @@ type Report struct {
 	LastTry  time.Time `json:"last_try"`
 	Problem  Problem   `json:"problem,omitempty"` // of the last try
 	Since    time.Time `json:"since"`             // of the first try in a row with a problem
+	// IDs of apps that the last good backup doesn't have, or "*" for all of them.
+	MissingApps []string `json:"missing_apps,omitempty"`
 }
 
 // Problem is why a backup didn't work.
@@ -36,6 +38,7 @@ const (
 	Full     Problem = "full"      // the server or the backup disk
 	Damaged  Problem = "damaged"   // what is in the folder
 	WrongKey Problem = "wrong_key" // or the folder of another server
+	Apps     Problem = "apps"      // the backup is good, but without some of them
 	Other    Problem = "other"
 )
 

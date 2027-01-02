@@ -25,7 +25,7 @@ func TestBackupsCheck(t *testing.T) {
 	for _, c := range []struct {
 		problem      report.Problem
 		code, status string
-	}{{"", "ok", StatusOK}, {report.Full, "backup_failed", StatusWarn}} {
+	}{{"", "ok", StatusOK}, {report.Full, "backup_failed", StatusWarn}, {report.Apps, "backup_without_apps", StatusWarn}} {
 		r.Problem = c.problem
 		if err := report.Save(hostd, r); err != nil {
 			t.Fatal(err)

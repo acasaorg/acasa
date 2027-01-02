@@ -133,8 +133,9 @@ func (s *Server) Use(p Place) error {
 // history knows which backups passed their test on this server. restic's own
 // list has the others, too.
 type history struct {
-	Good    []string  `json:"good"`
-	Checked time.Time `json:"checked"` // when the whole folder was read
+	Good    []string         `json:"good"`
+	Checked time.Time        `json:"checked"`        // when the whole folder was read
+	Apps    map[string]int64 `json:"apps,omitempty"` // the size of each app file in the last good one
 }
 
 func (s *Server) historyFile(p Place) string {
@@ -182,6 +183,9 @@ func (s *Server) Run(ctx context.Context) (Good, error) {
 	}
 	r := *before
 	good, err := s.run(ctx, p, &r)
+	if missing := good.Set.Missing(); err == nil && len(missing) > 0 {
+		err = &MissingError{missing}
+	}
 	if errors.Is(err, ErrBusy) || ctx.Err() != nil { // the other one reports, or the next night does
 		return good, errors.Join(err, ctx.Err())
 	}
@@ -199,7 +203,10 @@ func (s *Server) run(ctx context.Context, p Place, r *report.Report) (Good, erro
 	if err != nil {
 		return Good{}, err
 	}
-	r.LastGood = good.Set.MadeAt
+	r.LastGood, r.MissingApps = good.Set.MadeAt, nil
+	for _, a := range good.Set.Missing() {
+		r.MissingApps = append(r.MissingApps, a.ID)
+	}
 	h, err := s.history(p)
 	if err != nil {
 		h = history{} // it only counts, so the next backups go on without it
@@ -207,6 +214,12 @@ func (s *Server) run(ctx context.Context, p Place, r *report.Report) (Good, erro
 	older := slices.Clone(h.Good)
 	h.Good = append(h.Good, good.Snapshot)
 	r.Good = len(h.Good)
+	h.Apps = map[string]int64{}
+	for _, f := range good.Set.Files {
+		if isAppFile(f.Name) {
+			h.Apps[f.Name] = f.Size
+		}
+	}
 	if err := s.saveHistory(p, h); err != nil {
 		return good, err
 	}
@@ -239,6 +252,8 @@ func problemOf(err error) report.Problem {
 		return report.Damaged
 	case errors.Is(err, ErrWrongKey), errors.Is(err, ErrOtherBackups):
 		return report.WrongKey
+	case errors.As(err, new(*MissingError)):
+		return report.Apps
 	}
 	return report.Other
 }

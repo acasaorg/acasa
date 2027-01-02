@@ -40,6 +40,7 @@ type Paths struct {
 	UsersFile  string
 	Command    string
 	Lock       string // held while an update runs
+	HostSocket string // of acasa-hostd
 	Alone      string // held while a command of "acasa" changes the installation
 	Runtime    string // units until the next start of the server
 	Private    string // while it exists, only this server reaches acasad
@@ -65,6 +66,7 @@ func At(root string) Paths {
 		UsersFile:  filepath.Join(root, "etc/sysusers.d/acasa.conf"),
 		Command:    filepath.Join(root, "usr/local/bin/acasa"),
 		Lock:       filepath.Join(root, "run/acasa-updater.lock"),
+		HostSocket: filepath.Join(root, "run/acasa/hostd.sock"),
 		Alone:      filepath.Join(root, "run/acasa-install.lock"),
 		Runtime:    filepath.Join(root, "run/systemd/system"),
 		// In /run, so a power cut removes it. systemd sorts these by name, so this

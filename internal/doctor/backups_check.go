@@ -4,12 +4,14 @@ import (
 	"context"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/acasaorg/acasa/internal/backup/report"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 )
 
@@ -47,6 +49,9 @@ func checkBackups(ctx context.Context, cfg Config) Check {
 	switch {
 	case got.GetLate():
 		return result("backups", StatusFail, "backup_late", "there has been no good backup for two days; use sudo acasa backup status", details)
+	case got.GetProblem() == string(report.Apps):
+		details["missing_apps"] = strings.Join(got.GetMissingApps(), " ")
+		return result("backups", StatusWarn, "backup_without_apps", "the last backup doesn't have every app; use sudo acasa backup status", details)
 	case got.GetProblem() != "":
 		return result("backups", StatusWarn, "backup_failed", "the last backup didn't work; use sudo acasa backup status", details)
 	}

@@ -4872,6 +4872,18 @@
       "v": "Your older backups are still there, and acasa tries again tonight. To see what is wrong, run “sudo acasa backup status” on the server."
     }
   ],
+  "alertBackupAppsTitle": [
+    {
+      "t": "text",
+      "v": "The last backup doesn't have every app"
+    }
+  ],
+  "alertBackupAppsBody": [
+    {
+      "t": "text",
+      "v": "Everything else is in it, and the apps run as before. To see which app is missing, run “sudo acasa backup status” on the server."
+    }
+  ],
   "alertBackupLateTitle": [
     {
       "t": "text",
