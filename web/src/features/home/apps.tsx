@@ -6,6 +6,7 @@ import { appsList } from "../../server";
 import type { TextId } from "../../texts/texts";
 import { buttonClass } from "../../ui/button";
 import { EmptyState } from "../../ui/states";
+import { stateOf } from "../apps/act";
 import { AppIcon } from "../apps/icon";
 import { stateText } from "../apps/open";
 import { useQuickMenu } from "../apps/quick-menu";
@@ -50,7 +51,13 @@ export function Apps({ isAdmin }: { isAdmin: boolean }) {
       )}
       <ul className="grid grid-cols-4 gap-1 wide:grid-cols-[repeat(auto-fill,minmax(138px,1fr))] wide:gap-3">
         {installed.map((app) => (
-          <Tile key={app.id} id={app.id} name={app.name} icon={app.icon_svg} />
+          <Tile
+            key={app.id}
+            id={app.id}
+            name={app.name}
+            icon={app.icon_svg}
+            reason={app.state === "running" ? undefined : stateOf(app.state)}
+          />
         ))}
         {others.map((app) => (
           <Tile key={app.id} id={app.id} name={app.id} reason={stateText(app)} />

@@ -43,15 +43,17 @@ export function AppState({ id }: { id: string }) {
   );
 }
 
-/** What can be done with an installed app: open it, and the rest in a menu. */
+/** What can be done with an app: open it, else what is in here, and the rest in a menu. */
 export function AppActions({
   id,
   more,
   isBusy = false,
+  children,
 }: {
   id: string;
   more: MenuItem[];
   isBusy?: boolean;
+  children?: ReactNode;
 }) {
   const intl = useIntl();
   const { app } = useRunning(id);
@@ -66,11 +68,13 @@ export function AppActions({
   );
   return (
     <>
-      <div className="connected w-full wide:max-w-90">
+      <div className="connected w-full empty:hidden wide:max-w-90">
         {app && !stateText(app) ? (
           <a href={addressOf(app)} className={buttonClass("main", wide)}>
             {label}
           </a>
+        ) : children !== undefined ? (
+          children
         ) : (
           <Button type="button" busy aria-describedby="app-state" className={wide}>
             {label}

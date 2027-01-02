@@ -59,11 +59,6 @@ test("Home shows hardware specs and live Remote Access pill, and the settings co
   // Disconnect works cleanly.
   await page.getByRole("button", { name: texts.settingsRemoteDisconnect }).click();
   await expect(page.getByText(/Headscale disconnected/)).toBeVisible();
-
-  // Headscale (+ Headplane) stack now shows as Installed in the App Store.
-  await page.goto("/apps/headscale");
-  await expect(page.getByRole("heading", { level: 1, name: "Headscale" })).toBeVisible();
-  await expect(page.getByText(texts.storeInstalledBadge, { exact: true })).toBeVisible();
 });
 
 test("every part of the settings has its own address, and a way back", async ({

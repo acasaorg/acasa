@@ -1,7 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import type { ActivityEntry, Alert, AlertList, Job, Updates } from "../../api";
+import type {
+  ActivityEntry,
+  Alert,
+  AlertList,
+  Job,
+  StoreAppDetail,
+  StoreApps,
+  Updates,
+} from "../../api";
 import {
   ACTIVITY,
   ALERT_LIST_LIMIT,
@@ -18,12 +26,34 @@ const updatesKey = ["updates"] as const;
 const alertsKey = ["alerts"] as const;
 const remoteStatusKey = ["remote-access-status"] as const;
 const remoteConfigKey = ["remote-access-config"] as const;
+const storeKey = ["store-apps"] as const;
+const storeAppKey = ["store-app"] as const;
+const appsKey = ["apps"] as const;
+const appJobs = new Set(["install-app", "start-app", "stop-app", "remove-app"]);
 
 /** Short breaks are normal, for example while the server restarts. */
 const PATIENCE = 4000;
 
 /** An update never takes longer. After that, a lost connection means something else. */
 export const LONGEST_UPDATE = 10 * 60_000;
+
+/** The store shows at once that something happens with an app. */
+export function showAppJob(queries: QueryClient, job: Job) {
+  const id = job.subject.replace(/^app:/, "");
+  const isNews = (old: Job | undefined) =>
+    !old || old.id === job.id || old.created_at <= job.created_at;
+  queries.setQueryData<StoreApps>(
+    storeKey,
+    (old) =>
+      old && {
+        ...old,
+        apps: old.apps.map((a) => (a.id === id && isNews(a.job) ? { ...a, job } : a)),
+      },
+  );
+  queries.setQueryData<StoreAppDetail>([...storeAppKey, id], (old) =>
+    old && isNews(old.job) ? { ...old, job } : old,
+  );
+}
 
 /** Keeps this tab up to date for as long as somebody is signed in. */
 export class Live {
@@ -139,6 +169,10 @@ export class Live {
       case "updating":
         this.updatingSince = "updating_to" in event && event.updating_to ? Date.now() : 0;
         break;
+      case "apps":
+        // An admin also hears the end of the job, and that comes later.
+        if (this.role !== "admin") this.appsChanged();
+        break;
       case "remote_access":
         void this.queries.invalidateQueries({ queryKey: remoteStatusKey });
         void this.queries.invalidateQueries({ queryKey: remoteConfigKey });
@@ -172,11 +206,21 @@ export class Live {
   }
 
   private hearJob(job: Job) {
+    if (appJobs.has(job.kind)) {
+      if (job.state === "running") showAppJob(this.queries, job);
+      else this.appsChanged();
+      return;
+    }
     if (job.kind !== "update-acasa") return;
     this.queries.setQueryData(updateJob.queryKey, job);
     if (job.state === "running")
       this.queries.setQueryData<Updates>(updatesKey, (old) => old && { ...old, job });
     else void this.queries.invalidateQueries({ queryKey: updatesKey });
+  }
+
+  private appsChanged() {
+    for (const queryKey of [storeKey, storeAppKey, appsKey])
+      void this.queries.invalidateQueries({ queryKey });
   }
 
   private hearAlert(incoming: Alert) {

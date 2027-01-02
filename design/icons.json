@@ -22,6 +22,8 @@
   "memory": "memory_alt",
   "more": "more_vert",
   "network": "swap_vert",
+  "play": "play_arrow",
+  "stop": "stop",
   "open": "open_in_new",
   "people": "group",
   "processor": "memory",

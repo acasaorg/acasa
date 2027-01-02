@@ -1,199 +1,162 @@
-import { check, expect, signOut, test } from "./server";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 
-test("browse App Store, inspect What's New timeline, install, edit .env & Compose override, and rollback", async ({
+import { check, expect, signOut, test, testPrograms } from "./server";
+import { Site } from "./site";
+
+const run = promisify(execFile);
+
+/** The website has Uptime Kuma, and Jellyfin with full rights, which must be refused. */
+const withApps = test.extend<{ site: Site }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
+  site: async ({}, use) => {
+    const folder = await mkdtemp(join(tmpdir(), "acasa-site-"));
+    await run(join(testPrograms, "testsite"), ["-folder", folder, "-apps"]);
+    const site = new Site(folder);
+    await use(site);
+    await site.close();
+    await rm(folder, { recursive: true });
+  },
+  releases: async ({ site }, use) => use(await site.listen()),
+});
+
+withApps(
+  "the life of an app: install, stop, start, uninstall and install again",
+  async ({ page, server, site, texts }) => {
+    await server.claim(page);
+    await page.goto("/apps");
+    const card = page.getByRole("listitem").filter({ hasText: "Uptime Kuma" });
+    await expect(card).toBeVisible();
+    await check(page);
+    await page.getByRole("button", { name: texts.storeCategoryInstalled, exact: true }).click();
+    await expect(page.getByText(texts.storeNoneInstalled)).toBeVisible();
+    await page.getByRole("button", { name: texts.storeShowAll }).click();
+
+    // While it works, every page says so, also one that is loaded again.
+    const wait = Promise.withResolvers<undefined>();
+    site.gate = wait.promise;
+    await card.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    await expect(card.getByRole("status")).toHaveText(texts.appInstalling);
+    await page.reload();
+    await expect(card.getByRole("status")).toHaveText(texts.appInstalling);
+    await check(page);
+    wait.resolve(undefined);
+    await expect(card.getByText(texts.appRunning)).toBeVisible();
+    await check(page);
+
+    await card.getByRole("link", { name: "Uptime Kuma" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Uptime Kuma" })).toBeVisible();
+    const state = page.locator("#app-state");
+    await expect(state).toHaveText(texts.appRunning);
+    await check(page);
+    await page.getByRole("button", { name: texts.appStopButton, exact: true }).click();
+    await expect(state).toHaveText(texts.appStateStopped);
+    await expect(page.getByText(texts.appStopped.replace("{name}", "Uptime Kuma"))).toBeVisible();
+    await page.getByRole("button", { name: texts.appStartButton, exact: true }).click();
+    await expect(state).toHaveText(texts.appRunning);
+
+    // Uninstalling asks first, and the menu works with the keyboard.
+    const more = page.getByRole("button", { name: texts.appMore });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    const remove = page.getByRole("menuitem", { name: texts.storeUninstallButton });
+    await expect(remove).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("dialog");
+    await expect(question.getByText(texts.appRemoveText)).toBeVisible();
+    await check(page);
+    await question.getByRole("button", { name: texts.cancel }).click();
+    await expect(state).toHaveText(texts.appRunning);
+    await more.click();
+    await remove.click();
+    await question.getByRole("button", { name: texts.storeUninstallButton }).click();
+    await expect(state).toHaveText(texts.appDataKept);
+
+    await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    await expect(state).toHaveText(texts.appRunning);
+    await page.getByRole("link", { name: texts.navHome, exact: true }).click();
+    await expect(page.locator("main").getByRole("link", { name: /Uptime Kuma/ })).toBeVisible();
+  },
+);
+
+withApps(
+  "an app that wants full rights is refused, and nothing stays",
+  async ({ page, server, texts }) => {
+    await server.claim(page);
+    await page.goto("/apps/jellyfin");
+    await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText(texts.errorForbiddenCapabilities);
+    await expect(page.getByText(texts.storeInstalledBadge, { exact: true })).toBeHidden();
+    await check(page);
+  },
+);
+
+withApps("a member sees how an app is, and can't change it", async ({ page, server, texts }) => {
+  await server.claim(page);
+  await page.goto("/apps/uptime-kuma");
+  await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
+  await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
+  await server.addMember();
+  await signOut(page, texts);
+  const answer = await page.request.post("/api/v1/session", { data: server.member });
+  expect(answer.ok()).toBe(true);
+
+  await page.goto("/apps/uptime-kuma");
+  await expect(page.locator("#app-state")).toHaveText(texts.appRunning);
+  await expect(page.getByRole("button", { name: texts.appStopButton, exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: texts.appMore })).toBeHidden();
+  await page.goto("/apps/jellyfin");
+  await expect(page.getByRole("heading", { level: 1, name: "Jellyfin" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: texts.storeInstallButton, exact: true }),
+  ).toBeHidden();
+  await check(page);
+});
+
+withApps(
+  "without the website, the store says why nothing can be installed",
+  async ({ page, server, site, texts }) => {
+    site.isDown = true;
+    await server.claim(page);
+    await page.goto("/apps");
+    await expect(page.getByRole("alert")).toHaveText(texts.errorCatalogueUnavailable);
+    await expect(
+      page.getByRole("button", { name: texts.storeInstallButton, exact: true }),
+    ).toBeHidden();
+    await check(page);
+  },
+);
+
+test("a version without the key of the list says so, and shows what is new in an app", async ({
   page,
   server,
   texts,
 }) => {
   await server.claim(page);
   await page.goto("/");
-
-  // Open App Store via the navigation rail.
   await page.getByRole("link", { name: texts.navApps, exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: texts.storeTitle })).toBeVisible();
-  await expect(page.getByText("Jellyfin", { exact: true })).toBeVisible();
-  await expect(page.getByText("Uptime Kuma", { exact: true })).toBeVisible();
-  await check(page);
-
-  // Filter by Monitoring category and inspect Uptime Kuma's breaking version timeline.
+  await expect(page.getByText(texts.storeOffersNone)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: texts.storeInstallButton, exact: true }),
+  ).toBeHidden();
   await page.getByRole("button", { name: texts.storeCategoryMonitoring, exact: true }).click();
-  await expect(page.getByText("Uptime Kuma", { exact: true })).toBeVisible();
   await expect(page.getByText("Jellyfin", { exact: true })).toBeHidden();
 
   await page.getByRole("link", { name: /Uptime Kuma/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Uptime Kuma" })).toBeVisible();
   await expect(page.getByRole("heading", { name: texts.storeWhatsNewTitle })).toBeVisible();
   await expect(page.getByText(texts.storeBreakingBadge)).toBeVisible();
   await expect(page.getByRole("link", { name: texts.storeViewGithubRelease })).toBeVisible();
+  const older = page.getByRole("button", { name: /2\.5\.12/ });
+  await expect(older).toHaveAttribute("aria-expanded", "false");
+  await older.click();
+  await expect(older).toHaveAttribute("aria-expanded", "true");
   await check(page);
-
-  // Expand an older release in the vertical timeline.
-  const olderToggle = page.getByRole("button", { name: /Version 2\.5\.12/ });
-  await expect(olderToggle).toHaveAttribute("aria-expanded", "false");
-  await olderToggle.click();
-  await expect(olderToggle).toHaveAttribute("aria-expanded", "true");
-
-  // Return to App Store and open Jellyfin.
-  await page.getByRole("link", { name: texts.storeBackToStore }).click();
-  await page.getByRole("link", { name: /Jellyfin/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Jellyfin" })).toBeVisible();
-
-  // Install Jellyfin.
-  await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
-  await expect(page.getByText(texts.storeInstalledBadge, { exact: true })).toBeVisible();
-  await expect(page.getByText(texts.storeModeCurated)).toBeVisible();
-
-  // Open Environment (.env) tab: values are visible and editable by admin.
-  await page.getByRole("button", { name: texts.storeTabEnv }).click();
-  const tzField = page.getByLabel("TZ");
-  await expect(tzField).toBeVisible();
-  await expect(tzField).toHaveValue("UTC");
-  await tzField.fill("Europe/Bucharest");
-  await page.getByRole("button", { name: texts.storeEnvSave }).click();
-  await expect(page.getByText(texts.storeEnvSaved)).toBeVisible();
-
-  // Switch to Docker Compose tab and layer compose.override.yaml.
-  await page.getByRole("button", { name: texts.storeTabCompose }).click();
-  await page.getByRole("button", { name: texts.storeComposeAddOverride }).click();
-  await expect(page.getByRole("button", { name: "compose.override.yaml" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  const composeBox = page.getByRole("textbox", { name: "compose.override.yaml" });
-  await composeBox.fill("services:\n  jellyfin:\n    environment:\n      LOG_LEVEL: debug\n");
-  await page.getByRole("button", { name: texts.storeComposeInspect }).click();
-  await expect(page.getByText(texts.storeComposeNoWarnings)).toBeVisible();
-
-  await page.getByRole("button", { name: texts.storeEnvSave }).click();
-  await expect(page.getByText(texts.storeModeOverride, { exact: true })).toBeVisible();
-
-  // Rollback button is available and restores previous mode.
-  const more = page.getByRole("button", { name: texts.appMore });
-  await more.click();
-  await check(page);
-  await page.getByRole("menuitem", { name: /Roll back to/ }).click();
-  await expect(page.getByText(texts.storeModeCurated, { exact: true })).toBeVisible();
-
-  // Home Apps widget displays installed Jellyfin stack.
-  await page.getByRole("link", { name: texts.navHome, exact: true }).click();
-  await expect(page.locator("main").getByRole("link", { name: /Jellyfin/ })).toBeVisible();
-});
-
-test("create a custom app with PR callout, capability confirmation, and phone accessibility", async ({
-  page,
-  server,
-  texts,
-}) => {
-  await server.claim(page);
-  await page.goto("/apps");
-
-  await page.getByRole("button", { name: new RegExp(texts.storeCustomButton) }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(texts.storeCustomPrCallout)).toBeVisible();
-  await expect(dialog.getByRole("link", { name: texts.storeCustomPrLink })).toBeVisible();
-  await check(page);
-
-  await dialog.getByLabel(texts.storeCustomIdLabel).fill("custom-net");
-  await dialog.getByLabel(texts.storeCustomNameLabel).fill("Custom Net");
-  await dialog
-    .getByLabel(texts.storeTabCompose)
-    .fill("services:\n  app:\n    image: nginx:alpine\n    network_mode: host\n");
-
-  // Submitting elevated host_network without confirmation is refused with a clear prompt.
-  await dialog.getByRole("button", { name: texts.storeCustomCreate }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(texts.errorCapabilitiesRequired);
-
-  // Confirming elevated capabilities succeeds and opens the new app page.
-  await dialog.getByLabel(texts.storeComposeConfirmCheck).check();
-  await dialog.getByRole("button", { name: texts.storeCustomCreate }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Custom Net" })).toBeVisible();
-  await expect(page.getByText(texts.storeModeCustom, { exact: true })).toBeVisible();
-
-  // Verify phone-width layout passes axe and zero-overflow checks.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await check(page);
-});
-
-test("members can browse the App Store and changelog without seeing admin .env or Compose controls", async ({
-  page,
-  server,
-  texts,
-}) => {
-  await server.claim(page);
-
-  // Admin installs Jellyfin and sets an env value.
-  await page.goto("/apps/jellyfin");
-  await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
-  await expect(page.getByText(texts.storeInstalledBadge, { exact: true })).toBeVisible();
-
-  // Add a member account and sign in as the member.
-  await server.addMember();
-  await signOut(page, texts);
-  const loginRes = await page.request.post("/api/v1/session", { data: server.member });
-  expect(loginRes.ok()).toBe(true);
-
-  // Member visits App Store: sees Jellyfin, no admin action buttons.
-  await page.goto("/apps");
-  await expect(page.getByRole("heading", { level: 1, name: texts.storeTitle })).toBeVisible();
-  await expect(page.locator("main").getByText("Jellyfin", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: new RegExp(texts.storeCustomButton) }),
-  ).toBeHidden();
-  await expect(page.getByRole("button", { name: texts.storeExportButton })).toBeHidden();
-
-  // Member visits Jellyfin detail: sees changelog, never sees .env or Compose tabs.
-  await page
-    .locator("main")
-    .getByRole("link", { name: /Jellyfin/ })
-    .click();
-  await expect(page.getByRole("heading", { level: 1, name: "Jellyfin" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: texts.storeWhatsNewTitle })).toBeVisible();
-  await expect(page.getByRole("button", { name: texts.storeTabEnv })).toBeHidden();
-  await expect(page.getByRole("button", { name: texts.storeTabCompose })).toBeHidden();
-  await expect(page.getByRole("button", { name: texts.appMore })).toBeHidden();
-
-  // Confirm API payload strips env_text and compose_files for members.
-  const apiRes = await page.request.get("/api/v1/store/apps/jellyfin");
-  expect(apiRes.ok()).toBe(true);
-  const detail: { installed?: { env_text?: string; compose_files?: unknown[] } } =
-    await apiRes.json();
-  expect(detail.installed?.env_text ?? "").toBe("");
-  expect(detail.installed?.compose_files ?? []).toEqual([]);
-});
-
-test("uninstalling asks first, and the menu works with the keyboard", async ({
-  page,
-  server,
-  texts,
-}) => {
-  await server.claim(page);
-  await page.goto("/apps/jellyfin");
-  await page.getByRole("button", { name: texts.storeInstallButton, exact: true }).click();
-  await expect(page.getByText(texts.appNotRunning)).toBeVisible();
-
-  const more = page.getByRole("button", { name: texts.appMore });
-  await more.focus();
-  await page.keyboard.press("Enter");
-  const remove = page.getByRole("menuitem", { name: texts.storeUninstallButton });
-  await expect(remove).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(remove).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(more).toBeFocused();
-
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  const question = page.getByRole("dialog");
-  await expect(question.getByText(texts.appRemoveText)).toBeVisible();
-  await check(page);
-  await question.getByRole("button", { name: texts.cancel }).click();
-  await expect(page.getByText(texts.storeInstalledBadge, { exact: true })).toBeVisible();
-
-  await more.click();
-  await remove.click();
-  await question.getByRole("button", { name: texts.storeUninstallButton }).click();
-  await expect(page.getByRole("button", { name: texts.storeInstallButton })).toBeVisible();
-  await expect(page.getByText(texts.appRemoved.replace("{name}", "Jellyfin"))).toBeVisible();
 });
 
 test("an admin decides which member may open an app", async ({ page, server }) => {
@@ -251,42 +214,6 @@ test("the icon moves to the page of the app, which takes clicks at once", async 
         .filter((a) => !(a instanceof CSSTransition || a instanceof CSSAnimation)).length,
   );
   expect(moving).toBe(0);
-});
-
-test("the store installs from a card, and shows what is installed", async ({
-  page,
-  server,
-  texts,
-}) => {
-  await server.claim(page);
-  await page.goto("/apps");
-  const card = page.getByRole("listitem").filter({ hasText: "Jellyfin" });
-  await expect(card).toBeVisible();
-  await check(page);
-
-  await page.getByRole("button", { name: texts.storeCategoryInstalled, exact: true }).click();
-  await expect(page.getByText(texts.storeNoneInstalled)).toBeVisible();
-  await check(page);
-  await page.getByRole("button", { name: texts.storeShowAll }).click();
-
-  // While it works, the card says so.
-  const wait = Promise.withResolvers<undefined>();
-  await page.route("**/api/v1/store/apps/jellyfin/install", async (route) => {
-    await wait.promise;
-    await route.continue();
-  });
-  await card.getByRole("button", { name: texts.storeInstallButton }).click();
-  await expect(card.getByRole("status")).toHaveText(texts.appInstalling);
-  wait.resolve(undefined);
-  await expect(card.getByText(texts.appNotRunning)).toBeVisible();
-  await expect(page.getByText(texts.appInstalled.replace("{name}", "Jellyfin"))).toBeVisible();
-  await check(page);
-
-  await page.getByRole("button", { name: texts.storeCategoryInstalled, exact: true }).click();
-  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
-  // The whole card leads to the page of the app.
-  await card.click({ position: { x: 20, y: 20 } });
-  await expect(page.getByRole("heading", { level: 1, name: "Jellyfin" })).toBeVisible();
 });
 
 test("an app icon has a menu: right button, keyboard and a long press", async ({

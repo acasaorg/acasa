@@ -8,6 +8,7 @@ import { useInside } from "../../shell/inside";
 import { NotHere } from "../../shell/not-here";
 import { Page } from "../../shell/page";
 import { useProblemText } from "../../texts/problems";
+import type { TextId } from "../../texts/texts";
 import { Ago } from "../../ui/ago";
 import { Button } from "../../ui/button";
 import { Problem } from "../../ui/form";
@@ -208,9 +209,13 @@ function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
         );
       break;
     }
-    default: // a newer version knows more
+    default: {
+      const title = appTitles.get(action);
+      const app = details["app"];
+      if (title && app) return <FormattedMessage id={title} values={{ app: harmless(app) }} />;
+    }
   }
-  return <Unknown what={action} />;
+  return <Unknown what={action} />; // a newer version knows more
 }
 
 /** What a newer version wrote. */
@@ -259,9 +264,20 @@ function ChangeEnd({ change, nameOf }: { change: Change; nameOf: NameOf }): Reac
   return <FormattedMessage id="activityResult" values={{ result: harmless(result) }} />;
 }
 
+// The job and what acasa-hostd does for it have the same name.
+const appTitles = new Map<string, TextId>([
+  ["install-app", "activityAppInstall"],
+  ["start-app", "activityAppStart"],
+  ["stop-app", "activityAppStop"],
+  ["remove-app", "activityAppRemove"],
+]);
+
 // Each kind of task brings its own words.
-const JobTitle = ({ job: { kind, subject } }: { job: Job }) =>
-  kind === "update-acasa" ? (
+const JobTitle = ({ job: { kind, subject } }: { job: Job }) => {
+  const title = appTitles.get(kind);
+  if (title)
+    return <FormattedMessage id={title} values={{ app: harmless(subject.replace(/^app:/, "")) }} />;
+  return kind === "update-acasa" ? (
     <FormattedMessage id="activityTaskUpdate" />
   ) : (
     <FormattedMessage
@@ -269,6 +285,7 @@ const JobTitle = ({ job: { kind, subject } }: { job: Job }) =>
       values={{ kind: harmless(kind), subject: harmless(subject) }}
     />
   );
+};
 
 function jobEnd({ state }: Job): ReactNode {
   switch (state) {

@@ -124,3 +124,18 @@ test("missing changes empty the timeline, and leave the progress alone", () => {
   expect(shown()).toBe(3);
   expect(queries.getQueryData(news.queryKey)?.map(({ id }) => id)).toEqual(["job-1"]);
 });
+
+test("the store shows a job of an app at once, and asks again at its end", () => {
+  const kuma = { id: "uptime-kuma", state: "not_installed" };
+  const store = () => live.queries.getQueryState<{ apps: { job?: Job }[] }>(["store-apps"]);
+  live.queries.setQueryData(["store-apps"], { apps: [kuma], offers: "ready" });
+  const install = { ...job(0), kind: "install-app", subject: "app:uptime-kuma" };
+  hear({ type: "job", job: install });
+  expect(store()?.data?.apps[0]?.job?.state).toBe("running");
+  // News of an older job doesn't hide it.
+  hear({ type: "job", job: { ...install, id: "0", created_at: "2026-12-23T12:00:00Z" } });
+  expect(store()?.data?.apps[0]?.job?.id).toBe("1");
+  expect(store()?.isInvalidated).toBe(false);
+  hear({ type: "job", job: { ...install, state: "done" } });
+  expect(store()?.isInvalidated).toBe(true);
+});

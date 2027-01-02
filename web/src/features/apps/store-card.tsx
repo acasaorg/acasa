@@ -1,22 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { FormattedMessage } from "react-intl";
 
-import { installStoreApp, type StoreAppSummary } from "../../api";
-import { appsList, ask } from "../../server";
+import type { StoreAppSummary } from "../../api";
 import { useProblemText } from "../../texts/problems";
 import { Button, buttonClass } from "../../ui/button";
 import { StatusPill } from "../../ui/controls";
 import { Problem } from "../../ui/form";
-import { tell } from "../../ui/message";
 import { Shape } from "../../ui/shape";
 import { Wave } from "../../ui/wave";
+import { stateOf, useAct, workText } from "./act";
 import { leaveFrom } from "./fly";
 import { AppIcon } from "./icon";
 import { addressOf, stateText, useRunning } from "./open";
-import { storeApps } from "./queries";
-import { categoryTextId, modeTextId } from "./shared";
+import { categoryTextId } from "./shared";
 
 const tints = ["bg-tint-rose", "bg-tint-sand", "bg-tint-leaf", "bg-tint-sky", "bg-tint-plum"];
 
@@ -28,19 +25,10 @@ const numberOf = (id: string) =>
 export function StoreCard({ app, isAdmin }: { app: StoreAppSummary; isAdmin: boolean }) {
   const title = useId();
   const say = useProblemText();
-  const queries = useQueryClient();
   const number = numberOf(app.id);
 
-  const install = useMutation({
-    mutationFn: () => ask(installStoreApp({ path: { id: app.id }, body: {} })),
-    onSuccess: async () => {
-      await Promise.all([
-        queries.invalidateQueries({ queryKey: storeApps.queryKey }),
-        queries.invalidateQueries({ queryKey: appsList.queryKey }),
-      ]);
-      tell("appInstalled", { name: app.name });
-    },
-  });
+  const { act, isStarting, problem, isMine } = useAct(app);
+  const work = workText(app.job);
 
   return (
     <li className="store-card relative grid grid-rows-[auto_1fr] rounded-card bg-surface-container">
@@ -50,11 +38,6 @@ export function StoreCard({ app, isAdmin }: { app: StoreAppSummary; isAdmin: boo
         <Shape kind={number} className="absolute size-36 text-surface/45" />
         <AppIcon iconSvg={app.icon_svg} name={app.name} className="relative size-18 text-xl" />
         <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-1.5">
-          {app.installed && app.installed_mode && app.installed_mode !== "curated" && (
-            <StatusPill>
-              <FormattedMessage id={modeTextId(app.installed_mode)} />
-            </StatusPill>
-          )}
           {app.update_available && (
             <StatusPill tone={app.breaking_update ? "danger" : "accent"}>
               <FormattedMessage id="storeUpdateBadge" />
@@ -86,22 +69,24 @@ export function StoreCard({ app, isAdmin }: { app: StoreAppSummary; isAdmin: boo
           </p>
           <p className="mt-1.5 line-clamp-2 text-on-surface-variant">{app.description}</p>
         </div>
-        {install.error && <Problem>{say(install.error)}</Problem>}
+        {isMine && problem && <Problem>{say(problem)}</Problem>}
         <div className="mt-auto flex min-h-11 items-center">
-          {install.isPending ? (
+          {work ? (
             <div className="flex-1">
               <Wave>
-                <FormattedMessage id="appInstalling" />
+                <FormattedMessage id={work} />
               </Wave>
             </div>
           ) : app.installed ? (
-            <Installed id={app.id} describedBy={title} />
+            <Installed app={app} describedBy={title} />
           ) : (
-            isAdmin && (
+            isAdmin &&
+            app.can_install && (
               <Button
                 look="tonal"
+                busy={isStarting}
                 aria-describedby={title}
-                onClick={() => install.mutate()}
+                onClick={() => act("install")}
                 className="z-10"
               >
                 <FormattedMessage id="storeInstallButton" />
@@ -114,14 +99,12 @@ export function StoreCard({ app, isAdmin }: { app: StoreAppSummary; isAdmin: boo
   );
 }
 
-function Installed({ id, describedBy }: { id: string; describedBy: string }) {
-  const { isKnown, app } = useRunning(id);
-  const reason = stateText(app);
-  if (!isKnown) return null;
-  if (app && !reason)
+function Installed({ app, describedBy }: { app: StoreAppSummary; describedBy: string }) {
+  const { app: known } = useRunning(app.id);
+  if (known && !stateText(known) && app.state === "running")
     return (
       <a
-        href={addressOf(app)}
+        href={addressOf(known)}
         aria-describedby={describedBy}
         className={buttonClass("main", "z-10")}
       >
@@ -131,12 +114,8 @@ function Installed({ id, describedBy }: { id: string; describedBy: string }) {
   return (
     <p className="text-sm font-medium text-on-surface-variant">
       <FormattedMessage id="storeInstalledBadge" />
-      {reason && (
-        <>
-          {" · "}
-          <FormattedMessage id={reason} />
-        </>
-      )}
+      {" · "}
+      <FormattedMessage id={stateOf(app.state)} />
     </p>
   );
 }
