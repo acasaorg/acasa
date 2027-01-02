@@ -92,7 +92,7 @@ func TestAppStore(t *testing.T) {
 		// Without Docker, nothing starts, and the reason is clear.
 		m.press(kuma, "install")
 		m.ends(kuma, "not_installed", "docker_unavailable")
-		_, err := m.within(10*time.Minute, "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends docker.io", nil)
+		_, err := m.within(10*time.Minute, "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq docker.io", nil)
 		must(t, err)
 
 		// Full rights are refused, also with the right signature.
