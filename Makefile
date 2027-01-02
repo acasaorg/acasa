@@ -40,7 +40,23 @@ MODULE := github.com/acasaorg/acasa/internal
 programs:
 	mkdir -p $(BIN)
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
-		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(GOARCH= go run ./internal/channel/testsite))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
+		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/channel.offlineKey=$$(GOARCH= go run ./internal/channel/testsite) -X $(MODULE)/catalogue.catalogueKey=$$(GOARCH= go run ./internal/catalogue/testkey))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
+
+# Bundled Docker Compose v5 binary, matching compose-go in go.mod. Built per
+# GOARCH into a cached path under .dev/compose so amd64 and arm64 releases never
+# overwrite each other.
+COMPOSE_VERSION := v5.8.1
+.PHONY: compose
+compose:
+	@arch=$$(go env GOARCH); \
+	cached=".dev/compose/acasa-compose-$$arch"; \
+	mkdir -p .dev/compose $(BIN); \
+	if [ ! -f "$$cached" ] || [ tools/compose/go.mod -nt "$$cached" ] || [ tools/compose/go.sum -nt "$$cached" ]; then \
+		(cd tools/compose && GOWORK=off CGO_ENABLED=0 go build -trimpath \
+			-ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=$(COMPOSE_VERSION)" \
+			-o "$(CURDIR)/$$cached" github.com/docker/compose/v5/cmd); \
+	fi; \
+	cp "$$cached" "$(BIN)/acasa-compose"
 
 # restic for backups, from its source. It isn't in a release yet: that comes with
 # the commands that make a backup and restore it.
@@ -57,14 +73,17 @@ $(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
 # must not have the test key, wherever it came from.
 RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 .PHONY: release
-release: build
+release: build compose
 	$(if $(FOR_TESTS),,key="$$(GOARCH= go run ./internal/channel/testsite)"; \
+		catkey="$$(GOARCH= go run ./internal/catalogue/testkey)"; \
 		[ "$$(grep -LF -- "$$key" $(addprefix $(BIN)/,$(PROGRAMS)) | wc -l)" = $(words $(PROGRAMS)) ] || \
-		{ echo "a program trusts the test key, or is missing"; exit 1; })
+		{ echo "a program trusts the test release key, or is missing"; exit 1; }; \
+		[ "$$(grep -LF -- "$$catkey" $(addprefix $(BIN)/,$(PROGRAMS)) | wc -l)" = $(words $(PROGRAMS)) ] || \
+		{ echo "a program trusts the test catalogue key, or is missing"; exit 1; })
 	mkdir -p $(RELEASES)
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
-		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS)) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
+		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
 # What the website needs for a first installation: install.sh, and an archive for
 # each processor. Their checksums are in the script, so it fits only to them.
@@ -181,6 +200,8 @@ check-licenses: $(WEB_READY)
 		list=.dev/licenses/$$(echo "$$m" | tr / -).json; lists=$$lists,$$list; \
 		(cd "$$m" && GOWORK=off go list -deps -test -json ./...) > $$list || exit 1; \
 	done; \
+	(cd tools/compose && GOWORK=off go list -deps -json github.com/docker/compose/v5/cmd) > .dev/licenses/tools-compose.json; \
+	lists=$$lists,.dev/licenses/tools-compose.json; \
 	go run ./tools/check-licenses -root . -go-modules "$${lists#,}"
 check-go-format:
 	$(call in-modules,golangci-lint fmt --diff)
@@ -191,6 +212,7 @@ check-go-test: $(RESTIC)
 check-go-modules:
 	$(call in-modules,go mod tidy -diff)
 	cd tools/restic && GOWORK=off go mod tidy -diff && GOWORK=off go mod verify
+	cd tools/compose && GOWORK=off go mod tidy -diff && GOWORK=off go mod verify
 check-proto:
 	buf format --diff --exit-code
 	buf lint
@@ -252,7 +274,7 @@ verify:
 	git diff --quiet "$$(git merge-base origin/main HEAD)" -- $(SYSTEM) || $(MAKE) vm-test
 
 # A change to one of these is tried in the virtual machines. Add new packages that run on the server as root or at the start.
-SYSTEM := cmd db install test/vm tools/restic go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api backup brand channel database doctor files gateway hostd \
+SYSTEM := cmd db install proto test/vm tools/compose tools/restic go.mod go.sum mise.toml Makefile $(addprefix internal/,accounts api apps backup brand catalogue channel database doctor files gateway hostd \
 	installer jobs live metrics network notifications password platform release selfupdate service storage updates)
 
 # Slower. Uses Chrome, or Firefox where there is no Chrome.
