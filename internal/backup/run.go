@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,6 +169,9 @@ const checkEvery = 7*24*time.Hour - 2*time.Hour // the timer isn't exact
 // Run makes a backup in the folder that is set up, and writes down how it went.
 // Once a week, it also reads the whole folder and tests an older backup.
 func (s *Server) Run(ctx context.Context) (Good, error) {
+	if err := s.forgetBefore(time.Now()); err != nil {
+		slog.Warn("the data from before a restore stays longer than it should", "error", err)
+	}
 	p, err := s.Place()
 	if err != nil {
 		return Good{}, err

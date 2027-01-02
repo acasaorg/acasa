@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -62,7 +63,11 @@ func newServer(t *testing.T) *Server {
 		case "--send-copy":
 			err = dbcopy.Send(ctx, args[2], out)
 		case "--prepare-copy":
-			err = dbcopy.Prepare(ctx, args[2], in, out)
+			size := int64(0)
+			if len(args) == 5 {
+				size, err = strconv.ParseInt(args[4], 10, 64)
+			}
+			err = errors.Join(err, dbcopy.Prepare(ctx, args[2], in, size, out))
 		}
 		if errors.Is(err, database.ErrNewer) {
 			return &platform.Exit{Program: "acasad", Code: dbcopy.ExitNewer}

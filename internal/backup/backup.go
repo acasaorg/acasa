@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -237,23 +238,28 @@ func (s *Server) Fetch(ctx context.Context, p Place, snapshot, to string) (good 
 		if good, err = s.test(ctx, p, snapshot, nil); err != nil || to == "" {
 			return err
 		}
-		from, err := os.Open(filepath.Join(s.work(), "restored"))
-		if err != nil {
-			return err
-		}
-		defer func() { _ = from.Close() }()
-		if _, err := writeNew(to, func(w io.Writer) error { _, err := io.Copy(w, from); return err }); err != nil {
-			if !errors.Is(err, fs.ErrExist) {
-				err = errors.Join(err, os.Remove(to))
-			}
-			return err
-		}
-		return flush(filepath.Dir(to))
+		return s.handOver(to)
 	})
 	if err != nil {
 		return Good{}, err
 	}
 	return good, nil
+}
+
+// handOver copies the prepared database into a new file.
+func (s *Server) handOver(to string) error {
+	from, err := os.Open(filepath.Join(s.work(), "restored"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = from.Close() }()
+	if _, err := writeNew(to, func(w io.Writer) error { _, err := io.Copy(w, from); return err }); err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			err = errors.Join(err, os.Remove(to))
+		}
+		return err
+	}
+	return flush(filepath.Dir(to))
 }
 
 // test reads every file of a backup back. want is the set.json that must be in
@@ -303,6 +309,9 @@ func (s *Server) test(ctx context.Context, p Place, snapshot string, want []byte
 		}
 	}
 	accounts, err := s.prepare(ctx, filepath.Join(back, databaseFile), filepath.Join(s.work(), "restored"))
+	if errors.Is(err, ErrNewer) {
+		err = fmt.Errorf("%w: acasa %s", err, set.Version)
+	}
 	return Good{snapshot, set, accounts}, err
 }
 
@@ -318,11 +327,20 @@ func damaged(what string, err error) error {
 
 // prepare gives a database to acasad, which brings it up to date and checks it.
 func (s *Server) prepare(ctx context.Context, from, to string) (accounts []dbcopy.Account, err error) {
-	in, err := os.Open(from) //nolint:gosec // our own path
+	in, err := openOnly(from)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = in.Close() }()
+	return s.prepareFrom(ctx, in, 0, to)
+}
+
+// prepareFrom does it with a database, and its -wal when size says where that begins.
+func (s *Server) prepareFrom(ctx context.Context, in io.Reader, size int64, to string) (accounts []dbcopy.Account, err error) {
+	args := []string{"--prepare-copy", "--database", s.database()}
+	if size > 0 {
+		args = append(args, "--database-size", strconv.FormatInt(size, 10))
+	}
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // our own path
 	if err != nil {
 		return nil, err
@@ -334,7 +352,7 @@ func (s *Server) prepare(ctx context.Context, from, to string) (accounts []dbcop
 	r, w := io.Pipe()
 	ended := make(chan error, 1)
 	go func() {
-		err := s.acasad(ctx, in, w, "--prepare-copy", "--database", s.database())
+		err := s.acasad(ctx, in, w, args...)
 		_ = w.CloseWithError(err)
 		ended <- err
 	}()
