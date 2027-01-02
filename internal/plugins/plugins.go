@@ -1,11 +1,10 @@
-// Package plugins parses and validates plugin.json manifests, verifies Ed25519
-// catalogue signatures and binary SHA-256 integrity, and renders hardened
+// Package plugins parses and validates plugin.json manifests, compares them and
+// the binary with the checksums in our list of plugins, and renders hardened
 // systemd acasa-plugin@<id> units. docs/architecture/plugins.md explains the rules.
 package plugins
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -30,15 +29,14 @@ const (
 	maxStatusCards   = 16
 	maxCardFields    = 16
 	maxSchemaDepth   = 12
-	sigDomainPrefix  = "acasa-plugin-manifest-v1\n"
 )
 
 // Sentinel errors returned by package plugins.
 var (
 	ErrInvalidManifest = errors.New("invalid plugin manifest")
 	ErrUnsupportedKind = errors.New("unsupported plugin kind (only remote_access is public in v1)")
-	ErrBadSignature    = errors.New("plugin signature verification failed")
-	ErrUnsignedRefused = errors.New("unsigned plugin requires explicit allowUnsigned opt-in and admin step-up")
+	ErrManifestDigest  = errors.New("plugin manifest isn't the one in the list")
+	ErrUnlistedRefused = errors.New("a plugin that isn't in the list needs an explicit opt-in and admin step-up")
 	ErrBinaryDigest    = errors.New("plugin binary SHA-256 digest does not match manifest")
 	ErrUnsafeBinary    = errors.New("plugin binary failed containment, symlink, permission, or executable check")
 	ErrInvalidUnitPath = errors.New("invalid systemd unit path")
@@ -81,31 +79,23 @@ type Manifest struct {
 type VerifiedManifest struct {
 	Manifest           Manifest
 	BinaryAbsPath      string // verified clean absolute path to Binary inside pluginDir
-	Signed             bool
-	RequiresStepUp     bool // unsigned plugins always require admin step-up verification
-	FullControlWarning bool // always true: plugins are unsandboxed ("This plugin can control your whole server")
+	Listed             bool   // in our list on GitHub
+	RequiresStepUp     bool   // other plugins always require admin step-up verification
+	FullControlWarning bool   // always true: plugins are unsandboxed ("This plugin can control your whole server")
 }
 
-// SignManifest produces a domain-separated Ed25519 signature over raw manifest bytes.
-func SignManifest(priv ed25519.PrivateKey, rawManifest []byte) []byte {
-	msg := make([]byte, 0, len(sigDomainPrefix)+len(rawManifest))
-	msg = append(msg, sigDomainPrefix...)
-	msg = append(msg, rawManifest...)
-	return ed25519.Sign(priv, msg)
-}
-
-// VerifyOptions controls manifest signature verification policy.
+// VerifyOptions says where a manifest comes from.
 type VerifyOptions struct {
-	TrustedKeys   []ed25519.PublicKey
-	AllowUnsigned bool // must be explicitly true to accept unsigned manifests (sets RequiresStepUp=true)
+	SHA256        string // of plugin.json, from our list
+	AllowUnlisted bool   // must be explicitly true to accept a plugin without SHA256 (sets RequiresStepUp=true)
 }
 
 // ParseAndVerifyManifest strictly decodes plugin.json (rejecting unknown and
-// duplicate JSON keys), verifies the Ed25519 signature FIRST (before touching
+// duplicate JSON keys), compares it with the list FIRST (before touching
 // the filesystem), validates all manifest fields, opens the plugin binary
 // component-wise without following any symlinks, verifies permissions/no-setuid
 // and exact SHA-256 digest over the opened FD, and returns VerifiedManifest.
-func ParseAndVerifyManifest(raw []byte, pluginDir string, signature []byte, opts VerifyOptions) (VerifiedManifest, error) {
+func ParseAndVerifyManifest(raw []byte, pluginDir string, opts VerifyOptions) (VerifiedManifest, error) {
 	if len(raw) == 0 || len(raw) > maxManifestBytes {
 		return VerifiedManifest{}, fmt.Errorf("%w: manifest size out of bounds", ErrInvalidManifest)
 	}
@@ -113,26 +103,13 @@ func ParseAndVerifyManifest(raw []byte, pluginDir string, signature []byte, opts
 		return VerifiedManifest{}, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
 	}
 
-	// Verify signature BEFORE probing filesystem paths.
-	signed := false
-	if len(signature) > 0 {
-		if len(signature) != ed25519.SignatureSize {
-			return VerifiedManifest{}, ErrBadSignature
-		}
-		msg := make([]byte, 0, len(sigDomainPrefix)+len(raw))
-		msg = append(msg, sigDomainPrefix...)
-		msg = append(msg, raw...)
-		for _, pub := range opts.TrustedKeys {
-			if len(pub) == ed25519.PublicKeySize && ed25519.Verify(pub, msg, signature) {
-				signed = true
-				break
-			}
-		}
-		if !signed {
-			return VerifiedManifest{}, ErrBadSignature
-		}
-	} else if !opts.AllowUnsigned {
-		return VerifiedManifest{}, ErrUnsignedRefused
+	// Before anything looks at the files of the plugin.
+	sum := sha256.Sum256(raw)
+	switch {
+	case opts.SHA256 == "" && !opts.AllowUnlisted:
+		return VerifiedManifest{}, ErrUnlistedRefused
+	case opts.SHA256 != "" && hex.EncodeToString(sum[:]) != opts.SHA256:
+		return VerifiedManifest{}, ErrManifestDigest
 	}
 
 	var m Manifest
@@ -158,8 +135,8 @@ func ParseAndVerifyManifest(raw []byte, pluginDir string, signature []byte, opts
 	return VerifiedManifest{
 		Manifest:           m,
 		BinaryAbsPath:      binAbs,
-		Signed:             signed,
-		RequiresStepUp:     !signed,
+		Listed:             opts.SHA256 != "",
+		RequiresStepUp:     opts.SHA256 == "",
 		FullControlWarning: true, // docs/architecture/plugins.md: there is no sandbox
 	}, nil
 }

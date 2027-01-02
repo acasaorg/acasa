@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// These versions trust the test key, and look for new ones at this address.
+// These versions look for new ones at this address.
 const (
 	site      = "/root/site"
 	oldOne    = "v99.0.0"

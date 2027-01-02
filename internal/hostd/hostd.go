@@ -146,7 +146,7 @@ func New(dir, version string, startUpdate func(context.Context) error) *Server {
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.Creds(SocketCredentials()),
-		grpc.MaxRecvMsgSize(1 << 20), // fits signed app catalogues alongside release lists
+		grpc.MaxRecvMsgSize(1 << 20), // fits the files of an app and both lists
 		grpc.MaxConcurrentStreams(32),
 	}
 }

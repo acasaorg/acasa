@@ -386,7 +386,7 @@ func TestAppLifecycleHappyPathAndDataPersistence(t *testing.T) {
 	}
 }
 
-func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
+func TestAppRefusalsPrivilegedRollbackAndBlocklist(t *testing.T) {
 	srv, rt, _, now := setupAppServer(t)
 
 	// Signed privileged app must be refused and never leak compose content.
