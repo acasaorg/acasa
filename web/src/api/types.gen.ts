@@ -1047,7 +1047,7 @@ export type StoreAppDetail = {
     source: 'catalogue' | 'custom';
     source_url?: string;
     /**
-     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown
      */
     state: string;
     /**
@@ -1081,7 +1081,7 @@ export type StoreAppSummary = {
     source: 'catalogue' | 'custom';
     source_url?: string;
     /**
-     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown
      */
     state: string;
     /**

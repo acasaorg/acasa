@@ -14,12 +14,13 @@ import (
 )
 
 const (
-	running  = hostdv1.AppState_APP_STATE_RUNNING
-	updating = hostdv1.AppState_APP_STATE_UPDATING
-	stuck    = hostdv1.AppState_APP_STATE_UPDATE_STUCK
-	open     = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UNSPECIFIED
-	worked   = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UPDATED
-	returned = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_RETURNED
+	running   = hostdv1.AppState_APP_STATE_RUNNING
+	updating  = hostdv1.AppState_APP_STATE_UPDATING
+	restoring = hostdv1.AppState_APP_STATE_RESTORING
+	stuck     = hostdv1.AppState_APP_STATE_UPDATE_STUCK
+	open      = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UNSPECIFIED
+	worked    = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_UPDATED
+	returned  = hostdv1.AppUpdateResult_APP_UPDATE_RESULT_RETURNED
 )
 
 // offered is a server on which an app runs that has a newer version.
@@ -179,4 +180,22 @@ func TestTheWarningComesLater(t *testing.T) {
 	if len(*warned) != 1 {
 		t.Errorf("the alerts are %+v", *warned)
 	}
+}
+
+// After a restore, acasad starts before the app is back. Its members must stay.
+func TestAnAppFromABackup(t *testing.T) {
+	b, _ := offered(t)
+	b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", State: restoring, EverFinished: true})
+	if b.settleAll(t.Context()) {
+		t.Error("ready before the app is back")
+	}
+	b.door("closed")
+	if all, err := b.Apps(t.Context()); err != nil || all[kuma].State != StateRestoring || !all[kuma].Installed() {
+		t.Errorf("got %+v, %v", all, err)
+	}
+	b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", State: running, EverFinished: true, HostPort: storetest.Port})
+	if !b.settleAll(t.Context()) {
+		t.Error("it isn't ready")
+	}
+	b.door("open")
 }

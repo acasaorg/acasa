@@ -28,6 +28,7 @@ const states = new Map<string, TextId>([
   ["damaged", "appDamaged"],
   ["updating", "appUpdating"],
   ["update_stuck", "appUpdateStuck"],
+  ["restoring", "appRestoring"],
   ["docker_unavailable", "appDockerUnavailable"],
 ]);
 

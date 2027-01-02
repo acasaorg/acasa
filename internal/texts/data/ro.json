@@ -4830,6 +4830,18 @@
       "v": "Nicio versiune nu pornește. Nu s-a șters nimic. „Pornește” mai încearcă o dată să readucă versiunea veche cu datele ei."
     }
   ],
+  "appRestoring": [
+    {
+      "t": "text",
+      "v": "Își așteaptă fișierele"
+    }
+  ],
+  "appRestoringText": [
+    {
+      "t": "text",
+      "v": "Revine singură din backup, imediat ce i se descarcă fișierele și Docker merge. Dacă nu vrei să aștepți, șterge-o cu datele ei."
+    }
+  ],
   "appUpdateTitle": [
     {
       "t": "text",
@@ -4886,6 +4898,12 @@
     {
       "t": "text",
       "v": "Actualizarea nu a mers, și nici versiunea veche nu pornește. Nu s-a șters nimic."
+    }
+  ],
+  "errorAppRestoring": [
+    {
+      "t": "text",
+      "v": "Aplicația încă revine din backup. Până atunci poți doar să o ștergi cu datele ei."
     }
   ],
   "errorAppUpdateInterrupted": [

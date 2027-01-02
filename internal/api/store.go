@@ -37,7 +37,7 @@ type StoreAppSummary struct {
 	AutoUpdate      string   `json:"auto_update,omitempty" enum:",safe,security,manual"`
 	UpdateAvailable bool     `json:"update_available" doc:"It can be updated now, for admins"`
 	BreakingUpdate  bool     `json:"breaking_update"`
-	State           string   `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	State           string   `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
 	CanInstall      bool     `json:"can_install" doc:"It can be installed now"`
 	Job             *Job     `json:"job,omitempty" doc:"The newest job of this app, for admins"`
 }
@@ -124,7 +124,7 @@ type StoreAppDetail struct {
 	UpdateVersion       string                `json:"update_version,omitempty" doc:"To this version it can be updated now, for admins"`
 	LastUpdate          *StoreAppUpdate       `json:"last_update,omitempty" doc:"How its last update ended, for admins"`
 	Installed           *InstalledAppConfig   `json:"installed,omitempty"`
-	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
+	State               string                `json:"state" doc:"not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown"`
 	CanInstall          bool                  `json:"can_install" doc:"It can be installed now"`
 	Job                 *Job                  `json:"job,omitempty" doc:"The newest job of this app, for admins"`
 	Offers              string                `json:"offers" doc:"Why can_install may be false: not_yet when this version of acasa can't install apps, loading, ready, unreachable, untrusted or expired"`

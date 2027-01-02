@@ -61,6 +61,7 @@ const sentences = new Map<string, TextId>([
   ["app_no_port", "errorNoAppPorts"],
   ["app_update_failed", "errorAppUpdateFailed"],
   ["app_update_stuck", "errorAppUpdateStuck"],
+  ["app_restoring", "errorAppRestoring"],
   ["app_update_interrupted", "errorAppUpdateInterrupted"],
   ["app_no_update", "errorAppNoUpdate"],
   ["app_not_running", "errorAppNotRunning"],

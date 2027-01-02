@@ -45,12 +45,12 @@ func (r *Runner) settle(ctx context.Context, id string) error {
 		if err := r.gate.Open(ctx, id); err != nil {
 			return err
 		}
-	case app.State == StateUpdating || app.State == StateUpdateStuck:
+	case app.State == StateUpdating || app.State == StateUpdateStuck || app.State == StateRestoring:
 		r.settleAgain() // it opens when acasa-hostd is ready
 		if err := r.gate.Close(ctx, id, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
 			return err
 		}
-		if app.State == StateUpdating {
+		if app.State != StateUpdateStuck {
 			return nil
 		}
 	}
@@ -133,7 +133,7 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 			ready = false
 			continue
 		}
-		if app.State == StateUpdating || app.State == StateUpdateStuck {
+		if app.State == StateUpdating || app.State == StateUpdateStuck || app.State == StateRestoring {
 			ready = false // it opens when that has ended
 		}
 		lock := r.lockOf(id)
