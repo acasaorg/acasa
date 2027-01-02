@@ -2349,7 +2349,7 @@
             "type": "string"
           },
           "state": {
-            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown",
             "type": "string"
           },
           "update_version": {
@@ -2453,7 +2453,7 @@
             "type": "string"
           },
           "state": {
-            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown",
+            "description": "not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, restoring while it comes back from a backup, damaged, docker_unavailable, or unknown. Treat another value like unknown",
             "type": "string"
           },
           "update_available": {

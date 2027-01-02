@@ -50,6 +50,7 @@ const (
 	StateNoDocker     State = "docker_unavailable"
 	StateUpdating     State = "updating"
 	StateUpdateStuck  State = "update_stuck" // not even the old version starts
+	StateRestoring    State = "restoring"    // it comes back from a backup
 	StateUnknown      State = "unknown"      // acasa-hostd doesn't answer
 )
 
@@ -215,6 +216,8 @@ func fromHost(a *hostdv1.GetAppResponse) App {
 		out.State = StateNotInstalled
 	case state == hostdv1.AppState_APP_STATE_UPDATING:
 		out.State = StateUpdating
+	case state == hostdv1.AppState_APP_STATE_RESTORING:
+		out.State = StateRestoring
 	case state == hostdv1.AppState_APP_STATE_UPDATE_STUCK:
 		out.State = StateUpdateStuck
 	case out.Removed && state != hostdv1.AppState_APP_STATE_RUNNING:
@@ -647,6 +650,7 @@ var codesOf = map[string]string{
 	"DIGEST_MISMATCH":              "app_untrusted",
 	"DOCKER_UNAVAILABLE":           "docker_unavailable",
 	"EXCEPTION_NOT_ALLOWED":        "app_unsafe",
+	"APP_RESTORING":                "app_restoring",
 	"HEALTH_CHECK_FAILED":          "app_unhealthy",
 	"IMAGE_PULL_FAILED":            "app_download_failed",
 	"INTERRUPTED":                  "app_update_interrupted",

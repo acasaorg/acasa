@@ -4704,6 +4704,18 @@
       "v": "Neither version starts. Nothing is deleted. “Start” tries once more to bring back the old version with its data."
     }
   ],
+  "appRestoring": [
+    {
+      "t": "text",
+      "v": "Waiting for its files"
+    }
+  ],
+  "appRestoringText": [
+    {
+      "t": "text",
+      "v": "It comes back from a backup by itself, as soon as its files are downloaded and Docker runs. If you don't want to wait for it, delete it with its data."
+    }
+  ],
   "appUpdateTitle": [
     {
       "t": "text",
@@ -4764,6 +4776,12 @@
     {
       "t": "text",
       "v": "The update didn't work, and the old version doesn't start either. Nothing is deleted."
+    }
+  ],
+  "errorAppRestoring": [
+    {
+      "t": "text",
+      "v": "This app is still coming back from a backup. Until then, you can only delete it with its data."
     }
   ],
   "errorAppUpdateInterrupted": [

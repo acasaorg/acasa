@@ -411,7 +411,7 @@ export function AppDetail() {
   const { installed, job } = app;
   const isWorking = isStarting || job?.state === "running" || app.state === "updating";
   const more: MenuItem[] = [];
-  if (isAdmin && installed && app.state !== "update_stuck") {
+  if (isAdmin && installed && !["update_stuck", "restoring"].includes(app.state)) {
     if (app.state === "running")
       more.push({
         id: "stop",
@@ -429,7 +429,9 @@ export function AppDetail() {
   }
   if (
     isAdmin &&
-    ["removed", "unfinished", "damaged", "running", "stopped", "update_stuck"].includes(app.state)
+    ["removed", "unfinished", "damaged", "running", "stopped", "update_stuck", "restoring"].includes(
+      app.state,
+    )
   )
     more.push({
       id: "delete",
@@ -461,6 +463,11 @@ export function AppDetail() {
         {isAdmin && !isWorking && app.state === "update_stuck" && (
           <p className="text-on-surface-variant">
             <FormattedMessage id="appUpdateStuckText" />
+          </p>
+        )}
+        {isAdmin && !isWorking && app.state === "restoring" && (
+          <p className="text-on-surface-variant">
+            <FormattedMessage id="appRestoringText" />
           </p>
         )}
       </Head>
