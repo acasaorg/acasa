@@ -228,6 +228,51 @@ func (q *Queries) ListJobsOf(ctx context.Context, arg ListJobsOfParams) ([]Job, 
 	return items, nil
 }
 
+const listNewestJobs = `-- name: ListNewestJobs :many
+SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs AS j
+WHERE j.subject GLOB ?1 AND NOT EXISTS (
+  SELECT 1 FROM jobs AS n
+  WHERE n.subject = j.subject AND (n.created_at > j.created_at OR (n.created_at = j.created_at AND n.id > j.id))
+)
+`
+
+func (q *Queries) ListNewestJobs(ctx context.Context, subjects string) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listNewestJobs, subjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Subject,
+			&i.Input,
+			&i.State,
+			&i.ErrorCode,
+			&i.Step,
+			&i.Done,
+			&i.Total,
+			&i.Restarts,
+			&i.AccountID,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningJobs = `-- name: ListRunningJobs :many
 SELECT id, kind, subject, input, state, error_code, step, done, total, restarts, account_id, created_at, finished_at FROM jobs WHERE state = 'running' ORDER BY created_at, id
 `

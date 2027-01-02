@@ -344,6 +344,20 @@ func (s *Service) Before(ctx context.Context, job Job, limit int) ([]Job, error)
 	return s.current(rows), nil
 }
 
+// Newest returns the newest job of each subject that begins with this, such as
+// "app:", by its subject.
+func (s *Service) Newest(ctx context.Context, subjects string) (map[string]Job, error) {
+	rows, err := s.read.ListNewestJobs(ctx, subjects+"*")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Job, len(rows))
+	for _, job := range s.current(rows) {
+		out[job.Subject] = job
+	}
+	return out, nil
+}
+
 // current adds what the database doesn't know yet.
 func (s *Service) current(rows []store.Job) []Job {
 	s.mu.Lock()

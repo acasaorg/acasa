@@ -54,6 +54,9 @@ type AppConfig struct {
 	OpTimeout     time.Duration
 	HealthTimeout time.Duration
 	SkipChown     bool // true in non-root unit tests and --fake
+	// PretendDir is the folder that Compose files name instead of AppsDir, which
+	// may be anywhere with --fake. Nothing is mounted then.
+	PretendDir string
 }
 
 // ConfigureApps attaches curated app lifecycle support to the hostd server.
@@ -947,6 +950,9 @@ func (s *Server) buildAppSpec(m catalogue.AppManifest, appDir string, hostPort u
 				exclude = append(exclude, uint16(p.Port))
 			}
 		}
+	}
+	if s.appCfg.PretendDir != "" {
+		appDir = filepath.Join(s.appCfg.PretendDir, m.ID)
 	}
 	return apps.App{
 		ID:          m.ID,

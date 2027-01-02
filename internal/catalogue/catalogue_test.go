@@ -355,3 +355,26 @@ func TestDeterministicRolloutDistributionAndSecurityBypass(t *testing.T) {
 		t.Fatalf("early count = %d/%d, expected ~30%% (600)", earlyCount, sampleSize)
 	}
 }
+
+func TestNewestIsForEverybodyAndNotBlocked(t *testing.T) {
+	now := time.Now()
+	full := func(version string) ReleaseEntry { return ReleaseEntry{Version: version, RolloutStage: StageFull} }
+	v := &VerifiedIndex{
+		expiresAt: now.Add(time.Hour), nowFn: func() time.Time { return now },
+		apps: map[string]map[string]ReleaseEntry{
+			"some-app": {"1.9.0": full("1.9.0"), "1.10.0": full("1.10.0"), "2.0.0": full("2.0.0"), "3.0.0": {Version: "3.0.0", RolloutStage: "canary"}},
+			"bad-app":  {"1.0.0": full("1.0.0")},
+		},
+		canonApps: map[string]map[string]string{
+			"some-app": {"1.9.0": "1.9.0", "1.10.0": "1.10.0", "2.0.0": "2.0.0", "3.0.0": "3.0.0"}, "bad-app": {"1.0.0": "1.0.0"},
+		},
+		blocked: map[string]map[string]BlockedVersion{"some-app": {"2.0.0": {Version: "2.0.0"}}, "bad-app": {"1.0.0": {Version: "1.0.0"}}},
+	}
+	if got := v.AllNewest(); len(got) != 1 || got["some-app"] != "1.10.0" {
+		t.Errorf("got %v", got)
+	}
+	now = now.Add(2 * time.Hour)
+	if got := v.AllNewest(); len(got) != 0 {
+		t.Errorf("an old list still offers %v", got)
+	}
+}

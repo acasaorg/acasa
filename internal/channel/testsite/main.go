@@ -3,18 +3,28 @@
 //
 //	make release TEST_VERSION=v99.0.0 TEST_SITE=http://127.0.0.1:9000
 //	go run ./internal/channel/testsite -folder .dev/site -version v99.0.0 .dev/releases/acasa-v99.0.0-linux-amd64.tar.gz
+//	go run ./internal/channel/testsite -folder .dev/site -apps
 //	go run ./internal/channel/testsite -folder .dev/site -listen 127.0.0.1:9000
+//
+// -apps signs two apps of the starter list: Uptime Kuma, and Jellyfin with full
+// rights, which every server has to refuse.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
+	"github.com/acasaorg/acasa/internal/catalogue"
+	catsign "github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/channel/testsign"
 )
@@ -35,7 +45,11 @@ func run() error {
 	days := flag.Int("days", 30, "when the list ends")
 	news := flag.String("news", "A version for tests.", "what is new")
 	listen := flag.String("listen", "", "show the website at this address")
+	apps := flag.Bool("apps", false, "make the signed list of apps")
 	flag.Parse()
+	if *apps {
+		return signApps(*folder, *number)
+	}
 	if *listen != "" {
 		return serve(*listen, *folder)
 	}
@@ -73,4 +87,58 @@ func run() error {
 	return testsign.Publish(*folder, name, testsign.File(1, channel.List{
 		Number: *number, Channel: name, Made: now, Ends: now.Add(time.Duration(*days) * 24 * time.Hour), Releases: []channel.Release{r},
 	}))
+}
+
+func signApps(folder string, number uint64) error {
+	if folder == "" {
+		return errors.New("-folder is required")
+	}
+	starter, err := catalogue.LoadStarterBundle()
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	index := catalogue.Index{SchemaVersion: 1, Sequence: number, IssuedAt: now, ExpiresAt: now.Add(7 * 24 * time.Hour)}
+	for _, a := range starter.Apps {
+		compose := a.ComposeYAML
+		switch a.App.ID {
+		case "uptime-kuma":
+		case "jellyfin":
+			compose = strings.Replace(compose, "    image:", "    privileged: true\n    image:", 1)
+		default:
+			continue
+		}
+		m := catalogue.AppManifest{
+			ID: a.App.ID, Name: a.App.Name, Description: a.App.Description, Category: a.App.Category, Version: a.App.Version,
+			Source: a.App.Source, Maintainers: a.App.Maintainers, Web: a.App.Web, Ports: a.App.Ports, HealthCheck: a.App.HealthCheck,
+			Data: a.App.Data, MinimumMemoryMB: a.App.MinimumMemoryMB, GPU: a.App.GPU, NetworkIdentity: a.App.NetworkIdentity,
+		}
+		manifest, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(folder, "apps", m.ID, m.Version)
+		if err := os.MkdirAll(to, 0o750); err != nil {
+			return err
+		}
+		if err := errors.Join(
+			os.WriteFile(filepath.Join(to, "manifest.json"), manifest, 0o600),
+			os.WriteFile(filepath.Join(to, "compose.yaml"), []byte(compose), 0o600),
+		); err != nil {
+			return err
+		}
+		index.Apps = append(index.Apps, catalogue.AppIndexEntry{ID: m.ID, Versions: []catalogue.ReleaseEntry{{
+			Version: m.Version, ManifestSHA256: sum(manifest), ComposeSHA256: sum([]byte(compose)), RolloutStage: catalogue.StageFull, ReleasedAt: now,
+		}}})
+	}
+	signed, err := catsign.SignIndexJSON(index)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(folder, "apps", "index.json"), signed, 0o600)
+}
+
+func sum(data []byte) string {
+	s := sha256.Sum256(data)
+	return hex.EncodeToString(s[:])
 }

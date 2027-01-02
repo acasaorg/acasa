@@ -133,6 +133,7 @@ func configureApps(host *hostd.Server, o options) {
 			CatalogueKeys: catalogue.TrustedKeys(),
 			CheckFolders:  func(apps.App) error { return nil },
 			SkipChown:     true,
+			PretendDir:    release.At("/").Apps,
 		})
 		return
 	}

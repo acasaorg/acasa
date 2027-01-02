@@ -31,6 +31,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -576,6 +578,32 @@ func (v *VerifiedIndex) LookupRelease(appID, version string) (ReleaseEntry, erro
 		return ReleaseEntry{}, fmt.Errorf("%w: %s@%s", ErrAppNotFound, appID, version)
 	}
 	return rel, nil
+}
+
+// Newest returns the newest version of an app that is released to everybody and
+// isn't blocked. There is none when the index has expired.
+func (v *VerifiedIndex) Newest(appID string) (string, bool) {
+	newest := ""
+	for version, rel := range v.apps[appID] {
+		if _, err := v.LookupRelease(appID, version); err != nil || rel.RolloutStage != StageFull {
+			continue
+		}
+		if newest == "" || semver.Compare("v"+version, "v"+newest) > 0 {
+			newest = version
+		}
+	}
+	return newest, newest != ""
+}
+
+// AllNewest returns Newest for every app that has one.
+func (v *VerifiedIndex) AllNewest() map[string]string {
+	out := make(map[string]string, len(v.apps))
+	for id := range v.apps {
+		if version, ok := v.Newest(id); ok {
+			out[id] = version
+		}
+	}
+	return out
 }
 
 // VerifyReleasePayloads verifies that the signed index is unexpired, the

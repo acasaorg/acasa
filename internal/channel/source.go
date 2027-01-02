@@ -79,14 +79,20 @@ func (s Source) get(ctx context.Context, name string, from int64) (*http.Respons
 
 // File loads the release.json of a channel. Open checks it.
 func (s Source) File(ctx context.Context, channel string) ([]byte, error) {
+	return s.Small(ctx, channel+"/release.json", MaxFile)
+}
+
+// Small loads a small file of the website. One that is too large comes back one
+// byte longer than most, and whoever checks the file refuses it.
+func (s Source) Small(ctx context.Context, name string, most int64) ([]byte, error) {
 	ctx, stop := context.WithTimeout(ctx, listTime)
 	defer stop()
-	res, err := s.get(ctx, channel+"/release.json", 0)
+	res, err := s.get(ctx, name, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	file, err := io.ReadAll(io.LimitReader(res.Body, MaxFile+1)) // Open refuses one that is too large
+	file, err := io.ReadAll(io.LimitReader(res.Body, most+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}

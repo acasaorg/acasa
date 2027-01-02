@@ -28,5 +28,12 @@ ORDER BY created_at DESC, id LIMIT sqlc.arg(max);
 -- name: ListJobsOf :many
 SELECT * FROM jobs WHERE account_id = ? ORDER BY created_at DESC, id LIMIT ?;
 
+-- name: ListNewestJobs :many
+SELECT * FROM jobs AS j
+WHERE j.subject GLOB sqlc.arg(subjects) AND NOT EXISTS (
+  SELECT 1 FROM jobs AS n
+  WHERE n.subject = j.subject AND (n.created_at > j.created_at OR (n.created_at = j.created_at AND n.id > j.id))
+);
+
 -- name: DeleteOldJobs :exec
 DELETE FROM jobs WHERE state <> 'running' AND created_at < ?;
