@@ -17,7 +17,7 @@ Pick every section that your change can affect, exercise the happy path, and tri
 
 ### Apps, store and gateway
 
-- Install an app from a signed test catalogue, start it, open it through the gateway, write a piece of data inside the app, stop and restart it, and verify the data remains.
+- Install an app from a list for tests, start it, open it through the gateway, write a piece of data inside the app, stop and restart it, and verify the data remains.
 - Trigger a deliberate failure: an app asking for privileged rights or the Docker socket must be refused; a broken update must roll back both code and data; removing the app must leave no unlisted files behind.
 - For member accounts, verify that admin-only app settings, `.env` values and Compose files are not returned by the API or shown on screen.
 

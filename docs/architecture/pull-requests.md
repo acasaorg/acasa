@@ -16,7 +16,7 @@ Working today: all of it, except the checks under [Not yet](#not-yet).
 
 | Level | Files | Before pushing / merging |
 | --- | --- | --- |
-| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; signing; `docs/architecture`; files that decide how a change is checked, with pinned tools | `make check`, `../.github/tools/checks.sh` (includes `make verify` and VM tests when system files change), and an independent AI review that takes extra care |
+| **Red** | `internal/storage`, `backup`, `accounts`, `updates`; `acasa-hostd`, `acasa-filed`, `acasa-updater`; migrations; installer; `internal/channel`, `internal/lists` and `internal/publish`; `docs/architecture`; files that decide how a change is checked, with pinned tools | `make check`, `../.github/tools/checks.sh` (includes `make verify` and VM tests when system files change), and an independent AI review that takes extra care |
 | **Yellow** | API contract, plugin contract, gateway, apps, remote access, dependencies, and everything not named here | `make check` and the fitting slower check (`make race`, `make e2e` or `make vm-test`); external PRs also require `../.github/tools/checks.sh` and one AI review |
 | **Green** | Web screens, interface texts, other docs, tests | `make check` (plus `make e2e` for UI behaviour changes); external PRs also require `../.github/tools/checks.sh` and one AI review |
 

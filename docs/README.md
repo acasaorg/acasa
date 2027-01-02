@@ -104,6 +104,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Testing](architecture/testing.md) | Test levels, and what acasa must survive |
 | [Verification guide](architecture/verification-guide.md) | Per-area scenarios to prove a change works on real programs |
 | [Releases](architecture/releases.md) | Channels, the list of versions, and why our GitHub is trusted |
+| [What is new](news/README.md) | The texts that people read before an update |
 | [Reused code](architecture/reused-code.md) | What we learn from Silo and ReCasaOS, and under which licence |
 
 ## Design notes
