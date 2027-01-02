@@ -4,7 +4,7 @@ Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/upd
 
 Updates an app and, when something goes wrong, brings back both its code and its data. For everyone who doesn't want to think about updates.
 
-Working today: `internal/catalogue` verifies Ed25519-signed catalogues and implements deterministic server-ID rollout bucketing (`canary_5` 5%, `early_30` 30%, `full_100` 100%) with immediate security-fix bypass and signed bad-version blocklist refusal. `internal/updates/appupdate` implements fsynced crash-safe update journals and the strict six-step update and automatic rollback state machine (including 2x free-space guard and online warm copy for restic on non-Btrfs disks, closed-door health verification, 7-day immutable rollback retention and pruning, manual rollback lost-data planning, and crash recovery at every step). No program uses either of them yet. The store lets an admin choose a rule for updates and go back to the setup before, but this changes only what is saved, see [apps.md](apps.md).
+Working today: `internal/catalogue` checks the signed list, refuses versions that are marked bad, and can decide which part of the servers gets a version first. `internal/updates/appupdate` has the order of an update, its journal and the way back. `acasa-hostd` and the button are being built, see [the design](../design/2027-01-02-app-updates.md).
 
 How an update is tested and released before a server sees it is in `acasa-apps`: [testing](https://github.com/acasaorg/acasa-apps/blob/main/docs/testing-an-update.md) and [rollout](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
 
@@ -14,7 +14,8 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 - During the check, only the health check can reach the app. Otherwise a photo uploaded during the check would be lost in a rollback.
 - A rollback restores code and data together.
 - The rollback point is never written to. A rollback works on a fresh copy of it.
-- If no rollback point is possible, automatic updates for that app stay off, and the interface says why.
+- If no rollback point is possible, the app isn't updated, and the interface says why.
+- The version that ran before may always come back, also when the list has marked it bad since.
 - Media libraries outside the app's data folder are never part of a rollback.
 - A manual rollback first says exactly which period of data will be lost.
 - **What somebody agreed to lose counts only for that moment.** Until the app has stopped, a failure or a power cut leaves the running version in place, and somebody has to ask again. Going back by itself days later would lose what was saved since.
@@ -22,33 +23,40 @@ How an update is tested and released before a server sees it is in `acasa-apps`:
 
 ## How it works
 
-1. **Preflight and pull, with zero downtime.** Check free space and pull all new image digests while the old app keeps running.
-2. **Quiesce.** Run the optional pre-stop hook, then stop the containers cleanly (`SIGTERM`), so databases flush their WAL to disk.
-3. **Immutable rollback point.** Take a read-only Btrfs snapshot (`btrfs subvolume snapshot -r`) or a local restic snapshot, and record it in the journal. With restic, step 1 already made a first copy while the old version was running, so this one only adds what changed.
-4. **Start and verify behind a closed door.** Start the new version while the gateway shows "Updating, back in a moment".
-5. **Open, or roll back.** If the check passes, the gateway lets people in. If not: stop the broken version, rename its data subvolume aside, clone a fresh writable subvolume *from* the untouched read-only snapshot (or restore with restic), start the old digest, and notify the user. Delete the failed copy after 7 days.
-6. **Keep the rollback point for 7 days** for a manual rollback.
+`acasad` closes and opens the door. `acasa-hostd` does everything else, and writes each step into a journal before it does it. So an update ends also when `acasad` stops.
 
-| Data disk | Rollback point | Cost |
-| --- | --- | --- |
-| Btrfs | Read-only snapshot of the app's subvolume (`-r`) | Instant |
-| ext4, XFS or other | restic copy of the app's data to a local repository, twice: while the app runs, and after it has stopped. Only the second counts | Slower. Needs free space for the copy, and as much again for a rollback |
+1. **Prepare, while the app runs.** Check the signed files and the free space, and pull the images.
+2. **Close the door.** Who is still inside has 30 seconds.
+3. **Take the containers down.** They end cleanly (`SIGTERM`), so databases write everything to the disk.
+4. **Copy the whole folder of the app**, with its data, secrets and version. This copy is never written to.
+5. **Start the new version and check it**, behind the closed door.
+6. **Open, or go back.** If the check fails: take it down, make a fresh copy of the copy, move the folder of the new version aside, and start the old version. Then open the door. All admins get an alert.
+7. **Keep the copy and the failed folder for 7 days.** There is at most one of each for an app.
+
+| Data disk | Cost of the copy |
+| --- | --- |
+| Btrfs | Moments, and space only for what changes later. Blocks are shared |
+| ext4, XFS and others | A real copy. An update needs free space for twice the data |
 
 **Rollout.** Each server decides from a hash of its own random ID whether it belongs to the first 5%, the next 25% or the rest. No tracking is needed. A security fix skips the human tester and the slow rollout.
+
+The button offers only versions that are released to everybody.
 
 ## When it fails
 
 | Failure | What the user sees |
 | --- | --- |
-| Not enough free space | The update doesn't start, and the old version keeps running |
+| Not enough free space, or a file that can't be copied | The update doesn't start, and the old version keeps running |
 | The new version doesn't pass its check | The old version is back with its data, and a message says what happened |
-| Power cut at any step | The journal says where to continue or what to undo |
-| A problem shows up days later | A manual rollback, within 7 days, with the period of lost data named |
-| The app has ports outside the gateway | Its data is marked as at risk during the check |
+| Power cut at any step | The journal says where to continue or what to undo. The app says "Updating" until then |
+| The old version doesn't start either | The app says that the update is stuck. Nothing is deleted, and "Start" tries again |
+| The app has ports outside the gateway | It isn't offered an update, because nobody could keep people out during the check |
 
 ## Why this way
 
 Stopping the app before the snapshot costs a short interruption. A snapshot of a running database was rejected, because it may hold half-written data.
+
+A plain copy replaces Btrfs snapshots and restic, which were planned here first. It works on every disk, needs no key and no repository, and no app in the list has much data yet. Apps that do, such as Immich, need another way before they are offered.
 
 ## Tests
 
@@ -58,5 +66,6 @@ Stopping the app before the snapshot costs a short interruption. A snapshot of a
 
 ## Not yet
 
-- Wiring `internal/catalogue` and `internal/updates/appupdate` to Docker/Compose (`AppRuntime`), Btrfs/restic commands (`Snapshotter`), `acasa-hostd`, the app gateway maintenance screen, and the manual 7-day rollback UI.
-- VM power-cut tests at every update and rollback step.
+- Updates without a press, and the slow rollout for them.
+- Going back by hand within the 7 days. It will first say which period of data is lost, and ask for the password.
+- Apps with much data, and with ports outside the gateway.
