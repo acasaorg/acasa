@@ -198,6 +198,8 @@ function ChangeTitle({ change, nameOf }: { change: Change; nameOf: NameOf }) {
     case "start-update":
       if (version) return <FormattedMessage id="activityUpdateStart" values={{ version }} />;
       break;
+    case "restore-acasa":
+      return <FormattedMessage id="activityRestore" />;
     case "update-acasa": {
       const { from, to } = details;
       if (from && to)
@@ -234,6 +236,7 @@ function ChangeEnd({ change, nameOf }: { change: Change; nameOf: NameOf }): Reac
     case "started":
       return <FormattedMessage id="activityStarted" />;
     case "failed":
+      if (action === "restore-acasa") return <FormattedMessage id="activityRestoreFailed" />;
       return action === "update-acasa" && from ? (
         <FormattedMessage id="activityUpdateFailed" values={{ from: harmless(from) }} />
       ) : (

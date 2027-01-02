@@ -5023,5 +5023,17 @@
       "t": "text",
       "v": "Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
     }
+  ],
+  "activityRestore": [
+    {
+      "t": "text",
+      "v": "Restaurarea unui backup acasa"
+    }
+  ],
+  "activityRestoreFailed": [
+    {
+      "t": "text",
+      "v": "Nu a reușit. Datele de dinainte sunt la loc."
+    }
   ]
 }

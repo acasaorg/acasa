@@ -121,7 +121,7 @@ A folder on the same disk as acasa is allowed, but `setup` and `status` say that
 | Step | About |
 | --- | --- |
 | Open the journal | From here on, `acasa-hostd` refuses changes of admins, and `acasa-recover.service` repairs after a power cut |
-| Stop acasa. Keep `acasa.db`, its `-wal` and `state` in `updater` | **As second names of the same files (hard links), not as a copy.** So a restore also works when the old database is damaged, and needs no space for it. The journal says which of them existed |
+| Stop acasa. Keep `acasa.db`, its `-wal` and `state` in `updater` | **Moved, not copied,** see the [note about the updater](2027-01-02-restore-in-the-updater.md). So a restore also works when the old database is damaged, and needs no space for it. The journal says which of them existed |
 | Switch, start, watch | The port is closed to visitors, as in an update |
 | It works | Open the port. The old data moves to `backup/before-restore` |
 | It doesn't | The old data goes back: first `acasa.db`, then its `-wal`, so that a second run never deletes a `-wal` that is in place already |

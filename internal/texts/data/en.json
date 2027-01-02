@@ -4901,5 +4901,17 @@
       "t": "text",
       "v": "To see what is wrong, run “sudo acasa backup status” on the server."
     }
+  ],
+  "activityRestore": [
+    {
+      "t": "text",
+      "v": "Restore of a backup of acasa"
+    }
+  ],
+  "activityRestoreFailed": [
+    {
+      "t": "text",
+      "v": "Didn't work. The data from before is back."
+    }
   ]
 }

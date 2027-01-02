@@ -11,7 +11,10 @@ import (
 	"github.com/acasaorg/acasa/internal/release"
 )
 
-const actionUpdate = "update-acasa"
+const (
+	actionUpdate  = "update-acasa"
+	actionRestore = "restore-acasa" // other data for the same version
+)
 
 // notDuringUpdate refuses a change that going back would undo.
 func (s *Server) notDuringUpdate() error {
@@ -62,16 +65,20 @@ func (s *Server) noteUpdate() {
 	if r == nil || r.ID == s.notedUpdate {
 		return
 	}
+	action := actionUpdate
+	if r.Restored {
+		action = actionRestore
+	}
 	known := false
 	if r.ID != s.missingUpdate { // this reads the whole log
-		if known, err = s.audit.has(func(e entry) bool { return e.Action == actionUpdate && e.Details["update"] == r.ID }); err != nil {
+		if known, err = s.audit.has(func(e entry) bool { return e.Action == action && e.Details["update"] == r.ID }); err != nil {
 			slog.Error("can't read the audit log", "error", err)
 			return
 		}
 	}
 	if !known {
 		s.missingUpdate = r.ID
-		e := entry{Time: r.Time, Version: s.version, Action: actionUpdate, Result: resultDone, Details: details{"update": r.ID, "from": r.From, "to": r.To}}
+		e := entry{Time: r.Time, Version: s.version, Action: action, Result: resultDone, Details: details{"update": r.ID, "from": r.From, "to": r.To}}
 		if !r.Worked {
 			e.Result, e.Details["reason"] = resultFailed, r.Reason
 		}

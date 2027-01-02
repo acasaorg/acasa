@@ -655,5 +655,7 @@
   "alertBackupLateBody": "If the server breaks now, everything since the last good backup is lost. To see what is wrong, run “sudo acasa backup status” on the server.",
   "alertBackupOkTitle": "Backups work again",
   "alertBackupOkBody": "The last backup was read back, and it is good.",
-  "widgetBackupsProblemText": "To see what is wrong, run “sudo acasa backup status” on the server."
+  "widgetBackupsProblemText": "To see what is wrong, run “sudo acasa backup status” on the server.",
+  "activityRestore": "Restore of a backup of acasa",
+  "activityRestoreFailed": "Didn't work. The data from before is back."
 }

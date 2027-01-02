@@ -31,7 +31,7 @@ func checkUpdates(cfg Config) Check {
 	case err == nil:
 		var j release.Journal
 		if uErr := json.Unmarshal(raw, &j); uErr != nil ||
-			!releaseVersionRe.MatchString(j.From) || !releaseVersionRe.MatchString(j.To) || j.From == j.To ||
+			!releaseVersionRe.MatchString(j.From) || !releaseVersionRe.MatchString(j.To) || (j.From == j.To) != (j.Restore != nil) ||
 			!isValidUpdateStep(j.Step) {
 			return result("updates", StatusFail, "journal_damaged",
 				"update journal is damaged; inspect journalctl -u acasa-update -u acasa-recover before starting another update",
@@ -42,6 +42,10 @@ func checkUpdates(cfg Config) Check {
 			"step":        string(j.Step),
 			"from":        j.From,
 			"to":          j.To,
+		}
+		if j.Restore != nil {
+			return result("updates", StatusWarn, "update_open",
+				fmt.Sprintf("a restore is open at step %s; wait for it to finish or inspect journalctl -u acasa-update -u acasa-recover", j.Step), details)
 		}
 		return result("updates", StatusWarn, "update_open",
 			fmt.Sprintf("an update from %s to %s is open at step %s; wait for it to finish or inspect journalctl -u acasa-update -u acasa-recover", j.From, j.To, j.Step),
@@ -83,6 +87,13 @@ func checkUpdates(cfg Config) Check {
 		"last_worked": fmt.Sprintf("%t", r.Worked),
 		"from":        r.From,
 		"to":          r.To,
+	}
+	if r.Restored && !r.Worked {
+		return result("updates", StatusWarn, "last_update_failed",
+			"the last restore failed, and the data from before is back; inspect journalctl -u acasa-update -u acasa-recover", details)
+	}
+	if r.Restored {
+		return result("updates", StatusOK, "ok", "the last restore succeeded", details)
 	}
 	if !r.Worked {
 		return result("updates", StatusWarn, "last_update_failed",

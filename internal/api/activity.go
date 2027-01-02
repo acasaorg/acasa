@@ -31,7 +31,7 @@ type ActivityEntry struct {
 
 // Change is what acasa-hostd wrote into its log.
 type Change struct {
-	Action  string            `json:"action" doc:"Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start or update-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself"`
+	Action  string            `json:"action" doc:"Such as claim-server, add-admin, change-password, remove-admin, reset-admins, start, update-acasa or restore-acasa. New ones appear over time, also after going back to an older version: for an unknown one, an app shows a general text and the value itself"`
 	Result  string            `json:"result" doc:"started, as long as the end isn't known, or done, failed, refused, locked or damaged. Treat an unknown one like an unknown action"`
 	Version string            `json:"version" doc:"The version of acasa that wrote this"`
 	Details map[string]string `json:"details,omitempty" doc:"Such as account, for the account that it is about"`

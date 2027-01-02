@@ -655,5 +655,7 @@
   "alertBackupLateBody": "Dacă serverul se strică acum, se pierde tot ce e mai nou decât ultimul backup bun. Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server.",
   "alertBackupOkTitle": "Backupul merge din nou",
   "alertBackupOkBody": "Ultimul backup a fost citit înapoi și este bun.",
-  "widgetBackupsProblemText": "Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server."
+  "widgetBackupsProblemText": "Ca să vezi ce nu e în regulă, rulează „sudo acasa backup status” pe server.",
+  "activityRestore": "Restaurarea unui backup acasa",
+  "activityRestoreFailed": "Nu a reușit. Datele de dinainte sunt la loc."
 }

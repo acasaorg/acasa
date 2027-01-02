@@ -300,3 +300,28 @@ func TestTheEndOfAnUpdateWithoutAFlush(t *testing.T) {
 		t.Errorf("the update was written %d times", n)
 	}
 }
+
+func TestTheEndOfARestore(t *testing.T) {
+	h := claimed(t)
+	updater := filepath.Join(filepath.Dir(h.dir), "updater")
+	for _, r := range []release.Result{
+		{ID: "one", From: "v1.0.0", To: "v1.0.0", Worked: true, Restored: true, Time: time.Now()},
+		{ID: "two", From: "v1.0.0", To: "v1.0.0", Reason: "it was interrupted", Restored: true, Time: time.Now()},
+	} {
+		if err := errors.Join(os.MkdirAll(updater, 0o700), r.Save(updater)); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := h.client.GetStatus(t.Context(), &hostdv1.GetStatusRequest{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	text, err := os.ReadFile(filepath.Join(h.dir, auditFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(text), actionRestore); got != 2 || strings.Contains(string(text), actionUpdate) || !strings.Contains(string(text), "it was interrupted") {
+		t.Errorf("%d entries in %s", got, text)
+	}
+}
