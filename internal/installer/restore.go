@@ -27,6 +27,7 @@ import (
 // Restore is one run of the command that gives acasa other data. While it is
 // open, nobody installs or updates acasa.
 type Restore struct {
+	id     string
 	from   string
 	unlock func()
 	out    say
@@ -64,7 +65,7 @@ func BeginRestore(ctx context.Context, out io.Writer) (r *Restore, err error) {
 	if err := os.Mkdir(at.Incoming(), 0o700); err != nil {
 		return nil, err
 	}
-	r = &Restore{from: s.Version, unlock: unlock, out: sayTo(out)}
+	r = &Restore{id: rand.Text(), from: s.Version, unlock: unlock, out: sayTo(out)}
 	r.admins, r.waiting = hostd.Admins(at.Hostd)
 	r.kept, _ = hostd.Admins(at.BeforeRestore())
 	return r, nil
@@ -78,6 +79,9 @@ func (r *Restore) Close() error {
 	}
 	return release.RemoveAll(at.Incoming())
 }
+
+// ID is how acasa-hostd finds the result of this restore.
+func (r *Restore) ID() string { return r.id }
 
 // Database is where the restored database has to be before Run.
 func (r *Restore) Database() string { return filepath.Join(at.Incoming(), "acasa.db") }
@@ -117,7 +121,7 @@ func (r *Restore) Run(ctx context.Context, admins Admins, tell func(code string)
 	if err := giveTo(release.Account, r.Database()); err != nil {
 		return err
 	}
-	j := release.Journal{ID: rand.Text(), From: r.from, To: r.from, Step: release.Asked, Restore: &release.Restore{}}
+	j := release.Journal{ID: r.id, From: r.from, To: r.from, Step: release.Asked, Restore: &release.Restore{}}
 	kept := ""
 	switch admins {
 	case Stay:

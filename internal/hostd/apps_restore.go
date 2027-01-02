@@ -81,8 +81,26 @@ func (s *Server) saveRestore(r appRestore, skipChown bool) error {
 	return writeRootFile(s.restoreFile(r.App), text, 0o600, skipChown)
 }
 
-func (s *Server) restoredApps() (ids []string, _ error) {
-	entries, err := os.ReadDir(filepath.Join(s.dir, appRestoresDir))
+func (s *Server) restoredApps() (ids []string, _ error) { return restoredIn(s.dir) }
+
+// RestoreUnseen says whether acasa-hostd hasn't looked yet how the last restore ended.
+// Another one must wait, or its result replaces the one that the apps wait for.
+func RestoreUnseen(dir string) (bool, error) {
+	ids, err := restoredIn(dir)
+	for _, id := range ids {
+		r, readErr := (&Server{dir: dir}).appRestore(id)
+		if readErr != nil {
+			return true, readErr
+		}
+		if r != nil && !r.Ready {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
+func restoredIn(dir string) (ids []string, _ error) {
+	entries, err := os.ReadDir(filepath.Join(dir, appRestoresDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

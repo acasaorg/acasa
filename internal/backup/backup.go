@@ -120,6 +120,8 @@ type Good struct {
 	Snapshot string
 	Set      Set
 	Accounts []dbcopy.Account
+
+	blocked map[string][]string // versions, by app
 }
 
 // Make makes a backup and tests it. Only what it returns without an error counts
@@ -345,7 +347,11 @@ func (s *Server) test(ctx context.Context, p Place, snapshot string, want []byte
 	if errors.Is(err, ErrNewer) {
 		err = fmt.Errorf("%w: acasa %s", err, set.Version)
 	}
-	return Good{snapshot, set, accounts}, err
+	if err != nil {
+		return Good{}, err
+	}
+	blocked, err := blockedIn(filepath.Join(back, seenFile))
+	return Good{snapshot, set, accounts, blocked}, err
 }
 
 // readSum reads a file of a backup and says what is in it.

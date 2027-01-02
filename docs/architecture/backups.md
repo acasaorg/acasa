@@ -4,7 +4,7 @@ Status: Partial · Step 4 · Risk: Red · Code: internal/backup, internal/platfo
 
 Encrypted copies of apps, files and acasa itself, and a way back to a working server from nothing but the recovery key.
 
-**Working today:** `sudo acasa backup setup`, `run`, `status` and `key`, a backup every night that is read back, a check of the whole folder every week, an alert when that doesn't work, and `sudo acasa restore` with a way back for 30 days. A backup has acasa's own data and the apps with their data. **A restore can't bring the apps back yet,** and people's files aren't in a backup yet. The reasons are in the design notes for [acasa's own data](../design/2026-12-25-backup-and-restore.md) and for [the apps](../design/2027-01-02-backup-with-apps.md).
+**Working today:** `sudo acasa backup setup`, `run`, `status` and `key`, a backup every night that is read back, a check of the whole folder every week, an alert when that doesn't work, and `sudo acasa restore` with a way back for 30 days. A backup has acasa's own data and the apps with their data. A restore brings both back. **People's files aren't in a backup yet.** The reasons are in the design notes for [acasa's own data](../design/2026-12-25-backup-and-restore.md) and for [the apps](../design/2027-01-02-backup-with-apps.md).
 
 ## Rules
 
@@ -54,15 +54,23 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back), `catalogue-
 **`acasa restore`** takes a backup from the folder that is set up, or with `--folder` from any other, with its key:
 
 1. It lists the backups, and reads the chosen one as Test does, into `updater/incoming`. Nothing has changed yet.
-2. It says which accounts come back and disappear, who can be admin afterwards, and whether backups go to another folder from then on. Then it asks, and waits ten minutes at most, because nothing else may change acasa meanwhile, not even the nightly backup.
-3. It opens the journal of the updater, so from now on `acasa-hostd` changes no admin. `acasa-updater` [puts the data in place](../design/2027-01-02-restore-in-the-updater.md), or brings everything back. The updater finishes also when the terminal is gone. So the command shows the setup code before that.
+2. It says which accounts come back and disappear, which apps come back, stay as they are, or are missing in the backup, who can be admin afterwards, and whether backups go to another folder from then on. Then it asks, and waits ten minutes at most, because nothing else may change acasa meanwhile, not even the nightly backup.
+3. It unpacks one app after the other into `apps/.acasa-restore-<id>`, and gives it to `acasa-hostd` with `ExpectApp`. When one can't come back, it says why and asks once more.
+4. It opens the journal of the updater, so from now on `acasa-hostd` changes no admin. `acasa-updater` [puts the data in place](../design/2027-01-02-restore-in-the-updater.md), or brings everything back. The updater finishes also when the terminal is gone. So the command shows the setup code before that.
+5. `acasa-hostd` [brings the apps back](apps.md) by itself, as soon as acasa works with the restored data. The command only watches. If the restore didn't work, `acasa-hostd` deletes what was unpacked.
+
+**Unpacking** trusts nothing, because whoever has the recovery key can write a backup. The command reads the names in the file first: nothing outside, nothing twice, no device, no setuid, and each folder before what is in it, so nothing can go through a link. Then `tar` runs in a unit of its own, without network or devices, and can write to one new folder. What `acasa-hostd` accepts of it is in [apps.md](apps.md).
+
+**An app that is on this server already stays as it is.** A restore never replaces its data.
+
+**While an app is still coming back, there is no new backup,** or half a server would become the newest one. The alert comes after the usual time. Another restore has to wait until `acasa-hostd` has seen how the last one ended, which takes seconds.
 
 | The admins of this server | Afterwards |
 | --- | --- |
 | One of them is an admin in the backup, too | They stay, with today's passwords |
 | There is none yet, or none is in the backup | The server waits for its owner. The command prints a setup code and the names of the restored admins. Whoever enters the code with one of these names gets that account. If the code is lost, `sudo acasa admin reset` makes a new one |
 
-**`acasa restore --undo`** does the same with the data from before, in `backup/before-restore`. If the restore took the admins away, they come back, unless their credentials were damaged then. It can be undone, too. After 30 days, the nightly backup deletes that data. A server without nightly backups keeps it.
+**`acasa restore --undo`** does the same with the data from before, in `backup/before-restore`. The apps that came with the restore stay, because somebody may have worked in them. An admin can delete them in the store. If the restore took the admins away, they come back, unless their credentials were damaged then. It can be undone, too. After 30 days, the nightly backup deletes that data. A server without nightly backups keeps it.
 
 A server that was restored from another folder makes its own backups there from then on.
 
@@ -80,6 +88,9 @@ A server that was restored from another folder makes its own backups there from 
 | The disk isn't connected | The backup fails, nothing is written into the empty folder, and the alert comes |
 | The command is killed, or the power goes | The report stays as it was. After two days without a good backup, the alert comes |
 | acasa doesn't work with the restored data, or the power goes | The data from before is back, with its admins or its setup code |
+| There is no Docker or no internet after a restore | The app waits, and the store says so. `acasa-hostd` goes on trying, also after a restart |
+| The signature of an app doesn't fit, or somebody prepared its files | The command names it and asks whether to go on without it. A version that was blocked before the backup comes back with its data, but doesn't start |
+| The disk fills up while unpacking | Nothing has changed, and what was unpacked is deleted |
 | The recovery key is lost with the server | Nobody can read the backup |
 | Somebody puts an older state of the folder back | acasa can't notice |
 
@@ -94,6 +105,7 @@ A server that was restored from another folder makes its own backups there from 
 
 - `internal/backup` uses the real restic: each file in the folder changed, shortened and missing, prepared sets, pipes and links, a wrong and a damaged key, a missing disk, and a stop at 12 moments, and a disk that loses what was just written.
 - `internal/backup/apps_test.go` and `internal/hostd/apps_pack_test.go`: an app that is busy, missing or doesn't start again, a power cut while it is stopped, and sets with prepared apps.
+- `internal/backup/unpack_test.go` and `internal/hostd/apps_restore_test.go`: names and folders that somebody prepared, a restore that went back, Docker and the internet away, and a port that is taken.
 - `internal/backup/dbcopy`: copies while acasad writes, databases of every older version, newer, damaged and prepared ones.
 - `test/vm` `TestBackup`: the limits of restic as root, the key in the list of processes and the log, power cuts, both disks full, a disk that is gone, and acasa running on a database from a backup.
 - `internal/updates/restore_test.go`: a stop after every change to the disk, and another one during the repair.
@@ -104,5 +116,5 @@ Step 4 is done when a wiped VM returns to its previous state from a restic backu
 ## Not yet
 
 - **The list of Linux users,** `hostd/state/linux-users.json`. Nothing writes it yet. Before something does, it has to be in the backup, or restored files belong to nobody.
-- Apps in a restore, and people's files. Every month, restore one random app into a temporary folder and check it.
+- People's files. Every month, restore one random app into a temporary folder and check it.
 - SFTP, S3 and another acasa server. Rules for old backups.
