@@ -22,10 +22,13 @@ type Port struct {
 	Protocol string // tcp or udp
 }
 
-// taken are the usual ports of SSH and acasa, those of the gateway, and the ones
-// that this server really uses.
+// taken are the usual ports of SSH and acasa, those of the gateway (8100-8999
+// and 18000-18999), and the ones that this server really uses.
 func (app App) taken(port uint16) bool {
-	return port == 22 || port == 80 || port == 443 || port >= 8100 && port <= 8999 || slices.Contains(app.ServerPorts, port)
+	return port == 22 || port == 80 || port == 443 ||
+		port >= 8100 && port <= 8999 ||
+		port >= 18000 && port <= 18999 ||
+		slices.Contains(app.ServerPorts, port)
 }
 
 // publish adds the ports of app.yaml. A Compose file can't have any.

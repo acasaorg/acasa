@@ -114,6 +114,8 @@ func TestPorts(t *testing.T) {
 		{"a page on a port of the system", "port", func(a *App) { a.Web.Host = 1023 }},
 		{"the first gateway port", "port", func(a *App) { a.Web.Host = 8100 }},
 		{"the last gateway port", "port", func(a *App) { a.Web.Host = 8999 }},
+		{"the first reserved 18000 port", "port", func(a *App) { a.Web.Host = 18000 }},
+		{"the last reserved 18000 port", "port", func(a *App) { a.Web.Host = 18999 }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			app := example()
