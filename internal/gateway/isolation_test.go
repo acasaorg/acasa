@@ -62,41 +62,6 @@ func TestUnknownHostRefusedWith421(t *testing.T) {
 	if resAllowed.StatusCode != http.StatusOK || string(bodyAllowed) != "hello" {
 		t.Fatalf("admin extra host got %d %s, want 200 hello", resAllowed.StatusCode, bodyAllowed)
 	}
-
-	// Provider hosts count ONLY for requests arriving through that provider.
-	h.SetProviderHosts("photos", "tailscale", []string{"https://photos.tailnet.ts.net"})
-	reqProvOnLAN, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+at(photos.Port)+"/", nil)
-	reqProvOnLAN.Host = "photos.tailnet.ts.net"
-	reqProvOnLAN.AddCookie(&http.Cookie{Name: accounts.PlainCookie, Value: token("ana")})
-	resLAN, err := http.DefaultTransport.RoundTrip(reqProvOnLAN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resLAN.Body.Close()
-	if resLAN.StatusCode != http.StatusMisdirectedRequest {
-		t.Fatalf("provider host on LAN got %d, want 421", resLAN.StatusCode)
-	}
-
-	// ThroughProvider("photos", "tailscale", ...) accepts its own host and rejects another provider's host.
-	through := h.ThroughProvider("photos", "tailscale", func(*http.Request) (accounts.Peer, error) {
-		return accounts.Peer{}, nil
-	})
-	recOK := httptest.NewRecorder()
-	reqTS := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://photos.tailnet.ts.net/", nil)
-	reqTS.TLS = &tls.ConnectionState{}
-	reqTS.AddCookie(&http.Cookie{Name: accounts.SecureCookie, Value: token("ana")})
-	through.ServeHTTP(recOK, reqTS)
-	if recOK.Code != http.StatusOK {
-		t.Fatalf("Tailscale provider host through Tailscale got %d %s, want 200", recOK.Code, recOK.Body.String())
-	}
-	recWrong := httptest.NewRecorder()
-	reqWrong := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://other.example.org/", nil)
-	reqWrong.TLS = &tls.ConnectionState{}
-	reqWrong.AddCookie(&http.Cookie{Name: accounts.SecureCookie, Value: token("ana")})
-	through.ServeHTTP(recWrong, reqWrong)
-	if recWrong.Code != http.StatusMisdirectedRequest {
-		t.Fatalf("wrong host through Tailscale got %d, want 421", recWrong.Code)
-	}
 }
 
 func TestCrossAppOriginEnforcement(t *testing.T) {

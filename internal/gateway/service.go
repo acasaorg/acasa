@@ -71,11 +71,10 @@ type Service struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	mu            sync.Mutex
-	ports         map[string]*port
-	appPorts      map[string]uint16
-	extraHosts    []string
-	providerHosts map[string][]string // app+"\x00"+provider -> URLs/hosts
+	mu         sync.Mutex
+	ports      map[string]*port
+	appPorts   map[string]uint16
+	extraHosts []string
 }
 
 type port struct {
@@ -91,7 +90,7 @@ func NewService(db *database.DB, people *accounts.Service, acasa netip.AddrPort)
 	s := &Service{
 		db: db, read: store.New(db.Read()), people: people, acasa: acasa,
 		first: firstPort, last: lastPort, retryPort: retryPort, stopWithin: stopWithin,
-		ports: map[string]*port{}, appPorts: map[string]uint16{}, providerHosts: map[string][]string{},
+		ports: map[string]*port{}, appPorts: map[string]uint16{},
 	}
 	s.gate = New(Options{
 		Authenticate: s.authenticate,
@@ -125,19 +124,6 @@ func (s *Service) SetExtraHosts(hosts []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.extraHosts = slices.Clone(hosts)
-}
-
-// SetProviderHosts records the published URLs/hosts that provider uses for app.
-// Those names are accepted only for requests arriving through that provider.
-func (s *Service) SetProviderHosts(app, provider string, hosts []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := app + "\x00" + provider
-	if len(hosts) == 0 {
-		delete(s.providerHosts, key)
-		return
-	}
-	s.providerHosts[key] = slices.Clone(hosts)
 }
 
 func (s *Service) write(ctx context.Context, fn func(*store.Queries) error) error {
@@ -502,49 +488,28 @@ type Identify func(*http.Request) (accounts.Peer, error)
 
 type (
 	identifyKey struct{}
-	providerKey struct{}
+	homeKey     struct{}
 )
 
 // Through is the way to an app through one remote access provider. It belongs on
-// a Unix socket that only this provider can reach, the target of its Publish.
-// The ports for apps never believe what a provider writes.
-func (s *Service) Through(app string, identify Identify) http.Handler {
-	return s.ThroughProvider(app, "", identify)
-}
-
-// ThroughProvider is like Through and tags the request with provider so the
-// Host allowlist accepts URLs published by that provider only.
-func (s *Service) ThroughProvider(app, provider string, identify Identify) http.Handler {
+// a Unix socket, the target of its Publish, and whoever serves that has checked the
+// name in the request. home is the address of acasa on this way, for the sign-in
+// page. The ports for apps never believe what a provider writes.
+func (s *Service) Through(app, home string, identify Identify) http.Handler {
 	next := s.gate.Handler(app)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), identifyKey{}, identify)
-		if provider != "" {
-			ctx = context.WithValue(ctx, providerKey{}, provider)
-		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, homeKey{}, home)))
 	})
 }
 
 func (s *Service) allowedHosts(r *http.Request, app string) ([]string, uint16) {
-	s.mu.Lock()
-	appPort := s.appPorts[app]
-	extra := slices.Clone(s.extraHosts)
-	prov, hasProv := r.Context().Value(providerKey{}).(string)
-	var provHosts []string
-	if hasProv && prov != "" {
-		provHosts = slices.Clone(s.providerHosts[app+"\x00"+prov])
-	}
-	s.mu.Unlock()
-
-	if hasProv && prov != "" {
-		// Provider traffic is restricted to that provider's published URLs.
-		return provHosts, 0
-	}
 	if r.Context().Value(identifyKey{}) != nil {
-		// Legacy Through() without a provider name does not know published names.
-		return nil, 0
+		return nil, 0 // see Through
 	}
-	return localAllowedHosts(extra), appPort
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return localAllowedHosts(slices.Clone(s.extraHosts)), s.appPorts[app]
 }
 
 // tokensOf finds the sessions of acasa. Unlike in acasa's own API, Authorization
@@ -563,7 +528,11 @@ func tokensOf(r *http.Request) ([]string, error) {
 // and no address to go back to, so no link can lead somewhere else.
 func (s *Service) signIn(r *http.Request, app string) string {
 	if r.Context().Value(identifyKey{}) != nil {
-		return "" // acasa has another name there, which only the provider knows
+		home, _ := r.Context().Value(homeKey{}).(string)
+		if home == "" {
+			return ""
+		}
+		return home + "/?" + url.Values{"app": {app}}.Encode()
 	}
 	host := (&url.URL{Host: r.Host}).Hostname()
 	if host == "" {

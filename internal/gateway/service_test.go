@@ -374,7 +374,7 @@ func TestThroughAProvider(t *testing.T) {
 	session, err := h.people.SignInPeer(t.Context(), phone, "")
 	h.ok(err)
 
-	way := h.Through("photos", func(r *http.Request) (accounts.Peer, error) {
+	way := h.Through("photos", "https://acasa.tailnet.ts.net", func(r *http.Request) (accounts.Peer, error) {
 		switch {
 		case r.Header.Get("X-Acasa-Gateway-Token") != "secret":
 			return accounts.Peer{}, ErrNotAllowed
@@ -383,12 +383,14 @@ func TestThroughAProvider(t *testing.T) {
 		}
 		return phone, nil
 	})
+	var to string
 	through := func(token, ref string) int {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		r.RemoteAddr = "@"
 		r.Header = http.Header{"X-Acasa-Gateway-Token": {token}, "X-Acasa-Peer-Ref": {ref}, "Authorization": {"Bearer " + session}, "Accept": {"text/html"}}
 		rec := httptest.NewRecorder()
 		way.ServeHTTP(rec, r)
+		to = rec.Header().Get("Location")
 		return rec.Code
 	}
 	if through("secret", "1") != 200 {
@@ -399,8 +401,11 @@ func TestThroughAProvider(t *testing.T) {
 			t.Errorf("the app got %s", name)
 		}
 	}
-	if through("wrong", "1") != 403 || through("secret", "2") != 401 {
+	if through("wrong", "1") != 403 {
 		t.Error("somebody else came in")
+	}
+	if through("secret", "2") != 303 || to != "https://acasa.tailnet.ts.net/?app=photos" {
+		t.Error("somebody who has to sign in gets to", to)
 	}
 	forged := http.Header{"X-Acasa-Gateway-Token": {"secret"}, "X-Acasa-Peer-Ref": {"1"}, "Authorization": {"Bearer " + session}}
 	if status, _ := h.visit(photos.Port, "", forged); status != 401 {

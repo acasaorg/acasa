@@ -584,7 +584,7 @@ func TestTSNetIsolationAttacksAndTSControlURLIgnored(t *testing.T) {
 		t.Fatalf("Publish app-b: %v", err)
 	}
 
-	// Main node accepts ONE household HTTP app, refuses a second (shared_hostname_cookies).
+	// The main node has several household apps, each on a port of its own.
 	sockHome := startGatewayUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "HOME")
 	}))
@@ -597,8 +597,14 @@ func TestTSNetIsolationAttacksAndTSControlURLIgnored(t *testing.T) {
 	if _, err := p.Publish(t.Context(), &v1alpha1.PublishRequest{
 		Id: "pub-home-2", Name: "home-two", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
 		Port: 8082, Target: sockHome, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
-	}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "shared_hostname_cookies") {
-		t.Fatalf("second main-node HTTP app err = %v, want FailedPrecondition shared_hostname_cookies", err)
+	}); err != nil {
+		t.Fatalf("Publish home-2: %v", err)
+	}
+	if _, err := p.Publish(t.Context(), &v1alpha1.PublishRequest{
+		Id: "pub-home-3", Name: "home-three", Protocol: v1alpha1.Protocol_PROTOCOL_HTTP,
+		Port: 8082, Target: sockHome, Audience: v1alpha1.Audience_AUDIENCE_PRIVATE_NETWORK,
+	}); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("a port that another app has: %v, want AlreadyExists", err)
 	}
 
 	// TCP publication refuses before gateway token is set, works after.
