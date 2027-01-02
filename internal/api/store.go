@@ -245,7 +245,7 @@ func addStore(r *routes) {
 			out.Apps = append(out.Apps, sum)
 		}
 		for _, id := range slices.Sorted(maps.Keys(now.apps)) {
-			if _, ok := s.CatalogueApp(id); ok || !now.apps[id].Installed() || !now.shows(id) {
+			if _, ok := s.CatalogueApp(id); ok || !now.shows(id) {
 				continue
 			}
 			sum := StoreAppSummary{ID: id, Name: id, Category: "tools", Version: now.apps[id].Version, Source: appstore.SourceCatalogue, Maintainers: []string{}}
@@ -267,8 +267,9 @@ func addStore(r *routes) {
 		}
 		inst := now.apps[in.ID]
 		hasInst := inst.Installed()
+		_, isHere := now.apps[in.ID] // perhaps only its data
 		cat, hasCat := s.CatalogueApp(in.ID)
-		if !hasCat && !hasInst || !now.shows(in.ID) {
+		if !hasCat && !isHere || !now.shows(in.ID) {
 			return nil, appstore.ErrNotFound
 		}
 

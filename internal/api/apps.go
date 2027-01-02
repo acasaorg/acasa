@@ -5,6 +5,9 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/acasaorg/acasa/internal/appstore"
+	"github.com/acasaorg/acasa/internal/live"
 )
 
 // App is an app that this server runs.
@@ -46,13 +49,21 @@ func addApps(r *routes) {
 		OperationID: "give-app", Method: http.MethodPut, Path: "/api/v1/apps/{id}/people/{account}",
 		Summary: "Let a member open an app",
 	}, func(ctx context.Context, in *appPersonInput) (*none, error) {
-		return nil, s.Give(ctx, in.ID, in.Account)
+		return nil, r.changed(s.Give(ctx, in.ID, in.Account))
 	})
 
 	add(r, admins, huma.Operation{
 		OperationID: "take-app", Method: http.MethodDelete, Path: "/api/v1/apps/{id}/people/{account}",
 		Summary: "Take an app away from a member, and end their open connections to it",
 	}, func(ctx context.Context, in *appPersonInput) (*none, error) {
-		return nil, s.Take(ctx, in.ID, in.Account)
+		return nil, r.changed(s.Take(ctx, in.ID, in.Account))
 	})
+}
+
+// changed tells every open page that somebody may open other apps than before.
+func (r *routes) changed(err error) error {
+	if err == nil {
+		r.Live.Publish(live.Event{Key: "apps", Data: appstore.Changed{}, Everybody: true})
+	}
+	return err
 }

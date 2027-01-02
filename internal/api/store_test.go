@@ -84,6 +84,15 @@ func TestTheStore(t *testing.T) {
 		t.Errorf("a member sees %v", apps)
 	}
 
+	// An app that left the list can still be deleted when only its data is here.
+	s.host.Put(&hostdv1.GetAppResponse{AppId: "old-app", Version: "1.0.0", EverFinished: true, Removed: true, State: hostdv1.AppState_APP_STATE_REMOVED})
+	s.want(s.send(request{method: "GET", path: "/api/v1/store/apps/old-app", token: ana}), 200, "")
+	a = s.send(request{method: "GET", path: "/api/v1/store/apps", token: ana})
+	s.want(a, 200, "")
+	if !strings.Contains(a.Body.String(), `"old-app"`) {
+		t.Errorf("got %s", a.Body)
+	}
+
 	const remove = "/api/v1/store/apps/old-app/delete"
 	s.want(s.send(request{method: "POST", path: remove, token: ion, body: fields("password", otherPassword)}), 403, "admins_only")
 	s.want(s.send(request{method: "POST", path: remove, token: ana, body: fields("password", "wrong wrong wrong")}), 403, "wrong_name_or_password")

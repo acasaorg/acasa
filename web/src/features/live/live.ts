@@ -174,8 +174,7 @@ export class Live {
         this.updatingSince = "updating_to" in event && event.updating_to ? Date.now() : 0;
         break;
       case "apps":
-        // An admin also hears the end of the job, and that comes later.
-        if (this.role !== "admin") this.appsChanged();
+        this.appsChanged();
         break;
       case "remote_access":
         void this.queries.invalidateQueries({ queryKey: remoteStatusKey });
