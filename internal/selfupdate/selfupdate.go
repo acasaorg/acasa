@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"path/filepath"
@@ -48,6 +49,9 @@ const (
 
 // overdue is how long looking may fail before the home page says so.
 const overdue = 7 * 24 * time.Hour
+
+// lookTime is longer than acasa-hostd waits for a new look.
+const lookTime = time.Minute
 
 // Status is everything that an admin can see about updates.
 type Status struct {
@@ -224,7 +228,7 @@ func (s *Service) offer(l *channel.List, r *channel.Release) *Offer {
 	return o
 }
 
-// Look asks the website now. Its problem is a part of the status, not an error.
+// Look asks GitHub now, through acasa-hostd. Its problem is a part of the status, not an error.
 // With asked, somebody wants to know, and doesn't wait for the turn of this server.
 func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	s.looking.Lock()
@@ -241,7 +245,7 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	if l != nil {
 		seen = l.Seen()
 	}
-	file, problem := s.Source.File(ctx, s.channel)
+	file, problem := s.load(ctx)
 	if ctx.Err() != nil {
 		return Status{}, ctx.Err() // nobody knows whether it would have worked
 	}
@@ -254,7 +258,7 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 		}
 	}
 	if problemOf(problem) != Unreachable {
-		s.show(ctx, file)
+		s.show(ctx)
 	}
 	if problem != nil {
 		slog.Warn("looking for a new version didn't work", "error", problem)
@@ -272,13 +276,26 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	return s.tell(ctx)
 }
 
-// show lets acasa-hostd see every list, without asking for a version. So it
-// knows the newest numbers itself, and nobody who takes over acasad later can
-// come with an older list. A wrong one goes into its audit log.
-func (s *Service) show(ctx context.Context, file []byte) {
+// load returns the newest list. acasa-hostd has it, and never asks acasad for one.
+func (s *Service) load(ctx context.Context) ([]byte, error) {
+	ctx, stop := context.WithTimeout(ctx, lookTime)
+	defer stop()
+	res, err := s.Host.GetLists(ctx, &hostdv1.GetListsRequest{Look: true})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", channel.ErrUnreachable, err)
+	}
+	if !res.GetVersions().GetNewest() {
+		return nil, channel.ErrUnreachable
+	}
+	return res.GetVersions().GetText(), nil
+}
+
+// show lets acasa-hostd read the list, without asking for a version. So it knows
+// the newest numbers and what is withdrawn. A wrong one goes into its audit log.
+func (s *Service) show(ctx context.Context) {
 	ctx, stop := context.WithTimeout(ctx, hostTime)
 	defer stop()
-	_, err := s.Host.MakePlan(ctx, planFor(file[:min(len(file), channel.MaxFile)], ""))
+	_, err := s.Host.MakePlan(ctx, planFor(""))
 	if reason := accounts.HostReason(err); reason != "NOT_OFFERED" {
 		slog.Warn("acasa-hostd doesn't accept the list of releases", "reason", reason, "error", err)
 	}

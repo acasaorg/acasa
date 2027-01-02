@@ -19,6 +19,7 @@ import (
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/catalogue/testsign"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/platform"
 )
 
@@ -227,6 +228,7 @@ func setupAppServer(t *testing.T) (*Server, *stubRuntime, string, *time.Time) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	srv.ConfigureLists(&Lists{Folder: t.TempDir()})
 	rt := newStubRuntime()
 	srv.ConfigureApps(AppConfig{
 		AppsDir:       appsDir,
@@ -242,7 +244,7 @@ func setupAppServer(t *testing.T) (*Server, *stubRuntime, string, *time.Time) {
 	return srv, rt, appsDir, &now
 }
 
-func uptimeKumaReq(t *testing.T, seq uint64, version string, compose string, now time.Time) *hostdv1.InstallAppRequest {
+func uptimeKumaReq(t *testing.T, srv *Server, seq uint64, version string, compose string, now time.Time) *hostdv1.InstallAppRequest {
 	t.Helper()
 	if compose == "" {
 		compose = `services:
@@ -278,12 +280,12 @@ func uptimeKumaReq(t *testing.T, seq uint64, version string, compose string, now
 	if err != nil {
 		t.Fatal(err)
 	}
+	gives(t, srv, lists.Apps, envRaw)
 	return &hostdv1.InstallAppRequest{
-		AppId:             "uptime-kuma",
-		Version:           version,
-		CatalogueEnvelope: envRaw,
-		ManifestJson:      mRaw,
-		ComposeYaml:       cRaw,
+		AppId:        "uptime-kuma",
+		Version:      version,
+		ManifestJson: mRaw,
+		ComposeYaml:  cRaw,
 	}
 }
 
@@ -310,7 +312,7 @@ func TestAppLifecycleHappyPathAndDataPersistence(t *testing.T) {
 	}
 
 	// InstallApp starts Uptime Kuma on 127.0.0.1:20000+.
-	inst, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now))
+	inst, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now))
 	if err != nil {
 		t.Fatalf("InstallApp: %v", err)
 	}
@@ -360,14 +362,14 @@ func TestAppLifecycleHappyPathAndDataPersistence(t *testing.T) {
 	}
 
 	// Reinstall different version over retained finished data is refused.
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 2, "2.6.0", "", *now)); err == nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 2, "2.6.0", "", *now)); err == nil {
 		t.Fatal("expected VERSION_MISMATCH")
 	} else if c, r := errorReason(err); c != codes.FailedPrecondition || r != "VERSION_MISMATCH" {
 		t.Fatalf("got (%v, %q), want (FailedPrecondition, VERSION_MISMATCH)", c, r)
 	}
 
 	// Reinstall same version reuses retained data without emptying.
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 3, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 3, "2.5.13", "", *now)); err != nil {
 		t.Fatalf("reinstall same version: %v", err)
 	}
 	data, err = os.ReadFile(marker)
@@ -400,7 +402,7 @@ func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
     volumes:
       - ${APP_DATA}/data:/app/data
 `
-	_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 5, "2.5.13", privCompose, *now))
+	_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 5, "2.5.13", privCompose, *now))
 	if c, r := errorReason(err); c != codes.PermissionDenied || r != "COMPOSE_EXCEPTION" {
 		t.Fatalf("privileged app got (%v, %q, %v), want (PermissionDenied, COMPOSE_EXCEPTION)", c, r, err)
 	}
@@ -412,13 +414,13 @@ func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
 	}
 
 	// Catalogue sequence rollback (seq 4 < persisted 5) must be refused.
-	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, 4, "2.5.13", "", *now))
+	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 4, "2.5.13", "", *now))
 	if c, r := errorReason(err); c != codes.FailedPrecondition || r != "CATALOGUE_ROLLBACK" {
 		t.Fatalf("rollback got (%v, %q), want (FailedPrecondition, CATALOGUE_ROLLBACK)", c, r)
 	}
 
 	// Tampered compose digest must be refused.
-	bad := uptimeKumaReq(t, 6, "2.5.13", "", *now)
+	bad := uptimeKumaReq(t, srv, 6, "2.5.13", "", *now)
 	bad.ComposeYaml = append(bad.ComposeYaml, '\n')
 	_, err = srv.InstallApp(t.Context(), bad)
 	if c, r := errorReason(err); c != codes.FailedPrecondition || r != "DIGEST_MISMATCH" {
@@ -427,7 +429,7 @@ func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
 
 	// Install valid version at seq 7, then receive seq 8 that blocks 2.5.13:
 	// StartApp must now refuse to restart the newly blocked version.
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 7, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 7, "2.5.13", "", *now)); err != nil {
 		t.Fatalf("InstallApp: %v", err)
 	}
 	if _, err := srv.StopApp(t.Context(), &hostdv1.StopAppRequest{AppId: "uptime-kuma"}); err != nil {
@@ -446,8 +448,8 @@ func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := uptimeKumaReq(t, 8, "2.5.13", "", *now)
-	req.CatalogueEnvelope = blockEnv
+	req := uptimeKumaReq(t, srv, 8, "2.5.13", "", *now)
+	gives(t, srv, lists.Apps, blockEnv)
 	if _, err := srv.InstallApp(t.Context(), req); err == nil {
 		t.Fatal("expected VERSION_BLOCKED on InstallApp")
 	}
@@ -465,7 +467,7 @@ func TestAppUnfinishedRetryAndDockerDownAndDiskFull(t *testing.T) {
 	if _, err := srv.GetStatus(t.Context(), &hostdv1.GetStatusRequest{}); err != nil {
 		t.Fatalf("GetStatus with Docker down: %v", err)
 	}
-	_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now))
+	_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now))
 	if c, r := errorReason(err); c != codes.Unavailable || r != "DOCKER_UNAVAILABLE" {
 		t.Fatalf("Docker down got (%v, %q), want (Unavailable, DOCKER_UNAVAILABLE)", c, r)
 	}
@@ -480,7 +482,7 @@ func TestAppUnfinishedRetryAndDockerDownAndDiskFull(t *testing.T) {
 		return 10 << 30, nil
 	}
 	srv.mu.Unlock()
-	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, 2, "2.5.13", "", *now))
+	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 2, "2.5.13", "", *now))
 	if c, r := errorReason(err); c != codes.ResourceExhausted || r != "NO_SPACE" {
 		t.Fatalf("full docker disk got (%v, %q), want (ResourceExhausted, NO_SPACE)", c, r)
 	}
@@ -490,7 +492,7 @@ func TestAppUnfinishedRetryAndDockerDownAndDiskFull(t *testing.T) {
 
 	// Pull returning ErrNoSpace returns NO_SPACE.
 	rt.pullErr = platform.ErrNoSpace
-	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, 3, "2.5.13", "", *now))
+	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 3, "2.5.13", "", *now))
 	if c, r := errorReason(err); c != codes.ResourceExhausted || r != "NO_SPACE" {
 		t.Fatalf("pull ENOSPC got (%v, %q), want (ResourceExhausted, NO_SPACE)", c, r)
 	}
@@ -499,7 +501,7 @@ func TestAppUnfinishedRetryAndDockerDownAndDiskFull(t *testing.T) {
 	// Health check failure leaves ever_finished=false; writing half-init file into data/
 	// is safely emptied on retry.
 	rt.healthErr = apps.ErrHealthCheckFailed
-	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, 4, "2.5.13", "", *now))
+	_, err = srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 4, "2.5.13", "", *now))
 	if c, r := errorReason(err); c != codes.DeadlineExceeded || r != "HEALTH_CHECK_FAILED" {
 		t.Fatalf("health fail got (%v, %q), want (DeadlineExceeded, HEALTH_CHECK_FAILED)", c, r)
 	}
@@ -509,7 +511,7 @@ func TestAppUnfinishedRetryAndDockerDownAndDiskFull(t *testing.T) {
 	}
 
 	rt.healthErr = nil
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 5, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 5, "2.5.13", "", *now)); err != nil {
 		t.Fatalf("retry after unfinished install: %v", err)
 	}
 	if _, err := os.Stat(halfInit); !errors.Is(err, os.ErrNotExist) {
@@ -524,7 +526,7 @@ func TestAppConcurrencyDoesNotBlockGetStatus(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now))
+		_, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now))
 		done <- err
 	}()
 
@@ -555,7 +557,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 	srv, rt, appsDir, now := setupAppServer(t)
 
 	// 1. Oversized version rejected upfront before touching audit or catalogue.
-	badVer := uptimeKumaReq(t, 1, "2.5.13", "", *now)
+	badVer := uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)
 	badVer.Version = strings.Repeat("1", 65)
 	if _, err := srv.InstallApp(t.Context(), badVer); err == nil {
 		t.Fatal("expected BAD_VERSION")
@@ -571,7 +573,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
     volumes:
       - ${APP_DATA}/data:/app/data
 `
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", privCompose, *now)); err == nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", privCompose, *now)); err == nil {
 		t.Fatal("expected COMPOSE_EXCEPTION")
 	}
 	if _, err := os.Stat(srv.appsStatePath()); !errors.Is(err, os.ErrNotExist) {
@@ -606,8 +608,9 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		gives(t, srv, lists.Apps, envRaw)
 		_, err = srv.InstallApp(t.Context(), &hostdv1.InstallAppRequest{
-			AppId: "uptime-kuma", Version: "2.5.13", CatalogueEnvelope: envRaw, ManifestJson: mRaw, ComposeYaml: cRaw,
+			AppId: "uptime-kuma", Version: "2.5.13", ManifestJson: mRaw, ComposeYaml: cRaw,
 		})
 		if c, r := errorReason(err); c != codes.InvalidArgument || r != "COMPOSE_PORT" {
 			t.Fatalf("extra port %d collision got (%v, %q), want (InvalidArgument, COMPOSE_PORT)", collidePort, c, r)
@@ -625,7 +628,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.mu.Unlock()
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 6, "2.5.13", "", *now)); err == nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 6, "2.5.13", "", *now)); err == nil {
 		t.Fatal("expected VERSION_BLOCKED from persisted blocklist")
 	} else if c, r := errorReason(err); c != codes.FailedPrecondition || r != "VERSION_BLOCKED" {
 		t.Fatalf("persisted blocklist got (%v, %q), want (FailedPrecondition, VERSION_BLOCKED)", c, r)
@@ -638,7 +641,7 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.mu.Unlock()
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 7, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 7, "2.5.13", "", *now)); err != nil {
 		t.Fatalf("InstallApp: %v", err)
 	}
 
@@ -692,7 +695,7 @@ func TestListApps(t *testing.T) {
 	if got := list(); len(got) != 0 {
 		t.Fatalf("an empty server has %v", got)
 	}
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 	// One that is just being made isn't an app, and a broken one doesn't hide the others.

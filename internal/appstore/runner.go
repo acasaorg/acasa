@@ -88,7 +88,8 @@ var (
 )
 
 const (
-	maxList     = 512 << 10 // the limits of acasa-hostd
+	// lookTime is longer than acasa-hostd waits for a new look.
+	lookTime    = time.Minute
 	maxManifest = 64 << 10
 	maxCompose  = 32 << 10
 
@@ -145,7 +146,6 @@ type Runner struct {
 }
 
 type signedList struct {
-	raw   []byte
 	index *catalogue.VerifiedIndex
 }
 
@@ -432,34 +432,34 @@ func (r *Runner) install(ctx context.Context, in input) error {
 		slog.Warn("an app doesn't start again, so its image is downloaded", "app", in.App)
 		in.Version = app.Version
 	}
-	list, manifest, compose, err := r.release(ctx, in)
+	manifest, compose, err := r.release(ctx, in)
 	if err != nil {
 		return err
 	}
 	_, err = r.host.InstallApp(ctx, &hostdv1.InstallAppRequest{
-		AppId: in.App, Version: in.Version, CatalogueEnvelope: list, ManifestJson: manifest, ComposeYaml: compose,
+		AppId: in.App, Version: in.Version, ManifestJson: manifest, ComposeYaml: compose,
 	})
 	return err
 }
 
-// release loads the signed files of a version.
-func (r *Runner) release(ctx context.Context, in input) (raw, manifest, compose []byte, err error) {
+// release loads the files of a version, and compares them with the list.
+func (r *Runner) release(ctx context.Context, in input) (manifest, compose []byte, err error) {
 	list, err := r.load(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	folder := "apps/" + in.App + "/" + in.Version + "/"
 	if _, err := list.index.LookupRelease(in.App, in.Version); err != nil {
-		return nil, nil, nil, err // before anything untrusted is part of an address
+		return nil, nil, err // before anything untrusted is part of an address
 	}
 	if manifest, err = r.source.Small(ctx, folder+"manifest.json", maxManifest); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	if compose, err = r.source.Small(ctx, folder+"compose.yaml", maxCompose); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	_, _, err = list.index.VerifyReleasePayloads(in.App, in.Version, manifest, compose)
-	return list.raw, manifest, compose, err
+	return manifest, compose, err
 }
 
 func (r *Runner) start(ctx context.Context, in input) error {
@@ -598,7 +598,7 @@ func (r *Runner) refresh(age time.Duration) <-chan struct{} {
 		return done
 	}
 	r.loading = done
-	go func() { // Small ends by itself
+	go func() { // fetch ends by itself
 		signed, problem := r.fetch(context.Background())
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -612,11 +612,14 @@ func (r *Runner) refresh(age time.Duration) <-chan struct{} {
 }
 
 func (r *Runner) fetch(ctx context.Context) (*signedList, Offers) {
-	raw, err := r.source.Small(ctx, "apps/index.json", maxList)
-	if err != nil {
+	ctx, stop := context.WithTimeout(ctx, lookTime)
+	defer stop()
+	res, err := r.host.GetLists(ctx, &hostdv1.GetListsRequest{Look: true})
+	if err != nil || !res.GetApps().GetNewest() {
 		slog.Warn("the list of apps can't be loaded", "error", err)
 		return nil, OffersUnreachable
 	}
+	raw := res.GetApps().GetText()
 	r.mu.Lock()
 	lowest := uint64(1)
 	if r.signed != nil {
@@ -628,7 +631,7 @@ func (r *Runner) fetch(ctx context.Context) (*signedList, Offers) {
 		slog.Warn("the list of apps can't be trusted", "error", err)
 		return nil, OffersUntrusted
 	}
-	return &signedList{raw: raw, index: index}, OffersReady
+	return &signedList{index: index}, OffersReady
 }
 
 // codesOf are the words for the reasons of acasa-hostd.
@@ -642,6 +645,8 @@ var codesOf = map[string]string{
 	"AUDIT_LOG_BROKEN":             "audit_log_broken",
 	"BUSY":                         "app_busy",
 	"CANCELED":                     "host_unavailable",
+	"LIST_ENDED":                   "app_list_expired",
+	"LIST_MISSING":                 "app_list_unreachable",
 	"CATALOGUE_EXPIRED":            "app_list_expired",
 	"CATALOGUE_INVALID":            "app_list_untrusted",
 	"CATALOGUE_ROLLBACK":           "app_list_old",

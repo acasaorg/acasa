@@ -38,6 +38,7 @@ type Host struct {
 	hostdv1.HostServiceClient
 	Slow     time.Duration // how long InstallApp takes
 	OnUpdate func(from, to string) error
+	Site     *Site // where the list of apps is
 
 	mu    sync.Mutex
 	apps  map[string]*hostdv1.GetAppResponse
@@ -92,6 +93,14 @@ func (h *Host) next(call string) error {
 		return errs[0]
 	}
 	return nil
+}
+
+// GetLists implements the contract.
+func (h *Host) GetLists(context.Context, *hostdv1.GetListsRequest, ...grpc.CallOption) (*hostdv1.GetListsResponse, error) {
+	h.Site.mu.Lock()
+	defer h.Site.mu.Unlock()
+	text, ok := h.Site.files["/apps/index.json"]
+	return &hostdv1.GetListsResponse{Apps: &hostdv1.LoadedList{Text: text, Newest: ok}}, nil
 }
 
 // ListApps implements the contract.

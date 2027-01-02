@@ -40,7 +40,7 @@ func newUpdateBench(t *testing.T) *updateBench {
 	t.Helper()
 	srv, rt, appsDir, now := setupAppServer(t)
 	srv.giveUp = 20 * time.Millisecond
-	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, srv, 1, "2.5.13", "", *now)); err != nil {
 		t.Fatal(err)
 	}
 	b := &updateBench{t, srv, rt, appsDir, now}
@@ -59,9 +59,9 @@ func (b *updateBench) write(text string) {
 
 func (b *updateBench) prepare(version string) error {
 	b.t.Helper()
-	req := uptimeKumaReq(b.t, 2, version, newerCompose, *b.now)
+	req := uptimeKumaReq(b.t, b.srv, 2, version, newerCompose, *b.now)
 	_, err := b.srv.PrepareAppUpdate(b.t.Context(), &hostdv1.PrepareAppUpdateRequest{
-		AppId: kuma, Version: version, CatalogueEnvelope: req.GetCatalogueEnvelope(), ManifestJson: req.GetManifestJson(), ComposeYaml: req.GetComposeYaml(),
+		AppId: kuma, Version: version, ManifestJson: req.GetManifestJson(), ComposeYaml: req.GetComposeYaml(),
 	})
 	return err
 }

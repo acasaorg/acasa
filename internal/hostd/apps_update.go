@@ -117,7 +117,7 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 		return nil, err
 	}
 	defer s.releaseAppOp(appID)
-	manifest, _, err := s.verifyRelease(cfg, action, req)
+	manifest, _, list, err := s.verifyRelease(ctx, cfg, action, req)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (s *Server) PrepareAppUpdate(ctx context.Context, req *hostdv1.PrepareAppUp
 	if err != nil {
 		return nil, s.handleCheckRefusal(action, appID, version, err)
 	}
-	if err := storeRelease(dir, version, req.GetCatalogueEnvelope(), req.GetManifestJson(), req.GetComposeYaml(), cfg.SkipChown); err != nil {
+	if err := storeRelease(dir, version, list, req.GetManifestJson(), req.GetComposeYaml(), cfg.SkipChown); err != nil {
 		return nil, mapDiskErr(err)
 	}
 	folder := releaseFolder(dir, version)

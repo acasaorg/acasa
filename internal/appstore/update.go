@@ -76,12 +76,12 @@ func (r *Runner) update(ctx context.Context, in input) error {
 	case app.UpdateTo(in.Version) == "":
 		return ErrNoUpdate
 	}
-	list, manifest, compose, err := r.release(ctx, in)
+	manifest, compose, err := r.release(ctx, in)
 	if err != nil {
 		return err
 	}
 	if _, err := r.host.PrepareAppUpdate(ctx, &hostdv1.PrepareAppUpdateRequest{
-		AppId: in.App, Version: in.Version, CatalogueEnvelope: list, ManifestJson: manifest, ComposeYaml: compose,
+		AppId: in.App, Version: in.Version, ManifestJson: manifest, ComposeYaml: compose,
 	}); err != nil {
 		return err
 	}

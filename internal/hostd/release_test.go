@@ -16,6 +16,7 @@ import (
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/channel/testsign"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
 )
 
@@ -45,8 +46,30 @@ func (h *host) list(number uint64, change func(*channel.List)) []byte {
 	return testsign.File(1, l)
 }
 
-func update(list []byte, version string) *hostdv1.MakePlanRequest {
-	return &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_UpdateAcasa{UpdateAcasa: &hostdv1.UpdateAcasa{Releases: list, Version: version}}}
+// gives puts a list where acasa-hostd has the ones from GitHub.
+func gives(t *testing.T, s *Server, l lists.List, text []byte) {
+	t.Helper()
+	if err := l.Put(s.lists.Folder, text); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(s.lists.Folder, "*"))
+	for _, file := range files {
+		err = errors.Join(err, os.Chtimes(file, s.now(), s.now()))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// update asks for a version while GitHub has this list.
+func (h *host) update(list []byte, version string) *hostdv1.MakePlanRequest {
+	h.t.Helper()
+	gives(h.t, h.server, lists.Versions, list)
+	return updateTo(version)
+}
+
+func updateTo(version string) *hostdv1.MakePlanRequest {
+	return &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_UpdateAcasa{UpdateAcasa: &hostdv1.UpdateAcasa{Version: version}}}
 }
 
 // do makes a plan and proves it.
@@ -59,7 +82,7 @@ func (h *host) do(req *hostdv1.MakePlanRequest, proof *hostdv1.ConfirmPlanReques
 
 func (h *host) approve() {
 	h.t.Helper()
-	id, err := h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	id, err := h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("", err)
 	h.want("", h.confirm(id, withPassword(ana, anaPassword)))
 }
@@ -135,7 +158,7 @@ func TestAnApprovedUpdate(t *testing.T) {
 	}
 	_, err = h.deliver(0, archive)
 	h.want("UPDATE_OPEN", err)
-	_, err = h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	_, err = h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("UPDATE_OPEN", err)
 	_, err = h.client.CancelUpdate(t.Context(), &hostdv1.CancelUpdateRequest{})
 	h.want("UPDATE_OPEN", err)
@@ -186,7 +209,7 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 		version string
 		want    string
 	}{
-		"nothing":               {nil, "v1.1.0", "LIST_UNTRUSTED"},
+		"nothing":               {nil, "v1.1.0", "LIST_MISSING"},
 		"one byte changed":      {bytes.Replace(h.list(8, nil), []byte("content\":\"ey"), []byte("content\":\"ez"), 1), "v1.1.0", "LIST_UNTRUSTED"},
 		"an older list":         {h.list(6, nil), "v1.1.0", "LIST_UNTRUSTED"},
 		"another channel":       {h.list(8, func(l *channel.List) { l.Channel = "beta" }), "v1.1.0", "LIST_UNTRUSTED"},
@@ -200,7 +223,7 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 			l.Releases[0].Archives = map[string]channel.Archive{"other": l.Releases[0].Archives[channel.Processor]}
 		}), "v1.1.0", "NOT_OFFERED"},
 	} {
-		_, err := h.makePlan(update(c.list, c.version))
+		_, err := h.makePlan(h.update(c.list, c.version))
 		if got := reason(err); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
@@ -210,21 +233,21 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 	}
 
 	// Seeing a list is enough to refuse all older ones, also after a restart.
-	_, err := h.makePlan(update(h.list(8, nil), ""))
+	_, err := h.makePlan(h.update(h.list(8, nil), ""))
 	h.want("NOT_OFFERED", err)
-	_, err = h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	_, err = h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("LIST_UNTRUSTED", err)
 	h = h.again()
-	_, err = h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	_, err = h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("LIST_UNTRUSTED", err)
 	h.server.version = "v1.0.0-0.20261224-abc"
-	_, err = h.makePlan(update(h.list(9, nil), "v1.1.0"))
+	_, err = h.makePlan(h.update(h.list(9, nil), "v1.1.0"))
 	h.want("NO_CHANNEL", err)
 }
 
 func TestAnUpdateNeedsProof(t *testing.T) {
 	h := claimed(t)
-	id, err := h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	id, err := h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("", err)
 	h.want("WRONG_PROOF", h.confirm(id, withPassword(ana, ionPassword)))
 	_, err = h.deliver(0, archive)
@@ -232,7 +255,7 @@ func TestAnUpdateNeedsProof(t *testing.T) {
 	h.want("PLAN_GONE", h.confirm(id, withPassword(ana, anaPassword)))
 
 	// The list ends between the plan and the proof.
-	id, err = h.makePlan(update(h.list(7, func(l *channel.List) { l.Ends = h.clock.Add(time.Minute) }), "v1.1.0"))
+	id, err = h.makePlan(h.update(h.list(7, func(l *channel.List) { l.Ends = h.clock.Add(time.Minute) }), "v1.1.0"))
 	h.want("", err)
 	h.clock = h.clock.Add(2 * time.Minute)
 	h.want("LIST_ENDED", h.confirm(id, withPassword(ana, anaPassword)))
@@ -293,7 +316,7 @@ func TestAnApprovalEnds(t *testing.T) {
 	// acasad shows each new list, and asks for no version.
 	newer := func(change func(l *channel.List)) func(h *host) *host {
 		return func(h *host) *host {
-			_, err := h.makePlan(update(h.list(8, change), ""))
+			_, err := h.makePlan(h.update(h.list(8, change), ""))
 			h.want("NOT_OFFERED", err)
 			return h
 		}
@@ -346,7 +369,7 @@ func TestAnApprovalThatStays(t *testing.T) {
 	h.want("", h.do(addAdmin(ion, ionPassword), withPassword(ana, anaPassword)))
 	h.approve()
 	h.want("", h.do(removeAdmin(ion), withPassword(ana, anaPassword)))
-	_, err := h.makePlan(update(h.list(8, nil), ""))
+	_, err := h.makePlan(h.update(h.list(8, nil), ""))
 	h.want("NOT_OFFERED", err)
 	if started, err := h.deliver(0, archive); err != nil || !started {
 		t.Error(started, err)
@@ -356,9 +379,9 @@ func TestAnApprovalThatStays(t *testing.T) {
 // A plan can wait for its proof while a newer list arrives.
 func TestAPlanForAWithdrawnVersion(t *testing.T) {
 	h := claimed(t)
-	id, err := h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	id, err := h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("", err)
-	_, err = h.makePlan(update(h.list(8, func(l *channel.List) { l.Withdrawn = append(l.Withdrawn, "v1.1.0") }), ""))
+	_, err = h.makePlan(h.update(h.list(8, func(l *channel.List) { l.Withdrawn = append(l.Withdrawn, "v1.1.0") }), ""))
 	h.want("NOT_OFFERED", err)
 	h.want("NOT_OFFERED", h.confirm(id, withPassword(ana, anaPassword)))
 	_, err = h.deliver(0, archive)
@@ -368,7 +391,7 @@ func TestAPlanForAWithdrawnVersion(t *testing.T) {
 func TestWithoutAReleaseKey(t *testing.T) {
 	h := claimed(t)
 	h.server.releaseKey = nil
-	_, err := h.makePlan(update(h.list(7, nil), "v1.1.0"))
+	_, err := h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
 	h.want("NO_CHANNEL", err)
 	if h.logged(actionApprove, resultRefused) != 0 {
 		t.Error("it read the list")

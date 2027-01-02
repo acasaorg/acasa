@@ -26,6 +26,7 @@ import (
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/service"
 )
@@ -36,6 +37,7 @@ func main() {
 	dir := flag.String("dir", "", "folder for credentials and the audit log")
 	appsDir := flag.String("apps-dir", "", "folder for installed app data (default /var/lib/acasa/apps, or <dir>/apps in --fake)")
 	composeBin := flag.String("compose", "", "path to bundled acasa-compose binary (default sibling of acasa-hostd)")
+	releases := flag.String("releases", "", "with --fake: website with the lists of versions and apps. For tests")
 	newCode := flag.Bool("new-setup-code", false, "print the code that claims a fresh server, and stop")
 	flag.Parse()
 
@@ -51,6 +53,7 @@ func main() {
 			appsDir:    *appsDir,
 			composeBin: *composeBin,
 			fake:       *fake,
+			releases:   *releases,
 			uid:        os.Geteuid(),
 		})
 	}
@@ -61,9 +64,9 @@ func main() {
 }
 
 type options struct {
-	socket, dir, appsDir, composeBin string
-	fake                             bool
-	uid                              int
+	socket, dir, appsDir, composeBin, releases string
+	fake                                       bool
+	uid                                        int
 }
 
 func run(ctx context.Context, o options) error {
@@ -86,6 +89,11 @@ func run(ctx context.Context, o options) error {
 		}
 	}
 	host := hostd.New(o.dir, brand.Version(), channel.OfflineKey(), startUpdate)
+	where, err := listsFor(o)
+	if err != nil {
+		return err
+	}
+	host.ConfigureLists(where)
 	configureApps(host, o)
 
 	ln, err := service.ListenUnix(ctx, o.socket, 0o660) // the group is how acasad reaches it
@@ -116,6 +124,29 @@ func run(ctx context.Context, o options) error {
 	defer force.Stop()
 	srv.GracefulStop()
 	return nil
+}
+
+// listsFor is nil when this version looks for nothing.
+func listsFor(o options) (*hostd.Lists, error) {
+	source, name := channel.Built(), channel.Of(brand.Version())
+	if !o.fake {
+		if o.releases != "" {
+			return nil, errors.New("--releases needs --fake")
+		}
+		if !source.Known() || name == "" {
+			return nil, nil
+		}
+		return hostd.ListsOnServer(o.dir), nil
+	}
+	if o.releases != "" {
+		source.Site = o.releases
+	}
+	if !source.Known() || name == "" {
+		return nil, nil
+	}
+	folder := filepath.Join(o.dir, "lists")
+	load := func(ctx context.Context) error { return lists.Fetch(ctx, source, name, folder) }
+	return &hostd.Lists{Folder: folder, Load: load}, os.MkdirAll(folder, 0o700)
 }
 
 func configureApps(host *hostd.Server, o options) {

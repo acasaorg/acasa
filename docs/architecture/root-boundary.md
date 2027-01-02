@@ -10,7 +10,7 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 - `acasad` has no root rights and no access to the Docker socket. Docker access is equivalent to root.
 - `acasa-hostd` is root and never listens on the network. It accepts a fixed list of typed gRPC requests. It has no "run this command" request and never will.
-- `acasad` asks for "install app `immich` version X with these settings" and may pass raw signed catalogue bytes (mirroring `UpdateAcasa`), which `acasa-hostd` treats as untrusted until verified. `acasad` never sends Compose text or file paths that `acasa-hostd` would trust.
+- `acasad` asks for "install app `immich` version X with these settings" and passes the files of that version, which `acasa-hostd` compares with the checksums in its own list. `acasad` never sends Compose text or file paths that `acasa-hostd` would trust.
 - `acasa-hostd` loads the app from the catalogue, checks the signature, and validates the Compose YAML through `compose-go` itself. It then writes out the checked, fully resolved result and gives Compose *that* file, never the original. What was checked is exactly what runs.
 - **The written file must mean the same when it is read again.** `compose-go` writes `$$` as `$`, and Compose would then replace variables a second time. So `acasa-hostd` doubles `$` in values, reads its own file again, compares, and runs nothing if anything differs. See the [design note](../design/2026-12-24-one-binary-and-compose.md).
 - **Only Compose fields on a fixed list are accepted, everything else is refused.** Compose has fields that nobody expects: `provider` starts a program on the host, as root. The list lives in `internal/apps/check.go`. Changing it is always a red change.
@@ -39,7 +39,7 @@ Working today: `acasa-hostd` listens only on a Unix socket, and refuses to start
 
 **Audit log.** It is surfaced read-only in the Activity & Health timeline.
 
-**An update of acasa** is the first plan that isn't about admins. `acasa-hostd` checks the signed list with the key inside its own release, and remembers the highest numbers that it has seen. [self-update.md](self-update.md) has the steps.
+**An update of acasa** is the first plan that isn't about admins. `acasa-hostd` reads the list that `acasa-lists.service` has loaded, never one from `acasad`, checks it with the key inside its own release, and remembers the highest numbers that it has seen. [self-update.md](self-update.md) has the steps.
 
 **During a self-update,** `acasa-updater` stops both services, copies `acasa.db` and the state of `acasa-hostd` as one matched set, and restores both together if the new version fails. The audit log is never restored. The rollback is added to it as a new entry, so an older version must accept entries written by a newer one. After a restore, `acasa-hostd` compares its state with the real system before it acts.
 

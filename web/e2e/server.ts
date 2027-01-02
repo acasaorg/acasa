@@ -98,7 +98,14 @@ export class Server {
     const { output } = await start(
       this.programs,
       "acasa-hostd",
-      ["--fake", "--socket", join(this.folder, "h.sock"), "--dir", join(this.folder, "hostd")],
+      [
+        "--fake",
+        "--socket",
+        join(this.folder, "h.sock"),
+        "--dir",
+        join(this.folder, "hostd"),
+        ...(this.releases ? ["--releases", this.releases] : []),
+      ],
       (child) => {
         this.hostd = child;
       },

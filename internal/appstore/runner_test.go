@@ -40,6 +40,7 @@ func newBench(t *testing.T) *bench {
 	t.Cleanup(func() { _ = d.Close() })
 	b := &bench{T: t, host: &storetest.Host{}, now: time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)}
 	b.site = storetest.NewSite(t, b.now, map[string]string{kuma: "2.5.13"})
+	b.host.Site = b.site
 	hub := &live.Hub{}
 	b.Runner = NewRunner(b.host, b.site.Source(), testsign.TrustedKeys(), hub)
 	b.Runner.now = func() time.Time { return b.now }

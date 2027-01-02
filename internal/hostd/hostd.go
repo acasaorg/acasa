@@ -25,6 +25,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/password"
 	"github.com/acasaorg/acasa/internal/release"
 	"github.com/acasaorg/acasa/internal/updates/appupdate"
@@ -80,6 +81,7 @@ type Server struct {
 	missingUpdate string // the ID of one that the audit log surely doesn't have
 
 	dir         string
+	lists       *Lists                      // or nil
 	releaseKey  ed25519.PublicKey           // who may sign lists of releases, or nil
 	startUpdate func(context.Context) error // hands the downloaded archive to "acasa update"
 	newestList  *channel.List               // that acasad has shown. An approval always has one
@@ -331,7 +333,14 @@ func (s *Server) ResetAdmins(ctx context.Context, _ *hostdv1.ResetAdminsRequest)
 }
 
 // MakePlan implements the contract.
-func (s *Server) MakePlan(_ context.Context, req *hostdv1.MakePlanRequest) (*hostdv1.MakePlanResponse, error) {
+func (s *Server) MakePlan(ctx context.Context, req *hostdv1.MakePlanRequest) (*hostdv1.MakePlanResponse, error) {
+	var versions []byte
+	if _, ok := req.GetAction().(*hostdv1.MakePlanRequest_UpdateAcasa); ok && s.hasChannel() {
+		var err error // before the lock, because it can take a while
+		if versions, err = s.newList(ctx, lists.Versions); err != nil {
+			return nil, err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.wantAdmins(); err != nil {
@@ -345,7 +354,7 @@ func (s *Server) MakePlan(_ context.Context, req *hostdv1.MakePlanRequest) (*hos
 	if len(s.plans) >= maxPlans {
 		return nil, refuse(codes.ResourceExhausted, "TOO_MANY_PLANS", "too many plans wait for proof")
 	}
-	p, err := s.plan(req)
+	p, err := s.plan(req, versions)
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +375,7 @@ func (s *Server) wantAdmins() error {
 	}
 }
 
-func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
+func (s *Server) plan(req *hostdv1.MakePlanRequest, versions []byte) (plan, error) {
 	var p plan
 	var newPassword *string
 	switch a := req.GetAction().(type) {
@@ -389,7 +398,7 @@ func (s *Server) plan(req *hostdv1.MakePlanRequest) (plan, error) {
 			return nil
 		}
 	case *hostdv1.MakePlanRequest_UpdateAcasa:
-		return s.planUpdate(a.UpdateAcasa)
+		return s.planUpdate(a.UpdateAcasa.GetVersion(), versions)
 	case *hostdv1.MakePlanRequest_DeleteApp:
 		return s.planDeletion(a.DeleteApp)
 	default: // also an action that only a newer version knows

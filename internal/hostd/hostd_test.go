@@ -54,6 +54,7 @@ func start(t *testing.T, dir string) *host {
 	})
 	h.server = server
 	server.now = func() time.Time { return h.clock }
+	server.ConfigureLists(&Lists{Folder: t.TempDir()})
 
 	socket := filepath.Join(t.TempDir(), "s.sock")
 	ln, err := service.ListenUnix(t.Context(), socket, 0o660)

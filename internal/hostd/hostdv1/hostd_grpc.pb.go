@@ -45,6 +45,7 @@ const (
 	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
 	HostService_PackApp_FullMethodName           = "/acasa.hostd.v1.HostService/PackApp"
 	HostService_ExpectApp_FullMethodName         = "/acasa.hostd.v1.HostService/ExpectApp"
+	HostService_GetLists_FullMethodName          = "/acasa.hostd.v1.HostService/GetLists"
 	HostService_GetBackupStatus_FullMethodName   = "/acasa.hostd.v1.HostService/GetBackupStatus"
 )
 
@@ -117,6 +118,9 @@ type HostServiceClient interface {
 	// restore of acasa's own data has worked, acasa-hostd brings the app back by
 	// itself, and when it didn't, it deletes the folder. Only root on the server may ask.
 	ExpectApp(ctx context.Context, in *ExpectAppRequest, opts ...grpc.CallOption) (*ExpectAppResponse, error)
+	// GetLists returns the lists of versions and apps that acasa-hostd has from our
+	// GitHub, and what acasad may show. Nobody has checked what is in them.
+	GetLists(ctx context.Context, in *GetListsRequest, opts ...grpc.CallOption) (*GetListsResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error)
@@ -371,6 +375,16 @@ func (c *hostServiceClient) ExpectApp(ctx context.Context, in *ExpectAppRequest,
 	return out, nil
 }
 
+func (c *hostServiceClient) GetLists(ctx context.Context, in *GetListsRequest, opts ...grpc.CallOption) (*GetListsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetListsResponse)
+	err := c.cc.Invoke(ctx, HostService_GetLists_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetBackupStatusResponse)
@@ -450,6 +464,9 @@ type HostServiceServer interface {
 	// restore of acasa's own data has worked, acasa-hostd brings the app back by
 	// itself, and when it didn't, it deletes the folder. Only root on the server may ask.
 	ExpectApp(context.Context, *ExpectAppRequest) (*ExpectAppResponse, error)
+	// GetLists returns the lists of versions and apps that acasa-hostd has from our
+	// GitHub, and what acasad may show. Nobody has checked what is in them.
+	GetLists(context.Context, *GetListsRequest) (*GetListsResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error)
@@ -528,6 +545,9 @@ func (UnimplementedHostServiceServer) PackApp(context.Context, *PackAppRequest) 
 }
 func (UnimplementedHostServiceServer) ExpectApp(context.Context, *ExpectAppRequest) (*ExpectAppResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExpectApp not implemented")
+}
+func (UnimplementedHostServiceServer) GetLists(context.Context, *GetListsRequest) (*GetListsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetLists not implemented")
 }
 func (UnimplementedHostServiceServer) GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBackupStatus not implemented")
@@ -924,6 +944,24 @@ func _HostService_ExpectApp_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_GetLists_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetListsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetLists(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetLists_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetLists(ctx, req.(*GetListsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_GetBackupStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetBackupStatusRequest)
 	if err := dec(in); err != nil {
@@ -1024,6 +1062,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExpectApp",
 			Handler:    _HostService_ExpectApp_Handler,
+		},
+		{
+			MethodName: "GetLists",
+			Handler:    _HostService_GetLists_Handler,
 		},
 		{
 			MethodName: "GetBackupStatus",

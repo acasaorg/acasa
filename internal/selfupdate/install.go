@@ -61,8 +61,8 @@ func (s *Service) Kind() jobs.Kind { return jobs.Kind{Name: JobKind, Again: true
 // UseJobs needs the service that knows Kind.
 func (s *Service) UseJobs(j *jobs.Service) { s.jobs = j }
 
-func planFor(list []byte, version string) *hostdv1.MakePlanRequest {
-	return &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_UpdateAcasa{UpdateAcasa: &hostdv1.UpdateAcasa{Releases: list, Version: version}}}
+func planFor(version string) *hostdv1.MakePlanRequest {
+	return &hostdv1.MakePlanRequest{Action: &hostdv1.MakePlanRequest_UpdateAcasa{UpdateAcasa: &hostdv1.UpdateAcasa{Version: version}}}
 }
 
 // Start downloads and installs the version that the admin has seen. The password
@@ -80,18 +80,14 @@ func (s *Service) Start(ctx context.Context, who accounts.Session, address, text
 	case now.Offer.Missing > 0:
 		return Status{}, ErrNoSpace
 	}
-	row, err := s.read.GetUpdates(ctx)
-	if err != nil {
-		return Status{}, err
-	}
 	in := input{Version: version, After: s.history.last()}
-	if err := s.Accounts.Prove(ctx, who, address, text, planFor(row.List, version)); err != nil {
+	if err := s.Accounts.Prove(ctx, who, address, text, planFor(version)); err != nil {
 		switch accounts.HostReason(err) {
 		case "NOT_OFFERED", "NO_CHANNEL":
 			return Status{}, ErrChanged
 		case "NO_SPACE":
 			return Status{}, ErrNoSpace
-		case "LIST_UNTRUSTED", "LIST_ENDED", "LIST_CLOCK":
+		case "LIST_UNTRUSTED", "LIST_ENDED", "LIST_CLOCK", "LIST_MISSING":
 			return Status{}, ErrUntrusted
 		}
 		return Status{}, err

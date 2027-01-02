@@ -92,8 +92,8 @@ func newServer(t *testing.T) *server {
 	people := accounts.New(d, hostdv1.NewHostServiceClient(conn))
 	hub := &live.Hub{}
 	news := selfupdate.New(selfupdate.Options{DB: d, Hub: hub, Host: hostdv1.NewHostServiceClient(conn), Accounts: people, Installed: "1.0.0", Folder: t.TempDir()})
-	appHost := &storetest.Host{}
-	runner := appstore.NewRunner(appHost, storetest.NewSite(t, time.Now(), map[string]string{"uptime-kuma": "2.5.13"}).Source(), testsign.TrustedKeys(), hub)
+	appHost := &storetest.Host{Site: storetest.NewSite(t, time.Now(), map[string]string{"uptime-kuma": "2.5.13"})}
+	runner := appstore.NewRunner(appHost, appHost.Site.Source(), testsign.TrustedKeys(), hub)
 	work := jobs.New(d, hub, append(runner.Kinds(), testJob, news.Kind())...)
 	runner.UseJobs(work)
 	news.UseJobs(work)

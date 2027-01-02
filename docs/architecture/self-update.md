@@ -22,7 +22,7 @@ Working today, with a test key: acasa looks for a new version, an admin starts t
 - **A new updater must run before it replaces the old one,** and without an open update acasa starts without its help.
 - **Only what acasa can't run without may stop it from starting.** A result that can't be written may not.
 - `acasa install` and `acasa uninstall` refuse while an update is open.
-- **`acasa-hostd` decides alone which archive may run.** It reads the signed list itself, takes version, size and checksum from it, and never opens a file of `acasad`. See [releases.md](releases.md).
+- **`acasa-hostd` decides alone which archive may run.** It reads the list from the folder of `acasa-lists.service` itself, takes version, size and checksum from it, and never opens a file of `acasad`. See [releases.md](releases.md).
 - **One proof counts for one version, for one hour.** It is gone when `acasa-hostd` restarts, when the admin who gave it is removed, and when a newer list withdraws the version or has another archive for it.
 - The question for new versions says nothing about the server: no ID, and no version.
 - What is new in a version is plain text. acasa never shows it as HTML.
@@ -42,8 +42,8 @@ The journal says after every power cut whether to go back or to clean up.
 
 **From a new version to its start:**
 
-1. `internal/selfupdate` loads the signed list once a day at a random time, and on "Look now". It shows each list to `acasa-hostd` too, so nobody can come with an older one later.
-2. The admin gives the password. `acasad` sends the list and the version to `acasa-hostd` with `MakePlan`, and the proof with `ConfirmPlan`.
+1. Once a day at a random time, and on "Look now", `internal/selfupdate` asks `acasa-hostd` for the lists with `GetLists`. `acasa-hostd` writes the file `look-for-lists`, and `acasa-lists.path` starts `acasa-lists.service`. This is `acasa fetch-lists`, a program without rights and with a folder of its own. It loads the list of versions and the list of apps, at most once a minute. `acasa-hostd` reads only plain files there, with a limit on their size, and gives them to `acasad` to show. An admin who switched off the daily look isn't overruled: then only "Look now", the store and an installation ask.
+2. The admin gives the password. `acasad` sends only the version to `acasa-hostd` with `MakePlan`, and the proof with `ConfirmPlan`.
 3. A [job](activity.md) downloads the archive and passes it on with `SendRelease`. After a break it goes on where it stopped. The page can stop it with `CancelUpdate`.
 4. When the checksum is right, `acasa-hostd` writes the file `start-update`. `acasa-get-update.path` sees the change and starts `acasa-get-update.service`, which runs `acasa update --downloaded`. So `acasa-hostd` needs no right to start units, and a start of the server never starts an update.
 5. The job waits for the new entry in the audit log, also after `acasad` was replaced. The page shows this entry until an admin has seen it.
@@ -63,6 +63,7 @@ The gateway is part of `acasad`, so apps are unreachable during an update, for a
 | The new version doesn't start, hangs, or fails after its database migration | The old version comes back with its data |
 | Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
 | That repair can never succeed | acasa stays off, see [what to do by hand](../design/2026-12-24-self-update.md#back) |
+| GitHub hasn't answered for a week | `acasa-hostd` approves no update and installs no app, because somebody may be hiding a newer list. What is installed goes on |
 | The list isn't signed by acasa, or is older than one that the server knows | Nothing changes. The page says so, and it is in the audit log |
 | The archive isn't the one in the list | `acasa-hostd` deletes it, and it is in the audit log |
 | The download takes longer than an hour, or `acasa-hostd` restarts | The page asks for the password again, and the download goes on where it was |

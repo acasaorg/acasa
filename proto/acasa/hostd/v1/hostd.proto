@@ -75,6 +75,9 @@ service HostService {
   // restore of acasa's own data has worked, acasa-hostd brings the app back by
   // itself, and when it didn't, it deletes the folder. Only root on the server may ask.
   rpc ExpectApp(ExpectAppRequest) returns (ExpectAppResponse);
+  // GetLists returns the lists of versions and apps that acasa-hostd has from our
+  // GitHub, and what acasad may show. Nobody has checked what is in them.
+  rpc GetLists(GetListsRequest) returns (GetListsResponse);
   // GetBackupStatus says how the last backups went. Only root can start one, with
   // the command.
   rpc GetBackupStatus(GetBackupStatusRequest) returns (GetBackupStatusResponse);
@@ -134,10 +137,10 @@ message MakePlanRequest {
 }
 
 // UpdateAcasa approves one version for an hour. acasa-hostd reads it from the
-// signed list itself, and believes nothing else.
+// list that it has from our GitHub, and believes nothing else.
 message UpdateAcasa {
-  // The whole release.json. See docs/architecture/releases.md.
-  bytes releases = 1;
+  reserved 1;
+  reserved "releases";
   // The version that the admin has seen.
   string version = 2;
 }
@@ -289,11 +292,11 @@ message AuditEntry {
 message InstallAppRequest {
   string app_id = 1;
   string version = 2;
-  // Raw signed catalogue envelope JSON, verified by acasa-hostd itself.
-  bytes catalogue_envelope = 3;
-  // Raw manifest JSON matching manifest_sha256 in the signed envelope.
+  reserved 3;
+  reserved "catalogue_envelope";
+  // Raw manifest JSON matching manifest_sha256 in the list that acasa-hostd has.
   bytes manifest_json = 4;
-  // Raw Compose YAML matching compose_sha256 in the signed envelope.
+  // Raw Compose YAML matching compose_sha256 there.
   bytes compose_yaml = 5;
 }
 
@@ -339,8 +342,9 @@ message RemoveAppResponse {
 message PrepareAppUpdateRequest {
   string app_id = 1;
   string version = 2;
-  // The same signed files as in InstallAppRequest.
-  bytes catalogue_envelope = 3;
+  reserved 3;
+  reserved "catalogue_envelope";
+  // The same files as in InstallAppRequest.
   bytes manifest_json = 4;
   bytes compose_yaml = 5;
 }
@@ -470,4 +474,22 @@ message AppContainer {
   string service = 1;
   string state = 2;
   string status = 3;
+}
+
+message GetListsRequest {
+  // Loads them again first, and waits up to a minute for it.
+  bool look = 1;
+}
+
+message GetListsResponse {
+  // Missing until it was loaded for the first time.
+  LoadedList versions = 1;
+  LoadedList apps = 2;
+}
+
+message LoadedList {
+  bytes text = 1;
+  google.protobuf.Timestamp loaded = 2;
+  // False when the last look couldn't load it, so this is an older one.
+  bool newest = 3;
 }
