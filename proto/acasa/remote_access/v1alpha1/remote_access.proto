@@ -192,6 +192,9 @@ message IdentifyPeerResponse {
   // If set, it has to be the same as when the identity was linked. Otherwise
   // nobody is signed in until an admin confirms.
   string must_match = 6;
+  // Tells the devices of one person apart, and is never an identity. acasad counts
+  // wrong passwords for each of them. Empty counts all of them together.
+  string device = 7;
 }
 
 message MakeDeviceRequest {

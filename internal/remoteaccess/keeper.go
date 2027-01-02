@@ -43,15 +43,16 @@ type KeeperOptions struct {
 }
 
 // Keeper is the Connector of a real server. It brings the program of one provider to
-// what the admin wants, after each start of that program or of acasad, and whenever
+// what the admin wants, after each start of that program or of acasad, and soon after
 // the apps change. It never ends a connection only because acasad stops.
 type Keeper struct {
 	KeeperOptions
 	look, again time.Duration // shorter in a test
 
-	mu   sync.Mutex // one change at a time
-	stop func(goodbye bool)
-	kick chan struct{}
+	mu      sync.Mutex // one change at a time
+	stop    func(goodbye bool)
+	kick    chan struct{}
+	closing sync.WaitGroup // requests through fronts that are closed
 }
 
 // NewKeeper returns a Keeper that does nothing until Connect.
@@ -109,6 +110,7 @@ func (k *Keeper) Close() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.endLocked(false)
+	k.closing.Wait()
 	return nil
 }
 
@@ -129,6 +131,8 @@ type task struct {
 	said      LiveRuntimeState
 	nextTry   time.Time            // for Connect
 	refusedAs string               // why the program didn't even try
+	refusals  int                  // one after the other
+	lostAt    time.Time            // since when the program doesn't answer
 	done      map[string]published // what it has been told
 	fronts    map[string]*front
 }
@@ -198,7 +202,7 @@ func (t *task) compare(ctx context.Context, m *Manager) {
 	now, generation := m.now()
 	switch {
 	case !now.Connected: // the Manager tries again by itself
-		t.nextTry, t.refusedAs = time.Time{}, ""
+		t.nextTry, t.refusedAs, t.refusals = time.Time{}, "", 0
 	case now.State == v1alpha1.State_STATE_OFF, now.State == v1alpha1.State_STATE_FAILED:
 		t.connect(ctx, m)
 		if t.refusedAs == "" && now.State == v1alpha1.State_STATE_OFF {
@@ -210,6 +214,13 @@ func (t *task) compare(ctx context.Context, m *Manager) {
 		now, _ = m.now()
 	}
 	state := t.seen(now)
+	if now.Connected {
+		t.lostAt = time.Time{}
+	} else if t.lostAt.IsZero() {
+		t.lostAt = time.Now()
+	} else if time.Since(t.lostAt) >= t.look { // longer than a start takes
+		state = LiveRuntimeState{State: StateError, ErrorCode: ErrProviderSocketMissing.Code}
+	}
 	if t.refusedAs != "" {
 		state = LiveRuntimeState{State: StateError, ErrorCode: t.refusedAs}
 	}
@@ -240,9 +251,15 @@ func (t *task) connect(ctx context.Context, m *Manager) {
 	}
 	switch code := status.Code(err); {
 	case err == nil:
-		t.refusedAs = ""
+		t.refusedAs, t.refusals = "", 0
 	case code == codes.PermissionDenied:
-		t.refusedAs = CodeNotApproved
+		// The first time, it can be the program from before. systemd is about to stop it.
+		if t.refusals++; t.refusals > 1 {
+			t.refusedAs = CodeNotApproved
+			break
+		}
+		t.nextTry = time.Now().Add(t.look / 5)
+		time.AfterFunc(t.look/5, t.lookNow)
 	case code == codes.InvalidArgument:
 		t.refusedAs = CodeUnknown
 	}
@@ -295,7 +312,7 @@ func (t *task) publish(ctx context.Context, m *Manager, now StatusSnapshot, gene
 	}
 	for id, f := range t.fronts {
 		if !wanted[id] {
-			f.close()
+			t.closeFront(f)
 			delete(t.fronts, id)
 		}
 	}
@@ -318,8 +335,13 @@ func (t *task) publishOne(ctx context.Context, m *Manager, way Way) error {
 
 func (t *task) closeFronts() {
 	for _, f := range t.fronts {
-		f.close()
+		t.closeFront(f)
 	}
+}
+
+func (t *task) closeFront(f *front) {
+	f.close()
+	t.closing.Go(func() { <-f.ended })
 }
 
 // seen is what a person reads. Only the address of acasa counts, because its store

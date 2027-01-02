@@ -185,6 +185,7 @@ type VerifiedCaller struct {
 	DisplayName string
 	Email       string
 	MustMatch   string
+	Device      string // only to tell the devices of a Subject apart
 }
 
 // AccountPeer converts a VerifiedCaller into an accounts.Peer suitable for
@@ -740,7 +741,10 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 		if !identityWithinCeiling(kind, bestID) {
 			return nameOnlyOrNone(provider, disp, email), nil
 		}
-		sub := res.GetSubject()
+		sub, device := res.GetSubject(), res.GetDevice()
+		if !validIDField(device) {
+			device = ""
+		}
 		resRealm := res.GetRealm()
 		if !validIDField(resRealm) {
 			return none, nil
@@ -779,6 +783,7 @@ func (m *Manager) VerifyRequest(ctx context.Context, pubID string, headers http.
 			DisplayName: disp,
 			Email:       email,
 			MustMatch:   strings.TrimSpace(res.GetMustMatch()),
+			Device:      device,
 		}, nil
 	default:
 		return none, nil

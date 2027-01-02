@@ -246,6 +246,7 @@ func (p *Provider) IdentifyPeer(ctx context.Context, req *v1alpha1.IdentifyPeerR
 		Email:       strings.TrimSpace(info.Email),
 		Realm:       realm,
 		MustMatch:   mustMatch,
+		Device:      strings.TrimSpace(info.NodeID),
 	}, nil
 }
 

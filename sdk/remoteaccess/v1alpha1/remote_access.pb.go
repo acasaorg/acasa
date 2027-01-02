@@ -1091,7 +1091,10 @@ type IdentifyPeerResponse struct {
 	Realm string `protobuf:"bytes,5,opt,name=realm,proto3" json:"realm,omitempty"`
 	// If set, it has to be the same as when the identity was linked. Otherwise
 	// nobody is signed in until an admin confirms.
-	MustMatch     string `protobuf:"bytes,6,opt,name=must_match,json=mustMatch,proto3" json:"must_match,omitempty"`
+	MustMatch string `protobuf:"bytes,6,opt,name=must_match,json=mustMatch,proto3" json:"must_match,omitempty"`
+	// Tells the devices of one person apart, and is never an identity. acasad counts
+	// wrong passwords for each of them. Empty counts all of them together.
+	Device        string `protobuf:"bytes,7,opt,name=device,proto3" json:"device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1164,6 +1167,13 @@ func (x *IdentifyPeerResponse) GetRealm() string {
 func (x *IdentifyPeerResponse) GetMustMatch() string {
 	if x != nil {
 		return x.MustMatch
+	}
+	return ""
+}
+
+func (x *IdentifyPeerResponse) GetDevice() string {
+	if x != nil {
+		return x.Device
 	}
 	return ""
 }
@@ -1462,7 +1472,7 @@ const file_acasa_remote_access_v1alpha1_remote_access_proto_rawDesc = "" +
 	"\x11UnpublishResponse\"W\n" +
 	"\x13IdentifyPeerRequest\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12\x19\n" +
-	"\bpeer_ref\x18\x02 \x01(\tR\apeerRef\"\xd8\x01\n" +
+	"\bpeer_ref\x18\x02 \x01(\tR\apeerRef\"\xf0\x01\n" +
 	"\x14IdentifyPeerResponse\x128\n" +
 	"\x04kind\x18\x01 \x01(\x0e2$.remote_access.v1alpha1.IdentityKindR\x04kind\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12!\n" +
@@ -1470,7 +1480,8 @@ const file_acasa_remote_access_v1alpha1_remote_access_proto_rawDesc = "" +
 	"\x05email\x18\x04 \x01(\tR\x05email\x12\x14\n" +
 	"\x05realm\x18\x05 \x01(\tR\x05realm\x12\x1d\n" +
 	"\n" +
-	"must_match\x18\x06 \x01(\tR\tmustMatch\"+\n" +
+	"must_match\x18\x06 \x01(\tR\tmustMatch\x12\x16\n" +
+	"\x06device\x18\a \x01(\tR\x06device\"+\n" +
 	"\x11MakeDeviceRequest\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\"O\n" +
 	"\x12MakeDeviceResponse\x12\x18\n" +

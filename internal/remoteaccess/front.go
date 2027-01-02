@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/accounts"
@@ -44,8 +45,11 @@ var ErrGone = errors.New("remoteaccess: the provider doesn't know this device an
 // program on the server can open the socket, as it can open the port of acasa. Only
 // the one with the token of this connection gets an answer.
 type front struct {
-	path  string
+	path string
+	// close lets nobody in any more, and open requests go on for a moment. One of them
+	// can be the click of an admin that waits for this.
 	close func()
+	ended <-chan struct{}
 }
 
 func openFront(ctx context.Context, folder string, m *Manager, way Way) (*front, error) {
@@ -59,6 +63,9 @@ func openFront(ctx context.Context, folder string, m *Manager, way Way) (*front,
 	if err != nil {
 		return nil, err
 	}
+	if l, ok := ln.(*net.UnixListener); ok {
+		l.SetUnlinkOnClose(false) // close does it, because the next one has the same path
+	}
 	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // see front
 		return nil, errors.Join(err, ln.Close())
 	}
@@ -70,7 +77,13 @@ func openFront(ctx context.Context, folder string, m *Manager, way Way) (*front,
 			slog.Error("nobody gets in from outside any more", "what", way.ID, "error", err)
 		}
 	}()
-	return &front{path: path, close: func() { cancel(); <-ended }}, nil
+	closes := func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Error("a way in from outside stays", "what", way.ID, "error", err)
+		}
+		cancel()
+	}
+	return &front{path: path, close: sync.OnceFunc(closes), ended: ended}, nil
 }
 
 // answer lets in only whom the provider knows, and only by the name that it has
@@ -81,19 +94,23 @@ func answer(m *Manager, way Way) http.Handler {
 		for _, name := range []string{sdk.HeaderGatewayToken, sdk.HeaderPeerRef} {
 			proof[http.CanonicalHeaderKey(name)] = r.Header.Values(name)
 		}
-		ask := func(ctx context.Context) (accounts.Peer, error) {
+		who := func(ctx context.Context) (accounts.Peer, string, error) {
 			caller, err := m.VerifyRequest(ctx, way.ID, proof.Clone())
 			if err != nil {
-				return accounts.Peer{}, err
+				return accounts.Peer{}, "", err
 			}
 			peer, ok := caller.AccountPeer()
 			if !ok {
-				return accounts.Peer{}, ErrGone
+				return accounts.Peer{}, "", ErrGone
 			}
-			return peer, nil
+			return peer, caller.Device, nil
+		}
+		ask := func(ctx context.Context) (accounts.Peer, error) {
+			peer, _, err := who(ctx)
+			return peer, err
 		}
 		sdk.StripForwardHeaders(r.Header)
-		peer, err := ask(r.Context())
+		peer, device, err := who(r.Context())
 		if err != nil {
 			// Such as a device with a tag, or one shared from another network.
 			http.Error(w, "this device may not open acasa", http.StatusForbidden)
@@ -111,8 +128,8 @@ func answer(m *Manager, way Way) http.Handler {
 			return
 		}
 		// The program has opened the connection, so it isn't who visits. Wrong passwords
-		// count for each person of that network, and nobody locks out another.
-		r.RemoteAddr = peer.Provider + "/" + peer.Subject
+		// count for each device, and nobody locks out another.
+		r.RemoteAddr = peer.Provider + "/" + peer.Subject + "/" + device
 		r.TLS = nil
 		if here.Scheme == "https" { // the program has the certificate
 			r.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, HandshakeComplete: true, ServerName: here.Hostname()}

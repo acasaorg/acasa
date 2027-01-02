@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	ra "github.com/acasaorg/acasa/internal/remoteaccess"
 	sdk "github.com/acasaorg/acasa/sdk/remoteaccess"
@@ -196,8 +197,8 @@ func TestWhoComesIn(t *testing.T) {
 		status                int
 		text                  string
 	}{
-		{"a device of the household", ra.Home, "acasa.tailnet.ts.net", token, 200, "tailscale/1001 https https://acasa.tailnet.ts.net"},
-		{"an app", "app-photos", "acasa.tailnet.ts.net:8100", token, 200, "tailscale/1001 https https://acasa.tailnet.ts.net"},
+		{"a device of the household", ra.Home, "acasa.tailnet.ts.net", token, 200, "tailscale/1001/phone https https://acasa.tailnet.ts.net"},
+		{"an app", "app-photos", "acasa.tailnet.ts.net:8100", token, 200, "tailscale/1001/phone https https://acasa.tailnet.ts.net"},
 		{"another program on the server", ra.Home, "acasa.tailnet.ts.net", "guess", 403, ""},
 		{"no program at all", ra.Home, "acasa.tailnet.ts.net", "", 403, ""},
 		{"another name", ra.Home, "evil.example.org", token, 421, ""},
@@ -237,6 +238,46 @@ func TestTurningItOffSaysGoodbye(t *testing.T) {
 	if _, err := d.DialContext(t.Context(), "unix", n.target(ra.Home)); err == nil {
 		t.Error("its way in is still open")
 	}
+}
+
+// An admin who visits from outside turns it off, and their own request is still open.
+func TestTurningItOffFromOutsideDoesntWaitForItself(t *testing.T) {
+	h := newHomeWith(t, shortDir(t))
+	n := newNetwork(v1alpha1.State_STATE_READY)
+	n.disconnect = func(context.Context) error { return nil }
+	defer n.serve(t, h.SocketOf("tailscale"))()
+	took := make(chan time.Duration, 1)
+	h.Ways = func(context.Context) ([]ra.Way, error) {
+		return []ra.Way{{ID: ra.Home, Name: ra.Home, Serve: func(w http.ResponseWriter, r *http.Request, _ ra.Visitor) {
+			start := time.Now()
+			if err := h.Disconnect(r.Context()); err != nil {
+				t.Error(err)
+			}
+			took <- time.Since(start)
+			_, _ = io.WriteString(w, "off")
+		}}}, nil
+	}
+	h.connect()
+	eventually(t, "a connection", func() bool { return h.said().State == ra.StateConnected })
+	token, _ := n.gotTokens()
+	if status, text := n.visit(t, ra.Home, "acasa.tailnet.ts.net", token); status != 200 || text != "off" {
+		t.Errorf("%d %q", status, text)
+	}
+	if d := <-took; d > 3*time.Second {
+		t.Errorf("it took %s", d)
+	}
+}
+
+func TestAProgramThatIsGoneIsAnError(t *testing.T) {
+	h := newHomeWith(t, shortDir(t))
+	n := newNetwork(v1alpha1.State_STATE_READY)
+	stop := n.serve(t, h.SocketOf("tailscale"))
+	h.connect()
+	eventually(t, "a connection", func() bool { return h.said().State == ra.StateConnected })
+	stop()
+	eventually(t, "the page to say it", func() bool {
+		return h.said().State == ra.StateError && h.said().ErrorCode == ra.ErrProviderSocketMissing.Code
+	})
 }
 
 // shortDir is for sockets, whose path may only have 108 letters.

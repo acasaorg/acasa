@@ -586,10 +586,12 @@ func validateConnectInput(in ConnectInput) (PersistedConfig, error) {
 	if provider == ProviderHeadscale {
 		raw := strings.TrimSpace(in.ControlURL)
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		// acasa-hostd accepts nothing else either.
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || strings.HasSuffix(u.Hostname(), ".") || u.User != nil ||
+			strings.ContainsAny(raw, "?#") || strings.Trim(u.Path, "/") != "" {
 			return PersistedConfig{}, ErrInvalidControlURL
 		}
-		controlURL = strings.TrimRight(u.String(), "/")
+		controlURL = "https://" + u.Host
 	}
 
 	tags := make([]string, 0, len(in.AdvertiseTags))

@@ -50,7 +50,7 @@ func newBarePlugin(name string) *barePlugin {
 		now: &v1alpha1.WatchStatusResponse{State: ready, Realm: "home"},
 		identify: func() *v1alpha1.IdentifyPeerResponse {
 			return &v1alpha1.IdentifyPeerResponse{
-				Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "1001", DisplayName: "Maria", Realm: "home",
+				Kind: v1alpha1.IdentityKind_IDENTITY_KIND_USER, Subject: "1001", DisplayName: "Maria", Realm: "home", Device: "phone",
 			}
 		},
 	}
