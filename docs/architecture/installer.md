@@ -4,14 +4,14 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa, install, internal/ins
 
 One command that puts acasa on a server you already have, and another that takes it away again.
 
-Working today: `make install-script` builds `install.sh` and the archives that it downloads, for the website `https://orga.casa`. With them there, this installs acasa:
+Working today: `make install-script` builds `install.sh` for the branch `releases`, and the archives that it downloads from the release on GitHub. With them there, this installs acasa:
 
 ```sh
-curl -fsSL https://orga.casa/install.sh | sh
-curl -fsSL https://orga.casa/install.sh | sh -s -- --port 8080
+curl -fsSL https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases/install.sh | sh -s -- --port 8080
 ```
 
-`sudo acasa install` and `sudo acasa uninstall` do the work. The website is empty until the first release.
+`sudo acasa install` and `sudo acasa uninstall` do the work. That address is empty until the first release. It is on GitHub and not on a domain of our own, because whoever holds the domain could then bring any program to new servers.
 
 ## Rules
 

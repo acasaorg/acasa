@@ -63,7 +63,8 @@ The gateway is part of `acasad`, so apps are unreachable during an update, for a
 | The new version doesn't start, hangs, or fails after its database migration | The old version comes back with its data |
 | Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
 | That repair can never succeed | acasa stays off, see [what to do by hand](../design/2026-12-24-self-update.md#back) |
-| GitHub hasn't answered for a week | `acasa-hostd` approves no update and installs no app, because somebody may be hiding a newer list. What is installed goes on |
+| GitHub hasn't answered for a week | `acasa-hostd` approves no update and installs no app, because somebody may be hiding a newer list. What is installed goes on. The page and `sudo acasa doctor` say why |
+| GitHub refuses because it is asked too often | Each look waits longer, up to an hour |
 | The list has a mistake, or isn't one | Nothing changes. The page says so, and it is in the audit log |
 | The list is older than one that the server knows | Nothing changes. GitHub's cache is some minutes behind |
 | The archive isn't the one in the list | `acasa-hostd` deletes it, and it is in the audit log |

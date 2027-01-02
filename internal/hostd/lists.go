@@ -21,6 +21,7 @@ const (
 	listIsNew = time.Hour
 	// GitHub limits how often one address may ask.
 	shortestPause = time.Minute
+	longestPause  = time.Hour // after it has refused again and again
 	longestLook   = 45 * time.Second
 )
 
@@ -32,6 +33,7 @@ type Lists struct {
 
 	mu     sync.Mutex // one look at a time
 	looked time.Time
+	rest   time.Duration // instead of Pause, while GitHub refuses
 }
 
 // ListsOnServer are loaded by a program that systemd starts, because acasa-hostd has
@@ -63,7 +65,7 @@ func (s *Server) look(ctx context.Context) {
 	l := s.lists
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.Load == nil || !l.looked.IsZero() && time.Since(l.looked) < l.Pause {
+	if l.Load == nil || !l.looked.IsZero() && time.Since(l.looked) < max(l.Pause, l.rest) {
 		return
 	}
 	if err := l.Load(ctx); err != nil {
@@ -71,6 +73,11 @@ func (s *Server) look(ctx context.Context) {
 	}
 	if ctx.Err() == nil { // else nobody has waited for the end
 		l.looked = time.Now()
+		if lists.Refused(l.Folder) {
+			l.rest = min(2*max(l.Pause, l.rest), longestPause)
+		} else {
+			l.rest = 0
+		}
 	}
 }
 

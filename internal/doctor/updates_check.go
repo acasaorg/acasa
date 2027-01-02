@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
 )
 
@@ -23,6 +24,20 @@ func isValidUpdateStep(step release.Step) bool {
 }
 
 func checkUpdates(cfg Config) Check {
+	check := lastUpdate(cfg)
+	folder := cfg.ListsDir
+	if folder == "" {
+		folder = lists.Folder
+	}
+	if silent := lists.Silent(folder); check.Status == StatusOK && silent >= lists.Oldest { // only root can see it
+		return result("updates", StatusWarn, "list_old",
+			fmt.Sprintf("GitHub hasn't sent a list of versions for %d days, so acasa installs and updates nothing. Check the internet connection and the clock, and see journalctl -u acasa-lists", int(silent.Hours()/24)),
+			check.Details)
+	}
+	return check
+}
+
+func lastUpdate(cfg Config) Check {
 	updaterDir := filepath.Join(cfg.DataDir, "updater")
 	journalPath := filepath.Join(updaterDir, "journal.json")
 

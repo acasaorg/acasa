@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs acasa on this server, or finishes an installation that was interrupted.
 #
-#   curl -fsSL @SITE@/install.sh | sh
-#   curl -fsSL @SITE@/install.sh | sh -s -- --port 8080
+#   curl -fsSL @SCRIPT@/install.sh | sh
+#   curl -fsSL @SCRIPT@/install.sh | sh -s -- --port 8080
 #
 # It downloads one archive, compares it with the checksum below, and starts
 # "acasa install" from it, which checks this server before it changes anything.

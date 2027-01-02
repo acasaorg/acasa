@@ -52,7 +52,7 @@ func TestTheNewestVersion(t *testing.T) {
 		http.ServeContent(w, r, "", now, strings.NewReader(string(sent)))
 	}))
 	defer site.Close()
-	source := channel.Source{Site: site.URL}
+	source := channel.At(site.URL)
 
 	if _, err := newest(t.Context(), channel.Source{}, "v1.0.0"); err == nil {
 		t.Error("it looks without a place")
@@ -132,7 +132,7 @@ func TestADownloadThatTakesTooLong(t *testing.T) {
 	r := &channel.Release{Version: "v1.1.0", Archives: map[string]channel.Archive{channel.Processor: {Size: 1000, SHA256: sum}}}
 	ended := make(chan error, 1)
 	go func() {
-		_, err := download(t.Context(), channel.Source{Site: site.URL}, r, sayTo(io.Discard))
+		_, err := download(t.Context(), channel.At(site.URL), r, sayTo(io.Discard))
 		ended <- err
 	}()
 	select {

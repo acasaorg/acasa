@@ -33,7 +33,7 @@ func UpdateNewest(ctx context.Context, out io.Writer) error {
 	}
 	defer unlock()
 	say := sayTo(out)
-	source := channel.Built()
+	source := channel.Built(from)
 	r, err := newest(ctx, source, from)
 	if err != nil {
 		return err

@@ -9,7 +9,7 @@ acasa is a community-driven open source project for home servers. It turns a Lin
 From the first release on, one line installs acasa on a Linux server with systemd:
 
 ```bash
-curl -fsSL https://orga.casa/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/acasaorg/acasa/refs/heads/releases/install.sh | sh
 ```
 
 Debian 13 and Ubuntu 26.04 are supported. Other distributions are allowed, and [installer.md](docs/architecture/installer.md) says what they need. Until that release, the address doesn't answer.

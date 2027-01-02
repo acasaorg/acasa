@@ -447,14 +447,14 @@ func (r *Runner) release(ctx context.Context, in input) (manifest, compose []byt
 	if err != nil {
 		return nil, nil, err
 	}
-	folder := "apps/" + in.App + "/" + in.Version + "/"
+	folder := in.App + "/" + in.Version + "/"
 	if _, err := list.index.LookupRelease(in.App, in.Version); err != nil {
 		return nil, nil, err // before anything untrusted is part of an address
 	}
-	if manifest, err = r.source.Small(ctx, folder+"manifest.json", maxManifest); err != nil {
+	if manifest, err = r.source.AppFile(ctx, folder+"manifest.json", maxManifest); err != nil {
 		return nil, nil, err
 	}
-	if compose, err = r.source.Small(ctx, folder+"compose.yaml", maxCompose); err != nil {
+	if compose, err = r.source.AppFile(ctx, folder+"compose.yaml", maxCompose); err != nil {
 		return nil, nil, err
 	}
 	_, _, err = list.index.VerifyReleasePayloads(in.App, in.Version, manifest, compose)

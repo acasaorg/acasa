@@ -16,9 +16,9 @@ func fetchLists(ctx context.Context) error {
 	if folder == "" || os.Geteuid() == 0 {
 		return errors.New("only acasa-lists.service starts this, never root")
 	}
-	source, name := channel.Built(), channel.Of(brand.Version())
-	if !source.Known() || name == "" {
+	source := channel.Built(brand.Version())
+	if !source.Known() {
 		return nil // somebody built this version, and it looks for nothing
 	}
-	return lists.Fetch(ctx, source, name, folder)
+	return lists.Fetch(ctx, source, channel.Of(brand.Version()), folder)
 }

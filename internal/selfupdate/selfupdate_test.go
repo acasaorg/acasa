@@ -107,7 +107,7 @@ func start(t *testing.T) *server {
 	host := hostd.New(hostDir, installed, func(context.Context) error { s.updates.Add(1); return nil })
 	site := httptest.NewServer(http.HandlerFunc(s.website))
 	t.Cleanup(site.Close)
-	source := channel.Source{Site: site.URL}
+	source := channel.At(site.URL)
 	folder := t.TempDir()
 	host.ConfigureLists(&hostd.Lists{Folder: folder, Load: func(ctx context.Context) error { return lists.Fetch(ctx, source, "stable", folder) }})
 	hostdv1.RegisterHostServiceServer(srv, host)
