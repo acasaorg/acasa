@@ -4407,19 +4407,19 @@
   "errorCatalogueUntrusted": [
     {
       "t": "text",
-      "v": "What came isn't what the list of apps says, so nothing was installed. Your server is unchanged."
+      "v": "The list of apps, or a file of an app, has a mistake, so nothing was installed. Your server is unchanged."
     }
   ],
   "errorCatalogueExpired": [
     {
       "t": "text",
-      "v": "The app catalogue is out of date, so nothing was installed. Check the server clock and refresh the catalogue."
+      "v": "GitHub hasn't sent the list of apps for a week, so nothing new is installed. Check the internet connection of the server, and its clock."
     }
   ],
   "errorCatalogueRollback": [
     {
       "t": "text",
-      "v": "The app catalogue is older than one this server has already seen, so nothing was installed."
+      "v": "The list of apps is older than one this server has already seen, so nothing was installed."
     }
   ],
   "errorVersionBlocked": [
