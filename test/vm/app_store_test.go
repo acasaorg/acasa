@@ -11,7 +11,12 @@ type storeApp struct {
 	State      string
 	CanInstall bool `json:"can_install"`
 	Installed  *struct{ Version string }
-	Job        *struct {
+	Update     string `json:"update_version"`
+	Last       *struct {
+		From, To, Reason string
+		Worked           bool
+	} `json:"last_update"`
+	Job *struct {
 		State     string
 		ErrorCode string `json:"error_code"`
 	}
