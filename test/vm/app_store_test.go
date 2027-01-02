@@ -100,7 +100,7 @@ func TestAppStore(t *testing.T) {
 		_, err := m.within(10*time.Minute, "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq docker.io", nil)
 		must(t, err)
 
-		// Full rights are refused, also with the right signature.
+		// Full rights are refused, also for an app in the list.
 		m.press("jellyfin", "install")
 		m.ends("jellyfin", "not_installed", "app_unsafe")
 		m.want("docker ps --all --quiet", "")

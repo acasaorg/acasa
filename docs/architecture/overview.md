@@ -67,7 +67,7 @@ Working today: `acasad` with the web interface, the API, accounts, the gateway, 
 | Plugin SDK | `acasa` / `sdk` | Go module with its own version tags |
 | Installer | `acasa` / `install` | With each release |
 | AI troubleshooting skill | `acasa` / `skills` | With each release |
-| Apps in the store | `acasa-apps` / `apps/<id>` | Signed catalogue, several times a week, without an acasa release |
+| Apps in the store | `acasa-apps` / `apps/<id>` | The list on our GitHub, several times a week, without an acasa release |
 | Interface texts | `acasa-translations` / `catalog` | Its own versions. Each client pins one |
 | Phone apps | `acasa-android`, `acasa-apple` | Through the app stores |
 

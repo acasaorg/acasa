@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { getStoreApp, listStoreApps, type StoreApps } from "../../api";
 import { ask } from "../../server";
 
-/** The server loads the signed list in the background, and doesn't tell when it is here. */
+/** The server loads the list in the background, and doesn't tell when it is here. */
 const again = (offers: string | undefined) => (offers === "loading" ? 2000 : false);
 
 /** The apps of the store and everything that is installed. */

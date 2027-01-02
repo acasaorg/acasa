@@ -43,14 +43,14 @@ const privilegedComposeYAML = `services:
 `
 
 // TestAppLifecycle verifies Roadmap Task 1 end-to-end with real Docker and
-// bundled acasa-compose: Docker-down startup, privileged/signature/rollback
+// bundled acasa-compose: Docker-down startup, privileged/rollback
 // refusals, Uptime Kuma install, data persistence across stop/start, and clean
 // removal with and without data deletion.
 func TestAppLifecycle(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, system string) {
 		m := bootWithMemory(t, system, 2048)
 
-		// Install the TEST_SITE build so acasa-hostd trusts the test catalogue key
+		// Install the TEST_SITE build so acasa-hostd looks for lists
 		// and bundles acasa-compose.
 		m.put("../../.dev/releases/acasa-v99.1.0-linux-amd64.tar.gz", "/root/acasa.tar.gz")
 		m.run("tar -C /root -xzf /root/acasa.tar.gz")

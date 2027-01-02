@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,13 +11,8 @@ import (
 	"testing"
 )
 
-func TestManifestVerificationBinaryDigestSignaturesAndHardenedUnit(t *testing.T) {
+func TestManifestVerificationChecksumsAndHardenedUnit(t *testing.T) {
 	t.Parallel()
-
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	pluginDir := t.TempDir()
 	if err := os.Chmod(pluginDir, 0o755); err != nil {
@@ -78,38 +71,38 @@ func TestManifestVerificationBinaryDigestSignaturesAndHardenedUnit(t *testing.T)
 	}
 
 	validJSON := makeManifest("bin/tailscale-plugin", binHex, false, "")
-	sig := SignManifest(priv, validJSON)
-
-	// 1. Valid signed catalogue plugin passes and binds verified BinaryAbsPath.
-	vm, err := ParseAndVerifyManifest(validJSON, pluginDir, sig, VerifyOptions{TrustedKeys: []ed25519.PublicKey{pub}})
-	if err != nil {
-		t.Fatalf("valid signed manifest failed: %v", err)
+	listed := func(raw []byte) VerifyOptions {
+		sum := sha256.Sum256(raw)
+		return VerifyOptions{SHA256: hex.EncodeToString(sum[:])}
 	}
-	if !vm.Signed || vm.RequiresStepUp || !vm.FullControlWarning || vm.BinaryAbsPath != binPath {
+
+	// 1. A plugin in the list passes and binds verified BinaryAbsPath.
+	vm, err := ParseAndVerifyManifest(validJSON, pluginDir, listed(validJSON))
+	if err != nil {
+		t.Fatalf("listed manifest failed: %v", err)
+	}
+	if !vm.Listed || vm.RequiresStepUp || !vm.FullControlWarning || vm.BinaryAbsPath != binPath {
 		t.Errorf("unexpected VerifiedManifest: %+v", vm)
 	}
 
-	// 2. Signed manifest with WRONG binary_sha256 MUST fail with ErrBinaryDigest!
+	// 2. A listed manifest with a WRONG binary_sha256 MUST fail with ErrBinaryDigest!
 	wrongDigestJSON := makeManifest("bin/tailscale-plugin", strings.Repeat("0", 64), false, "")
-	wrongDigestSig := SignManifest(priv, wrongDigestJSON)
-	if _, err := ParseAndVerifyManifest(wrongDigestJSON, pluginDir, wrongDigestSig, VerifyOptions{TrustedKeys: []ed25519.PublicKey{pub}}); !errors.Is(err, ErrBinaryDigest) {
+	if _, err := ParseAndVerifyManifest(wrongDigestJSON, pluginDir, listed(wrongDigestJSON)); !errors.Is(err, ErrBinaryDigest) {
 		t.Fatalf("binary digest mismatch err = %v, want ErrBinaryDigest", err)
 	}
 
-	// 3. Unsigned plugin refused unless AllowUnsigned is explicitly true; when allowed sets RequiresStepUp=true.
-	if _, err := ParseAndVerifyManifest(validJSON, pluginDir, nil, VerifyOptions{TrustedKeys: []ed25519.PublicKey{pub}}); !errors.Is(err, ErrUnsignedRefused) {
-		t.Fatalf("unsigned without opt-in err = %v, want ErrUnsignedRefused", err)
+	// 3. Another plugin is refused unless AllowUnlisted is explicitly true; when allowed sets RequiresStepUp=true.
+	if _, err := ParseAndVerifyManifest(validJSON, pluginDir, VerifyOptions{}); !errors.Is(err, ErrUnlistedRefused) {
+		t.Fatalf("unlisted without opt-in err = %v, want ErrUnlistedRefused", err)
 	}
-	unsignedVM, err := ParseAndVerifyManifest(validJSON, pluginDir, nil, VerifyOptions{AllowUnsigned: true})
-	if err != nil || unsignedVM.Signed || !unsignedVM.RequiresStepUp {
-		t.Fatalf("unsigned with opt-in = %+v, %v", unsignedVM, err)
+	unlistedVM, err := ParseAndVerifyManifest(validJSON, pluginDir, VerifyOptions{AllowUnlisted: true})
+	if err != nil || unlistedVM.Listed || !unlistedVM.RequiresStepUp {
+		t.Fatalf("unlisted with opt-in = %+v, %v", unlistedVM, err)
 	}
 
-	// 4. Tampered signature -> ErrBadSignature.
-	badSig := append([]byte(nil), sig...)
-	badSig[0] ^= 0xff
-	if _, err := ParseAndVerifyManifest(validJSON, pluginDir, badSig, VerifyOptions{TrustedKeys: []ed25519.PublicKey{pub}}); !errors.Is(err, ErrBadSignature) {
-		t.Fatalf("bad signature err = %v, want ErrBadSignature", err)
+	// 4. One byte more than in the list.
+	if _, err := ParseAndVerifyManifest(append(validJSON, '\n'), pluginDir, listed(validJSON)); !errors.Is(err, ErrManifestDigest) {
+		t.Fatalf("changed manifest err = %v, want ErrManifestDigest", err)
 	}
 
 	// 5. Reject JS bundle unknown field, duplicate JSON key, $ref in schema, bad semver, unsupported kind.
@@ -119,12 +112,12 @@ func TestManifestVerificationBinaryDigestSignaturesAndHardenedUnit(t *testing.T)
 		"schema-ref": []byte(`{"id":"ts","name":"TS","version":"1.0.0","kind":"remote_access","binary":"bin/tailscale-plugin","binary_sha256":"` + binHex + `","settings_schema":{"type":"object","$ref":"https://evil.example/s"}}`),
 		"bad-semver": []byte(`{"id":"ts","name":"TS","version":"01.0.0","kind":"remote_access","binary":"bin/tailscale-plugin","binary_sha256":"` + binHex + `"}`),
 	} {
-		if _, err := ParseAndVerifyManifest(raw, pluginDir, nil, VerifyOptions{AllowUnsigned: true}); !errors.Is(err, ErrInvalidManifest) {
+		if _, err := ParseAndVerifyManifest(raw, pluginDir, VerifyOptions{AllowUnlisted: true}); !errors.Is(err, ErrInvalidManifest) {
 			t.Errorf("%s err = %v, want ErrInvalidManifest", name, err)
 		}
 	}
 	badKind := []byte(`{"id":"foo","name":"Foo","version":"1.0.0","kind":"storage_driver","binary":"bin/tailscale-plugin","binary_sha256":"` + binHex + `"}`)
-	if _, err := ParseAndVerifyManifest(badKind, pluginDir, nil, VerifyOptions{AllowUnsigned: true}); !errors.Is(err, ErrUnsupportedKind) {
+	if _, err := ParseAndVerifyManifest(badKind, pluginDir, VerifyOptions{AllowUnlisted: true}); !errors.Is(err, ErrUnsupportedKind) {
 		t.Fatalf("unsupported kind err = %v, want ErrUnsupportedKind", err)
 	}
 
@@ -136,7 +129,7 @@ func TestManifestVerificationBinaryDigestSignaturesAndHardenedUnit(t *testing.T)
 		"setuid":           "bin/setuid-plugin",
 	} {
 		raw := makeManifest(binRel, binHex, false, "")
-		if _, err := ParseAndVerifyManifest(raw, pluginDir, nil, VerifyOptions{AllowUnsigned: true}); !errors.Is(err, ErrUnsafeBinary) {
+		if _, err := ParseAndVerifyManifest(raw, pluginDir, VerifyOptions{AllowUnlisted: true}); !errors.Is(err, ErrUnsafeBinary) {
 			t.Errorf("%s err = %v, want ErrUnsafeBinary", name, err)
 		}
 	}
@@ -161,7 +154,7 @@ func TestManifestVerificationBinaryDigestSignaturesAndHardenedUnit(t *testing.T)
 	}
 
 	rootManifest := makeManifest("bin/tailscale-plugin", binHex, true, "")
-	rootVM, err := ParseAndVerifyManifest(rootManifest, pluginDir, nil, VerifyOptions{AllowUnsigned: true})
+	rootVM, err := ParseAndVerifyManifest(rootManifest, pluginDir, VerifyOptions{AllowUnlisted: true})
 	if err != nil {
 		t.Fatal(err)
 	}

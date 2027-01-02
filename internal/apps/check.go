@@ -39,7 +39,7 @@ type App struct {
 	// other apps. They can be changed, so acasa-hostd looks them up before each check.
 	ServerPorts []uint16
 
-	// From the signed app.yaml, except for Web.Host.
+	// From the app.yaml in the list, except for Web.Host.
 	Data  []string // folders inside Folder
 	Web   Web
 	Ports []Port
