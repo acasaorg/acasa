@@ -43,6 +43,10 @@ func (r *Runner) settle(ctx context.Context, id string) error {
 			return err
 		}
 		return r.gate.Open(ctx, id)
+	case app.State == StateUpdating || app.State == StateUpdateStuck:
+		if err := r.gate.Close(ctx, id, leaveWithin); !errors.Is(err, accounts.ErrNotFound) {
+			return err
+		}
 	}
 	// An app that only stopped keeps its door, so it is back as soon as it runs.
 	return nil
@@ -64,6 +68,30 @@ func (r *Runner) behindDoor(ctx context.Context, id string, stop func() error) e
 		return errors.Join(err, r.gate.Open(context.WithoutCancel(ctx), id))
 	}
 	return err
+}
+
+// changed tells every open page to ask again how the apps are.
+func (r *Runner) changed() {
+	r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
+}
+
+// KeepSettled runs as long as acasad. It does what the jobs couldn't.
+func (r *Runner) KeepSettled(ctx context.Context) {
+	for {
+		r.Settle(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.again:
+		}
+	}
+}
+
+func (r *Runner) settleAgain() {
+	select {
+	case r.again <- struct{}{}:
+	default: // it comes anyway
+	}
 }
 
 // Settle looks once at every app. After a power cut, the gateway may have missed
@@ -99,6 +127,9 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 			ready = false
 			continue
 		}
+		if app.State == StateUpdating {
+			ready = false // it opens when that has ended
+		}
 		lock := r.lockOf(id)
 		if !lock.TryLock() {
 			continue // the job does it at its end
@@ -111,7 +142,7 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 		after, listErr := r.gate.List(ctx, accounts.Account{Role: accounts.Admin})
 		if listErr == nil && !slices.Equal(known, after) {
 			known = after
-			r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
+			r.changed()
 		}
 		if err != nil {
 			slog.Warn("the gateway doesn't match an app yet", "app", id, "error", err)

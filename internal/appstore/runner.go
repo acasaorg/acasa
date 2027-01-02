@@ -31,6 +31,7 @@ const (
 	JobStop    = "stop-app"
 	JobRemove  = "remove-app"
 	JobDelete  = "delete-app" // with its data
+	JobUpdate  = "update-app"
 
 	subjects = "app:"
 )
@@ -47,7 +48,9 @@ const (
 	StateStopped      State = "stopped"
 	StateDamaged      State = "damaged"
 	StateNoDocker     State = "docker_unavailable"
-	StateUnknown      State = "unknown" // acasa-hostd doesn't answer
+	StateUpdating     State = "updating"
+	StateUpdateStuck  State = "update_stuck" // not even the old version starts
+	StateUnknown      State = "unknown"      // acasa-hostd doesn't answer
 )
 
 // Offers says how the signed list of apps is. Without it, nothing new can be installed.
@@ -72,6 +75,11 @@ var (
 	ErrListUnreachable = &Error{Code: "app_list_unreachable"}
 	ErrListUntrusted   = &Error{Code: "app_list_untrusted"}
 	ErrListExpired     = &Error{Code: "app_list_expired"}
+	// ErrNoUpdate is for an app that doesn't run, or has the newest version.
+	ErrNoUpdate     = &Error{Code: "app_no_update"}
+	ErrInUse        = &Error{Code: "app_in_use"}
+	ErrUpdateFailed = &Error{Code: "app_update_failed"} // and the old version is back
+	ErrUpdateStuck  = &Error{Code: "app_update_stuck"}
 	// ErrSetupUnavailable answers everything that changes the setup of an app, until
 	// acasa really uses such a setup.
 	ErrSetupUnavailable = &Error{Code: "app_setup_unavailable"}
@@ -94,6 +102,7 @@ type App struct {
 	Removed      bool
 	Port         uint16 // on 127.0.0.1
 	InstalledAt  time.Time
+	LastUpdate   *LastUpdate // nil without one
 }
 
 // Installed says whether the app counts as installed for a person.
@@ -114,6 +123,9 @@ type Runner struct {
 	hub    *live.Hub
 	jobs   *jobs.Service
 	now    func() time.Time
+
+	again chan struct{} // the gateway may not match an app. See KeepSettled
+	warn  Warn
 
 	pause, patience, hostGone, dockerLate time.Duration // shorter in a test
 
@@ -148,6 +160,7 @@ func NewRunner(host hostdv1.HostServiceClient, source channel.Source, keys map[s
 		host: host, source: source, keys: keys, hub: hub, now: time.Now,
 		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute, dockerLate: 2 * time.Minute,
 		born: time.Now(), busy: map[string]*sync.Mutex{}, starting: map[string]bool{},
+		again: make(chan struct{}, 1), warn: func(context.Context, string, LastUpdate) {},
 	}
 }
 
@@ -160,6 +173,7 @@ func (r *Runner) Kinds() []jobs.Kind {
 		{Name: JobStop, Again: true, Run: r.runs(r.stop)},
 		{Name: JobRemove, Again: true, Run: r.runs(r.remove)},
 		{Name: JobDelete, Again: true, Run: r.runs(r.deleteAll)},
+		{Name: JobUpdate, Again: true, Run: r.runs(r.update)},
 	}
 }
 
@@ -185,6 +199,7 @@ func (r *Runner) Apps(ctx context.Context) (map[string]App, error) {
 func fromHost(a *hostdv1.GetAppResponse) App {
 	out := App{ID: a.GetAppId(), Version: a.GetVersion(), EverFinished: a.GetEverFinished(), Removed: a.GetRemoved(), State: StateUnknown}
 	out.Port = uint16(a.GetHostPort()) //nolint:gosec // acasa-hostd keeps them as uint16
+	out.LastUpdate = lastUpdate(a.GetLastUpdate())
 	if a.GetInstalledAt() != nil {
 		out.InstalledAt = a.GetInstalledAt().AsTime()
 	}
@@ -194,6 +209,10 @@ func fromHost(a *hostdv1.GetAppResponse) App {
 		out.State = StateDamaged
 	case state == hostdv1.AppState_APP_STATE_NOT_INSTALLED:
 		out.State = StateNotInstalled
+	case state == hostdv1.AppState_APP_STATE_UPDATING:
+		out.State = StateUpdating
+	case state == hostdv1.AppState_APP_STATE_UPDATE_STUCK:
+		out.State = StateUpdateStuck
 	case out.Removed && state != hostdv1.AppState_APP_STATE_RUNNING:
 		out.State = StateRemoved
 	case !out.EverFinished: // also when a container runs
@@ -224,6 +243,7 @@ func (r *Runner) Jobs(ctx context.Context) (map[string]jobs.Job, error) {
 type input struct {
 	App     string `json:"app"`
 	Version string `json:"version,omitempty"`
+	Before  string `json:"before,omitempty"` // the update that had ended before this one
 }
 
 func (r *Runner) tryReserve(id string) bool {
@@ -252,6 +272,22 @@ func (r *Runner) Do(ctx context.Context, kind, id, account string) (jobs.Job, er
 	}
 	defer r.releaseReserve(id)
 	in := input{App: id}
+	if kind == JobUpdate {
+		app, err := r.app(ctx, id)
+		if err != nil {
+			return jobs.Job{}, known(err)
+		}
+		offered, err := r.newest(ctx, id)
+		if err != nil {
+			return jobs.Job{}, err
+		}
+		if in.Version = app.UpdateTo(offered); in.Version == "" {
+			return jobs.Job{}, ErrNoUpdate
+		}
+		if app.LastUpdate != nil {
+			in.Before = app.LastUpdate.ID
+		}
+	}
 	if kind == JobInstall {
 		app, err := r.app(ctx, id)
 		if err != nil {
@@ -318,7 +354,7 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 		if err := w.Input(&in); err != nil {
 			return err
 		}
-		defer r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
+		defer r.changed()
 		lock := r.lockOf(in.App)
 		lock.Lock()
 		defer lock.Unlock()
@@ -340,7 +376,11 @@ func (r *Runner) runs(step func(context.Context, input) error) func(context.Cont
 				return ctx.Err()
 			}
 			if !wait {
-				if late := r.settle(ctx, in.App); err == nil {
+				late := r.settle(ctx, in.App)
+				if late != nil {
+					r.settleAgain()
+				}
+				if err == nil {
 					err = late
 				}
 				var code *Error
@@ -382,29 +422,34 @@ func (r *Runner) install(ctx context.Context, in input) error {
 		slog.Warn("an app doesn't start again, so its image is downloaded", "app", in.App)
 		in.Version = app.Version
 	}
-	list, err := r.load(ctx)
+	list, manifest, compose, err := r.release(ctx, in)
 	if err != nil {
-		return err
-	}
-	folder := "apps/" + in.App + "/" + in.Version + "/"
-	if _, err := list.index.LookupRelease(in.App, in.Version); err != nil {
-		return err // before anything untrusted is part of an address
-	}
-	manifest, err := r.source.Small(ctx, folder+"manifest.json", maxManifest)
-	if err != nil {
-		return err
-	}
-	compose, err := r.source.Small(ctx, folder+"compose.yaml", maxCompose)
-	if err != nil {
-		return err
-	}
-	if _, _, err := list.index.VerifyReleasePayloads(in.App, in.Version, manifest, compose); err != nil {
 		return err
 	}
 	_, err = r.host.InstallApp(ctx, &hostdv1.InstallAppRequest{
-		AppId: in.App, Version: in.Version, CatalogueEnvelope: list.raw, ManifestJson: manifest, ComposeYaml: compose,
+		AppId: in.App, Version: in.Version, CatalogueEnvelope: list, ManifestJson: manifest, ComposeYaml: compose,
 	})
 	return err
+}
+
+// release loads the signed files of a version.
+func (r *Runner) release(ctx context.Context, in input) (raw, manifest, compose []byte, err error) {
+	list, err := r.load(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	folder := "apps/" + in.App + "/" + in.Version + "/"
+	if _, err := list.index.LookupRelease(in.App, in.Version); err != nil {
+		return nil, nil, nil, err // before anything untrusted is part of an address
+	}
+	if manifest, err = r.source.Small(ctx, folder+"manifest.json", maxManifest); err != nil {
+		return nil, nil, nil, err
+	}
+	if compose, err = r.source.Small(ctx, folder+"compose.yaml", maxCompose); err != nil {
+		return nil, nil, nil, err
+	}
+	_, _, err = list.index.VerifyReleasePayloads(in.App, in.Version, manifest, compose)
+	return list.raw, manifest, compose, err
 }
 
 func (r *Runner) start(ctx context.Context, in input) error {
@@ -579,6 +624,9 @@ func (r *Runner) fetch(ctx context.Context) (*signedList, Offers) {
 // codesOf are the words for the reasons of acasa-hostd.
 var codesOf = map[string]string{
 	"APP_DATA_DAMAGED":             "app_damaged",
+	"APP_DATA_NOT_COPYABLE":        "app_not_copyable",
+	"APP_HAS_PORTS":                "app_no_update",
+	"APP_NOT_RUNNING":              "app_not_running",
 	"APP_NOT_FOUND":                "app_not_available",
 	"APP_NOT_INSTALLED":            "app_not_installed",
 	"AUDIT_LOG_BROKEN":             "audit_log_broken",
@@ -597,31 +645,43 @@ var codesOf = map[string]string{
 	"EXCEPTION_NOT_ALLOWED":        "app_unsafe",
 	"HEALTH_CHECK_FAILED":          "app_unhealthy",
 	"IMAGE_PULL_FAILED":            "app_download_failed",
+	"INTERRUPTED":                  "app_update_interrupted",
 	"NO_APP_PORTS":                 "app_no_port",
 	"NOT_APPROVED":                 "app_delete_again",
 	"NO_CATALOGUE_KEY":             "app_not_available",
 	"NO_SPACE":                     "no_space",
 	"UNSUPPORTED_MANIFEST_FEATURE": "app_not_supported",
 	"UPDATE_OPEN":                  "updating",
+	"UPDATE_STUCK":                 "app_update_stuck",
 	"VERSION_BLOCKED":              "app_blocked",
 	"VERSION_MISMATCH":             "app_other_version",
+}
+
+// codeFor turns a reason of acasa-hostd into a code, or into nothing.
+func codeFor(reason string) string {
+	code, ok := codesOf[reason]
+	switch {
+	case ok:
+		return code
+	case reason == "COMPOSE_FOLDER":
+		return "app_damaged"
+	case reason == "COMPOSE_PORT":
+		return "app_no_port"
+	case strings.HasPrefix(reason, "COMPOSE_"):
+		return "app_unsafe"
+	}
+	return ""
 }
 
 // known turns an error into one that a person can understand, without any text of
 // Docker, Compose or the app.
 func known(err error) error {
 	reason := accounts.HostReason(err)
-	code, ok := codesOf[reason]
+	code := codeFor(reason)
 	switch {
 	case err == nil:
 		return nil
-	case ok:
-	case reason == "COMPOSE_FOLDER":
-		code = "app_damaged"
-	case reason == "COMPOSE_PORT":
-		code = "app_no_port"
-	case strings.HasPrefix(reason, "COMPOSE_"):
-		code = "app_unsafe"
+	case code != "":
 	case reason == "" && status.Code(err) == codes.Unavailable:
 		code = accounts.ErrHostDown.Code
 	case errors.Is(err, gateway.ErrNoPort):
