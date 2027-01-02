@@ -154,7 +154,7 @@ func problem(err error) error {
 		switch ae.Code {
 		case appstore.ErrNotFound.Code:
 			status = http.StatusNotFound
-		case appstore.ErrAlreadyInstalled.Code, appstore.ErrNoRollback.Code, appstore.ErrBusy.Code, appstore.ErrNotInstalled.Code, appstore.ErrNotAvailable.Code:
+		case appstore.ErrAlreadyInstalled.Code, appstore.ErrNoRollback.Code, appstore.ErrBusy.Code, appstore.ErrNotInstalled.Code, appstore.ErrNotAvailable.Code, appstore.ErrNoUpdate.Code:
 			status = http.StatusConflict
 		case appstore.ErrSetupUnavailable.Code:
 			status = http.StatusNotImplemented

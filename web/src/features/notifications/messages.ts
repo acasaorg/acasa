@@ -71,6 +71,22 @@ const catalog = new Map<string, AlertKeys>([
   ["memory_ok", { title: "alertMemoryOkTitle", body: "alertMemoryOkBody", params: ["available"] }],
   ["clock_wrong", { title: "alertClockWrongTitle", body: "alertClockWrongBody", params: ["year"] }],
   ["clock_ok", { title: "alertClockOkTitle", body: "alertClockOkBody" }],
+  [
+    "app_update_failed",
+    {
+      title: "alertAppUpdateFailedTitle",
+      body: "alertAppUpdateFailedBody",
+      params: ["name", "version", "old"],
+    },
+  ],
+  [
+    "app_update_stuck",
+    {
+      title: "alertAppUpdateStuckTitle",
+      body: "alertAppUpdateStuckBody",
+      params: ["name", "version"],
+    },
+  ],
 ]);
 
 const channelErrors = new Map<string, TextId>([

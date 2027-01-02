@@ -976,9 +976,9 @@ export type SignedIn = {
 
 export type StartAppJobBody = {
     /**
-     * remove keeps the data of the app
+     * remove keeps the data of the app. update goes back by itself when the new version doesn't work
      */
-    action: 'install' | 'start' | 'stop' | 'remove';
+    action: 'install' | 'start' | 'stop' | 'remove' | 'update';
 };
 
 export type StartDevicePairingRequest = {
@@ -1030,6 +1030,10 @@ export type StoreAppDetail = {
      * The newest job of this app, for admins
      */
     job?: Job;
+    /**
+     * How its last update ended, for admins
+     */
+    last_update?: StoreAppUpdate;
     maintainers: Array<string>;
     minimum_acasa_version?: string;
     minimum_memory_mb?: number;
@@ -1043,9 +1047,13 @@ export type StoreAppDetail = {
     source: 'catalogue' | 'custom';
     source_url?: string;
     /**
-     * not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown
      */
     state: string;
+    /**
+     * To this version it can be updated now, for admins
+     */
+    update_version?: string;
     version: string;
 };
 
@@ -1073,11 +1081,28 @@ export type StoreAppSummary = {
     source: 'catalogue' | 'custom';
     source_url?: string;
     /**
-     * not_installed, removed when its data is kept, unfinished, running, stopped, damaged, docker_unavailable, or unknown. Treat another value like unknown
+     * not_installed, removed when its data is kept, unfinished, running, stopped, updating, update_stuck when not even the old version starts, damaged, docker_unavailable, or unknown. Treat another value like unknown
      */
     state: string;
+    /**
+     * It can be updated now, for admins
+     */
     update_available: boolean;
     version: string;
+};
+
+export type StoreAppUpdate = {
+    ended_at: string;
+    from: string;
+    /**
+     * Why it didn't work, as the code of an error
+     */
+    reason?: string;
+    to: string;
+    /**
+     * Else the old version is back
+     */
+    worked: boolean;
 };
 
 export type StoreApps = {
