@@ -3,6 +3,7 @@ package appstore
 import (
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +45,37 @@ func TestTheDoorFollowsTheApp(t *testing.T) {
 	b.gate.Err = nil
 	b.want("")(b.do(JobStart))
 	b.door("open")
+}
+
+// The gateway couldn't write that the app is gone. Installing it again must not
+// give it back to the members who had it.
+func TestNobodyKeepsAnAppThatWasGone(t *testing.T) {
+	b := newBench(t)
+	b.want("", "install")(b.do(JobInstall))
+	b.gate.Err = errors.New("the disk is full")
+	if code := b.do(JobRemove); code == "" {
+		t.Error("it is gone, but the gateway still has it")
+	}
+	b.want("", "remove")("")
+	b.door("closed")
+	if code := b.do(JobInstall); code == "" {
+		t.Error("it opens with the old rights")
+	}
+	b.want("")("")
+	b.gate.Err = nil
+	b.want("", "start")(b.do(JobInstall))
+	b.door("open")
+}
+
+func TestAnAppThatDoesNotStopStaysOpen(t *testing.T) {
+	b := newBench(t)
+	b.want("", "install")(b.do(JobInstall))
+	b.host.Put(&hostdv1.GetAppResponse{AppId: kuma, Version: "2.5.13", EverFinished: true, State: hostdv1.AppState_APP_STATE_DOCKER_UNAVAILABLE})
+	for _, kind := range []string{JobStop, JobRemove} {
+		b.host.Fail(strings.TrimSuffix(kind, "-app"), storetest.Refuse("DOCKER_UNAVAILABLE"))
+		b.want("docker_unavailable", strings.TrimSuffix(kind, "-app"))(b.do(kind))
+		b.door("open")
+	}
 }
 
 // acasad stopped after acasa-hostd had removed the app, and before the gateway knew.

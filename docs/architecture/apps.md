@@ -43,7 +43,7 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 **Uninstalling keeps the data.** Installing the app again starts the version that the data belongs to, also when a newer one is out and without the internet. So its images stay too. Who may open it ends, and its port stays reserved.
 
-**Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers. `acasa-hostd` keeps the approval only in memory, so after a restart the job ends with `app_delete_again`.
+**Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. If Docker stops in between, only the list of the images stays, until Docker is there again. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers. `acasa-hostd` keeps the approval only in memory, so after a restart the job ends with `app_delete_again`.
 
 **Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 
@@ -101,6 +101,7 @@ Nothing checks this yet: `Through` doesn't know the published name.
 | --- | --- |
 | The jobs of the store, in `acasad` | `settle` in `internal/appstore/settle.go` at the end of every job, also one that failed. For an app that runs: `Add` with the address on `127.0.0.1` that `acasa-hostd` chose, and `Open`. For one that is gone: `Remove`. Before an app stops: `Close`, for at most 10 seconds |
 | The start of `acasad` | `settle` for every app that `acasa-hostd` or the gateway knows, until `acasa-hostd` and Docker have answered |
+| A step of the store that fails after `Close` | `Open` again, if the door was open before |
 | Update | `Close`, stopping the app only after it returns no error. After the check or rollback, `Open` |
 | [Remote access](remote-access.md) | `Through` is the way in for one provider over its Unix socket |
 

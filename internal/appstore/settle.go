@@ -5,11 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/acasaorg/acasa/internal/accounts"
+	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/live"
 )
 
 // leaveWithin is for the people in an app that stops.
@@ -45,12 +48,22 @@ func (r *Runner) settle(ctx context.Context, id string) error {
 	return nil
 }
 
-// shut lets the people in an app finish before it stops. The admin wants it to
-// stop also when that doesn't work.
-func (r *Runner) shut(ctx context.Context, id string) {
+// behindDoor lets the people in an app finish before it stops. The admin wants it
+// to stop also when that doesn't work. If it doesn't stop, they can go on.
+func (r *Runner) behindDoor(ctx context.Context, id string, stop func() error) error {
+	known, err := r.gate.List(ctx, accounts.Account{Role: accounts.Admin})
+	if err != nil {
+		return err
+	}
+	wasOpen := slices.ContainsFunc(known, func(app gateway.App) bool { return app.ID == id && app.State == gateway.Open })
 	if err := r.gate.Close(ctx, id, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
 		slog.Warn("an app stops, and somebody may still be inside", "app", id, "error", err)
 	}
+	err = stop()
+	if err != nil && wasOpen {
+		return errors.Join(err, r.gate.Open(context.WithoutCancel(ctx), id))
+	}
+	return err
 }
 
 // Settle looks once at every app. After a power cut, the gateway may have missed
@@ -95,6 +108,11 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 			err = r.settle(ctx, id)
 		}
 		lock.Unlock()
+		after, listErr := r.gate.List(ctx, accounts.Account{Role: accounts.Admin})
+		if listErr == nil && !slices.Equal(known, after) {
+			known = after
+			r.hub.Publish(live.Event{Key: "apps", Data: Changed{}, Everybody: true})
+		}
 		if err != nil {
 			slog.Warn("the gateway doesn't match an app yet", "app", id, "error", err)
 			ready = false

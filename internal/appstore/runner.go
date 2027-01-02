@@ -339,6 +339,12 @@ func (r *Runner) install(ctx context.Context, in input) error {
 	if err != nil {
 		return err
 	}
+	if app.Removed || app.State == StateNotInstalled {
+		// The gateway may not know yet that it was gone. Nobody gets it back by that.
+		if err := r.gate.Remove(ctx, in.App, leaveWithin); err != nil && !errors.Is(err, accounts.ErrNotFound) {
+			return err
+		}
+	}
 	if app.EverFinished {
 		if app.State == StateRunning && !app.Removed { // else it came back only half
 			return nil
@@ -395,9 +401,10 @@ func (r *Runner) stop(ctx context.Context, in input) error {
 	if err != nil || app.State == StateRemoved || app.State == StateNotInstalled {
 		return err
 	}
-	r.shut(ctx, in.App)
-	_, err = r.host.StopApp(ctx, &hostdv1.StopAppRequest{AppId: in.App})
-	return err
+	return r.behindDoor(ctx, in.App, func() error {
+		_, err := r.host.StopApp(ctx, &hostdv1.StopAppRequest{AppId: in.App})
+		return err
+	})
 }
 
 // remove keeps the data.
@@ -406,9 +413,10 @@ func (r *Runner) remove(ctx context.Context, in input) error {
 	if err != nil || app.State == StateRemoved || app.State == StateNotInstalled {
 		return err
 	}
-	r.shut(ctx, in.App)
-	_, err = r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App})
-	return err
+	return r.behindDoor(ctx, in.App, func() error {
+		_, err := r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App})
+		return err
+	})
 }
 
 // deleteAll needs the approval of acasa-hostd. See Delete.
@@ -420,9 +428,10 @@ func (r *Runner) deleteAll(ctx context.Context, in input) error {
 	if _, ok := all[in.App]; !ok {
 		return nil
 	}
-	r.shut(ctx, in.App)
-	_, err = r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App, DeleteData: true})
-	return err
+	return r.behindDoor(ctx, in.App, func() error {
+		_, err := r.host.RemoveApp(ctx, &hostdv1.RemoveAppRequest{AppId: in.App, DeleteData: true})
+		return err
+	})
 }
 
 // Offered returns what can be installed, by ID, and how the list is. It waits only

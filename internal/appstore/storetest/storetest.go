@@ -158,7 +158,7 @@ func (h *Host) change(call, id string, state hostdv1.AppState, removed bool) err
 type Gate struct {
 	mu    sync.Mutex
 	doors map[string]bool
-	Err   error // for Add
+	Err   error // for Add and Remove
 }
 
 // Add implements appstore.Gate.
@@ -185,12 +185,16 @@ func (g *Gate) Close(_ context.Context, app string, _ time.Duration) error { ret
 
 // Remove implements appstore.Gate.
 func (g *Gate) Remove(_ context.Context, app string, _ time.Duration) error {
-	defer func() {
-		g.mu.Lock()
-		delete(g.doors, app)
-		g.mu.Unlock()
-	}()
-	return g.turn(app, false)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, ok := g.doors[app]; !ok {
+		return accounts.ErrNotFound
+	}
+	if g.Err != nil {
+		return g.Err
+	}
+	delete(g.doors, app)
+	return nil
 }
 
 // List implements appstore.Gate.
@@ -198,8 +202,12 @@ func (g *Gate) List(context.Context, accounts.Account) ([]gateway.App, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	apps := make([]gateway.App, 0, len(g.doors))
-	for id := range g.doors {
-		apps = append(apps, gateway.App{ID: id})
+	for _, id := range slices.Sorted(maps.Keys(g.doors)) {
+		app := gateway.App{ID: id, State: gateway.Closed}
+		if g.doors[id] {
+			app.State = gateway.Open
+		}
+		apps = append(apps, app)
 	}
 	return apps, nil
 }
