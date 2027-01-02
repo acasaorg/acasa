@@ -107,7 +107,7 @@ Nothing checks this yet: `Through` doesn't know the published name.
 
 The Moby client reads state, events and logs. The Compose binary does `pull`, `up` and `stop`.
 
-**Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so the app's data is marked as at risk while the update is checked.
+**Other kinds of ports,** such as AdGuard Home's DNS, are declared in `app.yaml`. They can't be held closed during an update, so such an app isn't offered an update yet.
 
 **The check** is `Check` in `internal/apps`. It gets the Compose file, the parts of `app.yaml` it needs, the app's folder, a port on `127.0.0.1`, and the ports that acasa and SSH really use on this server. No app gets one of those, and without them nothing passes. It returns a new file, or a `Refusal` with a code. The text of a refusal can repeat a part of the file.
 
