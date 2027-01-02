@@ -64,7 +64,7 @@ func (s *Server) learnChecksums(appID, version string, files appDigests) error {
 
 // checksumsOf says what the files of a version must be. An app from a backup of another
 // server isn't known here yet, so it needs the list.
-func (s *Server) checksumsOf(ctx context.Context, cfg AppConfig, action, appID, version string) (appDigests, error) {
+func (s *Server) checksumsOf(ctx context.Context, action, appID, version string) (appDigests, error) {
 	s.mu.Lock()
 	all, err := s.loadChecksumsLocked()
 	s.mu.Unlock()
@@ -74,7 +74,7 @@ func (s *Server) checksumsOf(ctx context.Context, cfg AppConfig, action, appID, 
 	if files, ok := all.Apps[appID][version]; ok {
 		return files, nil
 	}
-	list, err := s.listOfApps(ctx, cfg, action)
+	list, err := s.listOfApps(ctx, action)
 	if err != nil {
 		return appDigests{}, err
 	}
@@ -93,17 +93,13 @@ func (s *Server) checksumsOf(ctx context.Context, cfg AppConfig, action, appID, 
 // can change with the next list.
 func withoutList(err error) bool {
 	return slices.Contains([]string{
-		"LIST_MISSING", "LIST_ENDED", "APP_NOT_FOUND", "NO_CATALOGUE_KEY",
-		"CATALOGUE_EXPIRED", "CATALOGUE_INVALID", "CATALOGUE_ROLLBACK", "CATALOGUE_UNTRUSTED",
+		"LIST_MISSING", "LIST_ENDED", "APP_NOT_FOUND", "CATALOGUE_INVALID", "CATALOGUE_ROLLBACK",
 	}, reasonOf(err))
 }
 
 // listOfApps returns the newest list from GitHub, and remembers its number and which
 // versions it blocks.
-func (s *Server) listOfApps(ctx context.Context, cfg AppConfig, action string) (*catalogue.VerifiedIndex, error) {
-	if len(cfg.CatalogueKeys) == 0 {
-		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
-	}
+func (s *Server) listOfApps(ctx context.Context, action string) (*catalogue.VerifiedIndex, error) {
 	text, err := s.newList(ctx, lists.Apps)
 	if err != nil {
 		return nil, err
@@ -114,12 +110,12 @@ func (s *Server) listOfApps(ctx context.Context, cfg AppConfig, action string) (
 	if err != nil {
 		return nil, internal(err)
 	}
-	list, err := catalogue.VerifyIndexBytes(text, catalogue.VerifyOptions{
-		TrustedKeys: cfg.CatalogueKeys, MinSequence: seen.MinSequence, Now: s.now,
-	})
+	list, err := catalogue.ReadIndex(text, seen.MinSequence)
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
-		s.recordRefusal(badCatalogue, action, details{"reason": reason})
+		if reason != "CATALOGUE_ROLLBACK" { // that is only GitHub's cache
+			s.recordRefusal(badCatalogue, action, details{"reason": reason})
+		}
 		return nil, refuse(code, reason, "the list of apps can't be used")
 	}
 	blocked := list.BlockedMap()

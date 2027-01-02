@@ -22,7 +22,6 @@ import (
 
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/brand"
-	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -161,12 +160,11 @@ func configureApps(host *hostd.Server, o options) {
 	}
 	if o.fake {
 		host.ConfigureApps(hostd.AppConfig{
-			AppsDir:       appsDir,
-			Runtime:       &fakeRuntime{running: map[string]bool{}},
-			CatalogueKeys: catalogue.TrustedKeys(),
-			CheckFolders:  func(apps.App) error { return nil },
-			SkipChown:     true,
-			PretendDir:    release.At("/").Apps,
+			AppsDir:      appsDir,
+			Runtime:      &fakeRuntime{running: map[string]bool{}},
+			CheckFolders: func(apps.App) error { return nil },
+			SkipChown:    true,
+			PretendDir:   release.At("/").Apps,
 		})
 		return
 	}
@@ -181,9 +179,8 @@ func configureApps(host *hostd.Server, o options) {
 		slog.Error("failed to normalize apps directory ownership", "dir", appsDir, "error", err)
 	}
 	host.ConfigureApps(hostd.AppConfig{
-		AppsDir:       appsDir,
-		Runtime:       apps.NewDockerRuntime(compose, apps.DefaultDockerSocket),
-		CatalogueKeys: catalogue.TrustedKeys(),
+		AppsDir: appsDir,
+		Runtime: apps.NewDockerRuntime(compose, apps.DefaultDockerSocket),
 	})
 }
 

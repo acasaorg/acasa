@@ -55,7 +55,7 @@ Three programs and the updater, `acasa-translations` with English and Romanian, 
 
 ### First app: one app from start to end
 
-This comes after step 1 and starts Phase 1 of [ROADMAP.md](../../ROADMAP.md). It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a signed list, the check of the Compose file, and admin proof where required.
+This comes after step 1 and starts Phase 1 of [ROADMAP.md](../../ROADMAP.md). It takes only what one app needs from steps 3 and 4: [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), on the system disk, without a pool. It is one container with data of its own. `acasa-hostd` starts it, the gateway opens it, and the rules in [apps.md](apps.md) hold from the first day: a list with checksums, the check of the Compose file, and admin proof where required.
 
 **Done when:** on a server that stays on, one person installs the app from the store, opens it, updates it, and gets the old version with its data back after a deliberately broken update. Then a wiped server gets acasa and the app with its data back from a backup, using only the recovery key. Removing the app leaves nothing behind that the docs don't name.
 

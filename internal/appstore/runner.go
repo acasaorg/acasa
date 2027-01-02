@@ -2,11 +2,9 @@ package appstore
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -22,6 +20,7 @@ import (
 	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/jobs"
+	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/live"
 )
 
@@ -55,12 +54,12 @@ const (
 	StateUnknown      State = "unknown"      // acasa-hostd doesn't answer
 )
 
-// Offers says how the signed list of apps is. Without it, nothing new can be installed.
+// Offers says how the list of apps is. Without it, nothing new can be installed.
 type Offers string
 
 // How the list can be.
 const (
-	OffersNone        Offers = "not_yet" // this version of acasa trusts no list
+	OffersNone        Offers = "not_yet" // this version of acasa has no list
 	OffersLoading     Offers = "loading"
 	OffersReady       Offers = "ready"
 	OffersUnreachable Offers = "unreachable"
@@ -123,7 +122,6 @@ type Runner struct {
 
 	host   hostdv1.HostServiceClient
 	source channel.Source
-	keys   map[string]ed25519.PublicKey
 	hub    *live.Hub
 	jobs   *jobs.Service
 	now    func() time.Time
@@ -142,11 +140,12 @@ type Runner struct {
 	loading  chan struct{}   // closed when the list that is loaded now is here
 	tried    time.Time
 	problem  Offers
-	signed   *signedList
+	list     *loadedList
 }
 
-type signedList struct {
+type loadedList struct {
 	index *catalogue.VerifiedIndex
+	at    time.Time
 }
 
 // Changed is the news that an app isn't any more what it was.
@@ -162,9 +161,9 @@ type Gate interface {
 }
 
 // NewRunner needs UseJobs and UseGate before the first job.
-func NewRunner(host hostdv1.HostServiceClient, source channel.Source, keys map[string]ed25519.PublicKey, hub *live.Hub) *Runner {
+func NewRunner(host hostdv1.HostServiceClient, source channel.Source, hub *live.Hub) *Runner {
 	return &Runner{
-		host: host, source: source, keys: keys, hub: hub, now: time.Now,
+		host: host, source: source, hub: hub, now: time.Now,
 		pause: 2 * time.Second, patience: 10 * time.Minute, hostGone: time.Minute, dockerLate: 2 * time.Minute,
 		born: time.Now(), busy: map[string]*sync.Mutex{}, starting: map[string]bool{}, updates: map[string]string{},
 		again: make(chan struct{}, 1), warn: func(context.Context, string, LastUpdate) {},
@@ -517,7 +516,7 @@ func (r *Runner) deleteAll(ctx context.Context, in input) error {
 // Offered returns what can be installed, by ID, and how the list is. It waits only
 // shortly for a new list, which then arrives in the background.
 func (r *Runner) Offered(ctx context.Context, wait time.Duration) (map[string]string, Offers) {
-	if !r.source.Known() || len(r.keys) == 0 {
+	if !r.source.Known() {
 		return nil, OffersNone
 	}
 	arrived := r.refresh(listAge)
@@ -528,19 +527,19 @@ func (r *Runner) Offered(ctx context.Context, wait time.Duration) (map[string]st
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.signed == nil {
+	if r.list == nil {
 		if r.loading != nil {
 			return nil, OffersLoading
 		}
 		return nil, r.problem
 	}
-	if r.signed.index.IsExpired(r.now()) {
+	if r.now().Sub(r.list.at) >= lists.Oldest {
 		if r.loading != nil {
 			return nil, OffersLoading
 		}
 		return nil, OffersExpired
 	}
-	return r.signed.index.AllNewest(), OffersReady
+	return r.list.index.AllNewest(), OffersReady
 }
 
 func (r *Runner) newest(ctx context.Context, id string) (string, error) {
@@ -561,8 +560,8 @@ func (r *Runner) newest(ctx context.Context, id string) (string, error) {
 
 // load returns a list that isn't older than a minute, because acasa-hostd may know
 // a newer one.
-func (r *Runner) load(ctx context.Context) (*signedList, error) {
-	if !r.source.Known() || len(r.keys) == 0 {
+func (r *Runner) load(ctx context.Context) (*loadedList, error) {
+	if !r.source.Known() {
 		return nil, ErrNotAvailable
 	}
 	select {
@@ -573,8 +572,8 @@ func (r *Runner) load(ctx context.Context) (*signedList, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
-	case r.signed != nil:
-		return r.signed, nil
+	case r.list != nil:
+		return r.list, nil
 	case r.problem == OffersUntrusted:
 		return nil, ErrListUntrusted
 	}
@@ -589,7 +588,7 @@ func (r *Runner) refresh(age time.Duration) <-chan struct{} {
 	if r.loading != nil {
 		return r.loading
 	}
-	if r.signed == nil {
+	if r.list == nil {
 		age = min(age, 10*time.Second)
 	}
 	done := make(chan struct{})
@@ -599,19 +598,19 @@ func (r *Runner) refresh(age time.Duration) <-chan struct{} {
 	}
 	r.loading = done
 	go func() { // fetch ends by itself
-		signed, problem := r.fetch(context.Background())
+		list, problem := r.fetch(context.Background())
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.tried, r.problem, r.loading = r.now(), problem, nil
-		if signed != nil {
-			r.signed = signed // else the last good one stays
+		if list != nil {
+			r.list = list // else the last good one stays
 		}
 		close(done)
 	}()
 	return done
 }
 
-func (r *Runner) fetch(ctx context.Context) (*signedList, Offers) {
+func (r *Runner) fetch(ctx context.Context) (*loadedList, Offers) {
 	ctx, stop := context.WithTimeout(ctx, lookTime)
 	defer stop()
 	res, err := r.host.GetLists(ctx, &hostdv1.GetListsRequest{Look: true})
@@ -622,16 +621,16 @@ func (r *Runner) fetch(ctx context.Context) (*signedList, Offers) {
 	raw := res.GetApps().GetText()
 	r.mu.Lock()
 	lowest := uint64(1)
-	if r.signed != nil {
-		lowest = r.signed.index.Sequence()
+	if r.list != nil {
+		lowest = r.list.index.Sequence()
 	}
 	r.mu.Unlock()
-	index, err := catalogue.VerifyIndexBytes(raw, catalogue.VerifyOptions{TrustedKeys: maps.Clone(r.keys), MinSequence: lowest, Now: r.now})
+	index, err := catalogue.ReadIndex(raw, lowest)
 	if err != nil {
-		slog.Warn("the list of apps can't be trusted", "error", err)
+		slog.Warn("the list of apps can't be used", "error", err)
 		return nil, OffersUntrusted
 	}
-	return &signedList{index: index}, OffersReady
+	return &loadedList{index: index, at: r.now()}, OffersReady
 }
 
 // codesOf are the words for the reasons of acasa-hostd.
@@ -647,10 +646,8 @@ var codesOf = map[string]string{
 	"CANCELED":                     "host_unavailable",
 	"LIST_ENDED":                   "app_list_expired",
 	"LIST_MISSING":                 "app_list_unreachable",
-	"CATALOGUE_EXPIRED":            "app_list_expired",
 	"CATALOGUE_INVALID":            "app_list_untrusted",
 	"CATALOGUE_ROLLBACK":           "app_list_old",
-	"CATALOGUE_UNTRUSTED":          "app_list_untrusted",
 	"CONTAINER_REMOVE_FAILED":      "app_remove_failed",
 	"CONTAINER_START_FAILED":       "app_start_failed",
 	"CONTAINER_STOP_FAILED":        "app_stop_failed",
@@ -665,7 +662,6 @@ var codesOf = map[string]string{
 	"NO_APP_PORTS":                 "app_no_port",
 	"NOT_NEWEST":                   "app_not_available",
 	"NOT_APPROVED":                 "app_delete_again",
-	"NO_CATALOGUE_KEY":             "app_not_available",
 	"NO_SPACE":                     "no_space",
 	"UNSUPPORTED_MANIFEST_FEATURE": "app_not_supported",
 	"UPDATE_OPEN":                  "updating",
@@ -709,8 +705,6 @@ func known(err error) error {
 		code = "app_blocked"
 	case errors.Is(err, catalogue.ErrAppNotFound):
 		code = ErrNotAvailable.Code
-	case errors.Is(err, catalogue.ErrExpiredIndex):
-		code = ErrListExpired.Code
 	case errors.Is(err, catalogue.ErrDigestMismatch), errors.Is(err, catalogue.ErrInvalidManifest):
 		code = "app_untrusted"
 	default:

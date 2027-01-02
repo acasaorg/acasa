@@ -2,7 +2,6 @@ package hostd
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,7 +46,6 @@ var validAppID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 type AppConfig struct {
 	AppsDir       string
 	Runtime       apps.Runtime
-	CatalogueKeys map[string]ed25519.PublicKey
 	AcasaPort     func() uint16
 	CheckFolders  func(apps.App) error
 	FreeSpace     func(path string) (uint64, error)
@@ -364,7 +362,7 @@ type wantedApp struct {
 }
 
 // verifyRelease trusts nothing that acasad sends, and remembers the newest list.
-func (s *Server) verifyRelease(ctx context.Context, cfg AppConfig, action string, req filesOfApp) (w wantedApp, _ error) {
+func (s *Server) verifyRelease(ctx context.Context, action string, req filesOfApp) (w wantedApp, _ error) {
 	appID, version := req.GetAppId(), req.GetVersion()
 	if len(version) == 0 || len(version) > 64 {
 		return w, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
@@ -373,7 +371,7 @@ func (s *Server) verifyRelease(ctx context.Context, cfg AppConfig, action string
 		len(req.GetComposeYaml()) == 0 || len(req.GetComposeYaml()) > maxComposeReqSize {
 		return w, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
 	}
-	list, err := s.listOfApps(ctx, cfg, action)
+	list, err := s.listOfApps(ctx, action)
 	if err != nil {
 		return w, err
 	}
@@ -418,7 +416,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	defer s.releaseAppOp(appID)
 	s.endDeletion(appID) // the app is wanted again
 
-	wanted, err := s.verifyRelease(ctx, cfg, "install-app", req)
+	wanted, err := s.verifyRelease(ctx, "install-app", req)
 	if err != nil {
 		return nil, err
 	}
@@ -604,9 +602,6 @@ type readyApp struct {
 // makeReady checks the stored files of an app again and writes its Compose file.
 // Only going back from an update takes a version that is marked bad.
 func (s *Server) makeReady(ctx context.Context, cfg AppConfig, action, appID string, evenBlocked bool) (app readyApp, _ error) {
-	if len(cfg.CatalogueKeys) == 0 {
-		return app, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
-	}
 	if err := cfg.Runtime.Ping(ctx); err != nil {
 		return app, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
 	}
@@ -670,7 +665,7 @@ func (s *Server) storedRelease(ctx context.Context, cfg AppConfig, action, appID
 		}
 		texts[i] = raw
 	}
-	files, err := s.checksumsOf(ctx, cfg, action, appID, version)
+	files, err := s.checksumsOf(ctx, action, appID, version)
 	if err != nil {
 		return manifest, files, nil, err
 	}
@@ -1139,10 +1134,6 @@ func (s *Server) handleCheckRefusal(action, appID, version string, err error) er
 
 func classifyCatalogueErr(err error) (string, codes.Code) {
 	switch {
-	case errors.Is(err, catalogue.ErrUntrustedKey), errors.Is(err, catalogue.ErrInvalidSignature):
-		return "CATALOGUE_UNTRUSTED", codes.PermissionDenied
-	case errors.Is(err, catalogue.ErrExpiredIndex):
-		return "CATALOGUE_EXPIRED", codes.FailedPrecondition
 	case errors.Is(err, catalogue.ErrIndexRollback):
 		return "CATALOGUE_ROLLBACK", codes.FailedPrecondition
 	case errors.Is(err, catalogue.ErrVersionBlocked):

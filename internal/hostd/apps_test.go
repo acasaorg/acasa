@@ -17,7 +17,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/catalogue"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
+	"github.com/acasaorg/acasa/internal/catalogue/testlist"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/platform"
@@ -231,15 +231,14 @@ func setupAppServer(t *testing.T) (*Server, *stubRuntime, string, *time.Time) {
 	srv.ConfigureLists(&Lists{Folder: t.TempDir()})
 	rt := newStubRuntime()
 	srv.ConfigureApps(AppConfig{
-		AppsDir:       appsDir,
-		Runtime:       rt,
-		CatalogueKeys: testsign.TrustedKeys(),
-		AcasaPort:     func() uint16 { return 80 },
-		CheckFolders:  func(apps.App) error { return nil },
-		FreeSpace:     func(string) (uint64, error) { return 10 << 30, nil },
-		SharesBlocks:  func(string) bool { return false },
-		Listening:     func() []uint16 { return []uint16{22, 80} },
-		SkipChown:     true,
+		AppsDir:      appsDir,
+		Runtime:      rt,
+		AcasaPort:    func() uint16 { return 80 },
+		CheckFolders: func(apps.App) error { return nil },
+		FreeSpace:    func(string) (uint64, error) { return 10 << 30, nil },
+		SharesBlocks: func(string) bool { return false },
+		Listening:    func() []uint16 { return []uint16{22, 80} },
+		SkipChown:    true,
 	})
 	return srv, rt, appsDir, &now
 }
@@ -276,11 +275,7 @@ func uptimeKumaReq(t *testing.T, srv *Server, seq uint64, version string, compos
 		t.Fatal(err)
 	}
 	cRaw := []byte(compose)
-	envRaw, err := testsign.SignRelease(seq, "uptime-kuma", version, mRaw, cRaw, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gives(t, srv, lists.Apps, envRaw)
+	gives(t, srv, lists.Apps, testlist.OneApp(seq, "uptime-kuma", version, mRaw, cRaw, now))
 	return &hostdv1.InstallAppRequest{
 		AppId:        "uptime-kuma",
 		Version:      version,
@@ -439,17 +434,12 @@ func TestAppRefusalsPrivilegedSignatureRollbackAndBlocklist(t *testing.T) {
 		SchemaVersion: 1,
 		Sequence:      8,
 		IssuedAt:      now.UTC(),
-		ExpiresAt:     now.UTC().Add(24 * time.Hour),
 		BlockedVersions: map[string][]catalogue.BlockedVersion{
 			"uptime-kuma": {{Version: "2.5.13", Reason: "critical bug"}},
 		},
 	}
-	blockEnv, err := testsign.SignIndexJSON(blockIdx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	req := uptimeKumaReq(t, srv, 8, "2.5.13", "", *now)
-	gives(t, srv, lists.Apps, blockEnv)
+	gives(t, srv, lists.Apps, testlist.Text(blockIdx))
 	if _, err := srv.InstallApp(t.Context(), req); err == nil {
 		t.Fatal("expected VERSION_BLOCKED on InstallApp")
 	}
@@ -604,12 +594,8 @@ func TestAppReviewRegressionGuards(t *testing.T) {
 		}
 		mRaw, _ := json.Marshal(m)
 		cRaw := []byte("services:\n  uptime-kuma:\n    image: docker.io/louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e\n    volumes:\n      - ${APP_DATA}/data:/app/data\n")
-		envRaw, err := testsign.SignRelease(2, "uptime-kuma", "2.5.13", mRaw, cRaw, *now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		gives(t, srv, lists.Apps, envRaw)
-		_, err = srv.InstallApp(t.Context(), &hostdv1.InstallAppRequest{
+		gives(t, srv, lists.Apps, testlist.OneApp(2, "uptime-kuma", "2.5.13", mRaw, cRaw, *now))
+		_, err := srv.InstallApp(t.Context(), &hostdv1.InstallAppRequest{
 			AppId: "uptime-kuma", Version: "2.5.13", ManifestJson: mRaw, ComposeYaml: cRaw,
 		})
 		if c, r := errorReason(err); c != codes.InvalidArgument || r != "COMPOSE_PORT" {

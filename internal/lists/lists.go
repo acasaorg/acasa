@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/release"
 )
@@ -24,6 +25,10 @@ import (
 // program itself get through the folder above it.
 const Folder = "/var/cache/private/acasa-lists"
 
+// Oldest is how long a list counts without an answer from GitHub. After that,
+// somebody may be hiding a fix.
+const Oldest = 7 * 24 * time.Hour
+
 // Ask is the file in the folder of acasa-hostd that asks for a new look, because
 // acasa-hostd can't start units. systemd watches it.
 const Ask = "look-for-lists"
@@ -31,7 +36,7 @@ const Ask = "look-for-lists"
 // The lists, and the most that each may have.
 var (
 	Versions = List{file: "release.json", most: channel.MaxFile}
-	Apps     = List{file: "apps.json", most: 512 << 10}
+	Apps     = List{file: "apps.json", most: catalogue.MaxIndexBytes}
 )
 
 // List is one of them.

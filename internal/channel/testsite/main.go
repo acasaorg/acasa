@@ -5,7 +5,7 @@
 //	go run ./internal/channel/testsite -folder .dev/site -apps
 //	go run ./internal/channel/testsite -folder .dev/site -listen 127.0.0.1:9000
 //
-// -apps signs two apps of the starter list: Uptime Kuma, and Jellyfin with full
+// -apps has two apps of the starter list: Uptime Kuma, and Jellyfin with full
 // rights, which every server has to refuse. With -kuma 2.5.12 it is the version before,
 // and -kuma 2.5.99 never passes its check.
 package main
@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/catalogue"
-	catsign "github.com/acasaorg/acasa/internal/catalogue/testsign"
+	applist "github.com/acasaorg/acasa/internal/catalogue/testlist"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/channel/testlist"
 )
@@ -44,11 +44,11 @@ func run() error {
 	number := flag.Uint64("number", uint64(time.Now().Unix()), "number of the list") //nolint:gosec // after 1970
 	news := flag.String("news", "A version for tests.", "what is new")
 	listen := flag.String("listen", "", "show the website at this address")
-	apps := flag.Bool("apps", false, "make the signed list of apps")
+	apps := flag.Bool("apps", false, "make the list of apps")
 	kuma := flag.String("kuma", "", "another version of Uptime Kuma")
 	flag.Parse()
 	if *apps {
-		return signApps(*folder, *number, *kuma)
+		return makeApps(*folder, *number, *kuma)
 	}
 	if *listen != "" {
 		return serve(*listen, *folder)
@@ -90,7 +90,7 @@ const older = "louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc
 
 var kumaImage = regexp.MustCompile(`louislam/uptime-kuma:\S+`)
 
-func signApps(folder string, number uint64, kuma string) error {
+func makeApps(folder string, number uint64, kuma string) error {
 	if folder == "" {
 		return errors.New("-folder is required")
 	}
@@ -99,7 +99,7 @@ func signApps(folder string, number uint64, kuma string) error {
 		return err
 	}
 	now := time.Now().UTC()
-	index := catalogue.Index{SchemaVersion: 1, Sequence: number, IssuedAt: now, ExpiresAt: now.Add(7 * 24 * time.Hour)}
+	index := catalogue.Index{SchemaVersion: 1, Sequence: number, IssuedAt: now}
 	for _, a := range starter.Apps {
 		compose := a.ComposeYAML
 		switch a.App.ID {
@@ -145,11 +145,7 @@ func signApps(folder string, number uint64, kuma string) error {
 			Version: m.Version, ManifestSHA256: sum(manifest), ComposeSHA256: sum([]byte(compose)), RolloutStage: catalogue.StageFull, ReleasedAt: now,
 		}}})
 	}
-	signed, err := catsign.SignIndexJSON(index)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(folder, "apps", "index.json"), signed, 0o600)
+	return os.WriteFile(filepath.Join(folder, "apps", "index.json"), applist.Text(index), 0o600)
 }
 
 func sum(data []byte) string {

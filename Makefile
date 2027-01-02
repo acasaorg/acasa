@@ -18,8 +18,8 @@ web: $(WEB_READY)
 
 # Only for tests of the update, and only from the command line: a variable of the
 # environment must never get into a real release.
-# TEST_SITE is only for tests, too: such a build trusts the test key, which
-# everybody can calculate, and looks for new versions at this address.
+# TEST_SITE is only for tests, too: such a build looks for new versions at this
+# address instead of our GitHub.
 ifneq ($(origin TEST_VERSION),command line)
 TEST_VERSION :=
 endif
@@ -40,7 +40,7 @@ MODULE := github.com/acasaorg/acasa/internal
 programs:
 	mkdir -p $(BIN)
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(if $(TEST_VERSION),-X $(MODULE)/brand.version=$(TEST_VERSION)) $(if $(TEST_SITE),-X \
-		$(MODULE)/channel.site=$(TEST_SITE) -X $(MODULE)/catalogue.catalogueKey=$$(GOARCH= go run ./internal/catalogue/testkey))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
+		$(MODULE)/channel.site=$(TEST_SITE))" -o $(BIN)/ $(addprefix ./cmd/,$(PROGRAMS))
 
 # Bundled Docker Compose v5 binary, matching compose-go in go.mod. Built per
 # GOARCH into a cached path under .dev/compose so amd64 and arm64 releases never
@@ -75,14 +75,10 @@ $(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
 	GOARCH= $(MAKE) restic BIN=bin
 
 # An archive for the installer, for this processor or with GOARCH=arm64. One
-# for tests goes to another folder, so nobody installs it by mistake. A real one
-# must not have the test key, wherever it came from.
+# for tests goes to another folder, so nobody installs it by mistake.
 RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 .PHONY: release
 release: build compose restic
-	$(if $(FOR_TESTS),,catkey="$$(GOARCH= go run ./internal/catalogue/testkey)"; \
-		[ "$$(grep -LF -- "$$catkey" $(addprefix $(BIN)/,$(PROGRAMS)) | wc -l)" = $(words $(PROGRAMS)) ] || \
-		{ echo "a program trusts the test catalogue key, or is missing"; exit 1; })
 	mkdir -p $(RELEASES)
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \

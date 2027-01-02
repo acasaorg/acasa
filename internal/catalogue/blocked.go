@@ -1,34 +1,6 @@
 package catalogue
 
-import (
-	"fmt"
-	"maps"
-)
-
-const maxEnvelopeBytes = 512 << 10
-
-// DecodeEnvelope strictly parses a JSON-encoded SignedEnvelope, rejecting
-// duplicate keys, unknown fields, and trailing tokens.
-func DecodeEnvelope(raw []byte) (SignedEnvelope, error) {
-	if len(raw) == 0 || len(raw) > maxEnvelopeBytes {
-		return SignedEnvelope{}, fmt.Errorf("%w: envelope size out of bounds", ErrInvalidSignature)
-	}
-	var env SignedEnvelope
-	if err := decodeStrictJSON(raw, &env); err != nil {
-		return SignedEnvelope{}, fmt.Errorf("%w: %w", ErrInvalidSignature, err)
-	}
-	return env, nil
-}
-
-// VerifyIndexBytes strictly decodes a JSON SignedEnvelope and verifies its
-// Ed25519 signature, validity window, monotonic sequence, and structure.
-func VerifyIndexBytes(raw []byte, opts VerifyOptions) (*VerifiedIndex, error) {
-	env, err := DecodeEnvelope(raw)
-	if err != nil {
-		return nil, err
-	}
-	return VerifyIndex(env, opts)
-}
+import "maps"
 
 // BlockedMap returns a copy of all blocked versions in this verified index,
 // keyed by appID -> canonicalVersion -> reason, so callers can persist newly

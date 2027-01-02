@@ -24,7 +24,7 @@ import (
 
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/catalogue"
-	"github.com/acasaorg/acasa/internal/catalogue/testsign"
+	"github.com/acasaorg/acasa/internal/catalogue/testlist"
 	"github.com/acasaorg/acasa/internal/channel"
 	"github.com/acasaorg/acasa/internal/gateway"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -287,14 +287,14 @@ func (g *Gate) Door(app string) string {
 	return "closed"
 }
 
-// Site is a website with the signed files of apps.
+// Site is a website with the files of apps.
 type Site struct {
 	mu    sync.Mutex
 	files map[string][]byte
 	URL   string
 }
 
-// NewSite signs these versions, by the ID of the app.
+// NewSite has these versions, by the ID of the app.
 func NewSite(t testing.TB, now time.Time, versions map[string]string) *Site {
 	t.Helper()
 	s := &Site{files: map[string][]byte{}}
@@ -333,7 +333,7 @@ func (s *Site) Set(path string, file []byte) {
 // Sign makes a new list.
 func (s *Site) Sign(t testing.TB, number uint64, now time.Time, versions map[string]string) {
 	t.Helper()
-	index := catalogue.Index{SchemaVersion: 1, Sequence: number, IssuedAt: now, ExpiresAt: now.Add(7 * 24 * time.Hour)}
+	index := catalogue.Index{SchemaVersion: 1, Sequence: number, IssuedAt: now}
 	for _, id := range slices.Sorted(maps.Keys(versions)) {
 		version := versions[id]
 		manifest, err := json.Marshal(catalogue.AppManifest{
@@ -352,11 +352,7 @@ func (s *Site) Sign(t testing.TB, number uint64, now time.Time, versions map[str
 			Version: version, ManifestSHA256: sum(manifest), ComposeSHA256: sum(compose), RolloutStage: catalogue.StageFull, ReleasedAt: now,
 		}}})
 	}
-	signed, err := testsign.SignIndexJSON(index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Set("/apps/index.json", signed)
+	s.Set("/apps/index.json", testlist.Text(index))
 }
 
 func sum(data []byte) string {

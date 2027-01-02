@@ -6,8 +6,8 @@ Installs apps from the catalogue and opens them through one door, the gateway. U
 
 Working today, in parts that are now being joined:
 
-- **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp` and `ListApps` in `internal/hostd/apps.go` verify signed catalogues (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
-- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It installs, starts, stops and removes signed curated apps through `acasa-hostd`, and shows how each app is.
+- **Running curated apps in `acasa-hostd`:** `InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp` and `ListApps` in `internal/hostd/apps.go` check the list of apps (`internal/catalogue`), check and rewrite Compose files (`internal/apps.Check`), verify `/var/lib/acasa/apps/<id>` (`internal/apps.CheckFolders`), run bundled `acasa-compose` v5.8.1 via `internal/platform`, query Docker over `/var/run/docker.sock`, and run loopback HTTP health checks.
+- **The store,** `internal/appstore` with the pages "Apps" and `/api/v1/store`. It installs, starts, stops and removes curated apps through `acasa-hostd`, and shows how each app is.
 - **The gateway,** `internal/gateway`, runs in `acasad` and is the only way to an app. The store opens and closes it.
 
 The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/acasa-apps), from day one, because outsiders contribute there. Its docs own the [app format](https://github.com/acasaorg/acasa-apps/blob/main/docs/app-format.md), the review policy, and how a tested update is rolled out.
@@ -17,12 +17,12 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 - Only `internal/apps` talks to Docker, inside `acasa-hostd`.
 - **The Compose project of an app is called `acasa-<app>`,** see `Project` in `internal/apps`. With the plain name, Compose would delete the containers of somebody's own project called `uptime-kuma`.
 - **Nothing but an app itself changes the owner of its data.** So the service of `acasa-hostd` never uses `StateDirectory=` for `/var/lib/acasa/apps`.
-- acasa installs curated, signed, versioned Docker Compose apps from our catalogue (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). The interface has no custom Compose editing; opt-in admin Compose overrides with step-up verification come before v1.0 with Task 8b (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
-- `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) the files of an app. The list of apps never comes from `acasad`: `acasa-lists.service` loads it, as [self-update.md](self-update.md) describes. `acasa-hostd` verifies the catalogue signature and payload digests itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
+- acasa installs curated, versioned Docker Compose apps from our catalogue (showing upstream GitHub release changelogs and release notes before install and update, with tested rollback). The interface has no custom Compose editing; opt-in admin Compose overrides with step-up verification come before v1.0 with Task 8b (customized apps pause curated automatic updates and rollback until reset). See [ROADMAP.md](../../ROADMAP.md) and [2026-12-30-feature-map.md](../design/2026-12-30-feature-map.md).
+- `acasad` sends app IDs, versions, settings, and (because `acasa-hostd` has no internet access) the files of an app. The list of apps never comes from `acasad`: `acasa-lists.service` loads it, as [self-update.md](self-update.md) describes. `acasa-hostd` compares the files with the checksums in the list itself, validates the Compose file with `compose-go`, and gives Compose only the resolved file. See [root-boundary.md](root-boundary.md).
 - `acasa-hostd` accepts only Compose fields on a fixed list. A new field is a change to the [root boundary](root-boundary.md), and a red one.
 - **No privileged containers, host networking or Docker socket.** `acasa-hostd` refuses them, also when `app.yaml` has an exception. None may have one in the first release, see the [design note](../design/2026-12-25-app-safety-check.md). If so, each needs the other AI tool and the owner, and a visible warning.
 - **All state lives under the app's own data folder.** A container gets only folders directly in it, which `app.yaml` lists. No volumes of Docker. The folder itself belongs to root, so that no app can swap one of its folders for a link.
-- **An image has a version and a digest.** Otherwise the signature says nothing about what runs.
+- **An image has a version and a digest.** Otherwise the checksum of the Compose file says nothing about what runs.
 - **No variable from the server.** `acasa-hostd` gives each value itself, and it may stand only in values of `environment`.
 - Secrets are generated on the user's server.
 - **Apps are reachable only through the gateway.** Containers listen on the server's internal address, and the gateway gives each app its port.
@@ -31,8 +31,8 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 ## How it works
 
-1. `acasad` asks `acasa-hostd` for the signed list of apps (`GetLists`) when an admin opens the store, at most every ten minutes, and keeps it in memory. Only the newest version that everybody may have and that isn't blocked can be installed. A build without the key of the list offers nothing.
-2. An admin presses "Install". That starts a job (`internal/jobs`) with the subject `app:<id>`, so nobody else can change the same app at once. It loads the files of that version, compares them with the signed list, and passes all of it to `acasa-hostd`.
+1. `acasad` asks `acasa-hostd` for the list of apps (`GetLists`) when an admin opens the store, at most every ten minutes, and keeps it in memory. Only the newest version that everybody may have and that isn't blocked can be installed. A build that looks for no versions offers nothing.
+2. An admin presses "Install". That starts a job (`internal/jobs`) with the subject `app:<id>`, so nobody else can change the same app at once. It loads the files of that version, compares them with the list, and passes all of it to `acasa-hostd`.
 3. `acasa-hostd` checks everything again itself, writes the resolved file, and reads it again to confirm that it still means the same.
 4. The Compose binary pulls the images and starts them. The interface says what happens, without a number.
 5. The gateway gives the app its port and lets people in. At first only admins may open it, until they give it to a member.
@@ -135,7 +135,9 @@ What is allowed is in `internal/apps/testdata/cases.yaml`, as good and bad files
 ## When it fails
 
 - **Docker is down:** acasa itself still starts and says so.
-- **The signature or the file doesn't pass:** nothing is installed.
+- **The list or a file doesn't pass:** nothing is installed.
+- **GitHub hasn't answered for a week:** nothing is installed or updated, because somebody may be hiding a fix. What is installed goes on.
+- **GitHub shows an older list for some minutes:** nothing is installed meanwhile, and it isn't in the audit log.
 - **An app can't be opened:** the gateway returns `401 signed_out` (or redirects browsers to sign-in), `403 app_not_allowed`, `503 app_closed`, `502 app_unreachable`, or `504 app_too_slow`.
 - **Another program has the port of an app:** the page says so. The gateway tries again every 30 seconds, and at once when somebody presses "Start".
 - **Another program holds an app's port:** `GET /api/v1/apps` reports `no_port`, `acasad` retries every 30s, and sign-in does not redirect to it.
@@ -165,7 +167,7 @@ Moby, `compose-go` and the Compose binary keep processes apart and add few depen
 ## Not yet
 
 - Progress of a download with a number, and the log of an app.
-- Real catalogue signing keys (Task 6); the store still ships an unsigned starter bundle (`internal/catalogue/starter_bundle.json`) and VM tests sign with the test key.
+- A list of apps on GitHub (Task 6). Until then the store shows a starter list (`internal/catalogue/starter_bundle.json`), and only tests have a list of their own.
 - **Custom Compose overrides and step-up proof (Task 8b).** The interface has no editor for them; step-up verification for admin-edited Compose files will be wired then.
 - Looking for newer images of an app of one's own. `CheckImageDigest` in `internal/appstore` can do it, and nothing calls it.
 - The page that the gateway shows during an update.
