@@ -4,7 +4,7 @@ Status: Partial · Step 3 · Risk: Red · Code: internal/catalogue, internal/upd
 
 Updates an app and, when something goes wrong, brings back both its code and its data. For everyone who doesn't want to think about updates.
 
-Working today: `internal/catalogue` checks the signed list, refuses versions that are marked bad, and can decide which part of the servers gets a version first. `internal/updates/appupdate` has the order of an update, its journal and the way back. `acasa-hostd` and the button are being built, see [the design](../design/2027-01-02-app-updates.md).
+Working today: `internal/catalogue` checks the signed list, refuses versions that are marked bad, and can decide which part of the servers gets a version first. `internal/updates/appupdate` has the order of an update, its journal and the way back. `internal/hostd/apps_update.go` does the steps, the job `update-app` of `internal/appstore` starts them, and the page of an app has the button. See [the design](../design/2027-01-02-app-updates.md).
 
 How an update is tested and released before a server sees it is in `acasa-apps`: [testing](https://github.com/acasaorg/acasa-apps/blob/main/docs/testing-an-update.md) and [rollout](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
 
