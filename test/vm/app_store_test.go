@@ -112,8 +112,8 @@ func TestAppStore(t *testing.T) {
 		m.opens(cookies, "200")
 		m.want("curl -sS --max-time 10 http://127.0.0.1:8100/", `{"code":"signed_out"}`)
 		m.want("curl -sS --max-time 10 -o /dev/null -H 'Accept: text/html' -w '%{http_code} %{redirect_url}' http://127.0.0.1:8100/", "303 http://127.0.0.1/?app=uptime-kuma")
-		m.want("curl -sS --include --http1.1 --max-time 5 --cookie /root/cookies -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' "+
-			"-H \"Sec-WebSocket-Key: $(head -c 16 /dev/urandom | base64)\" -H 'Origin: http://127.0.0.1:8100' --output - 'http://127.0.0.1:8100/socket.io/?EIO=4&transport=websocket' 2>/dev/null | head -1 | tr -d '\\r'", "HTTP/1.1 101 Switching Protocols")
+		m.want("(curl -sS --include --http1.1 --max-time 5 --cookie /root/cookies -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' "+
+			"-H \"Sec-WebSocket-Key: $(head -c 16 /dev/urandom | base64)\" -H 'Origin: http://127.0.0.1:8100' --output - 'http://127.0.0.1:8100/socket.io/?EIO=4&transport=websocket' 2>/dev/null || true) | head -1 | tr -d '\\r'", "HTTP/1.1 101 Switching Protocols")
 		const first, second = "a first one for Ion", "another one that Ion chose"
 		code, text := m.api(cookies, "POST", "accounts", "name", "Ion", "password", first)
 		var ion struct{ ID string }
