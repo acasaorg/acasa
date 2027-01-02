@@ -11,12 +11,14 @@ StartLimitIntervalSec=0
 # the others, because their file is missing.
 [Service]
 Type=oneshot
+ExecStart=rm --force /var/lib/acasa/hostd/change-remote
 ExecStart=systemctl stop acasa-tailscale.socket acasa-tailscale.service acasa-headscale.socket acasa-headscale.service
 ExecStart=systemctl start acasa-tailscale.socket acasa-tailscale.service acasa-headscale.socket acasa-headscale.service
 TimeoutStartSec=2min
 
-# It is root only to talk to systemd.
+# It is root only to talk to systemd and to remove that file.
 ProtectSystem=strict
+ReadWritePaths=/var/lib/acasa/hostd
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX

@@ -9,7 +9,8 @@ After=acasa-recover.service
 StartLimitIntervalSec=0
 
 [Path]
-PathChanged=/var/lib/acasa/hostd/change-remote
+# The service removes the file first. So a change that comes while it runs isn't lost.
+PathExists=/var/lib/acasa/hostd/change-remote
 
 [Install]
 WantedBy=multi-user.target
