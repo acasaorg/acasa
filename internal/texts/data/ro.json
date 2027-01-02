@@ -1577,7 +1577,7 @@
   "updateUnreachable": [
     {
       "t": "text",
-      "v": "Site-ul cu actualizări nu răspunde. Verifică conexiunea serverului la internet."
+      "v": "GitHub, de unde vin actualizările, nu răspunde. Verifică conexiunea serverului la internet."
     }
   ],
   "updateUntrusted": [
@@ -1589,7 +1589,7 @@
   "updateEnded": [
     {
       "t": "text",
-      "v": "Cea mai nouă listă de actualizări este prea veche. Poate că cineva ascunde una mai nouă sau ceasul serverului este greșit. Arată "
+      "v": "GitHub nu a mai trimis o listă de actualizări de o săptămână, așa că nu se instalează nimic nou. Verifică conexiunea serverului la internet și ceasul lui. Arată "
     },
     {
       "t": "arg",
@@ -4527,13 +4527,13 @@
   "errorCatalogueUnavailable": [
     {
       "t": "text",
-      "v": "Catalogul semnat de aplicații nu este disponibil acum. Nimic nu a fost instalat. Verifică configurarea serverului și încearcă din nou."
+      "v": "Serverul nu are o listă actuală de aplicații de pe GitHub, așa că nimic nu a fost instalat. Verifică-i conexiunea la internet și încearcă din nou."
     }
   ],
   "errorCatalogueUntrusted": [
     {
       "t": "text",
-      "v": "Semnătura catalogului de aplicații nu a putut fi verificată, așa că nimic nu a fost instalat. Serverul tău este neschimbat."
+      "v": "Ce a venit nu este ce spune lista de aplicații, așa că nimic nu a fost instalat. Serverul tău este neschimbat."
     }
   ],
   "errorCatalogueExpired": [

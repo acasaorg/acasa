@@ -1555,7 +1555,7 @@
   "updateUnreachable": [
     {
       "t": "text",
-      "v": "The website with the updates doesn't answer. Check the internet connection of the server."
+      "v": "GitHub, where the updates come from, doesn't answer. Check the internet connection of the server."
     }
   ],
   "updateUntrusted": [
@@ -1567,7 +1567,7 @@
   "updateEnded": [
     {
       "t": "text",
-      "v": "The newest list of updates is too old. Perhaps somebody hides a newer one, or the clock of the server is wrong. It says "
+      "v": "GitHub hasn't sent a list of updates for a week, so nothing new is installed. Check the internet connection of the server, and its clock. It says "
     },
     {
       "t": "arg",
@@ -4401,13 +4401,13 @@
   "errorCatalogueUnavailable": [
     {
       "t": "text",
-      "v": "The signed app catalogue isn't available right now. Nothing was installed. Check the server setup and try again."
+      "v": "The server has no current list of apps from GitHub, so nothing was installed. Check its internet connection and try again."
     }
   ],
   "errorCatalogueUntrusted": [
     {
       "t": "text",
-      "v": "The app catalogue signature could not be verified, so nothing was installed. Your server is unchanged."
+      "v": "What came isn't what the list of apps says, so nothing was installed. Your server is unchanged."
     }
   ],
   "errorCatalogueExpired": [
