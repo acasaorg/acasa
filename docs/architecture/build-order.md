@@ -21,7 +21,7 @@ A part counts in the last column only after somebody did it on a server or in a 
 | --- | --- | --- | --- | --- |
 | Alerts | Yes | Yes | Yes | Not tried there yet |
 | Updating acasa | Yes | Yes | Yes | Only with the test key |
-| Installing an app | Only saves the setup | Only saves the setup | Only parts: the saved setup, the check of the Compose file, the gateway, and the order of an update. `acasa-hostd` has nothing for apps yet | No |
+| Installing an app | Only saves the setup | Only saves the setup | `acasa-hostd` app lifecycle (`InstallApp`, `StartApp`, `StopApp`, `RemoveApp`, `GetApp`) with bundled `acasa-compose` v5.8.1, `apps.Check`, `apps.CheckFolders`, signed catalogue verification, gateway, and app-update order. Store UI and gateway wiring come next | `acasa-hostd` runs, stops, restarts with data, and removes Uptime Kuma on Debian 13 and Ubuntu 26.04 VMs with real Docker (test catalogue key) |
 | Remote access | Yes | Yes | Yes | No |
 | Backups | Only the state | Only the state | Only acasa's own data | Only acasa's own data, started by a test |
 | Disks | Only looks | Only looks | Only looks | Only looks |

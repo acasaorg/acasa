@@ -8,16 +8,16 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 1: start and stop one app in a virtual machine.** Stage: design. No code yet.
+**Task 2: "Install" in the store runs it (curated-only; hide unwired custom Compose).** Stage: design. No code yet.
 
 | | |
 | --- | --- |
-| **Goal** | `acasa-hostd` starts, stops and removes [Uptime Kuma](https://github.com/acasaorg/acasa-apps/tree/main/apps/uptime-kuma), and its data survives a restart |
-| **Write first** | A note in `docs/design/`: the typed requests, who may call them, where the app's files go, and what happens on a power cut, a full disk, a missing image and a stopped Docker |
-| **Read** | [root-boundary.md](docs/architecture/root-boundary.md), [apps.md](docs/architecture/apps.md), the notes about the [safety check](docs/design/2026-12-25-app-safety-check.md), [address](docs/design/2026-12-25-app-address.md) and [secrets](docs/design/2026-12-25-app-secrets.md), then `internal/apps`, `internal/catalogue` and `internal/hostd` |
-| **Leave alone** | The web interface, the gateway, updates, backups, and every other app |
-| **Risk** | Red. It gives the root program its first power over Docker |
-| **Done when** | In a virtual machine, the app starts from a list signed with the test key, answers, stops, starts again with its data, and is removed. An app that asks for full rights is refused |
+| **Goal** | Clicking "Install" in the App Store installs and starts a signed curated app (Uptime Kuma) through `acasad` → `acasa-hostd`, shows real running/stopped state, refuses privileged/unsafe apps without echoing raw user input in errors, and hides unwired custom Compose / `.env` editing controls through v1.0 |
+| **Write first** | A note in `docs/design/`: how `acasad` loads/passes signed catalogue payloads to `acasa-hostd`, how `internal/appstore` reconciles SQLite state with `acasa-hostd`, how member vs admin visibility and errors work, and which unwired custom-Compose UI controls are hidden in v1.0 |
+| **Read** | [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), [design-system.md](docs/architecture/design-system.md), [2027-01-02-hostd-app-lifecycle.md](docs/design/2027-01-02-hostd-app-lifecycle.md), then `internal/appstore`, `internal/api/appstore.go`, `internal/hostd/apps.go`, and `web/src/features/apps` |
+| **Leave alone** | Gateway routing (Task 3), app updates and rollback (Task 4), backups (Task 5), and custom Compose overrides (v1.1) |
+| **Risk** | Yellow-to-Red (crosses API, `acasad`→`acasa-hostd` RPC boundary, and web UI) |
+| **Done when** | In a VM with real Docker (and in `make e2e` with `--fake`), an admin installs Uptime Kuma from the store, sees it running, stops/restarts it, sees no unwired custom Compose editing UI, and member accounts cannot trigger installs or see admin-only details |
 
 ## Every feature goes this way
 
