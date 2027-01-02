@@ -21,7 +21,7 @@ func main() {
 	// Defense in depth: acasa never uploads telemetry or debug logs to Tailscale.
 	_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
 
-	socket := flag.String("socket", "", "Unix socket path to serve remote_access.v1alpha1 on")
+	socket := flag.String("socket", "", "Unix socket path to serve remote_access.v1alpha1 on, or \"systemd\" for the one that systemd has opened")
 	socketMode := flag.Uint("socket-mode", 0o600, "Unix socket permission mode (0600 or 0660)")
 	mode := flag.String("mode", string(provider.ModeTailscale), "provider mode: tailscale or headscale")
 	stateDir := flag.String("state-dir", os.Getenv("STATE_DIRECTORY"), "directory for tsnet state (0700 dirs, 0600 files)")
@@ -87,6 +87,17 @@ func main() {
 		os.Exit(2)
 	}
 
+	if *socket == "systemd" {
+		ln, err := remoteaccess.ListenSystemd()
+		if err == nil {
+			err = remoteaccess.ServeListener(ctx, ln, p, remoteaccess.ServeConfig{})
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "acasa-provider-tailscale: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := remoteaccess.ServeWithOptions(ctx, *socket, p, remoteaccess.ServeConfig{
 		SocketMode: modeBits,
 	}); err != nil {

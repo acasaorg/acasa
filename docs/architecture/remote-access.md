@@ -4,7 +4,7 @@ Status: Partial · Step 5 · Risk: Yellow · Code: proto/acasa/remote_access/v1a
 
 Reaching acasa and single apps from outside the home. Built on a contract that fits any provider, with Tailscale first.
 
-**No server can use it yet.** The contract, the providers and their tests exist, and so does the page `/settings/remote` for Tailscale and Headscale. But nothing installs or starts a provider, so connecting answers `provider_socket_missing`, except with `--fake`.
+**No server can use it yet.** The contract, the providers and their tests exist, and so does the page `/settings/remote` for Tailscale and Headscale. The program for both is a part of each release since Task 7 began, with its units, but nothing turns it on. So connecting answers `remote_provider_unavailable`, except with `--fake`.
 
 ## Rules
 
@@ -19,6 +19,14 @@ Reaching acasa and single apps from outside the home. Built on a contract that f
 - We run no relay.
 
 ## How it works
+
+**Tailscale and Headscale are a part of acasa's release.** `acasa-provider-tailscale` runs as `acasa-tailscale.service` or `acasa-headscale.service`, and only after an admin has turned it on:
+
+- `acasa-hostd` writes `/var/lib/acasa/hostd/remote/<provider>`. Without that file, systemd skips the units, also when the server or an update starts all of them.
+- systemd opens `/run/acasa-<provider>.sock` for `acasad` alone and hands it to the program. So nobody else can talk to the program, and it needs no folder that others can enter.
+- The program runs as a user that systemd makes for it, without rights, and not in the group `acasa`. Whoever is in that group reaches `acasa-hostd`.
+- Its identity in the network is in `/var/lib/private/acasa-<provider>`, outside `/var/lib/acasa`, because that is where systemd keeps the folder of such a user. No backup has it, so two servers never share one.
+
 
 | Call | What it does |
 | --- | --- |

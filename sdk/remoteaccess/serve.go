@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -43,13 +44,19 @@ func ServeWithOptions(ctx context.Context, socketPath string, provider Provider,
 	if mode == 0 {
 		mode = defaultSocketMode
 	}
-	stopTimeout := cfg.StopTimeout
-	if stopTimeout <= 0 {
-		stopTimeout = defaultStopTimeout
-	}
 	ln, err := ListenUnix(ctx, socketPath, mode)
 	if err != nil {
 		return err
+	}
+	return ServeListener(ctx, ln, provider, cfg)
+}
+
+// ServeListener is ServeWithOptions for a socket that is open already, such as the
+// one from ListenSystemd.
+func ServeListener(ctx context.Context, ln net.Listener, provider Provider, cfg ServeConfig) error {
+	stopTimeout := cfg.StopTimeout
+	if stopTimeout <= 0 {
+		stopTimeout = defaultStopTimeout
 	}
 	srv := grpc.NewServer(cfg.ServerOptions...)
 	adapter := newServer(provider)
@@ -70,6 +77,28 @@ func ServeWithOptions(ctx context.Context, socketPath string, provider Provider,
 	defer force.Stop()
 	srv.GracefulStop()
 	return nil
+}
+
+// ListenSystemd returns the one socket that systemd has opened for this program. So
+// systemd decides who may connect, and the program needs no folder for it.
+func ListenSystemd() (net.Listener, error) {
+	pid, fds := os.Getenv("LISTEN_PID"), os.Getenv("LISTEN_FDS")
+	if pid != strconv.Itoa(os.Getpid()) || fds != "1" {
+		return nil, fmt.Errorf("systemd gave %q sockets to the program %q, and one is needed here", fds, pid)
+	}
+	const first = 3 // after stdin, stdout and stderr
+	syscall.CloseOnExec(first)
+	file := os.NewFile(first, "provider")
+	defer func() { _ = file.Close() }() // the listener has a copy
+	ln, err := net.FileListener(file)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := ln.(*net.UnixListener); !ok {
+		_ = ln.Close()
+		return nil, errors.New("the socket from systemd isn't a Unix socket")
+	}
+	return ln, nil
 }
 
 // ListenUnix listens on path for the owner and optionally the group only. It

@@ -69,6 +69,13 @@ restic:
 	fi; \
 	cp "$$cached" "$(BIN)/acasa-restic"
 
+# Remote access through Tailscale or a Headscale server, which has a module of its own.
+.PHONY: tailscale
+tailscale:
+	mkdir -p $(BIN)
+	cd providers/tailscale && CGO_ENABLED=0 go build -trimpath -tags ts_omit_logtail -ldflags '-s -w' \
+		-o "$(CURDIR)/$(BIN)/" ./cmd/acasa-provider-tailscale
+
 # The same for the tests.
 RESTIC := bin/acasa-restic
 $(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
@@ -78,11 +85,11 @@ $(RESTIC): tools/restic/go.mod tools/restic/go.sum mise.toml
 # for tests goes to another folder, so nobody installs it by mistake.
 RELEASES := $(if $(FOR_TESTS),.dev/releases,dist)
 .PHONY: release
-release: build compose restic
+release: build compose restic tailscale
 	mkdir -p $(RELEASES)
 	echo "$(or $(TEST_VERSION),$$(go version -m $(BIN)/acasa | awk '$$1 == "mod" {print $$3}'))" > $(RELEASES)/version
 	tar --owner=0 --group=0 --sort=name --mtime="@$$(git log -1 --format=%ct)" --transform='s,^,acasa/,' -czf $(RELEASES)/acasa$(addprefix -,$(TEST_VERSION))-linux-$$(go env GOARCH).tar.gz \
-		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose acasa-restic) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
+		-C $(BIN)/.. $(addprefix bin/,$(PROGRAMS) acasa-compose acasa-restic acasa-provider-tailscale) -C $(CURDIR)/install units -C $(CURDIR)/$(RELEASES) version
 
 # What a first installation needs: install.sh, and an archive for each processor.
 # Their checksums are in the script, so it fits only to them. The script belongs on
