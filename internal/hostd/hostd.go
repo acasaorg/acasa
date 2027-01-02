@@ -89,6 +89,7 @@ type Server struct {
 
 	appCfg      AppConfig
 	appBusy     map[string]bool      // app IDs with an in-flight Docker/disk operation
+	heldApps    []string             // stopped for a backup, before the start of acasa-hostd
 	openUpdates []appupdate.Update   // from before the start of acasa-hostd
 	uptime      func() time.Duration // of the whole server
 	giveUp      time.Duration        // on an app that can't go back. Shorter in a test

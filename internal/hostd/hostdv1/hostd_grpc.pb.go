@@ -43,6 +43,7 @@ const (
 	HostService_UpdateApp_FullMethodName         = "/acasa.hostd.v1.HostService/UpdateApp"
 	HostService_GetApp_FullMethodName            = "/acasa.hostd.v1.HostService/GetApp"
 	HostService_ListApps_FullMethodName          = "/acasa.hostd.v1.HostService/ListApps"
+	HostService_PackApp_FullMethodName           = "/acasa.hostd.v1.HostService/PackApp"
 	HostService_GetBackupStatus_FullMethodName   = "/acasa.hostd.v1.HostService/GetBackupStatus"
 )
 
@@ -106,6 +107,10 @@ type HostServiceClient interface {
 	GetApp(ctx context.Context, in *GetAppRequest, opts ...grpc.CallOption) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
 	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
+	// PackApp writes an app with all its data into a file that the backup takes, in
+	// hostd/packed. A running app stops for that time, and starts again also when the
+	// caller goes away. Only root on the server may ask.
+	PackApp(ctx context.Context, in *PackAppRequest, opts ...grpc.CallOption) (*PackAppResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error)
@@ -340,6 +345,16 @@ func (c *hostServiceClient) ListApps(ctx context.Context, in *ListAppsRequest, o
 	return out, nil
 }
 
+func (c *hostServiceClient) PackApp(ctx context.Context, in *PackAppRequest, opts ...grpc.CallOption) (*PackAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PackAppResponse)
+	err := c.cc.Invoke(ctx, HostService_PackApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) GetBackupStatus(ctx context.Context, in *GetBackupStatusRequest, opts ...grpc.CallOption) (*GetBackupStatusResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetBackupStatusResponse)
@@ -410,6 +425,10 @@ type HostServiceServer interface {
 	GetApp(context.Context, *GetAppRequest) (*GetAppResponse, error)
 	// ListApps says how every app is, also those of which only the data is left.
 	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
+	// PackApp writes an app with all its data into a file that the backup takes, in
+	// hostd/packed. A running app stops for that time, and starts again also when the
+	// caller goes away. Only root on the server may ask.
+	PackApp(context.Context, *PackAppRequest) (*PackAppResponse, error)
 	// GetBackupStatus says how the last backups went. Only root can start one, with
 	// the command.
 	GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error)
@@ -482,6 +501,9 @@ func (UnimplementedHostServiceServer) GetApp(context.Context, *GetAppRequest) (*
 }
 func (UnimplementedHostServiceServer) ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListApps not implemented")
+}
+func (UnimplementedHostServiceServer) PackApp(context.Context, *PackAppRequest) (*PackAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PackApp not implemented")
 }
 func (UnimplementedHostServiceServer) GetBackupStatus(context.Context, *GetBackupStatusRequest) (*GetBackupStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBackupStatus not implemented")
@@ -842,6 +864,24 @@ func _HostService_ListApps_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_PackApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PackAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).PackApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_PackApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).PackApp(ctx, req.(*PackAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_GetBackupStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetBackupStatusRequest)
 	if err := dec(in); err != nil {
@@ -934,6 +974,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListApps",
 			Handler:    _HostService_ListApps_Handler,
+		},
+		{
+			MethodName: "PackApp",
+			Handler:    _HostService_PackApp_Handler,
 		},
 		{
 			MethodName: "GetBackupStatus",

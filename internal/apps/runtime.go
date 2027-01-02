@@ -52,6 +52,7 @@ type Runtime interface {
 	Pull(ctx context.Context, dir, project, composeFile string) error
 	Up(ctx context.Context, dir, project, composeFile string, pullNever bool) error
 	Stop(ctx context.Context, dir, project, composeFile string) error
+	Start(ctx context.Context, dir, project, composeFile string) error
 	Down(ctx context.Context, dir, project, composeFile string, volumes bool) error
 	RemoveImage(ctx context.Context, name string) error
 	HealthCheck(ctx context.Context, hostPort uint16, path string) error
@@ -210,6 +211,11 @@ func (r *DockerRuntime) Up(ctx context.Context, dir, project, composeFile string
 // Stop stops running containers without removing them or their networks.
 func (r *DockerRuntime) Stop(ctx context.Context, dir, project, composeFile string) error {
 	return r.compose(ctx, dir, project, composeFile, "stop")
+}
+
+// Start starts the containers that are there, and makes none.
+func (r *DockerRuntime) Start(ctx context.Context, dir, project, composeFile string) error {
+	return r.compose(ctx, dir, project, composeFile, "start")
 }
 
 // Down stops and removes containers and networks belonging to the project, and

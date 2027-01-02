@@ -89,12 +89,14 @@ func (s *Server) endDeletion(appID string) {
 func (s *Server) CleanUp(ctx context.Context) {
 	for {
 		s.finishUpdates()
+		s.finishHolds()
 		s.sweepApps(ctx)
 		if !pause(ctx, sweepEvery) {
 			return
 		}
 		s.mu.Lock()
 		s.reserveOpenUpdates() // Docker may be there again
+		s.reserveHeldApps()
 		s.mu.Unlock()
 	}
 }
