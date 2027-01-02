@@ -7,13 +7,14 @@ import type { TextId } from "../../texts/texts";
 import { tell } from "../../ui/message";
 import { showAppJob } from "../live/live";
 
-export type Action = "install" | "start" | "stop" | "remove";
+export type Action = "install" | "start" | "stop" | "remove" | "update";
 
 const words = new Map<string, { now: TextId; done: TextId }>([
   ["install-app", { now: "appInstalling", done: "appInstalled" }],
   ["start-app", { now: "appStarting", done: "appStarted" }],
   ["stop-app", { now: "appStopping", done: "appStopped" }],
   ["remove-app", { now: "appRemoving", done: "appRemoved" }],
+  ["update-app", { now: "appUpdating", done: "appUpdated" }],
   ["delete-app", { now: "appDeleting", done: "appDeleted" }],
 ]);
 
@@ -25,6 +26,8 @@ const states = new Map<string, TextId>([
   ["running", "appRunning"],
   ["stopped", "appStateStopped"],
   ["damaged", "appDamaged"],
+  ["updating", "appUpdating"],
+  ["update_stuck", "appUpdateStuck"],
   ["docker_unavailable", "appDockerUnavailable"],
 ]);
 
