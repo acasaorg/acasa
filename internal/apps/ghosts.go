@@ -20,8 +20,9 @@ import (
 // project and fails each time. Such a ghost stays in its project, and the app goes on
 // in the next one: acasa-<id>, then acasa-<id>_2. No ID of an app has a "_".
 const (
-	maxProjects       = 20
-	stopBeforeRemoval = 30 // seconds
+	maxProjects = 20
+	// An app may ask for ten minutes to stop, see rules.go.
+	longestStop = 11 * time.Minute
 )
 
 func projectName(project string, n int) string {
@@ -38,74 +39,79 @@ type listed struct {
 	Labels map[string]string `json:"Labels"`
 }
 
+const projectLabel = "com.docker.compose.project"
+
+func (c listed) project() string { return c.Labels[projectLabel] }
+
 // where is what Docker has of an app.
 type where struct {
 	project string // the one without ghosts that Compose can use
 	now     []listed
-	// Containers that a ghost has as neighbours, and the projects of the ghosts.
+	// Containers in the other projects, and the names of those that have any.
 	stranded []listed
-	haunted  []string
+	others   []string
 }
 
+// find looks into every project of an app at once, or a container that runs in one of
+// them could be missed, and a second one would use the same data.
 func (r *DockerRuntime) find(ctx context.Context, project string) (where, error) {
-	var w where
+	known, haunted, err := r.byProject(ctx, project)
+	if err != nil {
+		return where{}, err
+	}
+	w := where{}
 	for n := 1; n <= maxProjects; n++ {
 		name := projectName(project, n)
-		known, ghosts, err := r.containersIn(ctx, name)
-		switch {
-		case err != nil:
-			return w, err
-		case ghosts > 0:
-			w.haunted = append(w.haunted, name)
-			w.stranded = append(w.stranded, known...)
-		case len(known) > 0:
-			w.project, w.now = name, known
-			return w, nil
-		default:
-			if w.project == "" {
-				w.project = name
-			}
-			if n > 1 {
-				return w, nil
-			}
+		// The newest one with containers is where the app went last.
+		if !haunted[name] && (w.project == "" || len(known[name]) > 0) {
+			w.project = name
 		}
 	}
 	if w.project == "" {
-		return w, errors.New("docker lists too many containers of this app that it doesn't know")
+		return where{}, errors.New("docker lists too many containers of this app that it doesn't know")
+	}
+	w.now = known[w.project]
+	for n := 1; n <= maxProjects; n++ {
+		if name := projectName(project, n); name != w.project && (haunted[name] || len(known[name]) > 0) {
+			w.others = append(w.others, name)
+			w.stranded = append(w.stranded, known[name]...)
+		}
 	}
 	return w, nil
 }
 
-func (r *DockerRuntime) containersIn(ctx context.Context, project string) (found []listed, ghosts int, _ error) {
+// byProject returns the containers that Docker knows, and the projects with a ghost.
+func (r *DockerRuntime) byProject(ctx context.Context, project string) (known map[string][]listed, haunted map[string]bool, _ error) {
 	all, err := r.list(ctx, project)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	var missing []string
+	known, haunted = map[string][]listed{}, map[string]bool{}
+	missing := map[string]bool{}
 	for _, c := range all {
-		known := c.State == "running"
-		if !known {
-			if known, err = r.knows(ctx, c.ID); err != nil {
-				return nil, 0, err
+		is := c.State == "running"
+		if !is {
+			if is, err = r.knows(ctx, c.ID); err != nil {
+				return nil, nil, err
 			}
 		}
-		if known {
-			found = append(found, c)
+		if is {
+			known[c.project()] = append(known[c.project()], c)
 		} else {
-			missing = append(missing, c.ID)
+			missing[c.ID] = true
 		}
 	}
 	if len(missing) > 0 { // or it was removed just now
 		if all, err = r.list(ctx, project); err != nil {
-			return nil, 0, err
+			return nil, nil, err
 		}
 		for _, c := range all {
-			if slices.Contains(missing, c.ID) {
-				ghosts++
+			if missing[c.ID] {
+				haunted[c.project()] = true
 			}
 		}
 	}
-	return found, ghosts, nil
+	return known, haunted, nil
 }
 
 // settle returns the project that Compose can use. What else ran beside a ghost is
@@ -115,21 +121,22 @@ func (r *DockerRuntime) settle(ctx context.Context, project string) (string, err
 	if err != nil {
 		return "", err
 	}
-	if len(w.haunted) > 0 {
-		slog.Warn("docker lists a container that it doesn't know, so the app goes on in another project", "project", w.project)
+	if len(w.others) > 0 {
+		slog.Warn("docker has containers of this app in other projects, so they are removed where it knows them", "project", w.project, "others", w.others)
 	}
 	for _, c := range w.stranded {
-		// Stopped first, so that a database can finish.
-		if err := r.change(ctx, http.MethodPost, fmt.Sprintf("/containers/%s/stop?t=%d", url.PathEscape(c.ID), stopBeforeRemoval)); err != nil {
+		// Stopped first, so that a database can finish, in the time that the app asks for.
+		if err := r.change(ctx, http.MethodPost, "/containers/"+url.PathEscape(c.ID)+"/stop"); err != nil {
 			return "", err
 		}
 		if err := r.change(ctx, http.MethodDelete, "/containers/"+url.PathEscape(c.ID)+"?force=1"); err != nil {
 			return "", err
 		}
 	}
-	for _, name := range w.haunted { // the network has the same name in every project
+	for _, name := range w.others { // the network has the same name in every project
 		if err := r.forgetNetworks(ctx, name); err != nil {
-			return "", err
+			// Somebody else may use it. Compose takes it as it is.
+			slog.Warn("an old network of an app is still there", "project", name, "error", err)
 		}
 	}
 	return w.project, nil
@@ -139,7 +146,7 @@ func (r *DockerRuntime) forgetNetworks(ctx context.Context, project string) erro
 	var networks []struct {
 		ID string `json:"Id"` //nolint:tagliatelle // Docker's own name
 	}
-	if err := r.ask(ctx, "/networks?filters="+inProject(project), &networks); err != nil {
+	if err := r.ask(ctx, "/networks?filters="+withLabel(projectLabel+"="+project), &networks); err != nil {
 		return err
 	}
 	for _, n := range networks {
@@ -150,16 +157,24 @@ func (r *DockerRuntime) forgetNetworks(ctx context.Context, project string) erro
 	return nil
 }
 
-func inProject(project string) string {
-	filters, err := json.Marshal(map[string][]string{"label": {"com.docker.compose.project=" + project}})
+func withLabel(label string) string {
+	filters, err := json.Marshal(map[string][]string{"label": {label}})
 	if err != nil {
 		panic(err) // it is only text
 	}
 	return url.QueryEscape(string(filters))
 }
 
+// list returns the containers in all projects of an app.
 func (r *DockerRuntime) list(ctx context.Context, project string) (all []listed, _ error) {
-	return all, r.ask(ctx, "/containers/json?all=1&filters="+inProject(project), &all)
+	if err := r.ask(ctx, "/containers/json?all=1&filters="+withLabel(projectLabel), &all); err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for n := 1; n <= maxProjects; n++ {
+		names[projectName(project, n)] = true
+	}
+	return slices.DeleteFunc(all, func(c listed) bool { return !names[c.project()] }), nil
 }
 
 // Containers returns how the containers of a Compose project are, without starting
@@ -169,7 +184,12 @@ func (r *DockerRuntime) Containers(ctx context.Context, project string) ([]Conta
 	if err != nil {
 		return nil, err
 	}
-	all := slices.Concat(w.now, w.stranded)
+	all := w.now
+	for _, c := range w.stranded {
+		if c.State == "running" || len(w.now) == 0 {
+			all = append(all, c)
+		}
+	}
 	out := make([]ContainerStatus, 0, len(all))
 	for _, c := range all {
 		out = append(out, ContainerStatus{Service: c.Labels["com.docker.compose.service"], State: c.State, Status: c.Status})
@@ -180,13 +200,19 @@ func (r *DockerRuntime) Containers(ctx context.Context, project string) ([]Conta
 
 func (r *DockerRuntime) knows(ctx context.Context, id string) (bool, error) {
 	err := r.ask(ctx, "/containers/"+url.PathEscape(id)+"/json", &struct{}{})
-	if errors.Is(err, errNotThere) {
+	switch {
+	case errors.Is(err, errNotThere):
 		return false, nil
+	case errors.Is(err, errBroken):
+		return true, nil // Compose may still remove it, and says why if it can't
 	}
 	return err == nil, err
 }
 
-var errNotThere = errors.New("docker has no such thing")
+var (
+	errNotThere = errors.New("docker has no such thing")
+	errBroken   = fmt.Errorf("%w: it has a problem of its own", ErrDockerUnavailable)
+)
 
 func (r *DockerRuntime) ask(ctx context.Context, path string, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, dockerQueryTimeout)
@@ -200,6 +226,8 @@ func (r *DockerRuntime) ask(ctx context.Context, path string, answer any) error 
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return errNotThere
+	case http.StatusInternalServerError:
+		return errBroken
 	default:
 		return fmt.Errorf("%w: it answered HTTP %d", ErrDockerUnavailable, res.StatusCode)
 	}
@@ -211,7 +239,7 @@ func (r *DockerRuntime) ask(ctx context.Context, path string, answer any) error 
 
 // change is right also when there was nothing to change.
 func (r *DockerRuntime) change(ctx context.Context, method, path string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*stopBeforeRemoval*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, longestStop)
 	defer cancel()
 	slow := *r.httpClient
 	slow.Timeout = 0 // ctx ends it

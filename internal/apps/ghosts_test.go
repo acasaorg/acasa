@@ -56,15 +56,23 @@ func (h *haunted) docker(w http.ResponseWriter, r *http.Request) {
 				h.all[name] = slices.DeleteFunc(ids, func(id string) bool { return id == parts[2] })
 			}
 		}
+		if parts[1] == "networks" { // a container of the owner uses it
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case r.URL.Path == "/containers/json":
 		list := []map[string]any{}
-		for _, id := range h.all[project()] {
-			state := "exited"
-			if strings.HasPrefix(id, "up-") {
-				state = "running"
+		for project, ids := range h.all {
+			for _, id := range ids {
+				state := "exited"
+				if strings.HasPrefix(id, "up-") {
+					state = "running"
+				}
+				list = append(list, map[string]any{"Id": id, "State": state, "Labels": map[string]string{
+					"com.docker.compose.service": id, "com.docker.compose.project": project,
+				}})
 			}
-			list = append(list, map[string]any{"Id": id, "State": state, "Labels": map[string]string{"com.docker.compose.service": id}})
 		}
 		_ = json.NewEncoder(w).Encode(list)
 	case parts[1] == "containers":
@@ -73,6 +81,10 @@ func (h *haunted) docker(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(parts[2], "ghost") || parts[2] == h.passes {
 			http.NotFound(w, r)
+			return
+		}
+		if strings.HasPrefix(parts[2], "broken") {
+			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		_, _ = w.Write([]byte("{}"))
@@ -120,6 +132,19 @@ func TestContainersThatDockerDoesNotKnow(t *testing.T) {
 	// The same happens again.
 	h.all["acasa-app"], h.all["acasa-app_2"] = []string{"ghost"}, []string{"ghost2"}
 	h.wants("acasa-app_3", "DELETE /networks/net-acasa-app", "DELETE /networks/net-acasa-app_2")
+
+	// Only the ghost in the middle went away.
+	h.all = map[string][]string{"acasa-app": {"ghost"}, "acasa-app_3": {"up-web"}}
+	h.wants("acasa-app_3", "DELETE /networks/net-acasa-app")
+	// Docker knows an old container again, and another app has a similar name.
+	h.all = map[string][]string{"acasa-app": {"old"}, "acasa-app_2": {"up-web"}, "acasa-app-too": {"up-other"}, "acasa-app_x": {"up-foreign"}}
+	if all, err := h.Containers(t.Context(), "acasa-app"); err != nil || len(all) != 1 || all[0].Service != "up-web" {
+		t.Errorf("got %v, %v", all, err)
+	}
+	h.wants("acasa-app_2", "POST /containers/old/stop", "DELETE /containers/old", "DELETE /networks/net-acasa-app")
+
+	broken := newHaunted(t, map[string][]string{"acasa-app": {"broken"}})
+	broken.wants("acasa-app")
 
 	gone := newHaunted(t, map[string][]string{"acasa-app": {"old"}})
 	gone.passes = "old"
