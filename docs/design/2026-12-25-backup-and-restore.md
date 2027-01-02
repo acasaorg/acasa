@@ -1,6 +1,6 @@
 # Backup and restore of acasa itself
 
-Status: agreed · 25 December 2026 · Red · Built so far: the core, see [backups.md](../architecture/backups.md)
+Status: agreed · 25 December 2026 · Red · Built: everything but the screens, see [backups.md](../architecture/backups.md)
 
 ## Problem
 
@@ -116,7 +116,7 @@ A folder on the same disk as acasa is allowed, but `setup` and `status` say that
 2. Read the chosen set into `work`, compare it with its `set.json`, and prepare the database. All sessions end, as [decided](2026-12-24-accounts-and-sign-in.md). Jobs that were running count as interrupted, or they would run again.
 3. Say what changes: which accounts come back or disappear, that members have their passwords from that day, and who can be admin. Ask.
 
-**Then `acasa-updater` puts it in place,** as in an [update](2026-12-24-self-update.md) whose version stays the same. The updater learns nothing about restic, keys or SQLite. It gets a finished `acasa.db`, and an empty `state` when the server has to wait for its owner.
+**Then `acasa-updater` puts it in place,** as in an [update](2026-12-24-self-update.md) whose version stays the same. The updater learns nothing about restic, keys or SQLite. It gets a finished `acasa.db`, and a new `state` and setup code when the server has to wait for its owner.
 
 | Step | About |
 | --- | --- |
@@ -126,7 +126,7 @@ A folder on the same disk as acasa is allowed, but `setup` and `status` say that
 | It works | Open the port. The old data moves to `backup/before-restore` |
 | It doesn't | The old data goes back: first `acasa.db`, then its `-wal`, so that a second run never deletes a `-wal` that is in place already |
 
-- **The data from before stays for 30 days,** or until the next restore, because only a person notices that it was the wrong backup. `--undo` restores it in the same way. If the restore had removed this server's admins, it brings them back too: they never left the server, and root asks for it.
+- **The data from before stays for 30 days,** or until the next restore, because only a person notices that it was the wrong backup. `--undo` restores it in the same way, so all sessions end, too. If the restore had removed this server's admins, it brings them back too: they never left the server, and root asks for it.
 - `acasa-hostd` adds the restore to its audit log, also one that went back. **The log itself always stays that of this server.**
 - A server that restored from a folder goes on making backups there, under its own ID.
 

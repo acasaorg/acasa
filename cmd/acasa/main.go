@@ -29,6 +29,8 @@ const usage = `usage:
   sudo acasa plan show <plan-id>     show the real details of an open hostd plan
   sudo acasa backup setup --folder <folder>   make a backup there every night
   sudo acasa backup run|status|key   make one now, see how they go, show the recovery key
+  sudo acasa restore [--folder <folder>]      go back to a backup, also of another server
+  sudo acasa restore --undo                   bring back the data from before that
   acasa doctor [--json]              check server health
   acasa diag [--output path|-]       write a redacted diagnostic bundle
   acasa version
@@ -58,6 +60,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "acasa", brand.Version())
 	case "install":
 		err = install(ctx, args[1:], stdout, stderr)
+	case "restore":
+		err = runRestore(ctx, args[1:], stdout, stderr)
 	case "update":
 		switch {
 		case len(args) == 1:
