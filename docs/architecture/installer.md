@@ -53,7 +53,7 @@ The ISO itself will be a read-only Debian image, built with mkosi and systemd-sy
 
 - **The server doesn't have what acasa needs:** the installer names everything that is missing and changes nothing.
 - **SELinux doesn't take the rule:** the installer says so, and acasa runs. If it stops after an upgrade of the system, installing again repairs the labels.
-- **The checksum doesn't match:** nothing is installed. Updates check a signature instead, with a key that the server already has.
+- **The checksum doesn't match:** nothing is installed.
 - **The power goes in the middle:** run the same command again.
 
 ## Why this way
@@ -76,5 +76,5 @@ Step 1 is done when one command installs acasa on Debian and Ubuntu VMs.
 
 ## Not yet
 
-- A website with a release to download ([issue 23](https://github.com/acasaorg/acasa/issues/23)). Releases need the signing keys first.
+- A release to download ([issue 23](https://github.com/acasaorg/acasa/issues/23)).
 - Tests on arm64. The archive for it is built, but never started.

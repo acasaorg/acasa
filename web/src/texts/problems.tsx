@@ -24,6 +24,7 @@ const sentences = new Map<string, TextId>([
   ["updating", "errorUpdating"],
   ["update_changed", "errorUpdateChanged"],
   ["update_untrusted", "updateUntrusted"],
+  ["update_unreachable", "updateUnreachable"],
   ["no_space", "errorNoSpace"],
   ["stopped", "updateStopped"],
   ["proof_gone", "updateProofGone"],

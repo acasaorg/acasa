@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,7 +14,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/channel"
-	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/channel/testlist"
 	"github.com/acasaorg/acasa/internal/release"
 )
 
@@ -31,8 +30,8 @@ func TestTheNewestVersion(t *testing.T) {
 	sum := sha256.Sum256(content)
 	now := time.Now()
 	list := func(number uint64) []byte {
-		return testsign.File(1, channel.List{
-			Number: number, Channel: "stable", Made: now, Ends: now.Add(time.Hour),
+		return testlist.File(channel.List{
+			Number: number, Channel: "stable", Made: now,
 			Releases: []channel.Release{{
 				Version:  "v1.1.0",
 				Archives: map[string]channel.Archive{channel.Processor: {Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:])}},
@@ -53,10 +52,10 @@ func TestTheNewestVersion(t *testing.T) {
 		http.ServeContent(w, r, "", now, strings.NewReader(string(sent)))
 	}))
 	defer site.Close()
-	source := channel.Source{Site: site.URL, Key: testsign.Offline().Public().(ed25519.PublicKey)}
+	source := channel.Source{Site: site.URL}
 
 	if _, err := newest(t.Context(), channel.Source{}, "v1.0.0"); err == nil {
-		t.Error("it looks without a key")
+		t.Error("it looks without a place")
 	}
 	if r, err := newest(t.Context(), source, "v1.1.0"); err != nil || r != nil {
 		t.Errorf("nothing is newer: %v, %v", r, err)
@@ -74,15 +73,15 @@ func TestTheNewestVersion(t *testing.T) {
 	file = list(6)
 	seenFile := filepath.Join(at.Hostd, channel.SeenFile)
 	meanwhile = func() {
-		if err := (channel.Seen{Key: 1, List: 7}).Save(seenFile); err != nil {
+		if err := channel.SaveSeen(seenFile, 7); err != nil {
 			t.Error(err)
 		}
 	}
 	if _, err := newest(t.Context(), source, "v1.0.0"); !errors.Is(err, channel.ErrOld) {
 		t.Errorf("another program saw a newer list: %v", err)
 	}
-	if seen, err := channel.LoadSeen(seenFile); err != nil || seen.List != 7 {
-		t.Errorf("the numbers went back: %v, %v", seen, err)
+	if seen, err := channel.LoadSeen(seenFile); err != nil || seen != 7 {
+		t.Errorf("the number went back: %v, %v", seen, err)
 	}
 
 	// A part is here from before, and one of another version.

@@ -219,7 +219,7 @@ func setupAppServer(t *testing.T) (*Server, *stubRuntime, string, *time.Time) {
 		t.Fatal(err)
 	}
 	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
-	srv := New(hostDir, "v1.0.0", nil, nil)
+	srv := New(hostDir, "v1.0.0", nil)
 	srv.now = func() time.Time { return now }
 	if _, err := srv.ClaimServer(t.Context(), &hostdv1.ClaimServerRequest{
 		SetupCode: code,

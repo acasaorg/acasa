@@ -109,6 +109,7 @@ var statuses = map[string]int{
 	selfupdate.ErrChanged.Code:            http.StatusConflict,
 	selfupdate.ErrNoSpace.Code:            http.StatusConflict,
 	selfupdate.ErrUntrusted.Code:          http.StatusConflict,
+	selfupdate.ErrUnreachable.Code:        http.StatusServiceUnavailable,
 }
 
 // problem translates the error of a feature.

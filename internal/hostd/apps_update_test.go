@@ -238,7 +238,7 @@ func TestThePowerGoesDuringAnUpdate(t *testing.T) {
 				must(w.BringBack(t.Context(), u))
 			}
 
-			next := New(b.srv.dir, "v1.0.0", nil, nil)
+			next := New(b.srv.dir, "v1.0.0", nil)
 			next.now, next.giveUp = b.srv.now, time.Second
 			next.ConfigureApps(b.srv.appCfg)
 			b.srv = next

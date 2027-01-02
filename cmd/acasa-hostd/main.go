@@ -88,7 +88,7 @@ func run(ctx context.Context, o options) error {
 			return nil
 		}
 	}
-	host := hostd.New(o.dir, brand.Version(), channel.OfflineKey(), startUpdate)
+	host := hostd.New(o.dir, brand.Version(), startUpdate)
 	where, err := listsFor(o)
 	if err != nil {
 		return err

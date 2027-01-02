@@ -48,7 +48,7 @@ func TestTheListsComeOnlyFromTheirFolder(t *testing.T) {
 	tries(1, "")
 
 	h.server.lists = nil
-	tries(0, "LIST_MISSING")
+	tries(0, "NO_CHANNEL")
 	if res, err := h.client.GetLists(t.Context(), &hostdv1.GetListsRequest{Look: true}); err != nil || res.GetVersions() != nil || res.GetApps() != nil {
 		t.Errorf("a version that looks for nothing has %v, %v", res, err)
 	}

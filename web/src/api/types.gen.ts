@@ -1256,7 +1256,7 @@ export type Updates = {
      */
     overdue: boolean;
     /**
-     * Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind
+     * Why looking didn't work. unreachable: no internet, or GitHub is down. untrusted: what came isn't a list of versions, or has a mistake. ended: GitHub hasn't answered for a week, so nothing is installed. clock: the clock of the server is behind
      */
     problem?: string;
     /**

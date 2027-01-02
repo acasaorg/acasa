@@ -82,7 +82,7 @@ func realHostd(t *testing.T) (dir, socket string, client hostdv1.HostServiceClie
 		t.Fatal(err)
 	}
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil, nil))
+	hostdv1.RegisterHostServiceServer(srv, hostd.New(dir, "1.0.0", nil))
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))

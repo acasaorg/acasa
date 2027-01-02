@@ -42,8 +42,8 @@ type Problem string
 const (
 	NoProblem   Problem = ""
 	Unreachable Problem = "unreachable"
-	Untrusted   Problem = "untrusted" // not signed by acasa, or older than the last list
-	Ended       Problem = "ended"     // the newest list is too old. Perhaps somebody hides the next one
+	Untrusted   Problem = "untrusted" // it has a mistake
+	Ended       Problem = "ended"     // GitHub hasn't answered for so long that a fix may be missing
 	Clock       Problem = "clock"     // the clock of this server is behind
 )
 
@@ -123,10 +123,10 @@ func (s *Service) write(ctx context.Context, fn func(*store.Queries) error) erro
 
 func (s *Service) looks(row store.Update) Looks {
 	switch {
-	case !s.Source.Known():
-		return NotYet
 	case s.channel == "":
 		return OwnBuild
+	case !s.Source.Known():
+		return NotYet
 	case row.Look == 0:
 		return OnlyNow
 	}
@@ -138,8 +138,8 @@ func (s *Service) list(row store.Update) *channel.List {
 	if len(row.List) == 0 || !s.Source.Known() {
 		return nil
 	}
-	l, err := channel.Read(row.List, s.Source.Key, s.channel)
-	if err != nil { // for example because this version trusts another key
+	l, err := channel.Read(row.List, s.channel)
+	if err != nil { // for example because the channel is another one now
 		slog.Info("the last list of releases doesn't count any more", "reason", err)
 		return nil
 	}
@@ -148,13 +148,11 @@ func (s *Service) list(row store.Update) *channel.List {
 
 func problemOf(err error) Problem {
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, channel.ErrOld): // GitHub's cache is some minutes behind
 		return NoProblem
-	case errors.Is(err, channel.ErrEnded):
-		return Ended
 	case errors.Is(err, channel.ErrClock):
 		return Clock
-	case errors.Is(err, channel.ErrUntrusted), errors.Is(err, channel.ErrOld):
+	case errors.Is(err, channel.ErrWrong):
 		return Untrusted
 	}
 	return Unreachable // also a page that a Wi-Fi shows instead
@@ -186,19 +184,21 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	out.LookedAt, out.WorkedAt, out.Problem = timeOf(row.LookedAt), timeOf(row.WorkedAt), Problem(row.Problem)
-	l := s.list(row)
-	if l != nil {
+	silent := now.Sub(timeOf(max(row.Since, row.WorkedAt))) > overdue
+	if silent && out.Problem == Unreachable {
+		out.Problem = Ended
+	}
+	if l := s.list(row); l != nil {
 		if err := l.Current(now); err != nil {
 			out.Problem = problemOf(err)
 		}
 		out.Withdrawn = l.IsWithdrawn(s.Installed)
-		if r := s.next(row, l, now); r != nil {
+		if r := s.next(row, l, now); r != nil && out.Problem != Ended { // acasa-hostd would refuse it
 			out.Offer = s.offer(l, r)
 			out.Offer.WentBack = went.failed[r.Version]
 		}
 	}
-	silent := now.Sub(timeOf(max(row.Since, row.WorkedAt)))
-	out.Overdue = out.Looks == Daily && out.Problem != NoProblem && (silent > overdue || out.Problem == Ended)
+	out.Overdue = out.Looks == Daily && out.Problem != NoProblem && silent
 	return out, nil
 }
 
@@ -241,9 +241,9 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 		return s.Status(ctx)
 	}
 	l := s.list(row)
-	var seen channel.Seen
+	var seen uint64
 	if l != nil {
-		seen = l.Seen()
+		seen = l.Number
 	}
 	file, problem := s.load(ctx)
 	if ctx.Err() != nil {
@@ -253,8 +253,11 @@ func (s *Service) Look(ctx context.Context, asked bool) (Status, error) {
 	save := store.SaveLookParams{List: row.List, LookedAt: now.UnixMilli(), WorkedAt: row.WorkedAt, AskedVersion: row.AskedVersion}
 	if problem == nil {
 		var newer *channel.List
-		if newer, problem = channel.Open(file, s.Source.Key, s.channel, seen, now); problem == nil {
-			l, save.List, save.WorkedAt = newer, file, now.UnixMilli()
+		if newer, problem = channel.Open(file, s.channel, seen, now); problem == nil {
+			l, save.List = newer, file
+		}
+		if problemOf(problem) == NoProblem {
+			save.WorkedAt = now.UnixMilli()
 		}
 	}
 	if problemOf(problem) != Unreachable {

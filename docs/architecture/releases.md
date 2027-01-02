@@ -4,15 +4,14 @@ Status: Partial · Step 1 · Risk: Red · Code: internal/channel
 
 How a version of acasa gets from `main` to a server, and why a server can trust it.
 
-Working today: the format of the signed list, and servers that check it and download from it, all with a test key. There is no real key and no release, and the website `https://orga.casa` is empty.
+Working today: the format of the list, and servers that check it and download from it, with a website for tests. There is no release yet.
 
 ## Rules
 
-- Publishing needs the owner's approval, on the owner's own computer.
+- **What is in the GitHub organisation `acasaorg` is trusted, and nothing else.** There are no signing keys. The owner decided this on 2 January 2027, see the [design note](../design/2027-01-02-first-private-release.md).
+- So every member of the organisation uses a passkey or a hardware key, only the owner can change `main` and the releases, and no token may publish.
+- Publishing needs the owner's approval, on the owner's own computer. Agents never publish.
 - The files are built on the owner's computer, never by GitHub Actions. Each one carries proof of which commit built it.
-- **For updates, servers trust only the offline key.** The first installation brings that key, and trusts the website that it comes from. See the [design note](../design/2026-12-24-installation.md).
-- Agents never touch signing keys or releases.
-- Every member of the organisation uses a passkey or a hardware key.
 
 ## How it works
 
@@ -22,42 +21,41 @@ Working today: the format of the signed list, and servers that check it and down
 | `beta` | A tag creates a release here first |
 | `stable` | After a week in `beta` without a `P0` or `P1` |
 
-**Signing keys.** An offline key on hardware signs a short-lived release key. The catalogue has its own separate key. See [rollout and signing](https://github.com/acasaorg/acasa-apps/blob/main/docs/rollout-and-signing.md).
+How a server installs a version is in [self-update.md](self-update.md). Each release also opens a pull request in both phone repositories with the new `openapi.json`.
 
-GoReleaser builds the files. How a server installs them is in [self-update.md](self-update.md). Each release also opens a pull request in both phone repositories with the new `openapi.json`.
-
-**`release.json`** is the signed list of a channel. It has two parts, `key` and `list`. Each has a `content`, the exact bytes that were signed, and a `signature` (Ed25519). The offline key signs the first, which names the release key. The release key signs the second. In front of the content, the signature covers a text that says what it is for, so it counts for nothing else.
+**`release.json`** is the list of a channel:
 
 | Part | Fields |
 | --- | --- |
-| Release key | `number`, `key`, `channels`, `ends` |
-| List | `number`, `channel`, `made`, `ends`, `secure_from`, `withdrawn`, `releases` |
+| List | `number`, `channel`, `made`, `secure_from`, `withdrawn`, `releases` |
 | Each release | `version`, `from`, `date`, `share`, `archives` (size and SHA-256 by processor), `news` (by language) |
 
-- **The number of the key counts before the number of the list.** A new release key therefore also ends a stolen one, even when the thief signed the highest number there is. A server that has seen the new key refuses all others, so there is no separate list of keys that no longer count.
+- **`number` grows with every list.** A server never goes back to a lower one, so nobody can show it an old list again. GitHub keeps files for some minutes, so an older list only means that there is no news.
 - `secure_from` is the oldest version without a known hole. An older one doesn't wait for its turn.
-- The website has `<channel>/release.json` and `<version>/acasa-<version>-linux-<processor>.tar.gz`. It must answer without a redirect, and allow a download to go on in the middle (`Range`).
+- The address has `<channel>/release.json` and `<version>/acasa-<version>-linux-<processor>.tar.gz`. A download can go on in the middle (`Range`).
 - `share` is how many servers of a hundred may know about the version already.
-- The file has at most 48 KB, so that it fits into one request to `acasa-hostd`.
+- The file has at most 48 KB.
 - **The version says the channel:** `v1.2.0` is `stable`, `v1.2.0-beta.1` is `beta`. One that somebody built belongs to none, and never looks. The stable version that ends a beta is offered to `beta` too, and the server is in `stable` from then on.
+- **A list has no end date.** Instead, `acasa-hostd` installs nothing when GitHub hasn't answered for a week.
 
-`internal/channel` checks all of this. `internal/channel/testsign` signs with a **test key** that everybody can calculate. No normal build trusts it. `make programs TEST_VERSION=v99.0.0 TEST_SITE=<address>` makes one that does, for the tests in the browser and in virtual machines. It needs a version for tests and stays in `.dev`, and `make release` stops when a program of a real release has the test key.
+`internal/channel` checks all of this. `make programs TEST_VERSION=v99.0.0 TEST_SITE=<address>` makes programs that look at another address, for the tests in the browser and in virtual machines. They need a version for tests and stay in `.dev`, so they never look like a real release.
 
 ## When it fails
 
-- **A bad version is out:** it is withdrawn the same day.
-- **The GitHub organisation is taken over:** the attacker's key expires or is revoked, and servers refuse it.
+- **A bad version is out:** it is withdrawn the same day, and a higher one follows.
+- **A wrong or half file arrives:** its checksum isn't the one in the list, and it is thrown away.
+- **The GitHub organisation is taken over:** the attacker can update every server whose admin presses the button. After that, only a new installation helps.
 
 ## Why this way
 
-If GitHub held the only key, whoever took over the organisation could update every server. The offline key costs the owner some work for each new release key, and removes that risk.
+Keys that are never on a computer with internet would protect servers even from somebody who has taken over the organisation. They also ask for work every month, and for two sticks that may never be lost. The owner decided that this is too much for one person, and that the sign-in on GitHub has to be strong instead.
 
-The first plan built releases with GitHub Actions. The owner decided on 24 December 2026 that nothing relies on it. The computer that builds is now as important as the keys, so how it is kept clean must be decided before the first release.
+The first plan built releases with GitHub Actions. The owner decided on 24 December 2026 that nothing relies on it. So how the computer that builds is kept clean must be decided before the first release.
 
 ## Tests
 
-`internal/channel/channel_test.go`: every wrong file, such as another key, a changed byte, an old number, one past its end, and another channel. Also a stolen key, a withdrawn version, and that this build doesn't trust the test key.
+`internal/channel/channel_test.go`: every wrong file, such as half of it, an older number, a version like a path, and another channel. Also a withdrawn version.
 
 ## Not yet
 
-The real keys, the website, and the build.
+The build, `make publish`, and the first release.

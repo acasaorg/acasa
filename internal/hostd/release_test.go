@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/channel"
-	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/channel/testlist"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/lists"
 	"github.com/acasaorg/acasa/internal/release"
@@ -32,7 +32,7 @@ func (h *host) list(number uint64, change func(*channel.List)) []byte {
 	good := map[string]channel.Archive{channel.Processor: {Size: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])}}
 	news := map[string]string{"en": "New."}
 	l := channel.List{
-		Number: number, Channel: "stable", Made: h.clock, Ends: h.clock.Add(30 * 24 * time.Hour), Withdrawn: []string{"v1.0.5"},
+		Number: number, Channel: "stable", Made: h.clock, Withdrawn: []string{"v1.0.5"},
 		Releases: []channel.Release{
 			{Version: "v1.1.0", Archives: good, News: news},
 			{Version: "v1.0.5", Archives: good, News: news},
@@ -43,7 +43,7 @@ func (h *host) list(number uint64, change func(*channel.List)) []byte {
 	if change != nil {
 		change(&l)
 	}
-	return testsign.File(1, l)
+	return testlist.File(l)
 }
 
 // gives puts a list where acasa-hostd has the ones from GitHub.
@@ -210,10 +210,9 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 		want    string
 	}{
 		"nothing":               {nil, "v1.1.0", "LIST_MISSING"},
-		"one byte changed":      {bytes.Replace(h.list(8, nil), []byte("content\":\"ey"), []byte("content\":\"ez"), 1), "v1.1.0", "LIST_UNTRUSTED"},
-		"an older list":         {h.list(6, nil), "v1.1.0", "LIST_UNTRUSTED"},
+		"half a list":           {h.list(8, nil)[:200], "v1.1.0", "LIST_UNTRUSTED"},
+		"an older list":         {h.list(6, nil), "v1.1.0", "LIST_OLD"},
 		"another channel":       {h.list(8, func(l *channel.List) { l.Channel = "beta" }), "v1.1.0", "LIST_UNTRUSTED"},
-		"past its end":          {h.list(8, func(l *channel.List) { l.Ends = h.clock }), "v1.1.0", "LIST_ENDED"},
 		"from the future":       {h.list(8, func(l *channel.List) { l.Made = h.clock.Add(48 * time.Hour) }), "v1.1.0", "LIST_CLOCK"},
 		"an older version":      {h.list(7, nil), "v0.9.0", "NOT_OFFERED"},
 		"a withdrawn version":   {h.list(7, nil), "v1.0.5", "NOT_OFFERED"},
@@ -236,10 +235,10 @@ func TestWhatAcasaHostdDoesNotApprove(t *testing.T) {
 	_, err := h.makePlan(h.update(h.list(8, nil), ""))
 	h.want("NOT_OFFERED", err)
 	_, err = h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
-	h.want("LIST_UNTRUSTED", err)
+	h.want("LIST_OLD", err)
 	h = h.again()
 	_, err = h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
-	h.want("LIST_UNTRUSTED", err)
+	h.want("LIST_OLD", err)
 	h.server.version = "v1.0.0-0.20261224-abc"
 	_, err = h.makePlan(h.update(h.list(9, nil), "v1.1.0"))
 	h.want("NO_CHANNEL", err)
@@ -253,12 +252,6 @@ func TestAnUpdateNeedsProof(t *testing.T) {
 	_, err = h.deliver(0, archive)
 	h.want("NOT_APPROVED", err)
 	h.want("PLAN_GONE", h.confirm(id, withPassword(ana, anaPassword)))
-
-	// The list ends between the plan and the proof.
-	id, err = h.makePlan(h.update(h.list(7, func(l *channel.List) { l.Ends = h.clock.Add(time.Minute) }), "v1.1.0"))
-	h.want("", err)
-	h.clock = h.clock.Add(2 * time.Minute)
-	h.want("LIST_ENDED", h.confirm(id, withPassword(ana, anaPassword)))
 }
 
 // acasad was taken over, and sends something else than the admin has approved.
@@ -388,10 +381,10 @@ func TestAPlanForAWithdrawnVersion(t *testing.T) {
 	h.want("NOT_APPROVED", err)
 }
 
-func TestWithoutAReleaseKey(t *testing.T) {
+func TestWithoutAPlaceToLook(t *testing.T) {
 	h := claimed(t)
-	h.server.releaseKey = nil
-	_, err := h.makePlan(h.update(h.list(7, nil), "v1.1.0"))
+	h.server.lists = nil
+	_, err := h.makePlan(updateTo("v1.1.0"))
 	h.want("NO_CHANNEL", err)
 	if h.logged(actionApprove, resultRefused) != 0 {
 		t.Error("it read the list")

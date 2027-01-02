@@ -209,7 +209,7 @@ func TestAWrongListIsRecorded(t *testing.T) {
 	s := offered(t)
 	s.publish(2, func(l *channel.List) { l.Channel = "beta" })
 	s.wants(s.look(false), Untrusted, "v1.1.0")
-	s.publish(0, nil)
+	s.publish(3, func(l *channel.List) { l.Releases = append(l.Releases, channel.Release{Version: "no version"}) })
 	s.wants(s.look(false), Untrusted, "v1.1.0")
 	text, err := os.ReadFile(filepath.Join(s.root, "hostd/audit.jsonl"))
 	if err != nil || bytes.Count(text, []byte(`"action":"approve-update","result":"refused"`)) != 2 {

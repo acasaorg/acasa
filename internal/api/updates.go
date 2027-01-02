@@ -17,7 +17,7 @@ type Updates struct {
 	Now       time.Time     `json:"now" doc:"The clock of the server. A wrong one makes a good list of versions look too old"`
 	LookedAt  *time.Time    `json:"looked_at,omitempty" doc:"Missing before the first time"`
 	WorkedAt  *time.Time    `json:"worked_at,omitempty" doc:"When looking worked for the last time"`
-	Problem   string        `json:"problem,omitempty" doc:"Why looking didn't work. unreachable: no internet, or the website is down. untrusted: what came isn't signed by acasa, or is older than what the server knows. ended: the newest list is too old, so perhaps somebody hides the next one. clock: the clock of the server is behind"`
+	Problem   string        `json:"problem,omitempty" doc:"Why looking didn't work. unreachable: no internet, or GitHub is down. untrusted: what came isn't a list of versions, or has a mistake. ended: GitHub hasn't answered for a week, so nothing is installed. clock: the clock of the server is behind"`
 	Overdue   bool          `json:"overdue" doc:"Looking hasn't worked for so long that an admin should know without asking"`
 	Withdrawn bool          `json:"withdrawn" doc:"The installed version has a serious mistake, and nobody should use it any more"`
 	Offer     *UpdateOffer  `json:"offer,omitempty" doc:"The version that this server can get now"`

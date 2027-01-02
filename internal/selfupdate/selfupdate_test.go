@@ -2,7 +2,6 @@ package selfupdate
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,7 +23,7 @@ import (
 	"github.com/acasaorg/acasa/db"
 	"github.com/acasaorg/acasa/internal/accounts"
 	"github.com/acasaorg/acasa/internal/channel"
-	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/channel/testlist"
 	"github.com/acasaorg/acasa/internal/database"
 	"github.com/acasaorg/acasa/internal/hostd"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
@@ -105,11 +104,10 @@ func start(t *testing.T) *server {
 	ln, err := service.ListenUnix(t.Context(), socket, 0o660)
 	s.ok(err)
 	srv := grpc.NewServer(hostd.ServerOptions()...)
-	offline := testsign.Offline().Public().(ed25519.PublicKey)
-	host := hostd.New(hostDir, installed, offline, func(context.Context) error { s.updates.Add(1); return nil })
+	host := hostd.New(hostDir, installed, func(context.Context) error { s.updates.Add(1); return nil })
 	site := httptest.NewServer(http.HandlerFunc(s.website))
 	t.Cleanup(site.Close)
-	source := channel.Source{Site: site.URL, Key: offline}
+	source := channel.Source{Site: site.URL}
 	folder := t.TempDir()
 	host.ConfigureLists(&hostd.Lists{Folder: folder, Load: func(ctx context.Context) error { return lists.Fetch(ctx, source, "stable", folder) }})
 	hostdv1.RegisterHostServiceServer(srv, host)
@@ -160,11 +158,11 @@ func version(name string, share int) channel.Release {
 }
 
 func (s *server) publish(number uint64, change func(*channel.List), releases ...channel.Release) {
-	l := channel.List{Number: number, Channel: "stable", Made: s.clock, Ends: s.clock.Add(30 * 24 * time.Hour), Releases: releases}
+	l := channel.List{Number: number, Channel: "stable", Made: s.clock, Releases: releases}
 	if change != nil {
 		change(&l)
 	}
-	s.file = testsign.File(1, l)
+	s.file = testlist.File(l)
 }
 
 func (s *server) look(asked bool) Status {
@@ -207,8 +205,8 @@ func TestLook(t *testing.T) {
 	s.wants(s.look(false), Unreachable, "v1.1.0")
 	s.file = []byte("<html>Sign in to this Wi-Fi</html>")
 	s.wants(s.look(false), Unreachable, "v1.1.0")
-	s.publish(4, nil)
-	s.wants(s.look(false), Untrusted, "v1.1.0")
+	s.publish(4, nil) // GitHub's cache is some minutes behind
+	s.wants(s.look(false), NoProblem, "v1.1.0")
 	s.publish(6, func(l *channel.List) { l.Channel = "beta" })
 	s.wants(s.look(false), Untrusted, "v1.1.0")
 
@@ -226,20 +224,20 @@ func TestSilenceIsNoticed(t *testing.T) {
 	s.look(false)
 	s.file = nil
 	for days, want := range []bool{false, false, false, false, false, false, false, false, true} {
-		if status := s.look(false); status.Overdue != want {
+		status := s.look(false)
+		if status.Overdue != want {
 			t.Errorf("after %d days: %v", days, status.Overdue)
+		}
+		if want { // then acasa-hostd installs nothing either
+			s.wants(status, Ended, "")
+		} else {
+			s.wants(status, Unreachable, "v1.1.0")
 		}
 		s.clock = s.clock.Add(24 * time.Hour)
 	}
-	// Nobody has to look for this one.
-	s.clock = s.clock.Add(30 * 24 * time.Hour)
+	s.clock = s.clock.Add(-30 * 24 * time.Hour)
 	status, err := s.Status(t.Context())
-	if err != nil || !status.Overdue {
-		t.Errorf("got %+v, %v", status, err)
-	}
-	s.wants(status, Ended, "")
-	s.clock = s.clock.Add(-60 * 24 * time.Hour)
-	if status, err = s.Status(t.Context()); err != nil {
+	if err != nil {
 		t.Fatal(err)
 	}
 	s.wants(status, Clock, "")
@@ -270,9 +268,9 @@ func TestBuildsThatDoNotLook(t *testing.T) {
 	if got := s.look(true); got.Looks != OwnBuild {
 		t.Errorf("an own build: %+v", got)
 	}
-	s.Source.Key = nil
+	s.channel, s.Source = "stable", channel.Source{}
 	if got := s.look(true); got.Looks != NotYet || s.asked != 0 {
-		t.Errorf("without a key: %+v, and it asked %d times", got, s.asked)
+		t.Errorf("without a place to look: %+v, and it asked %d times", got, s.asked)
 	}
 }
 

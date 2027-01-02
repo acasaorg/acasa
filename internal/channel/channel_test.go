@@ -2,7 +2,6 @@ package channel_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"os"
 	"strings"
@@ -10,12 +9,11 @@ import (
 	"time"
 
 	"github.com/acasaorg/acasa/internal/channel"
-	"github.com/acasaorg/acasa/internal/channel/testsign"
+	"github.com/acasaorg/acasa/internal/channel/testlist"
 )
 
 var (
 	now     = time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
-	offline = testsign.Offline().Public().(ed25519.PublicKey)
 	archive = channel.Archive{Size: 1000, SHA256: strings.Repeat("ab", 32)}
 )
 
@@ -26,20 +24,13 @@ func version(name string) channel.Release {
 }
 
 func list(number uint64, releases ...channel.Release) channel.List {
-	return channel.List{Number: number, Channel: "stable", Made: now.Add(-time.Hour), Ends: now.Add(30 * 24 * time.Hour), Releases: releases}
-}
-
-func open(file []byte, seen channel.Seen) (*channel.List, error) {
-	return channel.Open(file, offline, "stable", seen, now)
+	return channel.List{Number: number, Channel: "stable", Made: now.Add(-time.Hour), Releases: releases}
 }
 
 func TestAGoodFile(t *testing.T) {
-	l, err := open(testsign.File(2, list(7, version("v1.2.0"))), channel.Seen{Key: 2, List: 7}) // the same again
-	if err != nil {
-		t.Fatal(err)
-	}
-	if l.Seen() != (channel.Seen{Key: 2, List: 7}) {
-		t.Errorf("the numbers are %v", l.Seen())
+	l, err := channel.Open(testlist.File(list(7, version("v1.2.0"))), "stable", 7, now) // the same again
+	if err != nil || l.Number != 7 {
+		t.Fatal(l, err)
 	}
 	if r := l.Next("v1.1.0", "amd64", channel.AtOnce); r == nil || r.Version != "v1.2.0" || r.Archives["amd64"] != archive {
 		t.Errorf("it offers %v", r)
@@ -47,74 +38,40 @@ func TestAGoodFile(t *testing.T) {
 }
 
 func TestEveryWrongFile(t *testing.T) {
-	good := list(7, version("v1.2.0"))
+	good := testlist.File(list(7, version("v1.2.0")))
 	with := func(change func(*channel.List)) []byte {
-		l := good
-		l.Releases = []channel.Release{version("v1.2.0")}
+		l := list(7, version("v1.2.0"))
 		change(&l)
-		return testsign.File(1, l)
+		return testlist.File(l)
 	}
-	key := func(change func(*channel.Key)) []byte {
-		k := testsign.KeyFor(1, now)
-		change(&k)
-		return testsign.Join(testsign.Sign(channel.KeyPurpose, testsign.Offline(), k), testsign.Sign(channel.ListPurpose, testsign.Release(1), good))
+	archives := func(size int64, sum string) []byte {
+		return with(func(l *channel.List) {
+			l.Releases[0].Archives = map[string]channel.Archive{"amd64": {Size: size, SHA256: sum}}
+		})
 	}
-	goodKey := testsign.Sign(channel.KeyPurpose, testsign.Offline(), testsign.KeyFor(1, now))
-	goodList := testsign.Sign(channel.ListPurpose, testsign.Release(1), good)
-	changed := goodList
-	changed.Content = bytes.Replace(changed.Content, []byte("v1.2.0"), []byte("v1.3.0"), 1)
-
 	for name, c := range map[string]struct {
 		file []byte
 		want error
 	}{
-		"empty":                          {nil, channel.ErrUnreadable},
-		"a page of a hotel":              {[]byte("<html>Sign in</html>"), channel.ErrUnreadable},
-		"other JSON":                     {[]byte(`{"error":"not found"}`), channel.ErrUnreadable},
-		"too large":                      {append(testsign.File(1, good), bytes.Repeat([]byte(" "), channel.MaxFile)...), channel.ErrUnreadable},
-		"a field twice":                  {bytes.Replace(testsign.File(1, good), []byte(`{"key"`), []byte(`{"key":{},"key"`), 1), channel.ErrUnreadable},
-		"one byte changed":               {testsign.Join(goodKey, changed), channel.ErrUntrusted},
-		"signed by another key":          {testsign.Join(goodKey, testsign.Sign(channel.ListPurpose, testsign.Release(2), good)), channel.ErrUntrusted},
-		"the key signed by another key":  {testsign.Join(testsign.Sign(channel.KeyPurpose, testsign.Release(1), testsign.KeyFor(1, now)), goodList), channel.ErrUntrusted},
-		"the offline key signed a list":  {testsign.Join(goodKey, testsign.Sign(channel.ListPurpose, testsign.Offline(), good)), channel.ErrUntrusted},
-		"a signature for something else": {testsign.Join(goodKey, testsign.Sign(channel.KeyPurpose, testsign.Release(1), good)), channel.ErrUntrusted},
-		"no signature":                   {testsign.Join(goodKey, channel.Signed{Content: goodList.Content}), channel.ErrUntrusted},
-		"a key for other channels":       {key(func(k *channel.Key) { k.Channels = []string{"edge"} }), channel.ErrUntrusted},
-		"a key that ended":               {key(func(k *channel.Key) { k.Ends = now }), channel.ErrEnded},
-		"half a key":                     {key(func(k *channel.Key) { k.Key = k.Key[:20] }), channel.ErrUntrusted},
-		"another channel":                {with(func(l *channel.List) { l.Channel = "beta" }), channel.ErrUntrusted},
-		"a beta in stable":               {with(func(l *channel.List) { l.Releases[0].Version = "v1.2.0-beta.1" }), channel.ErrUntrusted},
-		"a version like a path":          {with(func(l *channel.List) { l.Releases[0].Version = "v1.2.0/../x" }), channel.ErrUntrusted},
-		"a checksum that is none": {with(func(l *channel.List) {
-			l.Releases[0].Archives = map[string]channel.Archive{"amd64": {Size: 1, SHA256: "x"}}
-		}), channel.ErrUntrusted},
-		"an endless archive": {with(func(l *channel.List) {
-			l.Releases[0].Archives = map[string]channel.Archive{"amd64": {Size: 1 << 40, SHA256: archive.SHA256}}
-		}), channel.ErrUntrusted},
-		"a version twice":           {with(func(l *channel.List) { l.Releases = append(l.Releases, l.Releases[0]) }), channel.ErrUntrusted},
-		"nothing about what is new": {with(func(l *channel.List) { l.Releases[0].News = nil }), channel.ErrUntrusted},
+		"empty":                     {nil, channel.ErrUnreadable},
+		"a page of a hotel":         {[]byte("<html>Sign in</html>"), channel.ErrUnreadable},
+		"other JSON":                {[]byte(`{"error":"not found"}`), channel.ErrUnreadable},
+		"half of it":                {good[:len(good)/2], channel.ErrUnreadable},
+		"too large":                 {append(bytes.Clone(good), bytes.Repeat([]byte(" "), channel.MaxFile)...), channel.ErrUnreadable},
+		"a field twice":             {bytes.Replace(good, []byte(`{"number"`), []byte(`{"number":9,"number"`), 1), channel.ErrUnreadable},
+		"another channel":           {with(func(l *channel.List) { l.Channel = "beta" }), channel.ErrWrong},
+		"a beta in stable":          {with(func(l *channel.List) { l.Releases[0].Version = "v1.2.0-beta.1" }), channel.ErrWrong},
+		"a version like a path":     {with(func(l *channel.List) { l.Releases[0].Version = "v1.2.0/../x" }), channel.ErrWrong},
+		"a checksum that is none":   {archives(1, "x"), channel.ErrWrong},
+		"an endless archive":        {archives(1<<40, archive.SHA256), channel.ErrWrong},
+		"a version twice":           {with(func(l *channel.List) { l.Releases = append(l.Releases, l.Releases[0]) }), channel.ErrWrong},
+		"nothing about what is new": {with(func(l *channel.List) { l.Releases[0].News = nil }), channel.ErrWrong},
 		"an older list":             {with(func(l *channel.List) { l.Number = 6 }), channel.ErrOld},
-		"past its end":              {with(func(l *channel.List) { l.Ends = now }), channel.ErrEnded},
 		"from the future":           {with(func(l *channel.List) { l.Made = now.Add(48 * time.Hour) }), channel.ErrClock},
 	} {
-		if l, err := open(c.file, channel.Seen{Key: 1, List: 7}); !errors.Is(err, c.want) || l != nil {
+		if l, err := channel.Open(c.file, "stable", 7, now); !errors.Is(err, c.want) || l != nil {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
 		}
-	}
-	if _, err := channel.Open(testsign.File(1, good), nil, "stable", channel.Seen{}, now); !errors.Is(err, channel.ErrUntrusted) {
-		t.Errorf("without a key to trust: %v", err)
-	}
-}
-
-// Whoever stole a release key may have signed the highest number there is.
-func TestANewKeyTakesAwayAStolenOne(t *testing.T) {
-	stolen := channel.Seen{Key: 1, List: 1<<64 - 1}
-	l, err := open(testsign.File(2, list(1)), stolen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := open(testsign.File(1, list(stolen.List)), l.Seen()); !errors.Is(err, channel.ErrOld) {
-		t.Errorf("the stolen key: %v", err)
 	}
 }
 
@@ -163,26 +120,13 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// A list that was good stays readable, so that its numbers aren't forgotten.
-func TestReadAnOldList(t *testing.T) {
-	ended := list(7)
-	ended.Ends = now.Add(-time.Hour)
-	l, err := channel.Read(testsign.File(2, ended), offline, "stable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if l.Seen() != (channel.Seen{Key: 2, List: 7}) || !errors.Is(l.Current(now), channel.ErrEnded) {
-		t.Errorf("%v, %v", l.Seen(), l.Current(now))
-	}
-}
-
 func TestSeen(t *testing.T) {
 	path := t.TempDir() + "/releases.json"
-	if s, err := channel.LoadSeen(path); err != nil || s != (channel.Seen{}) {
+	if s, err := channel.LoadSeen(path); err != nil || s != 0 {
 		t.Errorf("without a file: %v, %v", s, err)
 	}
-	want := channel.Seen{Key: 3, List: 1<<64 - 1}
-	if err := want.Save(path); err != nil {
+	const want = 1<<64 - 1
+	if err := channel.SaveSeen(path, want); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := channel.LoadSeen(path); err != nil || s != want {
@@ -217,12 +161,5 @@ func TestPlaces(t *testing.T) {
 		if n < 800 || n > 1200 {
 			t.Fatalf("the line isn't fair: %v", tenths)
 		}
-	}
-}
-
-// The test key is no secret, so a server that trusts it trusts everybody.
-func TestThisBuildDoesNotTrustTheTestKey(t *testing.T) {
-	if key := channel.OfflineKey(); key.Equal(offline) {
-		t.Fatal("the test key is in the source code")
 	}
 }

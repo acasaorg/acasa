@@ -4,7 +4,7 @@ Status: Partial · Step 1 · Risk: Red · Code: cmd/acasa-updater, internal/rele
 
 Replaces acasa with a newer version, and brings back the old one with its data when the new one doesn't work.
 
-Working today, with a test key: acasa looks for a new version, an admin starts the update on the page "Updates" or with `sudo acasa update`, and it goes back by itself. `sudo acasa update <archive>` takes a file. **There is no real key and no website yet,** so a normal build says that it doesn't look for updates.
+Working today, with a website for tests: acasa looks for a new version, an admin starts the update on the page "Updates" or with `sudo acasa update`, and it goes back by itself. `sudo acasa update <archive>` takes a file. **There is no release yet,** so a normal build says that it doesn't look for updates.
 
 ## Rules
 
@@ -52,7 +52,7 @@ The journal says after every power cut whether to go back or to clean up.
 
 **An open page** hears `updating` shortly before the server goes away. When the connection then breaks, it says so, asks `/api/v1/health` every second, and loads again. After 10 minutes it says that somebody has to look at the server.
 
-In the terminal, `sudo acasa update` checks the same list, remembers the same numbers, and downloads the archive itself (`internal/installer/newest.go`). It stops after an hour, because no other command can change the installation meanwhile. The same command then goes on where it was.
+In the terminal, `sudo acasa update` checks the same list, remembers the same number, and downloads the archive itself (`internal/installer/newest.go`). It stops after an hour, because no other command can change the installation meanwhile. The same command then goes on where it was.
 
 The gateway is part of `acasad`, so apps are unreachable during an update, for about 10 to 15 seconds. The new version is closed to visitors until it has proved itself, so nobody loses a change when it goes back.
 
@@ -64,7 +64,8 @@ The gateway is part of `acasad`, so apps are unreachable during an update, for a
 | Power cut during the update | At boot, `acasa-updater` reads the journal before the other programs start, and undoes the update, or cleans up if the new version already works |
 | That repair can never succeed | acasa stays off, see [what to do by hand](../design/2026-12-24-self-update.md#back) |
 | GitHub hasn't answered for a week | `acasa-hostd` approves no update and installs no app, because somebody may be hiding a newer list. What is installed goes on |
-| The list isn't signed by acasa, or is older than one that the server knows | Nothing changes. The page says so, and it is in the audit log |
+| The list has a mistake, or isn't one | Nothing changes. The page says so, and it is in the audit log |
+| The list is older than one that the server knows | Nothing changes. GitHub's cache is some minutes behind |
 | The archive isn't the one in the list | `acasa-hostd` deletes it, and it is in the audit log |
 | The download takes longer than an hour, or `acasa-hostd` restarts | The page asks for the password again, and the download goes on where it was |
 | The archive can't be unpacked, there is too little space by then, or another command holds the lock | Nothing changes, and the page says why. The archive is deleted |
@@ -92,6 +93,6 @@ Step 1 is done when a deliberately broken update with a schema migration rolls b
 ## Not yet
 
 - Updates at night, see the [design](../design/2026-12-25-finding-updates.md).
-- The real signing keys, the website and the first release. They need the owner, see [releases.md](releases.md).
+- The first release. It needs the owner, see [releases.md](releases.md).
 - An update that starts in the terminal isn't announced to open pages. They show a broken connection, and go on when it is back.
 - `acasa-hostd` doesn't compare its state with the real system yet, because it has no actions for disks and apps.

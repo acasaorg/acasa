@@ -2,7 +2,6 @@ package hostd
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
-	"github.com/acasaorg/acasa/internal/channel/testsign"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/service"
 )
@@ -48,7 +46,7 @@ type host struct {
 func start(t *testing.T, dir string) *host {
 	t.Helper()
 	h := &host{t: t, dir: dir, clock: time.Now()}
-	server := New(dir, "v1.0.0", testsign.Offline().Public().(ed25519.PublicKey), func(context.Context) error {
+	server := New(dir, "v1.0.0", func(context.Context) error {
 		h.updates++
 		return h.startFails
 	})
