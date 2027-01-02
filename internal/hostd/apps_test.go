@@ -39,6 +39,7 @@ type stubRuntime struct {
 	calls        []string
 	lastPullNev  bool
 	images       []string // deleted ones
+	imageErr     error
 	lastResolved string
 }
 
@@ -130,8 +131,10 @@ func (r *stubRuntime) Stop(_ context.Context, _, project, _ string) error {
 func (r *stubRuntime) RemoveImage(_ context.Context, name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.images = append(r.images, name)
-	return nil
+	if r.imageErr == nil {
+		r.images = append(r.images, name)
+	}
+	return r.imageErr
 }
 
 func (r *stubRuntime) Down(_ context.Context, _, project, _ string, _ bool) error {

@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v4"
 	"google.golang.org/grpc/codes"
 
+	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 )
 
@@ -170,7 +171,11 @@ func (s *Server) sweepApp(ctx context.Context, cfg AppConfig, appID string) erro
 			errs = append(errs, os.RemoveAll(folder))
 			continue
 		}
-		s.removeImages(ctx, cfg, folder)
+		if errors.Is(s.removeImages(ctx, cfg, folder), apps.ErrDockerUnavailable) {
+			// Only this folder still names the images, so its list waits for Docker.
+			errs = append(errs, s.forgetRecord(cfg, appID), onlyKeepsImages(folder))
+			continue
+		}
 		// The folder goes last, because it is the sign that there is still work.
 		// But on a full disk, the record can only be written once it is gone.
 		recordErr := s.forgetRecord(cfg, appID)
@@ -201,16 +206,15 @@ func (s *Server) forgetRecord(cfg AppConfig, appID string) error {
 }
 
 // removeImages deletes the images of an app that is gone. One that stays only
-// costs space, so that stops nothing.
-func (s *Server) removeImages(ctx context.Context, cfg AppConfig, folder string) {
+// costs space, so that stops nothing. But without Docker it can work later.
+func (s *Server) removeImages(ctx context.Context, cfg AppConfig, folder string) error {
 	mine, err := imagesIn(folder)
 	if err != nil || len(mine) == 0 {
-		return // it never got that far
+		return nil //nolint:nilerr // it never got that far
 	}
 	entries, err := os.ReadDir(cfg.AppsDir)
 	if err != nil {
-		slog.Warn("the images of an app stay", "error", err)
-		return
+		return err
 	}
 	for _, e := range entries {
 		if checkAppID(e.Name()) != nil {
@@ -219,19 +223,38 @@ func (s *Server) removeImages(ctx context.Context, cfg AppConfig, folder string)
 		others, err := imagesIn(filepath.Join(cfg.AppsDir, e.Name()))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("the images of a deleted app stay, because nobody knows what another one needs", "other", e.Name(), "error", err)
-			return
+			return err
 		}
-		maps.DeleteFunc(mine, func(image string, _ bool) bool { return others[image] })
+		maps.DeleteFunc(mine, func(content, _ string) bool { return others[content] != "" })
 	}
-	for _, image := range slices.Sorted(maps.Keys(mine)) {
-		if err := cfg.Runtime.RemoveImage(ctx, image); err != nil {
-			slog.Warn("the image of a deleted app stays", "image", image, "error", err)
+	var errs []error
+	for _, content := range slices.Sorted(maps.Keys(mine)) {
+		if err := cfg.Runtime.RemoveImage(ctx, mine[content]); err != nil {
+			slog.Warn("the image of a deleted app stays", "image", mine[content], "error", err)
+			errs = append(errs, err)
 		}
 	}
+	return errors.Join(errs...)
 }
 
-// imagesIn returns the images that the checked Compose file of an app names.
-func imagesIn(folder string) (map[string]bool, error) {
+// onlyKeepsImages deletes all of a deleted app but the file that names its images.
+func onlyKeepsImages(folder string) error {
+	var errs []error
+	for _, in := range []struct{ folder, keeps string }{{folder, appMetaDirName}, {filepath.Join(folder, appMetaDirName), appResolvedName}} {
+		entries, err := os.ReadDir(in.folder)
+		errs = append(errs, err)
+		for _, e := range entries {
+			if e.Name() != in.keeps {
+				errs = append(errs, os.RemoveAll(filepath.Join(in.folder, e.Name())))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// imagesIn returns the images that the checked Compose file of an app names, by
+// their digest. Two names can mean the same image, and Docker deletes it for both.
+func imagesIn(folder string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(folder, appMetaDirName, appResolvedName)) //nolint:gosec // only root writes there
 	if err != nil {
 		return nil, err
@@ -244,11 +267,16 @@ func imagesIn(folder string) (map[string]bool, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return nil, err
 	}
-	images := map[string]bool{}
+	images := map[string]string{}
 	for _, service := range file.Services {
-		if service.Image != "" {
-			images[service.Image] = true
+		if service.Image == "" {
+			continue
 		}
+		content := service.Image
+		if _, digest, ok := strings.Cut(service.Image, "@"); ok {
+			content = digest
+		}
+		images[content] = service.Image
 	}
 	return images, nil
 }

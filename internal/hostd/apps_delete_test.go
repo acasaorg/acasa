@@ -1,6 +1,8 @@
 package hostd
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +10,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 
+	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 )
 
@@ -133,12 +136,56 @@ func TestAnotherAppKeepsItsImage(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(appsDir, "other"), os.DirFS(filepath.Join(appsDir, kuma))); err != nil {
 		t.Fatal(err)
 	}
+	// Another name can mean the same image.
+	file := filepath.Join(appsDir, "other", appMetaDirName, appResolvedName)
+	raw, err := os.ReadFile(file) //nolint:gosec // in the folder of the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, bytes.ReplaceAll(raw, []byte("uptime-kuma:2.5.13@"), []byte("uptime-kuma:2@")), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	approveDeletion(t, srv)
 	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: kuma, DeleteData: true}); err != nil {
 		t.Fatal(err)
 	}
 	if len(rt.images) > 0 {
 		t.Errorf("deleted the images %v", rt.images)
+	}
+}
+
+// Docker stops between the containers and the images. The data goes at once, and
+// the images as soon as Docker is there.
+func TestTheImagesWaitForDocker(t *testing.T) {
+	srv, rt, appsDir, now := setupAppServer(t)
+	if _, err := srv.InstallApp(t.Context(), uptimeKumaReq(t, 1, "2.5.13", "", *now)); err != nil {
+		t.Fatal(err)
+	}
+	approveDeletion(t, srv)
+	rt.mu.Lock()
+	rt.imageErr = apps.ErrDockerUnavailable
+	rt.mu.Unlock()
+	if _, err := srv.RemoveApp(t.Context(), &hostdv1.RemoveAppRequest{AppId: kuma, DeleteData: true}); err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	if err := filepath.WalkDir(appsDir, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			files = append(files, filepath.Base(path))
+		}
+		return err
+	}); err != nil || !slices.Equal(files, []string{appResolvedName}) {
+		t.Errorf("left: %v, %v", files, err)
+	}
+	if list, err := srv.ListApps(t.Context(), &hostdv1.ListAppsRequest{}); err != nil || len(list.GetApps()) > 0 {
+		t.Errorf("still here: %v, %v", list, err)
+	}
+	rt.mu.Lock()
+	rt.imageErr, rt.images = nil, nil
+	rt.mu.Unlock()
+	srv.CleanUp(t.Context())
+	if left, err := os.ReadDir(appsDir); err != nil || len(left) > 0 || !slices.Equal(rt.images, []string{kumaImage}) {
+		t.Errorf("left: %v, %v, deleted the images %v", left, err, rt.images)
 	}
 }
 
