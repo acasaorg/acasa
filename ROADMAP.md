@@ -8,16 +8,16 @@ What we build next, in which order, and why. Every coding agent reads this befor
 
 ## Now
 
-**Task 2: "Install" in the store runs it (curated-only; hide unwired custom Compose).** Stage: design. No code yet.
+**Task 3: open the app through the gateway, and remove it cleanly.** Stage: design. No code yet.
 
 | | |
 | --- | --- |
-| **Goal** | Clicking "Install" in the App Store installs and starts a signed curated app (Uptime Kuma) through `acasad` → `acasa-hostd`, shows real running/stopped state, refuses privileged/unsafe apps without echoing raw user input in errors, and hides unwired custom Compose / `.env` editing controls through v1.0 |
-| **Write first** | A note in `docs/design/`: how `acasad` loads/passes signed catalogue payloads to `acasa-hostd`, how `internal/appstore` reconciles SQLite state with `acasa-hostd`, how member vs admin visibility and errors work, and which unwired custom-Compose UI controls are hidden in v1.0 |
-| **Read** | [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), [design-system.md](docs/architecture/design-system.md), [2027-01-02-hostd-app-lifecycle.md](docs/design/2027-01-02-hostd-app-lifecycle.md), then `internal/appstore`, `internal/api/appstore.go`, `internal/hostd/apps.go`, and `web/src/features/apps` |
-| **Leave alone** | Gateway routing (Task 3), app updates and rollback (Task 4), backups (Task 5), and custom Compose overrides (v1.1) |
-| **Risk** | Yellow-to-Red (crosses API, `acasad`→`acasa-hostd` RPC boundary, and web UI) |
-| **Done when** | In a VM with real Docker (and in `make e2e` with `--fake`), an admin installs Uptime Kuma from the store, sees it running, stops/restarts it, sees no unwired custom Compose editing UI, and member accounts cannot trigger installs or see admin-only details |
+| **Goal** | "Open" leads to an installed app on its own port, only for people who may use it. Whoever uninstalls an app can also delete its data, with the password of an admin, and nothing is left on the disk |
+| **Write first** | [2027-01-02-app-opens-and-goes.md](docs/design/2027-01-02-app-opens-and-goes.md): who tells the gateway about an app, what uninstalling keeps, and how `acasa-hostd` checks the password |
+| **Read** | [apps.md](docs/architecture/apps.md), [root-boundary.md](docs/architecture/root-boundary.md), [design-system.md](docs/architecture/design-system.md), then `internal/gateway`, `internal/appstore/runner.go`, `internal/hostd` and `web/src/features/apps` |
+| **Leave alone** | App updates and rollback (Task 4), backups (Task 5), and apps through a remote access provider (Task 7) |
+| **Risk** | Red (deletes data, and changes what `acasa-hostd` asks a password for) |
+| **Done when** | The steps under "Done when" in the note pass in a VM with real Docker, and in `make e2e` with `--fake` |
 
 ## Every feature goes this way
 
@@ -98,4 +98,5 @@ One line each. The owner decides when they come up.
 
 - NetBird's libraries have known security problems. Nothing starts that provider. Update them before it is used, because `checks.sh` fails until then.
 - `TestAStopEndsACopyCleanly` in the files tests failed once by chance.
-- The store saves apps that ask for full rights, and some of its errors repeat what somebody typed. Both belong to task 2.
+- The starter list names Jellyfin "12.4", which isn't a valid version for the signed list. Task 6 needs "12.4.0" or another rule.
+- Many Romanian texts of the store are missing in `acasa-translations`, such as "Install", so they show in English.
