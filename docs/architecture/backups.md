@@ -33,7 +33,7 @@ One set is `acasa.db`, `audit.jsonl` (only to read, never put back) and `set.jso
 4. **Test:** read each file back and compare it with `set.json`. `acasad --prepare-copy` brings the database up to date, checks it, and compares its tables with the migrations, because a trigger from somebody else would run with acasa's own changes.
 5. Only now `Make` returns without an error, and `work` is deleted.
 
-**Test** and **Fetch** do step 4 with any backup. Fetch also leaves the prepared database in a new file. In it, all sessions have ended, running jobs are interrupted, and admins have no links to [remote access providers](network-identity.md).
+**Test** and **Fetch** do step 4 with any backup. Fetch also leaves the prepared database in a new file. In it, all sessions have ended, running jobs are interrupted, admins have no links to [remote access providers](network-identity.md), and [MCP](mcp.md) is off and has no tokens, or one that was revoked would work again. The door of each app is closed until `acasa-hostd` says that the app runs.
 
 **CheckAll** reads the whole folder with `restic check --read-data`.
 

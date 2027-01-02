@@ -163,6 +163,10 @@ func TestPrepare(t *testing.T) {
 		`INSERT INTO devices (id, account_id, name, token_hash, created_at, last_used_at) VALUES ('D1', 'M1', 'Phone', zeroblob(32), 1, 1)`,
 		`INSERT INTO pairing_sessions (id, account_id, code_hash, expires_at) VALUES ('P1', 'M1', zeroblob(32), 9999999999999)`,
 		`INSERT INTO identities (provider, subject, account_id, secret, kind, created_at) VALUES ('net', 'r user 1', 'A1', '', 'user', 1), ('net', 'r user 2', 'M1', '', 'user', 1)`,
+		`INSERT INTO mcp_settings (id, enabled, updated_at) VALUES (1, 1, 1)`,
+		`INSERT INTO mcp_tokens (id, label, scope, token_hash, created_at) VALUES ('T1', 'a tool', 'admin', zeroblob(32), 1)`,
+		`INSERT INTO apps (id, port, target, open) VALUES ('uptime-kuma', 8100, '127.0.0.1:28100', 1)`,
+		`INSERT INTO app_access (app_id, account_id) VALUES ('uptime-kuma', 'M1')`,
 		`INSERT INTO jobs (id, kind, subject, input, state, created_at) VALUES ('J1', 'update', 'app', '{}', 'running', 1), ('J2', 'update', 'app', '{}', 'done', 1)`)
 	accounts, prepared, err := prepareFile(t, path)
 	must(t, err)
@@ -173,6 +177,10 @@ func TestPrepare(t *testing.T) {
 		"SELECT id FROM sessions":                       nil,
 		"SELECT id FROM devices":                        nil,
 		"SELECT id FROM pairing_sessions":               nil,
+		"SELECT id FROM mcp_tokens":                     nil,
+		"SELECT '' || enabled FROM mcp_settings":        {"0"},
+		"SELECT port || ':' || open FROM apps":          {"8100:0"},
+		"SELECT account_id FROM app_access":             {"M1"},
 		"SELECT id || state FROM jobs ORDER BY id":      {"J1interrupted", "J2done"},
 		"SELECT subject FROM identities ORDER BY 1":     {"M1", "r user 2"},
 		"SELECT secret FROM identities WHERE secret>''": {"hash of ion"},

@@ -10,12 +10,30 @@ import (
 	"database/sql"
 )
 
+const closeDoors = `-- name: CloseDoors :exec
+UPDATE apps SET open = 0
+`
+
+func (q *Queries) CloseDoors(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, closeDoors)
+	return err
+}
+
 const endDevices = `-- name: EndDevices :exec
 DELETE FROM devices
 `
 
 func (q *Queries) EndDevices(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, endDevices)
+	return err
+}
+
+const endMCPTokens = `-- name: EndMCPTokens :exec
+DELETE FROM mcp_tokens
+`
+
+func (q *Queries) EndMCPTokens(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, endMCPTokens)
 	return err
 }
 
@@ -77,6 +95,15 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const turnMCPOff = `-- name: TurnMCPOff :exec
+UPDATE mcp_settings SET enabled = 0
+`
+
+func (q *Queries) TurnMCPOff(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, turnMCPOff)
+	return err
 }
 
 const unlinkAdmins = `-- name: UnlinkAdmins :exec

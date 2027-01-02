@@ -121,13 +121,18 @@ func prepare(ctx context.Context, before, after string) (accounts []Account, err
 		now := sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
 		// An old link to a remote access provider would open an admin's account
 		// without the password that acasa-hostd knows, and old paired devices
-		// could resurrect a phone that was revoked after the backup.
+		// could resurrect a phone that was revoked after the backup. The same is
+		// true for the tokens of AI tools. A door could lead to whatever has that
+		// port now, and it opens again when acasa-hostd says that the app runs.
 		return errors.Join(
 			q.EndSessions(ctx),
 			q.EndDevices(ctx),
 			q.EndPairingSessions(ctx),
 			q.InterruptJobs(ctx, now),
 			q.UnlinkAdmins(ctx),
+			q.EndMCPTokens(ctx),
+			q.TurnMCPOff(ctx),
+			q.CloseDoors(ctx),
 		)
 	})
 	if err != nil {
