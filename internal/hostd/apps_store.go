@@ -24,6 +24,10 @@ const (
 	appStagePrefix    = ".acasa-new-"
 	appRemovePrefix   = ".acasa-rm-"
 	appEmptyPrefix    = ".acasa-empty-"
+	appBackPrefix     = ".acasa-back-"   // the copy to go back to
+	appFailedPrefix   = ".acasa-failed-" // what a version that didn't work has left
+	appFreshPrefix    = ".acasa-fresh-"  // a copy of the copy, before it is the app
+	partSuffix        = ".part"          // not complete
 )
 
 // appMeta is stored at /var/lib/acasa/apps/<id>/.acasa/app.json and travels
@@ -224,25 +228,10 @@ func updateExistingAppDir(appDir string, dataDirs []string, meta appMeta, envRaw
 
 func populateAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, manifestRaw, composeRaw, resolvedYAML []byte, skipChown bool) error {
 	acasaDir := filepath.Join(appDir, appMetaDirName)
-	catRoot := filepath.Join(acasaDir, "catalogue")
-	catDir := filepath.Join(catRoot, meta.Version)
-	for _, d := range []string{acasaDir, catRoot, catDir} {
-		if err := makeDirOwned(d, 0o700, skipChown); err != nil {
-			return err
-		}
-	}
-	// Store raw signed payloads verbatim (never re-marshaled) so StartApp
-	// verifies identical SHA-256 digests offline.
-	if err := writeRootFile(filepath.Join(catDir, "envelope.json"), envRaw, 0o600, skipChown); err != nil {
+	if err := makeDirOwned(acasaDir, 0o700, skipChown); err != nil {
 		return err
 	}
-	if err := writeRootFile(filepath.Join(catDir, "manifest.json"), manifestRaw, 0o600, skipChown); err != nil {
-		return err
-	}
-	if err := writeRootFile(filepath.Join(catDir, "compose.yaml"), composeRaw, 0o600, skipChown); err != nil {
-		return err
-	}
-	if err := syncFolder(catRoot); err != nil {
+	if err := storeRelease(appDir, meta.Version, envRaw, manifestRaw, composeRaw, skipChown); err != nil {
 		return err
 	}
 	if err := writeRootFile(filepath.Join(acasaDir, appResolvedName), resolvedYAML, 0o600, skipChown); err != nil {
@@ -258,6 +247,31 @@ func populateAppDir(appDir string, dataDirs []string, meta appMeta, envRaw, mani
 		}
 	}
 	return nil
+}
+
+// releaseFolder is where the signed files of a version are, in the folder of its app.
+func releaseFolder(appDir, version string) string {
+	return filepath.Join(appDir, appMetaDirName, "catalogue", version)
+}
+
+// storeRelease keeps the signed files byte for byte, so every start can check them
+// again without the internet.
+func storeRelease(appDir, version string, envRaw, manifestRaw, composeRaw []byte, skipChown bool) error {
+	folder := releaseFolder(appDir, version)
+	for _, d := range []string{filepath.Dir(folder), folder} {
+		if err := makeDirOwned(d, 0o700, skipChown); err != nil {
+			return err
+		}
+	}
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{{"envelope.json", envRaw}, {"manifest.json", manifestRaw}, {"compose.yaml", composeRaw}} {
+		if err := writeRootFile(filepath.Join(folder, file.name), file.data, 0o600, skipChown); err != nil {
+			return err
+		}
+	}
+	return syncFolder(filepath.Dir(folder))
 }
 
 // emptyDeclaredDataFolders resets declared data directories of an unfinished

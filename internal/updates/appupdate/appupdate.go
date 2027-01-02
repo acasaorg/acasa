@@ -46,7 +46,6 @@ type Update struct {
 	Reason string    `json:"reason,omitempty"`
 	Began  time.Time `json:"began"`
 	Ended  time.Time `json:"ended,omitzero"`
-	Stuck  bool      `json:"stuck,omitempty"` // not even the old version starts
 }
 
 // Open says whether there is still something to do.
@@ -142,9 +141,6 @@ func Finish(ctx context.Context, s Server, u *Update) error {
 func enter(s Server, u *Update, step Step) error {
 	next := *u
 	next.Step = step
-	if step == Done {
-		next.Stuck = false
-	}
 	if err := s.Save(next); err != nil {
 		return err
 	}

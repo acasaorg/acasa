@@ -11,17 +11,20 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/acasaorg/acasa/internal/apps"
 	"github.com/acasaorg/acasa/internal/catalogue"
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/platform"
+	"github.com/acasaorg/acasa/internal/updates/appupdate"
 )
 
 const (
@@ -49,6 +52,7 @@ type AppConfig struct {
 	AcasaPort     func() uint16
 	CheckFolders  func(apps.App) error
 	FreeSpace     func(path string) (uint64, error)
+	SharesBlocks  func(path string) bool // a copy takes no space at first
 	Listening     func() []uint16
 	PullTimeout   time.Duration
 	OpTimeout     time.Duration
@@ -69,6 +73,9 @@ func (s *Server) ConfigureApps(cfg AppConfig) {
 	if cfg.FreeSpace == nil {
 		cfg.FreeSpace = defaultFreeSpace
 	}
+	if cfg.SharesBlocks == nil {
+		cfg.SharesBlocks = platform.SharesBlocks
+	}
 	if cfg.AcasaPort == nil {
 		cfg.AcasaPort = defaultAcasaPort
 	}
@@ -85,6 +92,7 @@ func (s *Server) ConfigureApps(cfg AppConfig) {
 		cfg.HealthTimeout = defaultHealthTimeout
 	}
 	s.appCfg = cfg
+	s.reserveOpenUpdates()
 }
 
 func checkAppID(id string) error {
@@ -94,7 +102,32 @@ func checkAppID(id string) error {
 	return nil
 }
 
+// acquireAppOp reserves an app for one operation. Nothing else may happen to it
+// while an update is open.
 func (s *Server) acquireAppOp(ctx context.Context, appID string) (AppConfig, error) {
+	cfg, last, err := s.acquireAnyApp(ctx, appID)
+	if err == nil && last.Open() {
+		s.releaseAppOp(appID)
+		return AppConfig{}, refuse(codes.FailedPrecondition, "UPDATE_STUCK", "an update of this app could not go back yet")
+	}
+	return cfg, err
+}
+
+// acquireAnyApp also reserves an app whose update is stuck.
+func (s *Server) acquireAnyApp(ctx context.Context, appID string) (AppConfig, appupdate.Update, error) {
+	cfg, err := s.reserveApp(ctx, appID)
+	if err != nil {
+		return AppConfig{}, appupdate.Update{}, err
+	}
+	last, err := s.lastUpdate(appID)
+	if err != nil {
+		s.releaseAppOp(appID)
+		return AppConfig{}, appupdate.Update{}, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the record of the last update cannot be read")
+	}
+	return cfg, last, nil
+}
+
+func (s *Server) reserveApp(ctx context.Context, appID string) (AppConfig, error) {
 	if err := checkAppID(appID); err != nil {
 		return AppConfig{}, err
 	}
@@ -298,27 +331,28 @@ func (s *Server) deleteHostAppRecord(appID string) error {
 	return s.saveHostAppsLocked(st)
 }
 
-// InstallApp implements the contract.
-func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest) (*hostdv1.InstallAppResponse, error) {
-	appID := req.GetAppId()
-	version := req.GetVersion()
-	cfg, err := s.acquireAppOp(ctx, appID)
-	if err != nil {
-		return nil, err
-	}
-	defer s.releaseAppOp(appID)
-	s.endDeletion(appID) // the app is wanted again
+// signedFiles are those of one version of an app, as acasad got them.
+type signedFiles interface {
+	GetAppId() string
+	GetVersion() string
+	GetCatalogueEnvelope() []byte
+	GetManifestJson() []byte
+	GetComposeYaml() []byte
+}
 
+// verifyRelease trusts nothing that acasad sends, and remembers the newest list.
+func (s *Server) verifyRelease(cfg AppConfig, action string, req signedFiles) (manifest catalogue.AppManifest, rel catalogue.ReleaseEntry, _ error) {
+	appID, version := req.GetAppId(), req.GetVersion()
 	if len(cfg.CatalogueKeys) == 0 {
-		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
+		return manifest, rel, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
 	}
 	if len(version) == 0 || len(version) > 64 {
-		return nil, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
+		return manifest, rel, refuse(codes.InvalidArgument, "BAD_VERSION", "this is not a valid app version")
 	}
 	if len(req.GetCatalogueEnvelope()) == 0 || len(req.GetCatalogueEnvelope()) > maxEnvelopeReqSize ||
 		len(req.GetManifestJson()) == 0 || len(req.GetManifestJson()) > maxManifestReqSize ||
 		len(req.GetComposeYaml()) == 0 || len(req.GetComposeYaml()) > maxComposeReqSize {
-		return nil, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
+		return manifest, rel, refuse(codes.InvalidArgument, "PAYLOAD_TOO_LARGE", "catalogue payload size is out of bounds")
 	}
 
 	// Verify signed catalogue envelope with persisted anti-rollback sequence.
@@ -326,7 +360,7 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	seen, err := s.loadCatalogueSeenLocked()
 	s.mu.Unlock()
 	if err != nil {
-		return nil, internal(err)
+		return manifest, rel, internal(err)
 	}
 
 	idx, err := catalogue.VerifyIndexBytes(req.GetCatalogueEnvelope(), catalogue.VerifyOptions{
@@ -336,8 +370,8 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	})
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
-		s.recordAppRefusal("install-app", details{"app": appID, "reason": reason})
-		return nil, refuse(code, reason, "the app catalogue failed verification")
+		s.recordAppRefusal(action, details{"app": appID, "reason": reason})
+		return manifest, rel, refuse(code, reason, "the app catalogue failed verification")
 	}
 
 	// Under s.mu, re-check monotonic sequence (preventing concurrent rollback
@@ -368,25 +402,43 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}
 	s.mu.Unlock()
 	if err != nil {
-		return nil, mapDiskErr(err)
+		return manifest, rel, mapDiskErr(err)
 	}
 	if rolledBack {
-		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": "CATALOGUE_ROLLBACK"})
-		return nil, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "CATALOGUE_ROLLBACK"})
+		return manifest, rel, refuse(codes.FailedPrecondition, "CATALOGUE_ROLLBACK", "the app catalogue sequence number rolled back")
 	}
 	if blockedBySeen {
-		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": "VERSION_BLOCKED"})
-		return nil, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "VERSION_BLOCKED"})
+		return manifest, rel, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot be installed")
 	}
 
-	manifest, rel, err := idx.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
+	manifest, rel, err = idx.VerifyReleasePayloads(appID, version, req.GetManifestJson(), req.GetComposeYaml())
 	if err != nil {
 		reason, code := classifyCatalogueErr(err)
-		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": reason})
-		return nil, refuse(code, reason, "the app release payload failed verification")
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": reason})
+		return manifest, rel, refuse(code, reason, "the app release payload failed verification")
 	}
 	if err := checkManifestPolicy(manifest); err != nil {
-		s.recordAppRefusal("install-app", details{"app": appID, "version": version, "reason": "policy"})
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "policy"})
+		return manifest, rel, err
+	}
+	return manifest, rel, nil
+}
+
+// InstallApp implements the contract.
+func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest) (*hostdv1.InstallAppResponse, error) {
+	appID := req.GetAppId()
+	version := req.GetVersion()
+	cfg, err := s.acquireAppOp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer s.releaseAppOp(appID)
+	s.endDeletion(appID) // the app is wanted again
+
+	manifest, rel, err := s.verifyRelease(cfg, "install-app", req)
+	if err != nil {
 		return nil, err
 	}
 
@@ -559,138 +611,152 @@ func (s *Server) InstallApp(ctx context.Context, req *hostdv1.InstallAppRequest)
 	}, nil
 }
 
+// readyApp is an app whose stored files have just passed every check.
+type readyApp struct {
+	dir      string // of the app
+	meta     appMeta
+	manifest catalogue.AppManifest
+	port     uint16
+}
+
+// makeReady checks the stored files of an app again and writes its Compose file.
+// Only going back from an update takes a version that is marked bad.
+func (s *Server) makeReady(ctx context.Context, cfg AppConfig, action, appID string, evenBlocked bool) (app readyApp, _ error) {
+	if len(cfg.CatalogueKeys) == 0 {
+		return app, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
+	}
+	if err := cfg.Runtime.Ping(ctx); err != nil {
+		return app, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
+	}
+
+	app.dir = filepath.Join(cfg.AppsDir, appID)
+	meta, exists, err := readAppMeta(app.dir)
+	if err != nil {
+		return app, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the stored app metadata cannot be read")
+	}
+	if !exists {
+		return app, refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
+	}
+	app.meta = meta
+
+	s.mu.Lock()
+	seen, err := s.loadCatalogueSeenLocked()
+	s.mu.Unlock()
+	if err != nil {
+		return app, internal(err)
+	}
+	if _, blocked := seen.Blocked[appID][catalogue.CanonicalVersion(meta.Version)]; blocked && !evenBlocked {
+		s.recordAppRefusal(action, details{"app": appID, "version": meta.Version, "reason": "VERSION_BLOCKED"})
+		return app, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot start")
+	}
+
+	manifest, _, composeRaw, err := s.storedRelease(cfg, action, appID, meta.Version)
+	if err != nil {
+		return app, err
+	}
+	app.manifest = manifest
+
+	var otherPorts []uint16
+	if app.port, otherPorts, err = s.ensureHostPort(appID); err != nil {
+		return app, err
+	}
+	containers, _ := cfg.Runtime.Containers(ctx, apps.Project(appID))
+	spec := s.buildAppSpec(manifest, app.dir, app.port, otherPorts, anyRuns(containers))
+	resolvedYAML, err := apps.Check(ctx, composeRaw, spec)
+	if err != nil {
+		return app, s.handleCheckRefusal(action, appID, meta.Version, err)
+	}
+	if err := writeRootFile(filepath.Join(app.dir, appMetaDirName, appResolvedName), resolvedYAML, 0o600, cfg.SkipChown); err != nil {
+		return app, mapDiskErr(err)
+	}
+	if err := cfg.CheckFolders(spec); err != nil {
+		return app, s.handleCheckRefusal(action, appID, meta.Version, err)
+	}
+	return app, nil
+}
+
+func anyRuns(containers []apps.ContainerStatus) bool {
+	return slices.ContainsFunc(containers, func(c apps.ContainerStatus) bool { return c.State == "running" })
+}
+
+// storedRelease checks the signed files that are kept with the app.
+func (s *Server) storedRelease(cfg AppConfig, action, appID, version string) (manifest catalogue.AppManifest, digests appDigests, compose []byte, _ error) {
+	folder := releaseFolder(filepath.Join(cfg.AppsDir, appID), version)
+	var files [3][]byte
+	for i, name := range []string{"envelope.json", "manifest.json", "compose.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // the ID and the version are checked
+		if err != nil {
+			return manifest, digests, nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored "+name+" is missing")
+		}
+		files[i] = raw
+	}
+	manifest, rel, err := catalogue.VerifyStoredRelease(files[0], files[1], files[2], cfg.CatalogueKeys, appID, version)
+	if err != nil {
+		reason, code := classifyCatalogueErr(err)
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": reason})
+		return manifest, digests, nil, refuse(code, reason, "the stored app release failed verification")
+	}
+	if err := checkManifestPolicy(manifest); err != nil {
+		s.recordAppRefusal(action, details{"app": appID, "version": version, "reason": "policy"})
+		return manifest, digests, nil, err
+	}
+	return manifest, appDigests{ManifestSHA256: rel.ManifestSHA256, ComposeSHA256: rel.ComposeSHA256}, files[2], nil
+}
+
+// startReady starts the containers and waits until the app answers. It loads nothing.
+func (s *Server) startReady(ctx context.Context, cfg AppConfig, app readyApp) error {
+	folder := filepath.Join(app.dir, appMetaDirName)
+	upCtx, cancel := context.WithTimeout(ctx, cfg.OpTimeout)
+	defer cancel()
+	if err := cfg.Runtime.Up(upCtx, folder, apps.Project(app.meta.App), filepath.Join(folder, appResolvedName), true); err != nil {
+		return refuse(codes.FailedPrecondition, "CONTAINER_START_FAILED", "failed to start app containers")
+	}
+	healthCtx, cancel := context.WithTimeout(ctx, cfg.HealthTimeout)
+	defer cancel()
+	if err := cfg.Runtime.HealthCheck(healthCtx, app.port, app.manifest.HealthCheck.Path); err != nil {
+		return refuse(codes.DeadlineExceeded, "HEALTH_CHECK_FAILED", "the app did not answer its health check in time")
+	}
+	return nil
+}
+
 // StartApp implements the contract.
 func (s *Server) StartApp(ctx context.Context, req *hostdv1.StartAppRequest) (*hostdv1.StartAppResponse, error) {
 	appID := req.GetAppId()
-	cfg, err := s.acquireAppOp(ctx, appID)
+	cfg, last, err := s.acquireAnyApp(ctx, appID)
 	if err != nil {
 		return nil, err
+	}
+	s.endDeletion(appID) // the app is wanted again
+	if last.Open() {
+		return s.startStuck(ctx, cfg, last)
 	}
 	defer s.releaseAppOp(appID)
-	s.endDeletion(appID) // the app is wanted again
 
-	if len(cfg.CatalogueKeys) == 0 {
-		return nil, refuse(codes.FailedPrecondition, "NO_CATALOGUE_KEY", "this build trusts no app catalogue signing key")
-	}
-	if err := cfg.Runtime.Ping(ctx); err != nil {
-		return nil, refuse(codes.Unavailable, "DOCKER_UNAVAILABLE", "Docker is not running or unreachable")
-	}
-
-	appDir := filepath.Join(cfg.AppsDir, appID)
-	acasaDir := filepath.Join(appDir, appMetaDirName)
-	resolvedPath := filepath.Join(acasaDir, appResolvedName)
-
-	meta, exists, err := readAppMeta(appDir)
-	if err != nil {
-		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the stored app metadata cannot be read")
-	}
-	if !exists {
-		return nil, refuse(codes.NotFound, "APP_NOT_INSTALLED", "this app is not installed")
-	}
-
-	// Refuse if any newer catalogue has marked this version blocked.
-	s.mu.Lock()
-	seen, seenErr := s.loadCatalogueSeenLocked()
-	s.mu.Unlock()
-	if seenErr != nil {
-		return nil, internal(seenErr)
-	}
-	if blockedForApp := seen.Blocked[appID]; blockedForApp != nil {
-		if _, blocked := blockedForApp[catalogue.CanonicalVersion(meta.Version)]; blocked {
-			s.recordAppRefusal("start-app", details{"app": appID, "version": meta.Version, "reason": "VERSION_BLOCKED"})
-			return nil, refuse(codes.FailedPrecondition, "VERSION_BLOCKED", "this app version is marked bad and cannot start")
-		}
-	}
-
-	catDir := filepath.Join(acasaDir, "catalogue", meta.Version)
-	envRaw, err := os.ReadFile(filepath.Join(catDir, "envelope.json")) //nolint:gosec // appID & version validated
-	if err != nil {
-		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored signed catalogue is missing")
-	}
-	manifestRaw, err := os.ReadFile(filepath.Join(catDir, "manifest.json")) //nolint:gosec // validated
-	if err != nil {
-		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored manifest is missing")
-	}
-	composeRaw, err := os.ReadFile(filepath.Join(catDir, "compose.yaml")) //nolint:gosec // validated
-	if err != nil {
-		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "stored compose file is missing")
-	}
-
-	manifest, _, err := catalogue.VerifyStoredRelease(envRaw, manifestRaw, composeRaw, cfg.CatalogueKeys, appID, meta.Version)
-	if err != nil {
-		reason, code := classifyCatalogueErr(err)
-		s.recordAppRefusal("start-app", details{"app": appID, "version": meta.Version, "reason": reason})
-		return nil, refuse(code, reason, "the stored app release failed verification")
-	}
-	if err := checkManifestPolicy(manifest); err != nil {
-		s.recordAppRefusal("start-app", details{"app": appID, "version": meta.Version, "reason": "policy"})
-		return nil, err
-	}
-
-	hostPort, otherPorts, err := s.ensureHostPort(appID)
+	app, err := s.makeReady(ctx, cfg, "start-app", appID, false)
 	if err != nil {
 		return nil, err
 	}
-
-	existingContainers, _ := cfg.Runtime.Containers(ctx, apps.Project(appID))
-	alreadyRunning := false
-	for _, c := range existingContainers {
-		if c.State == "running" {
-			alreadyRunning = true
-			break
-		}
-	}
-	appSpec := s.buildAppSpec(manifest, appDir, hostPort, otherPorts, alreadyRunning)
-	resolvedYAML, err := apps.Check(ctx, composeRaw, appSpec)
-	if err != nil {
-		return nil, s.handleCheckRefusal("start-app", appID, meta.Version, err)
-	}
-	if err := writeRootFile(resolvedPath, resolvedYAML, 0o600, cfg.SkipChown); err != nil {
-		return nil, mapDiskErr(err)
-	}
-	if err := cfg.CheckFolders(appSpec); err != nil {
-		return nil, s.handleCheckRefusal("start-app", appID, meta.Version, err)
-	}
-
-	about := details{"app": appID, "version": meta.Version}
+	about := details{"app": appID, "version": app.meta.Version}
 	startedAs, err := s.auditAppStart("start-app", about)
 	if err != nil {
 		return nil, err
 	}
-
-	upCtx, upCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-	err = cfg.Runtime.Up(upCtx, acasaDir, apps.Project(appID), resolvedPath, true)
-	upCancel()
+	err = s.startReady(ctx, cfg, app)
+	if err == nil && !app.meta.EverFinished {
+		app.meta.EverFinished = true
+		err = writeAppMeta(app.dir, app.meta, cfg.SkipChown)
+	}
+	if err == nil {
+		err = s.setDesiredAppState(appID, app.port, "running")
+	}
+	complete := s.auditAppEnd("start-app", startedAs, err == nil, about)
 	if err != nil {
-		s.auditAppEnd("start-app", startedAs, false, about)
-		return nil, refuse(codes.FailedPrecondition, "CONTAINER_START_FAILED", "failed to start app containers")
-	}
-
-	healthCtx, healthCancel := context.WithTimeout(ctx, cfg.HealthTimeout)
-	err = cfg.Runtime.HealthCheck(healthCtx, hostPort, manifest.HealthCheck.Path)
-	healthCancel()
-	if err != nil {
-		s.auditAppEnd("start-app", startedAs, false, about)
-		return nil, refuse(codes.DeadlineExceeded, "HEALTH_CHECK_FAILED", "the app did not answer its health check in time")
-	}
-
-	if !meta.EverFinished {
-		meta.EverFinished = true
-		if err := writeAppMeta(appDir, meta, cfg.SkipChown); err != nil {
-			s.auditAppEnd("start-app", startedAs, false, about)
-			return nil, mapDiskErr(err)
-		}
-	}
-	if err := s.setDesiredAppState(appID, hostPort, "running"); err != nil {
-		s.auditAppEnd("start-app", startedAs, false, about)
 		return nil, mapDiskErr(err)
 	}
-
-	complete := s.auditAppEnd("start-app", startedAs, true, about)
 	return &hostdv1.StartAppResponse{
 		AppId:           appID,
-		Version:         meta.Version,
-		HostPort:        uint32(hostPort),
+		Version:         app.meta.Version,
+		HostPort:        uint32(app.port),
 		AuditIncomplete: !complete,
 	}, nil
 }
@@ -754,7 +820,14 @@ func (s *Server) StopApp(ctx context.Context, req *hostdv1.StopAppRequest) (*hos
 // RemoveApp implements the contract.
 func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (*hostdv1.RemoveAppResponse, error) {
 	appID := req.GetAppId()
-	cfg, err := s.acquireAppOp(ctx, appID)
+	acquire := s.acquireAppOp
+	if req.GetDeleteData() {
+		acquire = func(ctx context.Context, appID string) (AppConfig, error) {
+			cfg, _, err := s.acquireAnyApp(ctx, appID)
+			return cfg, err
+		}
+	}
+	cfg, err := acquire(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
@@ -770,8 +843,6 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 	}
 
 	appDir := filepath.Join(cfg.AppsDir, appID)
-	acasaDir := filepath.Join(appDir, appMetaDirName)
-	resolvedPath := filepath.Join(acasaDir, appResolvedName)
 
 	_, dirErr := os.Lstat(appDir)
 	dirExists := dirErr == nil
@@ -796,24 +867,16 @@ func (s *Server) RemoveApp(ctx context.Context, req *hostdv1.RemoveAppRequest) (
 		return nil, err
 	}
 
-	if _, statErr := os.Lstat(resolvedPath); statErr == nil {
-		downCtx, downCancel := context.WithTimeout(ctx, cfg.OpTimeout)
-		err = cfg.Runtime.Down(downCtx, acasaDir, apps.Project(appID), resolvedPath, req.GetDeleteData())
-		downCancel()
-		if err != nil {
-			s.auditAppEnd("remove-app", startedAs, false, about)
-			return nil, refuse(codes.FailedPrecondition, "CONTAINER_REMOVE_FAILED", "failed to remove app containers")
-		}
-	} else {
-		cs, cErr := cfg.Runtime.Containers(ctx, apps.Project(appID))
-		if cErr != nil || len(cs) > 0 {
-			s.auditAppEnd("remove-app", startedAs, false, about)
-			return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "cannot remove running containers because resolved.yaml is missing")
-		}
+	if err := takeDown(ctx, cfg, appID, req.GetDeleteData()); err != nil {
+		s.auditAppEnd("remove-app", startedAs, false, about)
+		return nil, err
 	}
 
 	if req.GetDeleteData() {
 		err := s.mayDelete(appID) // the admin may have lost their rights since
+		if err == nil {           // or an open update would bring the app back
+			err = removeFile(s.updateFile(appID))
+		}
 		if err == nil && dirExists {
 			if err = setAppAside(cfg.AppsDir, appID); err != nil {
 				err = mapDiskErr(err)
@@ -854,7 +917,7 @@ func (s *Server) GetApp(ctx context.Context, req *hostdv1.GetAppRequest) (*hostd
 	if err != nil {
 		return nil, err
 	}
-	app, err := lookAtApp(ctx, cfg, appID, records[appID], cfg.Runtime.Ping(ctx) == nil)
+	app, err := s.lookAtApp(ctx, cfg, appID, records[appID], cfg.Runtime.Ping(ctx) == nil)
 	if err != nil {
 		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the stored app metadata cannot be read")
 	}
@@ -871,14 +934,24 @@ func (s *Server) ListApps(ctx context.Context, _ *hostdv1.ListAppsRequest) (*hos
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, internal(err)
 	}
+	updates, err := s.updatedApps() // an update can have moved the folder away for a moment
+	if err != nil {
+		return nil, internal(err)
+	}
+	ids := map[string]bool{}
+	for _, name := range updates {
+		ids[name] = true
+	}
+	for _, folder := range folders {
+		ids[folder.Name()] = true
+	}
 	dockerOK := cfg.Runtime.Ping(ctx) == nil
 	out := &hostdv1.ListAppsResponse{}
-	for _, folder := range folders {
-		appID := folder.Name()
+	for _, appID := range slices.Sorted(maps.Keys(ids)) {
 		if checkAppID(appID) != nil { // such as one that is just being made
 			continue
 		}
-		app, err := lookAtApp(ctx, cfg, appID, records[appID], dockerOK)
+		app, err := s.lookAtApp(ctx, cfg, appID, records[appID], dockerOK)
 		if err != nil {
 			app = &hostdv1.GetAppResponse{AppId: appID, State: hostdv1.AppState_APP_STATE_DAMAGED, DockerAvailable: dockerOK, Removed: records[appID].DesiredState == "removed"}
 		}
@@ -905,8 +978,21 @@ func (s *Server) appRecords() (AppConfig, map[string]hostAppRecord, error) {
 	return s.appCfg, st.Apps, nil
 }
 
-func lookAtApp(ctx context.Context, cfg AppConfig, appID string, rec hostAppRecord, dockerOK bool) (*hostdv1.GetAppResponse, error) {
+func (s *Server) lookAtApp(ctx context.Context, cfg AppConfig, appID string, rec hostAppRecord, dockerOK bool) (*hostdv1.GetAppResponse, error) {
 	out := &hostdv1.GetAppResponse{AppId: appID, DockerAvailable: dockerOK}
+	last, err := s.lastUpdate(appID)
+	if err != nil {
+		return nil, err
+	}
+	out.LastUpdate = describeUpdate(last)
+	if last.Open() {
+		out.Version, out.HostPort, out.EverFinished = last.From, uint32(rec.HostPort), true
+		out.State = hostdv1.AppState_APP_STATE_UPDATE_STUCK
+		if s.isBusy(appID) {
+			out.State = hostdv1.AppState_APP_STATE_UPDATING
+		}
+		return out, nil
+	}
 	appDir := filepath.Join(cfg.AppsDir, appID)
 	meta, exists, err := readAppMeta(appDir)
 	if err != nil {
@@ -1052,7 +1138,10 @@ func checkInstallSpace(ctx context.Context, cfg AppConfig) error {
 }
 
 func mapDiskErr(err error) error {
-	if errors.Is(err, unix.ENOSPC) {
+	if _, ok := status.FromError(err); ok {
+		return err // it has its reason already
+	}
+	if errors.Is(err, unix.ENOSPC) || errors.Is(err, platform.ErrNoSpace) {
 		return refuse(codes.ResourceExhausted, "NO_SPACE", "not enough free disk space")
 	}
 	return internal(err)

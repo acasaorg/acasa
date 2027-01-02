@@ -83,9 +83,20 @@ func (s *Server) endDeletion(appID string) {
 	s.mu.Unlock()
 }
 
-// CleanUp finishes what a power cut has left of apps. It can take long, so it
-// runs while others get answers already. Each app is busy for that time.
+// CleanUp finishes what a power cut has left of apps, and deletes what is kept only
+// for some days. It can take long, so it runs while others get answers already. Each
+// app is busy for that time.
 func (s *Server) CleanUp(ctx context.Context) {
+	s.finishUpdates()
+	for {
+		s.sweepApps(ctx)
+		if !pause(ctx, sweepEvery) {
+			return
+		}
+	}
+}
+
+func (s *Server) sweepApps(ctx context.Context) {
 	s.mu.Lock()
 	cfg := s.appCfg
 	s.mu.Unlock()
@@ -103,7 +114,7 @@ func (s *Server) CleanUp(ctx context.Context) {
 		id := e.Name()
 		if prefix, of := leftover(id); prefix != "" {
 			id = of
-			hasImages = hasImages || prefix == appRemovePrefix
+			hasImages = hasImages || prefix == appRemovePrefix || prefix == appBackPrefix || prefix == appFailedPrefix
 		}
 		if checkAppID(id) == nil {
 			ids[id] = true
@@ -117,12 +128,12 @@ func (s *Server) CleanUp(ctx context.Context) {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
-		_, err := s.acquireAppOp(ctx, id)
+		_, _, err := s.acquireAnyApp(ctx, id)
 		for err != nil && s.canWait(id) {
 			if !pause(ctx, time.Second) {
 				return
 			}
-			_, err = s.acquireAppOp(ctx, id)
+			_, _, err = s.acquireAnyApp(ctx, id)
 		}
 		if err != nil {
 			continue // such as a server without an owner. The next start tries again
@@ -155,6 +166,14 @@ func pause(ctx context.Context, d time.Duration) bool {
 func (s *Server) sweepApp(ctx context.Context, cfg AppConfig, appID string) error {
 	ctx = context.WithoutCancel(ctx) // the folder goes last, and nobody would look for the images then
 	var errs []error
+	update, err := s.lastUpdate(appID)
+	if err != nil {
+		return err
+	}
+	if update.Open() {
+		return nil // it still needs them
+	}
+	last := copies(update)
 	entries, err := os.ReadDir(cfg.AppsDir)
 	if err != nil {
 		return err
@@ -170,13 +189,23 @@ func (s *Server) sweepApp(ctx context.Context, cfg AppConfig, appID string) erro
 			continue
 		}
 		folder := filepath.Join(cfg.AppsDir, e.Name())
-		if prefix == appStagePrefix {
+		switch {
+		case prefix == appStagePrefix || prefix == appFreshPrefix || strings.HasSuffix(e.Name(), partSuffix):
 			errs = append(errs, os.RemoveAll(folder))
+			continue
+		case prefix != appRemovePrefix && last.keeps(e.Name(), s.now()):
 			continue
 		}
 		if errors.Is(s.removeImages(ctx, cfg, folder), apps.ErrDockerUnavailable) {
 			// Only this folder still names the images, so its list waits for Docker.
-			errs = append(errs, s.forgetRecord(cfg, appID), onlyKeepsImages(folder))
+			if prefix == appRemovePrefix {
+				errs = append(errs, s.forgetRecord(cfg, appID))
+			}
+			errs = append(errs, onlyKeepsImages(folder))
+			continue
+		}
+		if prefix != appRemovePrefix {
+			errs = append(errs, os.RemoveAll(folder))
 			continue
 		}
 		// The folder goes last, because it is the sign that there is still work.
@@ -193,7 +222,7 @@ func (s *Server) sweepApp(ctx context.Context, cfg AppConfig, appID string) erro
 
 // leftover returns the app to which such a folder belongs, or nothing.
 func leftover(name string) (prefix, appID string) {
-	for _, prefix := range []string{appStagePrefix, appRemovePrefix} {
+	for _, prefix := range []string{appStagePrefix, appRemovePrefix, appBackPrefix, appFailedPrefix, appFreshPrefix} {
 		if rest, ok := strings.CutPrefix(name, prefix); ok {
 			return prefix, rest[:max(0, strings.LastIndexByte(rest, '-'))]
 		}
@@ -220,7 +249,7 @@ func (s *Server) removeImages(ctx context.Context, cfg AppConfig, folder string)
 		return err
 	}
 	for _, e := range entries {
-		if checkAppID(e.Name()) != nil {
+		if prefix, _ := leftover(e.Name()); !e.IsDir() || prefix == appRemovePrefix || e.Name() == filepath.Base(folder) {
 			continue
 		}
 		others, err := imagesIn(filepath.Join(cfg.AppsDir, e.Name()))
@@ -255,31 +284,39 @@ func onlyKeepsImages(folder string) error {
 	return errors.Join(errs...)
 }
 
-// imagesIn returns the images that the checked Compose file of an app names, by
-// their digest. Two names can mean the same image, and Docker deletes it for both.
+// imagesIn returns the images that the checked Compose files of an app name, also those
+// for an update, by their digest. Two names can mean the same image, and Docker deletes
+// it for both.
 func imagesIn(folder string) (map[string]string, error) {
-	raw, err := os.ReadFile(filepath.Join(folder, appMetaDirName, appResolvedName)) //nolint:gosec // only root writes there
+	images := map[string]string{}
+	first := filepath.Join(folder, appMetaDirName, appResolvedName)
+	prepared, err := filepath.Glob(filepath.Join(releaseFolder(folder, "*"), appResolvedName))
 	if err != nil {
 		return nil, err
 	}
-	var file struct {
-		Services map[string]struct {
-			Image string `yaml:"image"`
-		} `yaml:"services"`
-	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
-		return nil, err
-	}
-	images := map[string]string{}
-	for _, service := range file.Services {
-		if service.Image == "" {
-			continue
+	for _, path := range append(prepared, first) {
+		raw, err := os.ReadFile(path) //nolint:gosec // only root writes there
+		if err != nil {
+			return nil, err
 		}
-		content := service.Image
-		if _, digest, ok := strings.Cut(service.Image, "@"); ok {
-			content = digest
+		var file struct {
+			Services map[string]struct {
+				Image string `yaml:"image"`
+			} `yaml:"services"`
 		}
-		images[content] = service.Image
+		if err := yaml.Unmarshal(raw, &file); err != nil {
+			return nil, err
+		}
+		for _, service := range file.Services {
+			if service.Image == "" {
+				continue
+			}
+			content := service.Image
+			if _, digest, ok := strings.Cut(service.Image, "@"); ok {
+				content = digest
+			}
+			images[content] = service.Image
+		}
 	}
 	return images, nil
 }

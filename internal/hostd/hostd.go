@@ -27,6 +27,7 @@ import (
 	"github.com/acasaorg/acasa/internal/hostd/hostdv1"
 	"github.com/acasaorg/acasa/internal/password"
 	"github.com/acasaorg/acasa/internal/release"
+	"github.com/acasaorg/acasa/internal/updates/appupdate"
 )
 
 const (
@@ -86,8 +87,10 @@ type Server struct {
 	receiving   bool                // somebody sends the archive
 	installing  time.Time           // when the update started. Zero when it has ended
 
-	appCfg  AppConfig
-	appBusy map[string]bool // app IDs with an in-flight Docker/disk operation
+	appCfg      AppConfig
+	appBusy     map[string]bool    // app IDs with an in-flight Docker/disk operation
+	openUpdates []appupdate.Update // from before the start of acasa-hostd
+	giveUp      time.Duration      // on an app that can't go back. Shorter in a test
 }
 
 // plan is one action that waits for proof.
@@ -115,7 +118,7 @@ const strangers = ""
 func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(context.Context) error) *Server {
 	s := &Server{
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
-		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{},
+		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{}, giveUp: giveUpAfter,
 		deletions: map[string]deletion{},
 		dir:       dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
 	}
@@ -155,6 +158,16 @@ func refuse(code codes.Code, reason, message string) error {
 		return status.Error(code, message)
 	}
 	return s.Err()
+}
+
+// reasonOf returns the code of an error that refuse has made.
+func reasonOf(err error) string {
+	for _, d := range status.Convert(err).Details() {
+		if info, ok := d.(*errdetails.ErrorInfo); ok {
+			return info.GetReason()
+		}
+	}
+	return ""
 }
 
 func internal(err error) error {
