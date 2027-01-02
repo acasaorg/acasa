@@ -49,6 +49,9 @@ func (s *Server) packApp(ctx context.Context, appID string) (*hostdv1.PackAppRes
 			s.releaseAppOp(appID)
 		}
 	}()
+	if err := notRestoring(s.appRestore(appID)); err != nil {
+		return nil, err
+	}
 	if last, err := s.lastUpdate(appID); err != nil {
 		return nil, refuse(codes.FailedPrecondition, "APP_DATA_DAMAGED", "the record of the last update cannot be read")
 	} else if last.Open() {

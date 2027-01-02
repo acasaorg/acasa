@@ -47,6 +47,8 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 **An app that goes into a backup stops for some seconds.** `PackApp`, only for root, writes its folder into `hostd/packed/<id>.tar` and starts the same containers again, without a new check. Until they run, `hostd/app-holds/<id>` says that only the backup stopped them, so the next start of `acasa-hostd` starts them after a power cut. When an admin starts, stops or removes the app, that counts more. It refuses an app that is busy or unfinished, has files that can't come back, or doesn't fit on the disk, before it stops anything.
 
+**An app that comes out of a backup is `RESTORING` first.** The command unpacks it into `apps/.acasa-restore-<id>`, and `ExpectApp`, only for root, checks it: the signature of its files, and that there is nothing but the data folders of its manifest. Everything else in `.acasa` is made anew. Then `hostd/app-restores/<id>.json` says that it comes back. When the restore of acasa's own data has worked, `acasa-hostd` registers the app, loads its images and starts it if it ran. Without Docker or the internet, it tries again with growing pauses. Until then, every request for the app gets `APP_RESTORING`, except for deleting it with its data. If the restore went back, the folder is deleted.
+
 **Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 
 **The gateway** is `internal/gateway`. Each app has a port between 8100 and 8999, on the address where `acasad` itself listens. For each request the gateway:

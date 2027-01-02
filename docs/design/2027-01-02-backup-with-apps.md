@@ -52,19 +52,21 @@ The command unpacks with `tar` of the system, started by `internal/platform` in 
 
 1. The command says which apps come, with their versions and the date, which are missing, and which are here already. It asks.
 2. It unpacks each app into `apps/.acasa-restore-<id>` and checks it. The sweep leaves these folders alone while the record of the next step is there.
-3. `ExpectApp`, only for root, makes `acasa-hostd` write `hostd/app-restores/<id>.json`. From now on, `ListApps` says `RESTORING`. `acasad` keeps the members of such an app, and its door stays closed. Every other request for it gets `BUSY`.
-4. acasa's own data is restored, as agreed. If that goes back, the records and folders are deleted.
-5. `AdoptApp`, only for root, gives the folder its name and registers the app with its old port on `127.0.0.1`, or another one when that is taken. It loads the images by the digests that are signed, and starts the app if it ran. Then the record goes.
+3. `ExpectApp`, only for root, makes `acasa-hostd` write `hostd/app-restores/<id>.json`. From now on, `ListApps` says `RESTORING`. `acasad` keeps the members of such an app, and its door stays closed. Every other request for it is refused with `APP_RESTORING`.
+4. acasa's own data is restored, as agreed.
+5. `acasa-hostd` sees by itself how that ended: the record has the ID of the restore, and the updater writes down the result of each. It looks as soon as the command has let go of its lock. If the restore worked, it gives the folder its name and registers the app with its old port on `127.0.0.1`, or another one when that is taken. It loads the images by the digests that are signed, and starts the app if it ran. Then the record goes. If the restore didn't happen or went back, it deletes the folder and the record.
 
-`PackApp`, `ExpectApp` and `AdoptApp` also work on a server that still waits for its owner. That is the usual case here, and root asks.
+There is no request for step 5. The first version of this note had one, `AdoptApp`. But the power can go between 4 and 5, and then nobody would send it.
+
+`PackApp` and `ExpectApp` also work on a server that still waits for its owner. That is the usual case here, and root asks.
 
 **Without Docker or the internet,** the record stays after step 4. The store says "Waiting for its files", and `acasa-hostd` tries again with growing pauses and after each start. An admin can give up with "Delete with its data".
 
 **An app that is missing in the backup** isn't forgotten silently: the command names it, and its members are gone with it.
 
-`acasa restore` while another one isn't finished goes on with that one. It never begins a second one on top. The nightly backup fails while a record is there, so a half restored server never becomes the newest backup.
+A new `acasa restore` is refused as long as `acasa-hostd` hasn't seen how the last one ended, which takes seconds. Later, apps that still wait for Docker are treated like apps that are here already. The nightly backup fails while a record is there, so a half restored server never becomes the newest backup.
 
-`--undo` brings back acasa's own data. The apps that came with the restore move to `.acasa-before-<id>` and go after 30 days, or with "Delete with its data".
+`--undo` brings back acasa's own data. **The apps that came with the restore stay,** and an admin can delete them in the store. The first version of this note moved them aside and deleted them after 30 days. But by then, somebody may have worked in them, and undoing something else must not delete that.
 
 ### 5. What stays out, and what ends
 
@@ -102,7 +104,7 @@ The command looks before it stops anything, and 128 MB always stay free. If it i
 2. A journal for a restore in the updater. Today it calls one with the same version on both sides damaged, deletes the release it came from, and wants an admin after the change. It is the riskiest part, so it is reviewed alone.
 3. `restore` and `--undo` for acasa's own data. **1 to 3 are released together,** as agreed.
 4. `PackApp`, and the apps in the set.
-5. `ExpectApp`, `AdoptApp`, and the apps in `restore`.
+5. `ExpectApp`, and the apps in `restore`.
 
 ## Done when
 

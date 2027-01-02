@@ -207,21 +207,25 @@ const (
 	// The update didn't work, and the old version doesn't start either. StartApp tries
 	// again. Nothing is deleted.
 	AppState_APP_STATE_UPDATE_STUCK AppState = 9
+	// It comes back out of a backup, and waits for the rest of the restore, for Docker
+	// or for its images. RemoveApp with its data gives up.
+	AppState_APP_STATE_RESTORING AppState = 10
 )
 
 // Enum value maps for AppState.
 var (
 	AppState_name = map[int32]string{
-		0: "APP_STATE_UNSPECIFIED",
-		1: "APP_STATE_NOT_INSTALLED",
-		2: "APP_STATE_UNFINISHED",
-		3: "APP_STATE_RUNNING",
-		4: "APP_STATE_STOPPED",
-		5: "APP_STATE_REMOVED",
-		6: "APP_STATE_DOCKER_UNAVAILABLE",
-		7: "APP_STATE_DAMAGED",
-		8: "APP_STATE_UPDATING",
-		9: "APP_STATE_UPDATE_STUCK",
+		0:  "APP_STATE_UNSPECIFIED",
+		1:  "APP_STATE_NOT_INSTALLED",
+		2:  "APP_STATE_UNFINISHED",
+		3:  "APP_STATE_RUNNING",
+		4:  "APP_STATE_STOPPED",
+		5:  "APP_STATE_REMOVED",
+		6:  "APP_STATE_DOCKER_UNAVAILABLE",
+		7:  "APP_STATE_DAMAGED",
+		8:  "APP_STATE_UPDATING",
+		9:  "APP_STATE_UPDATE_STUCK",
+		10: "APP_STATE_RESTORING",
 	}
 	AppState_value = map[string]int32{
 		"APP_STATE_UNSPECIFIED":        0,
@@ -234,6 +238,7 @@ var (
 		"APP_STATE_DAMAGED":            7,
 		"APP_STATE_UPDATING":           8,
 		"APP_STATE_UPDATE_STUCK":       9,
+		"APP_STATE_RESTORING":          10,
 	}
 )
 
@@ -3009,6 +3014,130 @@ func (x *PackAppResponse) GetState() AppState {
 	return AppState_APP_STATE_UNSPECIFIED
 }
 
+type ExpectAppRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// Its port before. It gets another one when something uses that.
+	HostPort uint32 `protobuf:"varint,3,opt,name=host_port,json=hostPort,proto3" json:"host_port,omitempty"`
+	// How it was: running, stopped or removed.
+	State AppState `protobuf:"varint,4,opt,name=state,proto3,enum=acasa.hostd.v1.AppState" json:"state,omitempty"`
+	// The ID of the restore of acasa's own data.
+	RestoreId string `protobuf:"bytes,5,opt,name=restore_id,json=restoreId,proto3" json:"restore_id,omitempty"`
+	// Versions of it that were blocked when the backup was made.
+	BlockedVersions []string `protobuf:"bytes,6,rep,name=blocked_versions,json=blockedVersions,proto3" json:"blocked_versions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ExpectAppRequest) Reset() {
+	*x = ExpectAppRequest{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExpectAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExpectAppRequest) ProtoMessage() {}
+
+func (x *ExpectAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExpectAppRequest.ProtoReflect.Descriptor instead.
+func (*ExpectAppRequest) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ExpectAppRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ExpectAppRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ExpectAppRequest) GetHostPort() uint32 {
+	if x != nil {
+		return x.HostPort
+	}
+	return 0
+}
+
+func (x *ExpectAppRequest) GetState() AppState {
+	if x != nil {
+		return x.State
+	}
+	return AppState_APP_STATE_UNSPECIFIED
+}
+
+func (x *ExpectAppRequest) GetRestoreId() string {
+	if x != nil {
+		return x.RestoreId
+	}
+	return ""
+}
+
+func (x *ExpectAppRequest) GetBlockedVersions() []string {
+	if x != nil {
+		return x.BlockedVersions
+	}
+	return nil
+}
+
+type ExpectAppResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExpectAppResponse) Reset() {
+	*x = ExpectAppResponse{}
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExpectAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExpectAppResponse) ProtoMessage() {}
+
+func (x *ExpectAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExpectAppResponse.ProtoReflect.Descriptor instead.
+func (*ExpectAppResponse) Descriptor() ([]byte, []int) {
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{50}
+}
+
 type GetBackupStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3017,7 +3146,7 @@ type GetBackupStatusRequest struct {
 
 func (x *GetBackupStatusRequest) Reset() {
 	*x = GetBackupStatusRequest{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[49]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3029,7 +3158,7 @@ func (x *GetBackupStatusRequest) String() string {
 func (*GetBackupStatusRequest) ProtoMessage() {}
 
 func (x *GetBackupStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[49]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3042,7 +3171,7 @@ func (x *GetBackupStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBackupStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetBackupStatusRequest) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{49}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{51}
 }
 
 type GetBackupStatusResponse struct {
@@ -3066,7 +3195,7 @@ type GetBackupStatusResponse struct {
 
 func (x *GetBackupStatusResponse) Reset() {
 	*x = GetBackupStatusResponse{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[50]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3078,7 +3207,7 @@ func (x *GetBackupStatusResponse) String() string {
 func (*GetBackupStatusResponse) ProtoMessage() {}
 
 func (x *GetBackupStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[50]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3091,7 +3220,7 @@ func (x *GetBackupStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBackupStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetBackupStatusResponse) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{50}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetBackupStatusResponse) GetSetUp() bool {
@@ -3144,7 +3273,7 @@ type ListAppsRequest struct {
 
 func (x *ListAppsRequest) Reset() {
 	*x = ListAppsRequest{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[51]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3156,7 +3285,7 @@ func (x *ListAppsRequest) String() string {
 func (*ListAppsRequest) ProtoMessage() {}
 
 func (x *ListAppsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[51]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3169,7 +3298,7 @@ func (x *ListAppsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppsRequest.ProtoReflect.Descriptor instead.
 func (*ListAppsRequest) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{51}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{53}
 }
 
 type ListAppsResponse struct {
@@ -3181,7 +3310,7 @@ type ListAppsResponse struct {
 
 func (x *ListAppsResponse) Reset() {
 	*x = ListAppsResponse{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[52]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3193,7 +3322,7 @@ func (x *ListAppsResponse) String() string {
 func (*ListAppsResponse) ProtoMessage() {}
 
 func (x *ListAppsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[52]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3206,7 +3335,7 @@ func (x *ListAppsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppsResponse.ProtoReflect.Descriptor instead.
 func (*ListAppsResponse) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{52}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListAppsResponse) GetApps() []*GetAppResponse {
@@ -3227,7 +3356,7 @@ type AppContainer struct {
 
 func (x *AppContainer) Reset() {
 	*x = AppContainer{}
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[53]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3239,7 +3368,7 @@ func (x *AppContainer) String() string {
 func (*AppContainer) ProtoMessage() {}
 
 func (x *AppContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[53]
+	mi := &file_acasa_hostd_v1_hostd_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3252,7 +3381,7 @@ func (x *AppContainer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppContainer.ProtoReflect.Descriptor instead.
 func (*AppContainer) Descriptor() ([]byte, []int) {
-	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{53}
+	return file_acasa_hostd_v1_hostd_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *AppContainer) GetService() string {
@@ -3465,7 +3594,16 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x0fPackAppResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1b\n" +
 	"\thost_port\x18\x02 \x01(\rR\bhostPort\x12.\n" +
-	"\x05state\x18\x03 \x01(\x0e2\x18.acasa.hostd.v1.AppStateR\x05state\"\x18\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x18.acasa.hostd.v1.AppStateR\x05state\"\xda\x01\n" +
+	"\x10ExpectAppRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\thost_port\x18\x03 \x01(\rR\bhostPort\x12.\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x18.acasa.hostd.v1.AppStateR\x05state\x12\x1d\n" +
+	"\n" +
+	"restore_id\x18\x05 \x01(\tR\trestoreId\x12)\n" +
+	"\x10blocked_versions\x18\x06 \x03(\tR\x0fblockedVersions\"\x13\n" +
+	"\x11ExpectAppResponse\"\x18\n" +
 	"\x16GetBackupStatusRequest\"\xce\x01\n" +
 	"\x17GetBackupStatusResponse\x12\x15\n" +
 	"\x06set_up\x18\x01 \x01(\bR\x05setUp\x12\x12\n" +
@@ -3496,7 +3634,7 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x1dAPP_UPDATE_RESULT_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19APP_UPDATE_RESULT_UPDATED\x10\x01\x12\x1a\n" +
 	"\x16APP_UPDATE_RESULT_KEPT\x10\x02\x12\x1e\n" +
-	"\x1aAPP_UPDATE_RESULT_RETURNED\x10\x03*\x8e\x02\n" +
+	"\x1aAPP_UPDATE_RESULT_RETURNED\x10\x03*\xa7\x02\n" +
 	"\bAppState\x12\x19\n" +
 	"\x15APP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17APP_STATE_NOT_INSTALLED\x10\x01\x12\x18\n" +
@@ -3507,7 +3645,9 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\x1cAPP_STATE_DOCKER_UNAVAILABLE\x10\x06\x12\x15\n" +
 	"\x11APP_STATE_DAMAGED\x10\a\x12\x16\n" +
 	"\x12APP_STATE_UPDATING\x10\b\x12\x1a\n" +
-	"\x16APP_STATE_UPDATE_STUCK\x10\t2\xf9\x0e\n" +
+	"\x16APP_STATE_UPDATE_STUCK\x10\t\x12\x17\n" +
+	"\x13APP_STATE_RESTORING\x10\n" +
+	"2\xcb\x0f\n" +
 	"\vHostService\x12P\n" +
 	"\tGetStatus\x12 .acasa.hostd.v1.GetStatusRequest\x1a!.acasa.hostd.v1.GetStatusResponse\x12V\n" +
 	"\vClaimServer\x12\".acasa.hostd.v1.ClaimServerRequest\x1a#.acasa.hostd.v1.ClaimServerResponse\x12X\n" +
@@ -3530,7 +3670,8 @@ const file_acasa_hostd_v1_hostd_proto_rawDesc = "" +
 	"\tUpdateApp\x12 .acasa.hostd.v1.UpdateAppRequest\x1a!.acasa.hostd.v1.UpdateAppResponse\x12G\n" +
 	"\x06GetApp\x12\x1d.acasa.hostd.v1.GetAppRequest\x1a\x1e.acasa.hostd.v1.GetAppResponse\x12M\n" +
 	"\bListApps\x12\x1f.acasa.hostd.v1.ListAppsRequest\x1a .acasa.hostd.v1.ListAppsResponse\x12J\n" +
-	"\aPackApp\x12\x1e.acasa.hostd.v1.PackAppRequest\x1a\x1f.acasa.hostd.v1.PackAppResponse\x12b\n" +
+	"\aPackApp\x12\x1e.acasa.hostd.v1.PackAppRequest\x1a\x1f.acasa.hostd.v1.PackAppResponse\x12P\n" +
+	"\tExpectApp\x12 .acasa.hostd.v1.ExpectAppRequest\x1a!.acasa.hostd.v1.ExpectAppResponse\x12b\n" +
 	"\x0fGetBackupStatus\x12&.acasa.hostd.v1.GetBackupStatusRequest\x1a'.acasa.hostd.v1.GetBackupStatusResponseB2Z0github.com/acasaorg/acasa/internal/hostd/hostdv1b\x06proto3"
 
 var (
@@ -3546,7 +3687,7 @@ func file_acasa_hostd_v1_hostd_proto_rawDescGZIP() []byte {
 }
 
 var file_acasa_hostd_v1_hostd_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_acasa_hostd_v1_hostd_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
 	(SetupState)(0),                   // 0: acasa.hostd.v1.SetupState
 	(UpdateState)(0),                  // 1: acasa.hostd.v1.UpdateState
@@ -3601,14 +3742,16 @@ var file_acasa_hostd_v1_hostd_proto_goTypes = []any{
 	(*GetAppResponse)(nil),            // 50: acasa.hostd.v1.GetAppResponse
 	(*PackAppRequest)(nil),            // 51: acasa.hostd.v1.PackAppRequest
 	(*PackAppResponse)(nil),           // 52: acasa.hostd.v1.PackAppResponse
-	(*GetBackupStatusRequest)(nil),    // 53: acasa.hostd.v1.GetBackupStatusRequest
-	(*GetBackupStatusResponse)(nil),   // 54: acasa.hostd.v1.GetBackupStatusResponse
-	(*ListAppsRequest)(nil),           // 55: acasa.hostd.v1.ListAppsRequest
-	(*ListAppsResponse)(nil),          // 56: acasa.hostd.v1.ListAppsResponse
-	(*AppContainer)(nil),              // 57: acasa.hostd.v1.AppContainer
-	nil,                               // 58: acasa.hostd.v1.GetPlanResponse.DetailsEntry
-	nil,                               // 59: acasa.hostd.v1.AuditEntry.DetailsEntry
-	(*timestamppb.Timestamp)(nil),     // 60: google.protobuf.Timestamp
+	(*ExpectAppRequest)(nil),          // 53: acasa.hostd.v1.ExpectAppRequest
+	(*ExpectAppResponse)(nil),         // 54: acasa.hostd.v1.ExpectAppResponse
+	(*GetBackupStatusRequest)(nil),    // 55: acasa.hostd.v1.GetBackupStatusRequest
+	(*GetBackupStatusResponse)(nil),   // 56: acasa.hostd.v1.GetBackupStatusResponse
+	(*ListAppsRequest)(nil),           // 57: acasa.hostd.v1.ListAppsRequest
+	(*ListAppsResponse)(nil),          // 58: acasa.hostd.v1.ListAppsResponse
+	(*AppContainer)(nil),              // 59: acasa.hostd.v1.AppContainer
+	nil,                               // 60: acasa.hostd.v1.GetPlanResponse.DetailsEntry
+	nil,                               // 61: acasa.hostd.v1.AuditEntry.DetailsEntry
+	(*timestamppb.Timestamp)(nil),     // 62: google.protobuf.Timestamp
 }
 var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	0,  // 0: acasa.hostd.v1.GetStatusResponse.setup_state:type_name -> acasa.hostd.v1.SetupState
@@ -3618,74 +3761,77 @@ var file_acasa_hostd_v1_hostd_proto_depIdxs = []int32{
 	16, // 4: acasa.hostd.v1.MakePlanRequest.remove_admin:type_name -> acasa.hostd.v1.RemoveAdmin
 	12, // 5: acasa.hostd.v1.MakePlanRequest.update_acasa:type_name -> acasa.hostd.v1.UpdateAcasa
 	13, // 6: acasa.hostd.v1.MakePlanRequest.delete_app:type_name -> acasa.hostd.v1.DeleteApp
-	60, // 7: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
+	62, // 7: acasa.hostd.v1.MakePlanResponse.expires_at:type_name -> google.protobuf.Timestamp
 	19, // 8: acasa.hostd.v1.ConfirmPlanRequest.password:type_name -> acasa.hostd.v1.PasswordProof
-	58, // 9: acasa.hostd.v1.GetPlanResponse.details:type_name -> acasa.hostd.v1.GetPlanResponse.DetailsEntry
-	60, // 10: acasa.hostd.v1.GetPlanResponse.expires_at:type_name -> google.protobuf.Timestamp
+	60, // 9: acasa.hostd.v1.GetPlanResponse.details:type_name -> acasa.hostd.v1.GetPlanResponse.DetailsEntry
+	62, // 10: acasa.hostd.v1.GetPlanResponse.expires_at:type_name -> google.protobuf.Timestamp
 	1,  // 11: acasa.hostd.v1.GetUpdateResponse.state:type_name -> acasa.hostd.v1.UpdateState
-	60, // 12: acasa.hostd.v1.GetUpdateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	62, // 12: acasa.hostd.v1.GetUpdateResponse.expires_at:type_name -> google.protobuf.Timestamp
 	35, // 13: acasa.hostd.v1.ListAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
 	35, // 14: acasa.hostd.v1.WatchAuditEntriesResponse.entries:type_name -> acasa.hostd.v1.AuditEntry
-	60, // 15: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
-	59, // 16: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
+	62, // 15: acasa.hostd.v1.AuditEntry.time:type_name -> google.protobuf.Timestamp
+	61, // 16: acasa.hostd.v1.AuditEntry.details:type_name -> acasa.hostd.v1.AuditEntry.DetailsEntry
 	2,  // 17: acasa.hostd.v1.AppUpdate.result:type_name -> acasa.hostd.v1.AppUpdateResult
-	60, // 18: acasa.hostd.v1.AppUpdate.ended_at:type_name -> google.protobuf.Timestamp
+	62, // 18: acasa.hostd.v1.AppUpdate.ended_at:type_name -> google.protobuf.Timestamp
 	3,  // 19: acasa.hostd.v1.GetAppResponse.state:type_name -> acasa.hostd.v1.AppState
-	57, // 20: acasa.hostd.v1.GetAppResponse.containers:type_name -> acasa.hostd.v1.AppContainer
-	60, // 21: acasa.hostd.v1.GetAppResponse.installed_at:type_name -> google.protobuf.Timestamp
+	59, // 20: acasa.hostd.v1.GetAppResponse.containers:type_name -> acasa.hostd.v1.AppContainer
+	62, // 21: acasa.hostd.v1.GetAppResponse.installed_at:type_name -> google.protobuf.Timestamp
 	48, // 22: acasa.hostd.v1.GetAppResponse.last_update:type_name -> acasa.hostd.v1.AppUpdate
 	3,  // 23: acasa.hostd.v1.PackAppResponse.state:type_name -> acasa.hostd.v1.AppState
-	60, // 24: acasa.hostd.v1.GetBackupStatusResponse.last_good:type_name -> google.protobuf.Timestamp
-	50, // 25: acasa.hostd.v1.ListAppsResponse.apps:type_name -> acasa.hostd.v1.GetAppResponse
-	4,  // 26: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
-	6,  // 27: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
-	8,  // 28: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
-	11, // 29: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
-	18, // 30: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
-	21, // 31: acasa.hostd.v1.HostService.GetPlan:input_type -> acasa.hostd.v1.GetPlanRequest
-	23, // 32: acasa.hostd.v1.HostService.GetUpdate:input_type -> acasa.hostd.v1.GetUpdateRequest
-	25, // 33: acasa.hostd.v1.HostService.SendRelease:input_type -> acasa.hostd.v1.SendReleaseRequest
-	27, // 34: acasa.hostd.v1.HostService.CancelUpdate:input_type -> acasa.hostd.v1.CancelUpdateRequest
-	29, // 35: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
-	31, // 36: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
-	33, // 37: acasa.hostd.v1.HostService.WatchAuditEntries:input_type -> acasa.hostd.v1.WatchAuditEntriesRequest
-	36, // 38: acasa.hostd.v1.HostService.InstallApp:input_type -> acasa.hostd.v1.InstallAppRequest
-	38, // 39: acasa.hostd.v1.HostService.StartApp:input_type -> acasa.hostd.v1.StartAppRequest
-	40, // 40: acasa.hostd.v1.HostService.StopApp:input_type -> acasa.hostd.v1.StopAppRequest
-	42, // 41: acasa.hostd.v1.HostService.RemoveApp:input_type -> acasa.hostd.v1.RemoveAppRequest
-	44, // 42: acasa.hostd.v1.HostService.PrepareAppUpdate:input_type -> acasa.hostd.v1.PrepareAppUpdateRequest
-	46, // 43: acasa.hostd.v1.HostService.UpdateApp:input_type -> acasa.hostd.v1.UpdateAppRequest
-	49, // 44: acasa.hostd.v1.HostService.GetApp:input_type -> acasa.hostd.v1.GetAppRequest
-	55, // 45: acasa.hostd.v1.HostService.ListApps:input_type -> acasa.hostd.v1.ListAppsRequest
-	51, // 46: acasa.hostd.v1.HostService.PackApp:input_type -> acasa.hostd.v1.PackAppRequest
-	53, // 47: acasa.hostd.v1.HostService.GetBackupStatus:input_type -> acasa.hostd.v1.GetBackupStatusRequest
-	5,  // 48: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
-	7,  // 49: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
-	9,  // 50: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
-	17, // 51: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
-	20, // 52: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
-	22, // 53: acasa.hostd.v1.HostService.GetPlan:output_type -> acasa.hostd.v1.GetPlanResponse
-	24, // 54: acasa.hostd.v1.HostService.GetUpdate:output_type -> acasa.hostd.v1.GetUpdateResponse
-	26, // 55: acasa.hostd.v1.HostService.SendRelease:output_type -> acasa.hostd.v1.SendReleaseResponse
-	28, // 56: acasa.hostd.v1.HostService.CancelUpdate:output_type -> acasa.hostd.v1.CancelUpdateResponse
-	30, // 57: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
-	32, // 58: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
-	34, // 59: acasa.hostd.v1.HostService.WatchAuditEntries:output_type -> acasa.hostd.v1.WatchAuditEntriesResponse
-	37, // 60: acasa.hostd.v1.HostService.InstallApp:output_type -> acasa.hostd.v1.InstallAppResponse
-	39, // 61: acasa.hostd.v1.HostService.StartApp:output_type -> acasa.hostd.v1.StartAppResponse
-	41, // 62: acasa.hostd.v1.HostService.StopApp:output_type -> acasa.hostd.v1.StopAppResponse
-	43, // 63: acasa.hostd.v1.HostService.RemoveApp:output_type -> acasa.hostd.v1.RemoveAppResponse
-	45, // 64: acasa.hostd.v1.HostService.PrepareAppUpdate:output_type -> acasa.hostd.v1.PrepareAppUpdateResponse
-	47, // 65: acasa.hostd.v1.HostService.UpdateApp:output_type -> acasa.hostd.v1.UpdateAppResponse
-	50, // 66: acasa.hostd.v1.HostService.GetApp:output_type -> acasa.hostd.v1.GetAppResponse
-	56, // 67: acasa.hostd.v1.HostService.ListApps:output_type -> acasa.hostd.v1.ListAppsResponse
-	52, // 68: acasa.hostd.v1.HostService.PackApp:output_type -> acasa.hostd.v1.PackAppResponse
-	54, // 69: acasa.hostd.v1.HostService.GetBackupStatus:output_type -> acasa.hostd.v1.GetBackupStatusResponse
-	48, // [48:70] is the sub-list for method output_type
-	26, // [26:48] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	3,  // 24: acasa.hostd.v1.ExpectAppRequest.state:type_name -> acasa.hostd.v1.AppState
+	62, // 25: acasa.hostd.v1.GetBackupStatusResponse.last_good:type_name -> google.protobuf.Timestamp
+	50, // 26: acasa.hostd.v1.ListAppsResponse.apps:type_name -> acasa.hostd.v1.GetAppResponse
+	4,  // 27: acasa.hostd.v1.HostService.GetStatus:input_type -> acasa.hostd.v1.GetStatusRequest
+	6,  // 28: acasa.hostd.v1.HostService.ClaimServer:input_type -> acasa.hostd.v1.ClaimServerRequest
+	8,  // 29: acasa.hostd.v1.HostService.WatchAdmins:input_type -> acasa.hostd.v1.WatchAdminsRequest
+	11, // 30: acasa.hostd.v1.HostService.MakePlan:input_type -> acasa.hostd.v1.MakePlanRequest
+	18, // 31: acasa.hostd.v1.HostService.ConfirmPlan:input_type -> acasa.hostd.v1.ConfirmPlanRequest
+	21, // 32: acasa.hostd.v1.HostService.GetPlan:input_type -> acasa.hostd.v1.GetPlanRequest
+	23, // 33: acasa.hostd.v1.HostService.GetUpdate:input_type -> acasa.hostd.v1.GetUpdateRequest
+	25, // 34: acasa.hostd.v1.HostService.SendRelease:input_type -> acasa.hostd.v1.SendReleaseRequest
+	27, // 35: acasa.hostd.v1.HostService.CancelUpdate:input_type -> acasa.hostd.v1.CancelUpdateRequest
+	29, // 36: acasa.hostd.v1.HostService.ResetAdmins:input_type -> acasa.hostd.v1.ResetAdminsRequest
+	31, // 37: acasa.hostd.v1.HostService.ListAuditEntries:input_type -> acasa.hostd.v1.ListAuditEntriesRequest
+	33, // 38: acasa.hostd.v1.HostService.WatchAuditEntries:input_type -> acasa.hostd.v1.WatchAuditEntriesRequest
+	36, // 39: acasa.hostd.v1.HostService.InstallApp:input_type -> acasa.hostd.v1.InstallAppRequest
+	38, // 40: acasa.hostd.v1.HostService.StartApp:input_type -> acasa.hostd.v1.StartAppRequest
+	40, // 41: acasa.hostd.v1.HostService.StopApp:input_type -> acasa.hostd.v1.StopAppRequest
+	42, // 42: acasa.hostd.v1.HostService.RemoveApp:input_type -> acasa.hostd.v1.RemoveAppRequest
+	44, // 43: acasa.hostd.v1.HostService.PrepareAppUpdate:input_type -> acasa.hostd.v1.PrepareAppUpdateRequest
+	46, // 44: acasa.hostd.v1.HostService.UpdateApp:input_type -> acasa.hostd.v1.UpdateAppRequest
+	49, // 45: acasa.hostd.v1.HostService.GetApp:input_type -> acasa.hostd.v1.GetAppRequest
+	57, // 46: acasa.hostd.v1.HostService.ListApps:input_type -> acasa.hostd.v1.ListAppsRequest
+	51, // 47: acasa.hostd.v1.HostService.PackApp:input_type -> acasa.hostd.v1.PackAppRequest
+	53, // 48: acasa.hostd.v1.HostService.ExpectApp:input_type -> acasa.hostd.v1.ExpectAppRequest
+	55, // 49: acasa.hostd.v1.HostService.GetBackupStatus:input_type -> acasa.hostd.v1.GetBackupStatusRequest
+	5,  // 50: acasa.hostd.v1.HostService.GetStatus:output_type -> acasa.hostd.v1.GetStatusResponse
+	7,  // 51: acasa.hostd.v1.HostService.ClaimServer:output_type -> acasa.hostd.v1.ClaimServerResponse
+	9,  // 52: acasa.hostd.v1.HostService.WatchAdmins:output_type -> acasa.hostd.v1.WatchAdminsResponse
+	17, // 53: acasa.hostd.v1.HostService.MakePlan:output_type -> acasa.hostd.v1.MakePlanResponse
+	20, // 54: acasa.hostd.v1.HostService.ConfirmPlan:output_type -> acasa.hostd.v1.ConfirmPlanResponse
+	22, // 55: acasa.hostd.v1.HostService.GetPlan:output_type -> acasa.hostd.v1.GetPlanResponse
+	24, // 56: acasa.hostd.v1.HostService.GetUpdate:output_type -> acasa.hostd.v1.GetUpdateResponse
+	26, // 57: acasa.hostd.v1.HostService.SendRelease:output_type -> acasa.hostd.v1.SendReleaseResponse
+	28, // 58: acasa.hostd.v1.HostService.CancelUpdate:output_type -> acasa.hostd.v1.CancelUpdateResponse
+	30, // 59: acasa.hostd.v1.HostService.ResetAdmins:output_type -> acasa.hostd.v1.ResetAdminsResponse
+	32, // 60: acasa.hostd.v1.HostService.ListAuditEntries:output_type -> acasa.hostd.v1.ListAuditEntriesResponse
+	34, // 61: acasa.hostd.v1.HostService.WatchAuditEntries:output_type -> acasa.hostd.v1.WatchAuditEntriesResponse
+	37, // 62: acasa.hostd.v1.HostService.InstallApp:output_type -> acasa.hostd.v1.InstallAppResponse
+	39, // 63: acasa.hostd.v1.HostService.StartApp:output_type -> acasa.hostd.v1.StartAppResponse
+	41, // 64: acasa.hostd.v1.HostService.StopApp:output_type -> acasa.hostd.v1.StopAppResponse
+	43, // 65: acasa.hostd.v1.HostService.RemoveApp:output_type -> acasa.hostd.v1.RemoveAppResponse
+	45, // 66: acasa.hostd.v1.HostService.PrepareAppUpdate:output_type -> acasa.hostd.v1.PrepareAppUpdateResponse
+	47, // 67: acasa.hostd.v1.HostService.UpdateApp:output_type -> acasa.hostd.v1.UpdateAppResponse
+	50, // 68: acasa.hostd.v1.HostService.GetApp:output_type -> acasa.hostd.v1.GetAppResponse
+	58, // 69: acasa.hostd.v1.HostService.ListApps:output_type -> acasa.hostd.v1.ListAppsResponse
+	52, // 70: acasa.hostd.v1.HostService.PackApp:output_type -> acasa.hostd.v1.PackAppResponse
+	54, // 71: acasa.hostd.v1.HostService.ExpectApp:output_type -> acasa.hostd.v1.ExpectAppResponse
+	56, // 72: acasa.hostd.v1.HostService.GetBackupStatus:output_type -> acasa.hostd.v1.GetBackupStatusResponse
+	50, // [50:73] is the sub-list for method output_type
+	27, // [27:50] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_acasa_hostd_v1_hostd_proto_init() }
@@ -3709,7 +3855,7 @@ func file_acasa_hostd_v1_hostd_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_acasa_hostd_v1_hostd_proto_rawDesc), len(file_acasa_hostd_v1_hostd_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   56,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

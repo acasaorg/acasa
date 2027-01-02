@@ -75,6 +75,7 @@ type Server struct {
 
 	updater       string // the folder of acasa-updater
 	updateLock    string // held while it runs
+	installLock   string // held by a command that changes the installation or its data
 	notedUpdate   string // the ID of the last update that is in the audit log
 	missingUpdate string // the ID of one that the audit log surely doesn't have
 
@@ -89,6 +90,7 @@ type Server struct {
 
 	appCfg      AppConfig
 	appBusy     map[string]bool      // app IDs with an in-flight Docker/disk operation
+	restores    chan struct{}        // an app comes back from a backup. See FinishRestores
 	heldApps    []string             // stopped for a backup, before the start of acasa-hostd
 	openUpdates []appupdate.Update   // from before the start of acasa-hostd
 	uptime      func() time.Duration // of the whole server
@@ -122,7 +124,7 @@ func New(dir, version string, releaseKey ed25519.PublicKey, startUpdate func(con
 		version: version, now: time.Now, updater: filepath.Join(filepath.Dir(dir), "updater"), audit: &auditLog{path: filepath.Join(dir, auditFile)}, stopping: make(chan struct{}),
 		watch: make(chan struct{}), plans: map[string]plan{}, wrongs: map[string]wrong{}, appBusy: map[string]bool{}, giveUp: giveUpAfter,
 		deletions: map[string]deletion{}, uptime: uptime,
-		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock,
+		dir: dir, releaseKey: releaseKey, startUpdate: startUpdate, updateLock: release.At("/").Lock, installLock: release.At("/").Alone, restores: make(chan struct{}, 1),
 	}
 	if err := s.audit.open(); err != nil {
 		slog.Error("the audit log can't be written, so nothing can change", "error", err)

@@ -70,6 +70,11 @@ service HostService {
   // hostd/packed. A running app stops for that time, and starts again also when the
   // caller goes away. Only root on the server may ask.
   rpc PackApp(PackAppRequest) returns (PackAppResponse);
+  // ExpectApp makes an app out of a folder that the command has unpacked from a
+  // backup, apps/.acasa-restore-<id>. From now on, the app is RESTORING. When the
+  // restore of acasa's own data has worked, acasa-hostd brings the app back by
+  // itself, and when it didn't, it deletes the folder. Only root on the server may ask.
+  rpc ExpectApp(ExpectAppRequest) returns (ExpectAppResponse);
   // GetBackupStatus says how the last backups went. Only root can start one, with
   // the command.
   rpc GetBackupStatus(GetBackupStatusRequest) returns (GetBackupStatusResponse);
@@ -402,6 +407,21 @@ message PackAppResponse {
   AppState state = 3;
 }
 
+message ExpectAppRequest {
+  string app_id = 1;
+  string version = 2;
+  // Its port before. It gets another one when something uses that.
+  uint32 host_port = 3;
+  // How it was: running, stopped or removed.
+  AppState state = 4;
+  // The ID of the restore of acasa's own data.
+  string restore_id = 5;
+  // Versions of it that were blocked when the backup was made.
+  repeated string blocked_versions = 6;
+}
+
+message ExpectAppResponse {}
+
 message GetBackupStatusRequest {}
 
 message GetBackupStatusResponse {
@@ -441,6 +461,9 @@ enum AppState {
   // The update didn't work, and the old version doesn't start either. StartApp tries
   // again. Nothing is deleted.
   APP_STATE_UPDATE_STUCK = 9;
+  // It comes back out of a backup, and waits for the rest of the restore, for Docker
+  // or for its images. RemoveApp with its data gives up.
+  APP_STATE_RESTORING = 10;
 }
 
 message AppContainer {
