@@ -56,6 +56,7 @@ func main() {
 	flag.BoolVar(&o.fake, "fake", false, "development mode: shows example disks instead of this computer's")
 	sendCopy := flag.Bool("send-copy", false, "write a copy of the database to the output, and stop")
 	prepareCopy := flag.Bool("prepare-copy", false, "read a database from the input, prepare it for this version, write it to the output, and stop")
+	size := flag.Int64("database-size", 0, "with prepare-copy: so many bytes are the database, and its -wal follows")
 	flag.Parse()
 
 	ctx, stop := service.Context()
@@ -68,7 +69,7 @@ func main() {
 		start = func(ctx context.Context, o options) error { return dbcopy.Send(ctx, o.database, os.Stdout) }
 	case *prepareCopy:
 		start = func(ctx context.Context, o options) error {
-			return dbcopy.Prepare(ctx, o.database, os.Stdin, os.Stdout)
+			return dbcopy.Prepare(ctx, o.database, os.Stdin, *size, os.Stdout)
 		}
 	}
 	if err := start(ctx, o); err != nil {

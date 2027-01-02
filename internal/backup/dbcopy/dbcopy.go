@@ -65,13 +65,25 @@ func Send(ctx context.Context, file string, out io.Writer) error {
 // Prepare reads a database from a backup, brings its tables up to date, checks
 // it, ends its sessions and jobs, removes the admins' links to remote access
 // providers, and writes the result to out. It works in a
-// folder beside file, and never opens file itself.
-func Prepare(ctx context.Context, file string, in io.Reader, out io.Writer) error {
+// folder beside file, and never opens file itself. With size, only so many bytes
+// are the database, and its -wal follows.
+func Prepare(ctx context.Context, file string, in io.Reader, size int64, out io.Writer) error {
 	return inFolder(file+".prepare", func(folder string) error {
 		before, after := filepath.Join(folder, "before"), filepath.Join(folder, "after")
-		size, err := save(before, in)
+		main := in
+		if size > 0 {
+			main = io.LimitReader(in, size)
+		}
+		size, err := save(before, main)
 		if err != nil {
 			return err
+		}
+		if main != in {
+			wal, err := save(before+"-wal", in)
+			if err != nil {
+				return err
+			}
+			size += wal
 		}
 		if err := space.Need(folder, 2*size); err != nil {
 			return err

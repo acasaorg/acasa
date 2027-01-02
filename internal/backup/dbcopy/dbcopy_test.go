@@ -74,7 +74,7 @@ func prepareFile(t *testing.T, path string) ([]Account, string, error) {
 	live := filepath.Join(core, "acasa.db")
 	must(t, os.WriteFile(live, []byte("the live one"), 0o600))
 	var out bytes.Buffer
-	err = Prepare(t.Context(), live, bytes.NewReader(text), &out)
+	err = Prepare(t.Context(), live, bytes.NewReader(text), 0, &out)
 	left, _ := os.ReadDir(core)
 	if now, _ := os.ReadFile(live); string(now) != "the live one" || len(left) != 1 {
 		t.Errorf("the live database is now %q, and the folder has %v", now, left)
