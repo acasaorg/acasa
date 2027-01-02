@@ -138,6 +138,7 @@ type Gate interface {
 	Open(ctx context.Context, app string) error
 	Close(ctx context.Context, app string, within time.Duration) error
 	Remove(ctx context.Context, app string, within time.Duration) error
+	List(ctx context.Context, who accounts.Account) ([]gateway.App, error)
 }
 
 // NewRunner needs UseJobs and UseGate before the first job.

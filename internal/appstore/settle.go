@@ -71,6 +71,15 @@ func (r *Runner) settleAll(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
+	known, err := r.gate.List(ctx, accounts.Account{Role: accounts.Admin})
+	if err != nil {
+		return false
+	}
+	for _, app := range known {
+		if _, ok := all[app.ID]; !ok {
+			all[app.ID] = App{State: StateNotInstalled} // settle asks again
+		}
+	}
 	ready := true
 	for id, app := range all {
 		if app.State == StateNoDocker && !app.Removed {

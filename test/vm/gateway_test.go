@@ -13,7 +13,7 @@ func TestGateway(t *testing.T) {
 		if got := m.send("setup", "code", codeIn(t, m.run(install)), "name", name, "password", phrase); got != "200" {
 			t.Fatalf("setup answers %s", got)
 		}
-		// A small web server in place of an app. Nothing installs apps yet, so the
+		// A small web server in place of an app. Nothing is installed here, so the
 		// test writes it into the database while acasad is off.
 		m.run("mkdir /root/app && echo photos > /root/app/index.html && " + serve)
 		m.run("systemctl stop acasad.socket acasad.service")
@@ -21,6 +21,8 @@ func TestGateway(t *testing.T) {
 db = sqlite3.connect("`+home+`/core/acasa.db")
 db.execute("INSERT INTO apps (id, port, target, open) VALUES ('photos', 8100, '127.0.0.1:9000', 1)")
 db.commit()`))
+		// acasa-hostd knows it too. Otherwise acasad forgets it when it starts.
+		m.run("mkdir -p " + home + "/apps/photos/.acasa && echo " + quote(`{"format": 1, "app": "photos", "version": "1.0.0", "secrets": {}, "ever_finished": true}`) + " > " + home + "/apps/photos/.acasa/app.json")
 		m.run("systemctl start acasad.socket acasad.service")
 
 		const app = "curl -sS --max-time 10 --retry 10 --retry-connrefused http://10.0.2.15:8100/"

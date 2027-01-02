@@ -2,6 +2,7 @@ package appstore
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -79,6 +80,16 @@ func TestSettleAfterAPowerCut(t *testing.T) {
 	b.Settle(t.Context())
 	b.door("open")
 	b.want("")("") // it changed nothing at acasa-hostd
+}
+
+func TestSettleForgetsAnAppThatIsGone(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.gate.Add(t.Context(), kuma, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), storetest.Port)); err != nil {
+		t.Fatal(err)
+	}
+	b.door("closed")
+	b.Settle(t.Context())
+	b.door("none")
 }
 
 func TestDockerMayStartLater(t *testing.T) {

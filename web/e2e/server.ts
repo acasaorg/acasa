@@ -1,7 +1,7 @@
 // A real server for each test: acasad, and acasa-hostd in its fake mode.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -130,8 +130,8 @@ export class Server {
   switchOff = () => stop(this.acasad);
 
   /**
-   * The gateway knows an app, and its door is open. Nothing installs apps yet, so
-   * this writes it into the database while acasad is off. Returns the port of the app.
+   * The gateway knows an app, and its door is open, without
+   * installing it: this writes it into the database while acasad is off. Returns the port of the app.
    */
   async addApp(id: string, target: number, port?: number): Promise<number> {
     const its = port ?? (await freePort());
@@ -141,6 +141,13 @@ export class Server {
       .prepare("INSERT INTO apps (id, port, target, open) VALUES (?, ?, ?, 1)")
       .run(id, its, `127.0.0.1:${target}`);
     database.close();
+    // acasa-hostd knows it too. Otherwise acasad forgets it when it starts.
+    const folder = join(this.folder, "hostd/apps", id, ".acasa");
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      join(folder, "app.json"),
+      JSON.stringify({ format: 1, app: id, version: "1.0.0", secrets: {}, ever_finished: true }),
+    );
     await this.switchOn();
     return its;
   }

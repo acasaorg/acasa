@@ -193,6 +193,17 @@ func (g *Gate) Remove(_ context.Context, app string, _ time.Duration) error {
 	return g.turn(app, false)
 }
 
+// List implements appstore.Gate.
+func (g *Gate) List(context.Context, accounts.Account) ([]gateway.App, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	apps := make([]gateway.App, 0, len(g.doors))
+	for id := range g.doors {
+		apps = append(apps, gateway.App{ID: id})
+	}
+	return apps, nil
+}
+
 func (g *Gate) turn(app string, open bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
