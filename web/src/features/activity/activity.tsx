@@ -272,6 +272,7 @@ const appTitles = new Map<string, TextId>([
   ["stop-app", "activityAppStop"],
   ["remove-app", "activityAppRemove"],
   ["delete-app", "activityAppDelete"],
+  ["update-app", "activityAppUpdate"],
   ["approve-delete-app", "activityAppDeleteApproved"],
 ]);
 

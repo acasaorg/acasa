@@ -242,7 +242,8 @@ function MainAction({
   // An app that runs has "Open" here. If nobody can open it, starting does what is missing.
   const running = useRunning(app.id);
   const [action, text]: [Action, TextId] | [] = app.installed
-    ? (app.state === "running" && whyShut(running)) || app.state === "stopped"
+    ? (app.state === "running" && whyShut(running)) ||
+      ["stopped", "update_stuck"].includes(app.state)
       ? ["start", "appStartButton"]
       : []
     : app.can_install
@@ -273,6 +274,56 @@ function WhyNot({ app }: { app: StoreAppDetail }) {
     </output>
   ) : (
     <Offers offers={app.offers} />
+  );
+}
+
+/** A newer version, what it brings, and the button for it. */
+function Update({
+  app,
+  version,
+  onUpdate,
+}: {
+  app: StoreAppDetail;
+  version: string;
+  onUpdate: () => void;
+}) {
+  const say = useProblemText();
+  const { last_update: last } = app;
+  return (
+    <Card className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2>
+          <FormattedMessage id="appUpdateTitle" values={{ version }} />
+        </h2>
+        {app.breaking_update && (
+          <StatusPill tone="danger">
+            <FormattedMessage id="storeBreakingBadge" />
+          </StatusPill>
+        )}
+      </div>
+      {app.pending_changes.map(
+        (entry) =>
+          (entry.maintainer_note ?? entry.upstream_summary) && (
+            <p key={entry.version} className="whitespace-pre-line">
+              {entry.maintainer_note ?? entry.upstream_summary}
+            </p>
+          ),
+      )}
+      <p className="text-on-surface-variant">
+        <FormattedMessage id="appUpdateText" />
+      </p>
+      {last && !last.worked && last.to === version && (
+        <p className="text-on-surface-variant">
+          <FormattedMessage
+            id="appUpdateLast"
+            values={{ reason: say(new Refused(last.reason ?? "")) }}
+          />
+        </p>
+      )}
+      <Button className="justify-self-start" onClick={onUpdate}>
+        <FormattedMessage id="appUpdateButton" values={{ version }} />
+      </Button>
+    </Card>
   );
 }
 
@@ -358,9 +409,9 @@ export function AppDetail() {
   }
 
   const { installed, job } = app;
-  const isWorking = isStarting || job?.state === "running";
+  const isWorking = isStarting || job?.state === "running" || app.state === "updating";
   const more: MenuItem[] = [];
-  if (isAdmin && installed) {
+  if (isAdmin && installed && app.state !== "update_stuck") {
     if (app.state === "running")
       more.push({
         id: "stop",
@@ -376,7 +427,10 @@ export function AppDetail() {
       onSelect: () => setRemoving(true),
     });
   }
-  if (isAdmin && ["removed", "unfinished", "damaged", "running", "stopped"].includes(app.state))
+  if (
+    isAdmin &&
+    ["removed", "unfinished", "damaged", "running", "stopped", "update_stuck"].includes(app.state)
+  )
     more.push({
       id: "delete",
       icon: "delete",
@@ -404,7 +458,16 @@ export function AppDetail() {
         </AppActions>
         {isAdmin && !isWorking && problem && <Problem>{say(problem)}</Problem>}
         {isAdmin && !isWorking && !problem && <WhyNot app={app} />}
+        {isAdmin && !isWorking && app.state === "update_stuck" && (
+          <p className="text-on-surface-variant">
+            <FormattedMessage id="appUpdateStuckText" />
+          </p>
+        )}
       </Head>
+
+      {app.update_version && !isWorking && (
+        <Update app={app} version={app.update_version} onUpdate={() => act("update")} />
+      )}
 
       {isRemoving && (
         <Dialog
