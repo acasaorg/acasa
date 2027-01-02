@@ -138,6 +138,7 @@ Then one paragraph says what the part does and for whom, and these sections foll
 | [Apps without a browser](design/2026-12-25-apps-without-a-browser.md) | Proposed: how phone and TV apps, public pages and webhooks reach an app behind the gateway |
 | [Alerts from `acasa doctor`](design/2026-12-26-alerts-from-doctor.md) | Which `doctor` checks raise background alerts in `acasad`, cadence, hysteresis and zero-migration restart state |
 | [Storage: Btrfs, ext4, mergerfs and SnapRAID](design/2026-12-26-storage-ext4-mergerfs-snapraid.md) | Proposed: single-disk ext4/Btrfs, `mergerfs` media/file pools, scheduled SnapRAID parity/scrub, and why `acasa-os` stays on Debian |
+| [Storage that grows from one disk to a pool](design/2027-01-02-seamless-storage.md) | Agreed: protected or full capacity, disks of any size, combining, Btrfs as the one default, and what the first formatted disk must get right so it can grow |
 | [Running curated apps in acasa-hostd](design/2027-01-02-hostd-app-lifecycle.md) | Agreed: typed app lifecycle RPCs in `acasa-hostd`, bundled Compose v5, file layout and failure recovery |
 | [The store really runs an app](design/2027-01-02-store-runs-apps.md) | Agreed: signed files from the website, `ListApps` as the only truth, jobs for install, start, stop and remove, and no editors in v1.0 |
 | [An app opens, and goes without leaving anything](design/2027-01-02-app-opens-and-goes.md) | Agreed: the store tells the gateway about each app, and deleting data needs the password of an admin, checked by `acasa-hostd` |
