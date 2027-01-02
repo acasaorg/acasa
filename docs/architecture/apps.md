@@ -45,6 +45,8 @@ The catalogue is its own repository, [`acasa-apps`](https://github.com/acasaorg/
 
 **Deleting an app with its data needs the password of an admin,** which `acasa-hostd` checks itself. See [root-boundary.md](root-boundary.md). It removes the containers, the network and the volumes of Docker, gives the folder another name, and deletes the images that no other folder of an app names, the record and the folder. If Docker stops in between, only the list of the images stays, until Docker is there again. What a power cut leaves of it, `CleanUp` in `internal/hostd/apps_delete.go` finishes after the next start, while `acasa-hostd` already answers. `acasa-hostd` keeps the approval only in memory, so after a restart the job ends with `app_delete_again`.
 
+**An app that goes into a backup stops for some seconds.** `PackApp`, only for root, writes its folder into `hostd/packed/<id>.tar` and starts the same containers again, without a new check. Until they run, `hostd/app-holds/<id>` says that only the backup stopped them, so the next start of `acasa-hostd` starts them after a power cut. When an admin starts, stops or removes the app, that counts more. It refuses an app that is busy or unfinished, has files that can't come back, or doesn't fit on the disk, before it stops anything.
+
 **Nothing changes the setup of an app in v1.0.** The older routes for that answer `501` with `app_setup_unavailable`. What they saved earlier is still in the table `app_stacks` and can be exported, and Headscale's setup is still written there.
 
 **The gateway** is `internal/gateway`. Each app has a port between 8100 and 8999, on the address where `acasad` itself listens. For each request the gateway:

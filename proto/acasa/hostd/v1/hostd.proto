@@ -66,6 +66,10 @@ service HostService {
   rpc GetApp(GetAppRequest) returns (GetAppResponse);
   // ListApps says how every app is, also those of which only the data is left.
   rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
+  // PackApp writes an app with all its data into a file that the backup takes, in
+  // hostd/packed. A running app stops for that time, and starts again also when the
+  // caller goes away. Only root on the server may ask.
+  rpc PackApp(PackAppRequest) returns (PackAppResponse);
   // GetBackupStatus says how the last backups went. Only root can start one, with
   // the command.
   rpc GetBackupStatus(GetBackupStatusRequest) returns (GetBackupStatusResponse);
@@ -385,6 +389,17 @@ message GetAppResponse {
   // When its files were written, which is when it was installed.
   google.protobuf.Timestamp installed_at = 9;
   AppUpdate last_update = 10;
+}
+
+message PackAppRequest {
+  string app_id = 1;
+}
+
+message PackAppResponse {
+  string version = 1;
+  uint32 host_port = 2;
+  // How it was before: running, stopped or removed.
+  AppState state = 3;
 }
 
 message GetBackupStatusRequest {}

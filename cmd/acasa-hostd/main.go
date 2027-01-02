@@ -191,6 +191,13 @@ func (f *fakeRuntime) Stop(_ context.Context, _, project, _ string) error {
 	return nil
 }
 
+func (f *fakeRuntime) Start(_ context.Context, _, project, _ string) error {
+	f.mu.Lock()
+	f.running[project] = true
+	f.mu.Unlock()
+	return nil
+}
+
 func (f *fakeRuntime) RemoveImage(context.Context, string) error { return nil }
 
 func (f *fakeRuntime) Down(_ context.Context, _, project, _ string, _ bool) error {

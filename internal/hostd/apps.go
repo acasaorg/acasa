@@ -92,7 +92,11 @@ func (s *Server) ConfigureApps(cfg AppConfig) {
 		cfg.HealthTimeout = defaultHealthTimeout
 	}
 	s.appCfg = cfg
+	if err := os.RemoveAll(filepath.Join(s.dir, packedDir)); err != nil { // the backup that wanted them is gone
+		slog.Error("the files of an interrupted backup stay", "error", err)
+	}
 	s.reserveOpenUpdates()
+	s.reserveHeldApps()
 }
 
 func checkAppID(id string) error {
@@ -128,6 +132,10 @@ func (s *Server) acquireAnyApp(ctx context.Context, appID string) (AppConfig, ap
 }
 
 func (s *Server) reserveApp(ctx context.Context, appID string) (AppConfig, error) {
+	return s.reserve(ctx, appID, true)
+}
+
+func (s *Server) reserve(ctx context.Context, appID string, wantOwner bool) (AppConfig, error) {
 	if err := checkAppID(appID); err != nil {
 		return AppConfig{}, err
 	}
@@ -139,7 +147,7 @@ func (s *Server) reserveApp(ctx context.Context, appID string) (AppConfig, error
 	if s.isInstalling() {
 		return AppConfig{}, errUpdateOpen()
 	}
-	if err := s.wantAdmins(); err != nil {
+	if err := s.wantAdmins(); wantOwner && err != nil {
 		return AppConfig{}, err
 	}
 	if s.audit.broken() {
@@ -307,6 +315,9 @@ func (s *Server) ensureHostPort(appID string) (uint16, []uint16, error) {
 func (s *Server) setDesiredAppState(appID string, port uint16, desired string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := removeFile(s.holdFile(appID)); err != nil { // what an admin wants counts more
+		return err
+	}
 	st, err := s.loadHostAppsLocked()
 	if err != nil {
 		return err
@@ -323,6 +334,9 @@ func (s *Server) setDesiredAppState(appID string, port uint16, desired string) e
 func (s *Server) deleteHostAppRecord(appID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := removeFile(s.holdFile(appID)); err != nil {
+		return err
+	}
 	st, err := s.loadHostAppsLocked()
 	if err != nil {
 		return err

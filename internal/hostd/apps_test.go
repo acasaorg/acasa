@@ -29,9 +29,11 @@ type stubRuntime struct {
 	pullErr     error
 	upErr       error
 	stopErr     error
+	startErr    error
 	downErr     error
 	healthErr   error
 	onHealth    func() error // instead of healthErr
+	onStop      func()
 	pullGate    chan struct{}
 	pullStarted chan struct{}
 
@@ -126,6 +128,20 @@ func (r *stubRuntime) Stop(_ context.Context, _, project, _ string) error {
 		return r.stopErr
 	}
 	r.running[project] = false
+	if r.onStop != nil {
+		r.onStop()
+	}
+	return nil
+}
+
+func (r *stubRuntime) Start(_ context.Context, _, project, _ string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, "start:"+project)
+	if r.startErr != nil {
+		return r.startErr
+	}
+	r.running[project] = true
 	return nil
 }
 
